@@ -1,6 +1,6 @@
 // Package feature parses, edits and stores rotor features: the .scratch/<slug>-<NNNNN>/ directories
 // whose spec.md carries the feature's state in YAML frontmatter. Features use the ticket statuses
-// and state machine (ticket.Rules).
+// and their own state machine (Rules).
 package feature
 
 import (

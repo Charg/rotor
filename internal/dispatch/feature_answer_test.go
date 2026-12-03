@@ -35,7 +35,7 @@ func assertFeatureAnswerGone(t *testing.T, root string) {
 
 // A feature's answer its dead worker never got goes into the next worker's first prompt, once.
 func TestRedispatchFeatureHandsOverWaitingAnswer(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	deadFeatureWorker(t, e)
 
 	res, err := e.d.RedispatchFeature(t.Context(), 1, "")
@@ -61,7 +61,7 @@ func TestRedispatchFeatureHandsOverWaitingAnswer(t *testing.T) {
 // Rotor dies after the new worker got its first prompt, before the feature names it and the answer
 // is cleared: when that worker dies too, its successor doesn't get the answer a second time.
 func TestRedispatchFeatureCrashAfterSendCarriesOverOnce(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	dead := deadFeatureWorker(t, e)
 
 	e.core.After("terminal.send", func(hctest.Call) { panic("rotor dies") })
@@ -87,7 +87,7 @@ func TestRedispatchFeatureCrashAfterSendCarriesOverOnce(t *testing.T) {
 
 // A failed redispatch keeps the answer, unmarked, for the next try.
 func TestRedispatchFeatureFailureKeepsAnswer(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	deadFeatureWorker(t, e)
 	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
 	if _, err := e.d.RedispatchFeature(t.Context(), 1, ""); err == nil {

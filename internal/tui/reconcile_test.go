@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -18,17 +19,22 @@ import (
 
 func TestGoldenReconciler(t *testing.T) {
 	m := newModel(hctest.New(), Options{Reconciling: true})
-	f := files(
-		tk(t, 1, 1, "rotor", "Ticket model", "in-progress", "", fmt.Sprintf(body, "01")),
-		tk(t, 1, 2, "rotor", "State machine", "ready", "", fmt.Sprintf(body, "02")),
-	)
+	t1 := tk(t, 1, 1, "rotor", "Ticket model", "ready", "", fmt.Sprintf(body, "01"))
+	t2 := tk(t, 2, 1, "machine", "Transitions", "ready", "", fmt.Sprintf(body, "01"))
+	f := files(t1, t2)
+	f.Features = map[int]*feature.Feature{
+		1: spec(t, 1, "rotor", "Ticket model", "status: in-progress\n", t1),
+		2: spec(t, 2, "machine", "State machine", "status: ready\n", t2),
+	}
+	f.Since[ticket.FeatureID(1)] = now.Add(-7 * time.Minute)
+	f.Since[ticket.FeatureID(2)] = now.Add(-14 * time.Minute)
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 16}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
 	before := ansi.Strip(m.Render())
 	if !strings.Contains(before, "reconciler starting") {
 		t.Errorf("no starting line before the first pass:\n%s", before)
 	}
 
-	id := func(n int) ticket.ID { return ticket.ID{Feature: 1, Number: n} }
+	id := ticket.FeatureID
 	send(t, m, ReconcileMsg{Pass: reconcile.Pass{
 		At: now.Add(-3 * time.Second),
 		Done: []reconcile.Outcome{

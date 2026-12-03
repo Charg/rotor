@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
@@ -22,18 +23,16 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-var id04 = ticket.ID{Feature: 1, Number: 4}
+var (
+	feat1 = ticket.FeatureID(1)
+	id04  = ticket.ID{Feature: 1, Number: 4}
+)
 
 const ticketFmt = `---
 title: %s
 status: %s
 blocked_by: [%s]
 touches: []
-attempts: 0
-worker: ""
-branch: ""
-worktree: ""
-pr: ""
 ---
 
 # body
@@ -48,8 +47,8 @@ func writeTicket(t *testing.T, root, file, title, status, blockedBy string) {
 	testutil.WriteFile(t, root, ".scratch/rotor-00001/issues/"+file, content)
 }
 
-// env is a project with ticket 04 ready (blocked by 01, done), a fake core and a fake app with the
-// project's space open.
+// env is a project with feature 00001 ready (ticket 01 done, 02 ready and blocked by 04, 04 ready
+// and blocked by 01), a fake core and a fake app with the project's space open.
 type env struct {
 	root  string
 	core  *hctest.Fake
@@ -64,8 +63,9 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	root := testutil.GitRepo(t)
 	writeTicket(t, root, "01-base.md", "Base", "done", "")
+	writeTicket(t, root, "02-wire-up.md", "Wire up", "ready", `"04"`)
 	writeTicket(t, root, "04-dispatch-reap.md", "Dispatch and reap", "ready", `"01"`)
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/spec.md", "# spec\n")
+	testutil.WriteFile(t, root, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\n---\n# rotor-00001 - The feature\n")
 
 	cfg := config.Default(root)
 	cfg.Project = "proj"
@@ -135,7 +135,18 @@ func (e *env) ticket(t *testing.T) *ticket.Ticket {
 	return tk
 }
 
-func (e *env) plan(t *testing.T) dispatch.Plan { return dispatch.PlanFor(e.d.Config, e.ticket(t)) }
+func (e *env) feature(t *testing.T) *feature.Feature {
+	t.Helper()
+	f, err := feature.Find(e.root, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (e *env) plan(t *testing.T) dispatch.Plan {
+	return dispatch.FeaturePlanFor(e.d.Config, e.feature(t))
+}
 
 func (e *env) runCall(t *testing.T) hc.RunParams {
 	t.Helper()
@@ -156,7 +167,16 @@ func (e *env) keys() [][]string {
 	return out
 }
 
-// assertClean checks nothing dispatch made is left: no worktree, branch, tab or terminal.
+func (e *env) lastSend(t *testing.T) string {
+	t.Helper()
+	sends := e.core.CallsTo("terminal.send")
+	if len(sends) == 0 {
+		t.Fatal("no prompt sent")
+	}
+	return sends[len(sends)-1].(hc.SendParams).Text
+}
+
+// assertClean checks nothing dispatch made is left: no worktree, branch, tab, terminal or record.
 func (e *env) assertClean(t *testing.T) {
 	t.Helper()
 	plan := e.plan(t)
@@ -176,34 +196,27 @@ func (e *env) assertClean(t *testing.T) {
 	if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 0 {
 		t.Errorf("terminals left behind: %+v", terms)
 	}
-	if _, err := os.Stat(dispatch.RecordPath(e.root, id04)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(dispatch.RecordPath(e.root, feat1)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("worker record left behind (%v)", err)
 	}
 }
 
-func TestDispatch(t *testing.T) {
+// The worker's terminal, tab, settings and boot: what TestDispatchFeature leaves to the launch.
+func TestDispatchLaunch(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.d.Dispatch(t.Context(), id04)
+	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := e.plan(t)
-	if plan.Name != "proj-00001-04" || plan.Branch != "rotor/00001-04-dispatch-reap" || plan.Tab != "t-04" ||
-		plan.Worktree != filepath.Join(filepath.Dir(e.root), "proj-wt", "00001-04") {
-		t.Fatalf("plan = %+v", plan)
-	}
 	if res.Terminal == "" || res.Space != e.space || res.TabID == "" || res.Headless != "" {
 		t.Fatalf("result = %+v, want a worker in a tab of space %s", res, e.space)
 	}
-	rec, err := dispatch.LoadRecord(e.root, id04)
+	rec, err := dispatch.LoadRecord(e.root, feat1)
 	if err != nil || rec != (dispatch.Record{Terminal: res.Terminal, Space: res.Space, Tab: res.TabID}) {
 		t.Errorf("record = %+v, %v; result %+v", rec, err, res)
 	}
 
-	// Worktree on its own branch, with the worker's settings.
-	if got := testutil.Git(t, plan.Worktree, "branch", "--show-current"); got != plan.Branch {
-		t.Errorf("worktree on %q, want %q", got, plan.Branch)
-	}
 	settingsPath := filepath.Join(plan.Worktree, dispatch.SettingsFile)
 	b, err := os.ReadFile(settingsPath)
 	if err != nil {
@@ -213,30 +226,23 @@ func TestDispatch(t *testing.T) {
 	if err := json.Unmarshal(b, &settings); err != nil {
 		t.Fatal(err)
 	}
-	if settings.Permissions.DefaultMode != "auto" || !strings.Contains(strings.Join(settings.AutoMode.Allow, "\n"), plan.Branch) {
+	if settings.Permissions.DefaultMode != "auto" {
 		t.Errorf("settings = %s", b)
 	}
 
-	// The worker's terminal.
 	run := e.runCall(t)
 	wantArgv := []string{"claude", "--model", "haiku", "--settings", settingsPath}
 	if !slices.Equal(run.Argv, wantArgv) || run.Cwd != plan.Worktree || run.Name != plan.Name {
 		t.Errorf("run = %+v", run)
 	}
-	for k, want := range map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelTicket: "00001/04",
-		app.LabelSpace: e.space, app.LabelTab: res.TabID,
-	} {
+	for k, want := range map[string]string{app.LabelSpace: e.space, app.LabelTab: res.TabID} {
 		if run.Labels[k] != want {
 			t.Errorf("label %s = %q, want %q (labels %v)", k, run.Labels[k], want, run.Labels)
 		}
 	}
-	for k, want := range map[string]string{
-		"ROTOR_TICKET": "00001/04", "ROTOR_ROOT": e.root, "ROTOR_RESULT": ticket.ResultPath(e.root, id04),
-		"CLAUDECODE": "", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_CODE_ENTRYPOINT": "",
-	} {
-		if got, ok := run.Env[k]; !ok || got != want {
-			t.Errorf("env %s = %q (set %v), want %q", k, got, ok, want)
+	for _, k := range []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT"} {
+		if got, ok := run.Env[k]; !ok || got != "" {
+			t.Errorf("env %s = %q (set %v), want blanked", k, got, ok)
 		}
 	}
 
@@ -248,24 +254,16 @@ func TestDispatch(t *testing.T) {
 	if len(sends) != 1 {
 		t.Fatalf("sends = %v", sends)
 	}
-	send := sends[0].(hc.SendParams)
-	if send.If != "idle" || send.Terminal != res.Terminal || !strings.Contains(send.Text, e.ticket(t).Path) ||
-		!strings.Contains(send.Text, "`just test`") {
+	if send := sends[0].(hc.SendParams); send.If != "idle" || send.Terminal != res.Terminal {
 		t.Errorf("send = %+v", send)
 	}
 
 	// The tab shows only the worker: the app's own terminal is gone.
-	if _, tab, ok := e.app.Layout().Tab(res.TabID); !ok || tab.Name != "t-04" {
+	if _, tab, ok := e.app.Layout().Tab(res.TabID); !ok || tab.Name != "f-00001" {
 		t.Fatalf("tab %s: %+v", res.TabID, e.app.Layout())
 	}
 	if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 1 || terms[0].Address != res.Terminal {
 		t.Errorf("core terminals = %+v", terms)
-	}
-
-	// The ticket records the worker.
-	tk := e.ticket(t)
-	if tk.Status != ticket.InProgress || tk.Worker != res.Terminal || tk.Branch != plan.Branch || tk.Worktree != plan.Worktree {
-		t.Errorf("ticket = %s worker=%q branch=%q worktree=%q", tk.Status, tk.Worker, tk.Branch, tk.Worktree)
 	}
 }
 
@@ -279,7 +277,7 @@ func TestDispatchHeadless(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			setup(e)
-			res, err := e.d.Dispatch(t.Context(), id04)
+			res, err := e.d.DispatchFeature(t.Context(), 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -293,8 +291,8 @@ func TestDispatchHeadless(t *testing.T) {
 			if slices.ContainsFunc(e.app.Calls(), func(c apptest.Call) bool { return c.Command == "tab.new" }) {
 				t.Error("tab.new called headless")
 			}
-			if e.ticket(t).Status != ticket.InProgress {
-				t.Errorf("ticket %s", e.ticket(t).Status)
+			if s := e.feature(t).Status; s != ticket.InProgress {
+				t.Errorf("feature %s", s)
 			}
 		})
 	}
@@ -351,9 +349,9 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		{"send refused", func(_ *testing.T, e *env) {
 			e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
 		}, "send:", false},
-		{"ticket changed meanwhile", func(t *testing.T, e *env) {
+		{"feature changed meanwhile", func(t *testing.T, e *env) {
 			e.core.After("terminal.send", func(hctest.Call) {
-				if _, _, err := ticket.Transition(e.root, ticket.Request{ID: id04, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+				if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
 					t.Error(err)
 				}
 			})
@@ -363,7 +361,7 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)
 			tt.setup(t, e)
-			_, err := e.d.Dispatch(t.Context(), id04)
+			_, err := e.d.DispatchFeature(t.Context(), 1)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
@@ -375,8 +373,8 @@ func TestDispatchFailureUndoes(t *testing.T) {
 			if tt.noKeys && len(e.keys()) != 0 {
 				t.Errorf("keys sent to a prompt rotor must not answer: %v", e.keys())
 			}
-			if tt.name != "ticket changed meanwhile" && e.ticket(t).Status != ticket.Ready {
-				t.Errorf("ticket %s, want ready", e.ticket(t).Status)
+			if tt.name != "feature changed meanwhile" && e.feature(t).Status != ticket.Ready {
+				t.Errorf("feature %s, want ready", e.feature(t).Status)
 			}
 		})
 	}
@@ -387,7 +385,7 @@ func TestDispatchKeepsExistingBranch(t *testing.T) {
 	plan := e.plan(t)
 	testutil.Git(t, e.root, "branch", plan.Branch)
 	e.core.Fail("terminal.send", errors.New("boom"))
-	if _, err := e.d.Dispatch(t.Context(), id04); err == nil {
+	if _, err := e.d.DispatchFeature(t.Context(), 1); err == nil {
 		t.Fatal("want error")
 	}
 	if ok, _ := (gitx.Git{}).BranchExists(t.Context(), e.root, plan.Branch); !ok {
@@ -398,57 +396,38 @@ func TestDispatchKeepsExistingBranch(t *testing.T) {
 	}
 }
 
-func TestDispatchRefuses(t *testing.T) {
-	tests := []struct {
-		name    string
-		setup   func(*testing.T, *env)
-		wantErr string
-	}{
-		{"not ready", func(t *testing.T, e *env) {
-			writeTicket(t, e.root, "04-dispatch-reap.md", "Dispatch and reap", "draft", "")
-		}, "is draft, not ready"},
-		{"blocker not done", func(t *testing.T, e *env) {
-			writeTicket(t, e.root, "01-base.md", "Base", "review", "")
-		}, "00001/01 is review"},
-		{"worktree exists", func(t *testing.T, e *env) { testutil.Mkdir(t, e.plan(t).Worktree) }, "already exists"},
-		{"name taken", func(t *testing.T, e *env) {
-			if _, err := e.core.Run(t.Context(), hc.RunParams{Name: "proj-00001-04"}); err != nil {
-				t.Fatal(err)
-			}
-		}, "name_taken"},
+// A core terminal already holding the worker's name fails the start before any prompt goes out.
+func TestDispatchNameTaken(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.core.Run(t.Context(), hc.RunParams{Name: "proj-00001"}); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newEnv(t)
-			tt.setup(t, e)
-			_, err := e.d.Dispatch(t.Context(), id04)
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("err = %v, want %q", err, tt.wantErr)
-			}
-			if e.ticket(t).Status == ticket.InProgress {
-				t.Error("ticket moved")
-			}
-			if len(e.core.Sent("proj-00001-04")) != 0 {
-				t.Error("prompt sent")
-			}
-		})
+	_, err := e.d.DispatchFeature(t.Context(), 1)
+	if err == nil || !strings.Contains(err.Error(), "name_taken") {
+		t.Fatalf("err = %v, want name_taken", err)
+	}
+	if e.feature(t).Status == ticket.InProgress {
+		t.Error("feature moved")
+	}
+	if len(e.core.Sent("proj-00001")) != 0 {
+		t.Error("prompt sent")
 	}
 }
 
 func TestReap(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.d.Dispatch(t.Context(), id04)
+	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.d.Reap(t.Context(), id04, false); err == nil || !strings.Contains(err.Error(), "--force") {
-		t.Fatalf("reap of an in-progress ticket without force: %v", err)
+	if _, err := e.d.Reap(t.Context(), 1, false); err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("reap of an in-progress feature without force: %v", err)
 	}
 	if _, err := os.Stat(res.Worktree); err != nil {
 		t.Fatalf("refused reap touched the worktree: %v", err)
 	}
 
-	got, err := e.d.Reap(t.Context(), id04, true)
+	got, err := e.d.Reap(t.Context(), 1, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +441,7 @@ func TestReap(t *testing.T) {
 	}
 	e.assertClean(t)
 
-	again, err := e.d.Reap(t.Context(), id04, true)
+	again, err := e.d.Reap(t.Context(), 1, true)
 	if err != nil {
 		t.Fatalf("second reap: %v", err)
 	}
@@ -474,11 +453,11 @@ func TestReap(t *testing.T) {
 func TestReapInactiveHeadless(t *testing.T) {
 	e := newEnv(t)
 	e.d.App = nil
-	res, err := e.d.Dispatch(t.Context(), id04)
+	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := ticket.Transition(e.root, ticket.Request{ID: id04, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+	if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
 		t.Fatal(err)
 	}
 	// The worker already died and was forgotten.
@@ -488,7 +467,7 @@ func TestReapInactiveHeadless(t *testing.T) {
 	if err := e.core.Remove(t.Context(), res.Terminal); err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.d.Reap(t.Context(), id04, false)
+	got, err := e.d.Reap(t.Context(), 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +483,7 @@ func TestDispatchSendsToDoneWorker(t *testing.T) {
 	e.core.After("terminal.keys", func(c hctest.Call) {
 		e.must(e.core.SetStatus(c.Params.(hctest.KeysCall).Terminal, &hc.Status{State: hc.StatusDone, App: "claude-code"}))
 	})
-	res, err := e.d.Dispatch(t.Context(), id04)
+	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

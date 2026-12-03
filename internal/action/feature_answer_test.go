@@ -47,17 +47,34 @@ func TestAnswerFeatureRelay(t *testing.T) {
 	tests := []struct {
 		name        string
 		setup       func(t *testing.T, core *hctest.Fake) string
+		noCore      bool
 		wantSent    bool
 		wantWaiting string
 	}{
 		{name: "idle worker gets it", wantSent: true,
 			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusIdle) }},
+		{name: "done counts as idle", wantSent: true,
+			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusDone) }},
 		{name: "busy worker", wantWaiting: "worker t1 is busy",
 			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusWorking) }},
+		{name: "blocked worker", wantWaiting: "worker t1 is busy",
+			setup: func(t *testing.T, c *hctest.Fake) string {
+				addr := worker(t, c, "")
+				_ = c.SetStatus(addr, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission})
+				return addr
+			}},
+		{name: "worker finished", wantWaiting: "worker t1 is gone",
+			setup: func(t *testing.T, c *hctest.Fake) string {
+				addr := worker(t, c, hc.StatusIdle)
+				_ = c.Finish(addr, 0)
+				return addr
+			}},
 		{name: "worker gone", wantWaiting: "worker t9 is gone",
 			setup: func(*testing.T, *hctest.Fake) string { return "t9" }},
 		{name: "no worker recorded", wantWaiting: "the feature has no worker",
 			setup: func(*testing.T, *hctest.Fake) string { return "" }},
+		{name: "no core", noCore: true, wantWaiting: "herdr-core is not reachable",
+			setup: func(*testing.T, *hctest.Fake) string { return "t1" }},
 	}
 	for _, tt := range tests {
 		for _, n := range []int{0, 2} {
@@ -69,8 +86,12 @@ func TestAnswerFeatureRelay(t *testing.T) {
 				core := hctest.New()
 				addr := tt.setup(t, core)
 				root := featureAsking(t, addr, n)
+				var api hc.API = core
+				if tt.noCore {
+					api = nil
+				}
 
-				res, err := AnswerFeature(t.Context(), root, core, ticket.Human, 5, "  Use flock.\n")
+				res, err := AnswerFeature(t.Context(), root, api, ticket.Human, 5, "  Use flock.\n")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -97,6 +118,12 @@ func TestAnswerFeatureRelay(t *testing.T) {
 					}
 					if p := pending(t, root, askingFeature); p != "Use flock." {
 						t.Errorf("waiting answer = %q", p)
+					}
+				}
+				// Always if idle; only a "done" worker is retried without the condition.
+				for i, c := range core.CallsTo("terminal.send") {
+					if p := c.(hc.SendParams); p.If != hc.StatusIdle && (tt.name != "done counts as idle" || i == 0) {
+						t.Errorf("send %d with if %q", i, p.If)
 					}
 				}
 				evs := readEvents(t, root)
@@ -212,4 +239,153 @@ func TestAnswerFeatureCrashAfterSendRelaysOnce(t *testing.T) {
 	if got := DeliverAnswers(ctx, root, core); len(got) != 0 {
 		t.Errorf("third pass: %+v", got)
 	}
+}
+
+// A waiting answer under a ticket's ID (left by an older rotor that answered tickets) is dropped:
+// answers go to features.
+func TestDeliverAnswersDropsTicketAnswer(t *testing.T) {
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := featureAsking(t, addr, 0)
+	old := ticket.ID{Feature: 5, Number: 2}
+	unlock, _ := ticket.Lock(root)
+	_ = ticket.SaveAnswer(root, old, "Too late.")
+	unlock()
+	got := DeliverAnswers(t.Context(), root, core)
+	if len(got) != 1 || got[0].ID != old || got[0].Err != nil ||
+		got[0].Detail != "waiting answer dropped: 00005/02 is a ticket: answers go to features" {
+		t.Fatalf("%+v", got)
+	}
+	if len(core.Sent(addr)) != 0 {
+		t.Error("sent a ticket's answer")
+	}
+	assertNotWaiting(t, root, old)
+}
+
+// The worker asks again before its first answer reached it: the next answer sends both, in order.
+func TestAnswerFeatureSendsWaitingAnswersFirst(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusWorking)
+	root := featureAsking(t, addr, 0)
+	if _, err := AnswerFeature(ctx, root, core, ticket.Human, 5, "First."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := feature.Ask(root, 5, 2, "And the timeout?"); err != nil {
+		t.Fatal(err)
+	}
+	_ = core.SetStatus(addr, &hc.Status{State: hc.StatusIdle})
+	res, err := AnswerFeature(ctx, root, core, ticket.Human, 5, "Second.")
+	if err != nil || !res.Delivered {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "First.\n\nSecond.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, askingFeature)
+}
+
+// Rotor dies after AnswerFeature relayed an answer along with an earlier waiting one and before it
+// cleared them: the reconciler's next pass doesn't send them again.
+func TestAnswerFeatureCrashAfterSendWithWaitingRelaysOnce(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := featureAsking(t, addr, 0)
+	unlock, _ := ticket.Lock(root)
+	_ = ticket.SaveAnswer(root, askingFeature, "First.")
+	unlock()
+
+	crashAfterSend(core)
+	crash(t, func() { _, _ = AnswerFeature(ctx, root, core, ticket.Human, 5, "Second.") })
+	core.After("terminal.send", nil)
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("restart: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "First.\n\nSecond.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, askingFeature)
+}
+
+// Rotor dies after the reconciler relayed a waiting answer and before it cleared it: the next pass
+// (after a restart) doesn't send it again.
+func TestDeliverFeatureAnswersCrashAfterSendRelaysOnce(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusWorking)
+	root := featureAsking(t, addr, 0)
+	if _, err := AnswerFeature(ctx, root, core, ticket.Human, 5, "First."); err != nil {
+		t.Fatal(err)
+	}
+	if to, _ := ticket.SendingTo(ticket.AnswerPath(root, askingFeature)); to != "" {
+		t.Errorf("busy relay left a mark for %s", to)
+	}
+	_ = core.SetStatus(addr, &hc.Status{State: hc.StatusIdle})
+
+	crashAfterSend(core)
+	crash(t, func() { DeliverAnswers(ctx, root, core) })
+	core.After("terminal.send", nil)
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("restart: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "First.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, askingFeature)
+	if got := DeliverAnswers(ctx, root, core); len(got) != 0 {
+		t.Errorf("third pass: %+v", got)
+	}
+}
+
+// A waiting answer marked for a terminal that never came up (rotor died between marking and
+// sending to a worker since replaced) goes to the feature's worker.
+func TestDeliverFeatureAnswersResendsToUnbootedMark(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := featureAsking(t, addr, 0)
+	// No core at answer time: the answer waits, unmarked.
+	if res, err := AnswerFeature(ctx, root, nil, ticket.Human, 5, "Use flock."); err != nil || res.Delivered {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	unlock, _ := ticket.Lock(root)
+	_ = ticket.MarkSending(ticket.AnswerPath(root, askingFeature), "t99")
+	unlock()
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer relayed to worker "+addr {
+		t.Errorf("%+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "Use flock.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, askingFeature)
+}
+
+// A relay that fails other than busy or gone may have gone in: the answer is not sent again.
+func TestAnswerFeatureUnsureRelayNotRepeated(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := featureAsking(t, addr, 0)
+	core.Fail("terminal.send", errors.New("connection reset"))
+	res, err := AnswerFeature(ctx, root, core, ticket.Human, 5, "Use flock.")
+	if err != nil || res.Delivered || !res.Unsure ||
+		res.String() != "answer may not have reached worker t1 (relay failed: connection reset); it is recorded beside the question and is not sent again" {
+		t.Fatalf("%+v (%s), %v", res, res, err)
+	}
+	core.Fail("terminal.send", nil)
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("next pass: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 0 {
+		t.Errorf("sent again: %q", sent)
+	}
+	assertNotWaiting(t, root, askingFeature)
 }

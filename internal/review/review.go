@@ -1,16 +1,15 @@
-// Package review takes a satisfied ticket, or feature, from review to done according to
-// merge_policy. A feature (given as its ticket.FeatureID) goes through review as a ticket does,
-// with one PR for the whole feature: titled after the feature, its body lists each ticket with its
-// commits (FeatureBody).
+// Package review takes a satisfied feature from review to done according to merge_policy, with one
+// PR for the whole feature: titled after the feature, its body lists each ticket with its commits
+// (FeatureBody). Features are given as their ticket.FeatureID.
 //
-// With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the ticket's branch,
+// With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the feature's branch,
 // opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
 // auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed,
-// and while it is open, required checks that fail even after one rerun send the ticket back to its
+// and while it is open, required checks that fail even after one rerun send the feature back to its
 // worker (in-progress), counted against max_attempts.
-// With merge_policy local, or pr/auto in a repository with no remote, the ticket waits in review
+// With merge_policy local, or pr/auto in a repository with no remote, the feature waits in review
 // until a person accepts it, and MergeLocal merges its branch into the default branch in the main
-// checkout. The reconciler reaps done tickets afterwards.
+// checkout. The reconciler reaps done features afterwards.
 package review
 
 import (
@@ -70,7 +69,7 @@ func Resolve(ctx context.Context, git gitx.Git, cfg config.Config) (Target, erro
 	return t, nil
 }
 
-// subject is what goes through review: a ticket, or a feature given as its ticket.FeatureID.
+// subject is the feature going through review, given as its ticket.FeatureID.
 type subject struct {
 	ID       ticket.ID
 	Title    string
@@ -78,45 +77,25 @@ type subject struct {
 	PR       string
 	Worker   string
 	Attempts int
-	// Ticket or Feature is the subject itself.
-	Ticket  *ticket.Ticket
-	Feature *feature.Feature
-}
-
-// noun is "ticket" or "feature".
-func (s subject) noun() string {
-	if s.Feature != nil {
-		return "feature"
-	}
-	return "ticket"
+	Feature  *feature.Feature
 }
 
 // mergeCmd is the command that accepts the subject locally.
-func (s subject) mergeCmd() string { return "rotor " + s.noun() + " merge " + s.ID.String() }
+func (s subject) mergeCmd() string { return "rotor feature merge " + s.ID.String() }
 
-// find loads a ticket or feature and checks it is in review.
+// find loads a feature and checks it is in review.
 func find(cfg config.Config, id ticket.ID) (subject, error) {
-	var s subject
-	if id.IsFeature() {
-		f, err := feature.Find(cfg.Root, id.Feature)
-		if err != nil {
-			return s, err
-		}
-		s = subject{ID: id, Title: f.Title(), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
-			PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Feature: f}
-		if f.Status != ticket.Review {
-			return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
-		}
-		return s, nil
+	if !id.IsFeature() {
+		return subject{}, fmt.Errorf("%s is a ticket: features go through review, not tickets", id)
 	}
-	t, err := ticket.Find(cfg.Root, id)
+	f, err := feature.Find(cfg.Root, id.Feature)
 	if err != nil {
-		return s, err
+		return subject{}, err
 	}
-	s = subject{ID: id, Title: t.Title, Branch: or(t.Branch, dispatch.PlanFor(cfg, t).Branch),
-		PR: t.PR, Worker: t.Worker, Attempts: t.Attempts, Ticket: t}
-	if t.Status != ticket.Review {
-		return s, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Review)
+	s := subject{ID: id, Title: f.Title(), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
+		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Feature: f}
+	if f.Status != ticket.Review {
+		return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
 	}
 	return s, nil
 }
@@ -131,40 +110,21 @@ type change struct {
 // move moves the subject out of review to status to (to == review updates it in place), with the
 // change applied, logging detail. It returns the logged event.
 func (s subject) move(root string, to ticket.Status, detail string, c change) (events.Event, error) {
-	if s.Feature != nil {
-		edit := func(f *feature.Feature) error {
-			if c.PR != nil {
-				f.SetPR(*c.PR)
-			}
-			if c.Attempts > 0 {
-				f.SetAttempts(c.Attempts)
-			}
-			return nil
-		}
-		if to == ticket.Review {
-			_, ev, err := feature.Update(root, s.ID.Feature, ticket.Review, ticket.Rotor, detail, edit)
-			return ev, err
-		}
-		_, ev, err := feature.Transition(root, feature.Request{
-			Serial: s.ID.Feature, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
-		})
-		return ev, err
-	}
-	edit := func(t *ticket.Ticket) error {
+	edit := func(f *feature.Feature) error {
 		if c.PR != nil {
-			t.SetPR(*c.PR)
+			f.SetPR(*c.PR)
 		}
 		if c.Attempts > 0 {
-			t.SetAttempts(c.Attempts)
+			f.SetAttempts(c.Attempts)
 		}
 		return nil
 	}
 	if to == ticket.Review {
-		_, ev, err := ticket.Update(root, s.ID, ticket.Review, ticket.Rotor, detail, edit)
+		_, ev, err := feature.Update(root, s.ID.Feature, ticket.Review, ticket.Rotor, detail, edit)
 		return ev, err
 	}
-	_, ev, err := ticket.Transition(root, ticket.Request{
-		ID: s.ID, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
+	_, ev, err := feature.Transition(root, feature.Request{
+		Serial: s.ID.Feature, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
 	})
 	return ev, err
 }

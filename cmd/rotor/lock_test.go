@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,9 +17,7 @@ import (
 // A board (here: the lock taken from a second file descriptor) owns dispatch: dispatch, grade and
 // reap refuse and change nothing.
 func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
-	repo, wt := project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-grading.md",
-		"---\ntitle: Grading\nstatus: grading\nworktree: "+wt+"\n---\n## Acceptance criteria\n- [ ] it works\n")
+	repo, wt := gradingProject(t)
 	core := fakeCore(t)
 	release, held, err := lock.Try(repo)
 	if err != nil || !held {
@@ -26,15 +25,15 @@ func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
 	}
 	defer release()
 
-	issues := filepath.Join(repo, ".scratch/rotor-00001/issues")
-	before := snapshot(t, issues)
+	dir := filepath.Join(repo, ".scratch/rotor-00001")
+	before := snapshot(t, dir)
 	worktrees := testutil.Git(t, repo, "worktree", "list")
 
 	for _, args := range [][]string{
-		{"dispatch", "00001/02"},
-		{"grade", "00001/03"},
-		{"grade", "--wait", "00001/03"},
-		{"reap", "--force", "00001/02"},
+		{"dispatch", "00001"},
+		{"grade", "00001"},
+		{"grade", "--wait", "00001"},
+		{"reap", "--force", "00001"},
 	} {
 		_, _, err := run(t, append([]string{"-C", wt}, args...)...)
 		if err == nil || !strings.Contains(err.Error(), "a rotor board is running and owns dispatch; use the board, or stop it") {
@@ -44,8 +43,8 @@ func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
 	if calls := core.Calls(); len(calls) != 0 {
 		t.Errorf("core calls = %+v", calls)
 	}
-	if got := snapshot(t, issues); got != before {
-		t.Errorf("tickets changed:\n%s\nwant\n%s", got, before)
+	if got := snapshot(t, dir); got != before {
+		t.Errorf("feature changed:\n%s\nwant\n%s", got, before)
 	}
 	if got := testutil.Git(t, repo, "worktree", "list"); got != worktrees {
 		t.Errorf("worktrees = %s, want %s", got, worktrees)
@@ -58,7 +57,7 @@ func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
 // With the lock free, a command holds it while it runs (a board started then opens read-only) and
 // frees it on exit.
 func TestCommandsHoldLockWhileRunning(t *testing.T) {
-	repo, wt := project(t)
+	repo, wt := readyProject(t)
 	fakeCore(t)
 	inner := newCore
 	var heldDuring []bool
@@ -72,10 +71,10 @@ func TestCommandsHoldLockWhileRunning(t *testing.T) {
 		return inner(ctx)
 	}
 
-	if _, _, err := run(t, "-C", wt, "dispatch", "00001/02"); err != nil {
+	if _, _, err := run(t, "-C", wt, "dispatch", "00001"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := run(t, "-C", wt, "reap", "--force", "00001/02"); err != nil {
+	if _, _, err := run(t, "-C", wt, "reap", "--force", "00001"); err != nil {
 		t.Fatal(err)
 	}
 	if len(heldDuring) != 2 || heldDuring[0] || heldDuring[1] {
@@ -88,20 +87,23 @@ func TestCommandsHoldLockWhileRunning(t *testing.T) {
 	release()
 }
 
-// snapshot is the concatenated contents of the files in dir, in name order.
+// snapshot is the concatenated contents of the files under dir, in path order.
 func snapshot(t *testing.T, dir string) string {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	var b strings.Builder
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		b.WriteString(path + "\n" + string(data))
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	var b strings.Builder
-	for _, e := range entries {
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		b.WriteString(e.Name() + "\n" + string(data))
 	}
 	return b.String()
 }

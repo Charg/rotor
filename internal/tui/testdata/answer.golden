@@ -1,29 +1,29 @@
-rotor rotor  1 draft (b)                                                                                       core: connected (2 terminals)
-READY 0            │IN-PROGRESS 1      │NEEDS-INPUT 1      │GRADING 0          │REVIEW 1           │DONE 0             │FAILED 1
-·                  │ 00001/02 working  │▌00001/04 asking   │·                  │ 00001/06 in review│(d to show)        │ 00001/05 broken
-                   │ idle · 0s         │▌idle · 0s         │                   │ 0s                │                   │ 0s · try 3
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-─ answer 00001/04 asking ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+rotor rotor                                                                                                     core: connected (1 terminal)
+DRAFT 0         │READY 0         │IN-PROGRESS 0   │NEEDS-INPUT 1   │GRADING 0       │REVIEW 0        │DONE 0          │FAILED 0
+·               │·               │·               │▌00001 The feat…│·               │·               │(d to show)     │·
+                │                │                │▌idle · 0s      │                │                │                │
+                │                │                │▌ ○ 01 draft one│                │                │                │
+                │                │                │▌ ○ 02 ready two│                │                │                │
+                │                │                │▌ ✓ 03 done thr…│                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+─ answer 00001 The feature · asked on 00001/01 ─────────────────────────────────────────────────────────────────────────────────────────────
 question
   Which lock should the board take?
   flock or a pid file?

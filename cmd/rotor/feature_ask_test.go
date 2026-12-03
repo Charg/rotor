@@ -18,7 +18,6 @@ func TestFeatureAskCommand(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			t.Setenv(envTicket, "")
 			t.Setenv(envFeature, "00001")
 			args := []string{"-C", wt, "feature", "ask", "Which lock?"}
 			if tc.flag != "" {
@@ -46,7 +45,6 @@ func TestFeatureAskCommand(t *testing.T) {
 
 func TestFeatureAskRefuses(t *testing.T) {
 	_, wt := workProject(t)
-	t.Setenv(envTicket, "")
 	for _, tc := range []struct {
 		name, scope string
 		args        []string
@@ -76,7 +74,6 @@ func TestFeatureAnswerCommand(t *testing.T) {
 	testutil.WriteFile(t, repo, ".scratch/one-00001/spec.md",
 		"---\nstatus: in-progress\nbranch: \"feat\"\nworker: "+term.Address+"\n---\n# One\n")
 
-	t.Setenv(envTicket, "")
 	t.Setenv(envFeature, "00001")
 	if _, _, err := run(t, "-C", wt, "feature", "ask", "Which lock?", "--ticket", "01"); err != nil {
 		t.Fatal(err)

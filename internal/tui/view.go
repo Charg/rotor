@@ -72,7 +72,7 @@ func (m *Model) Render() string {
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.showDetail && (m.selected() != nil || m.selectedFeature() != nil) && rest >= 10 {
+	} else if m.showDetail && m.selectedFeature() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
@@ -176,8 +176,8 @@ func (m *Model) footer(w int) string {
 // count is how many cards are in status s.
 func (m *Model) count(s ticket.Status) int {
 	n := 0
-	for _, c := range m.cards() {
-		if c.status() == s {
+	for _, f := range m.cards() {
+		if f.Status == s {
 			n++
 		}
 	}
@@ -226,70 +226,15 @@ func (m *Model) columnLines(c column, w, h int) []string {
 		return []string{head, stDim.Render("·")}
 	}
 	var blocks []block
-	for _, cd := range c.cards {
-		var lines []string
-		if cd.feature != nil {
-			lines = m.featureCard(cd.feature, w)
-		} else {
-			lines = m.card(cd.ticket, w)
-		}
-		blocks = append(blocks, block{lines: append(lines, ""), sel: cd.id() == m.sel})
+	for _, f := range c.cards {
+		blocks = append(blocks, block{lines: append(m.featureCard(f, w), ""), sel: cardID(f) == m.sel})
 	}
 	return append([]string{head}, scroll(blocks, h-1)...)
 }
 
-// card renders a ticket dispatched on its own for a column w cells wide.
-func (m *Model) card(t *ticket.Ticket, w int) []string {
-	mark := " "
-	title := fmt.Sprintf("%s %s", t.ID, t.Title)
-	if t.ID == m.sel {
-		mark = stCursor.Render("▌")
-		title = stCursor.Render(title)
-	}
-	lines := []string{mark + fit(title, w-1)}
-	if s := m.status(t); s != "" {
-		lines = append(lines, mark+fit(s, w-1))
-	}
-	if b := m.blockers(t); b != "" {
-		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
-	}
-	return lines
-}
-
-// status is a ticket's one-line state: live agent state, time in status, attempts.
-func (m *Model) status(t *ticket.Ticket) string {
-	var parts []string
-	if live := m.live(t); live != "" {
-		parts = append(parts, live)
-	}
-	if since, ok := m.files.Since[t.ID]; ok {
-		parts = append(parts, stDim.Render(age(m.now.Sub(since))))
-	}
-	if t.Attempts > 0 {
-		parts = append(parts, stDim.Render(fmt.Sprintf("try %d", t.Attempts)))
-	}
-	return strings.Join(parts, stDim.Render(" · "))
-}
-
-// active reports whether a ticket in status s should have an agent running.
+// active reports whether a feature in status s should have an agent running.
 func active(s ticket.Status) bool {
 	return s == ticket.InProgress || s == ticket.NeedsInput || s == ticket.Grading
-}
-
-// live renders the agent state shown on a card: the grader's while grading, else the worker's.
-func (m *Model) live(t *ticket.Ticket) string {
-	if t.Status == ticket.Grading {
-		if g, ok := m.grader(t); ok {
-			return "grader " + phase(g.LiveState())
-		}
-	}
-	if term, ok := m.worker(t); ok {
-		return phase(term.LiveState())
-	}
-	if active(t.Status) && m.core == coreUp {
-		return stErrText.Render("no worker")
-	}
-	return ""
 }
 
 func phase(s hc.LiveState) string {
@@ -298,56 +243,6 @@ func phase(s hc.LiveState) string {
 		return s.String()
 	}
 	return st.Render(s.String())
-}
-
-// blockers lists t's blockers that aren't done.
-func (m *Model) blockers(t *ticket.Ticket) string {
-	var out []string
-	for _, b := range t.BlockedBy {
-		if bt := m.files.Store.Get(b); bt == nil || bt.Status != ticket.Done {
-			out = append(out, m.ref(t, b))
-		}
-	}
-	return strings.Join(out, " ")
-}
-
-// ref names ticket id as seen from t: its number within the same feature, else its full ID.
-func (m *Model) ref(t *ticket.Ticket, id ticket.ID) string {
-	if id.Feature == t.ID.Feature {
-		return fmt.Sprintf("%02d", id.Number)
-	}
-	return id.String()
-}
-
-// chain renders t's unfinished blockers and, after "←", what blocks them in turn.
-func (m *Model) chain(t *ticket.Ticket) []string {
-	var out []string
-	var walk func(cur *ticket.Ticket, prefix string, seen map[ticket.ID]bool)
-	walk = func(cur *ticket.Ticket, prefix string, seen map[ticket.ID]bool) {
-		for _, b := range cur.BlockedBy {
-			bt := m.files.Store.Get(b)
-			if bt != nil && bt.Status == ticket.Done {
-				continue
-			}
-			state := "missing"
-			if bt != nil {
-				state = string(bt.Status)
-			}
-			line := prefix + m.ref(t, b) + " " + state
-			if seen[b] {
-				out = append(out, line+" (cycle)")
-				continue
-			}
-			out = append(out, line)
-			if bt != nil && len(out) < 8 {
-				seen[b] = true
-				walk(bt, prefix+"  ← ", seen)
-				delete(seen, b)
-			}
-		}
-	}
-	walk(t, "", map[ticket.ID]bool{t.ID: true})
-	return out
 }
 
 // stacked renders the narrow layout: one section per status, one line per card.
@@ -363,14 +258,8 @@ func (m *Model) stacked(w, h int) []string {
 			continue
 		}
 		blocks = append(blocks, block{lines: []string{head}})
-		for _, cd := range c.cards {
-			var line string
-			if cd.feature != nil {
-				line = m.featureLine(cd.feature, w)
-			} else {
-				line = m.row(cd.ticket, w)
-			}
-			blocks = append(blocks, block{lines: []string{line}, sel: cd.id() == m.sel})
+		for _, f := range c.cards {
+			blocks = append(blocks, block{lines: []string{m.featureLine(f, w)}, sel: cardID(f) == m.sel})
 		}
 	}
 	if len(blocks) == 0 {
@@ -387,24 +276,6 @@ func (m *Model) emptyText() string {
 		return "  loading features…"
 	}
 	return "  no tickets yet: plan a feature with mgmt (/to-spec, /to-tickets)"
-}
-
-// row renders a ticket dispatched on its own as one line of the narrow layout.
-func (m *Model) row(t *ticket.Ticket, w int) string {
-	mark := "  "
-	title := fmt.Sprintf("%s %s", t.ID, t.Title)
-	if t.ID == m.sel {
-		mark = stCursor.Render("▌ ")
-		title = stCursor.Render(title)
-	}
-	meta := m.status(t)
-	if b := m.blockers(t); b != "" {
-		if meta != "" {
-			meta += stDim.Render(" · ")
-		}
-		meta += stBlocker.Render("blocked by " + b)
-	}
-	return line(mark, title, meta, w)
 }
 
 // line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
@@ -458,16 +329,9 @@ func scroll(blocks []block, h int) []string {
 
 // detail renders the selected card's pane in exactly h lines.
 func (m *Model) detail(w, h int) []string {
-	var title string
-	var facts, sections []string
-	if f := m.selectedFeature(); f != nil {
-		title = fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
-		facts, sections = m.featureInfo(f)
-	} else {
-		t := m.selected()
-		title = fmt.Sprintf("─ %s %s ", t.ID, t.Title)
-		facts, sections = m.info(t)
-	}
+	f := m.selectedFeature()
+	title := fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
+	facts, sections := m.featureInfo(f)
 	title = ansi.Truncate(title, w-1, "… ")
 	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
 	body := h - 1
@@ -502,85 +366,6 @@ func (m *Model) detail(w, h int) []string {
 		lines = lines[:body]
 	}
 	return append([]string{head}, lines...)
-}
-
-// info is the detail pane's text about t: the facts (status, worker, branch, blockers), then the
-// sections (question and answer, verdict, events, the ticket's summary).
-func (m *Model) info(t *ticket.Ticket) (facts, sections []string) {
-	sep := stDim.Render(" · ")
-	head := []string{stBold.Render(string(t.Status))}
-	if since, ok := m.files.Since[t.ID]; ok {
-		head = append(head, age(m.now.Sub(since)))
-	}
-	attempts := fmt.Sprintf("try %d", t.Attempts)
-	if m.opts.MaxAttempts > 0 {
-		attempts += fmt.Sprintf("/%d", m.opts.MaxAttempts)
-	}
-	head = append(head, attempts, stFeature.Render(t.FeatureSlug))
-	out := []string{strings.Join(head, sep)}
-
-	worker := "worker: none"
-	if term, ok := m.worker(t); ok {
-		worker = "worker " + term.Address
-		if term.Name != "" {
-			worker += " " + stDim.Render(term.Name)
-		}
-		worker += sep + phase(term.LiveState())
-	} else if t.Worker != "" {
-		worker = "worker " + t.Worker + sep + stDim.Render("not seen")
-	}
-	if g, ok := m.grader(t); ok {
-		worker += sep + "grader " + g.Address + " " + phase(g.LiveState())
-	}
-	out = append(out, worker)
-
-	var refs []string
-	if t.Branch != "" {
-		refs = append(refs, "branch "+t.Branch)
-	}
-	if t.PR != "" {
-		refs = append(refs, "pr "+t.PR)
-	}
-	if len(refs) > 0 {
-		out = append(out, strings.Join(refs, sep))
-	}
-	if chain := m.chain(t); len(chain) > 0 {
-		out = append(out, stBlocker.Render("blocked by"))
-		for _, c := range chain {
-			out = append(out, "  "+stBlocker.Render(c))
-		}
-	}
-	facts, out = out, nil
-	for _, sec := range []string{"Question", "Answer"} {
-		if text := section(t.Body, sec); text != "" {
-			out = append(out, stBold.Render(strings.ToLower(sec)))
-			out = append(out, indent(text, 3)...)
-		}
-	}
-	if v, ok := m.files.Verdicts[t.ID]; ok {
-		out = append(out, stBold.Render("verdict ")+v.Verdict+stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria))))
-		for _, c := range v.Criteria {
-			mark := phaseStyles[hc.PhaseIdle].Render("✓")
-			if !c.Met {
-				mark = stErrText.Render("✗")
-			}
-			out = append(out, "  "+mark+" "+firstLine(c.Text))
-			if c.Evidence != "" {
-				out = append(out, stDim.Render("    "+firstLine(c.Evidence)))
-			}
-		}
-		if v.Feedback != "" {
-			out = append(out, indent(v.Feedback, 2)...)
-		}
-	}
-	out = append(out, m.eventLines(t.ID, 3, false)...)
-	if text := summary(t.Body); len(text) > 0 {
-		out = append(out, stBold.Render("ticket"))
-		for _, l := range text {
-			out = append(out, "  "+l)
-		}
-	}
-	return facts, out
 }
 
 // eventLines renders id's last n events, newest first, under an "events" heading (none when it has

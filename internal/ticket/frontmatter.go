@@ -143,3 +143,14 @@ func (f *Frontmatter) valueNode(key string) *yaml.Node {
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
 	return v
 }
+
+// Delete removes key and its value, if present.
+func (f *Frontmatter) Delete(key string) {
+	m := f.doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			return
+		}
+	}
+}

@@ -15,8 +15,8 @@ import (
 // mergeMsg carries a local merge that passed its checks, for the user to confirm.
 type mergeMsg struct{ plan review.LocalMerge }
 
-// merge checks, off the update loop, that the review ticket or feature (its ticket.FeatureID) id,
-// now in status, can be accepted locally (a clean main checkout on the default branch,
+// merge checks, off the update loop, that the review feature id (its ticket.FeatureID), now in
+// status, can be accepted locally (a clean main checkout on the default branch,
 // merge_policy local) and then asks to confirm the merge.
 func (m *Model) merge(id ticket.ID, status ticket.Status) tea.Cmd {
 	if status != ticket.Review {

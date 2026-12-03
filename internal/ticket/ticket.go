@@ -11,7 +11,9 @@ import (
 	"strings"
 )
 
-// Status is a ticket's place in the state machine.
+// Status is a place in the state machine. Features move through all of them (see
+// internal/feature); a ticket, one item of its feature's checklist, is only ever draft, ready or
+// done (TicketStatuses).
 type Status string
 
 // Statuses, in board order.
@@ -26,11 +28,23 @@ const (
 	Failed     Status = "failed"
 )
 
-// Statuses lists every status in board order.
+// Statuses lists every status in board order: the statuses a feature can be in.
 var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Review, Done, Failed}
+
+// TicketStatuses lists the statuses a ticket can be in.
+var TicketStatuses = []Status{Draft, Ready, Done}
+
+// LegacyStatuses are the active statuses of the per-ticket lifecycle rotor had before features
+// became the unit of work. A ticket file still in one loads with that status (see Ticket.Legacy),
+// and the board and rotor doctor refuse to start while any does (CheckLegacy).
+var LegacyStatuses = []Status{InProgress, NeedsInput, Grading, Review}
 
 // Valid reports whether s is a known status.
 func (s Status) Valid() bool { return slices.Contains(Statuses, s) }
+
+// legacyFields are per-ticket lifecycle fields rotor no longer reads. A ticket file that still has
+// them loads, and they are dropped the next time the ticket is written.
+var legacyFields = []string{"attempts", "worker", "branch", "worktree", "pr"}
 
 // ID identifies a ticket as <feature serial>/<ticket number>, e.g. 00001/04.
 type ID struct {
@@ -101,11 +115,6 @@ type Ticket struct {
 	Status    Status
 	BlockedBy []ID
 	Touches   []string
-	Attempts  int
-	Worker    string
-	Branch    string
-	Worktree  string
-	PR        string
 
 	// Body is everything after the closing frontmatter delimiter.
 	Body []byte
@@ -120,14 +129,13 @@ type fields struct {
 	Status    string   `yaml:"status"`
 	BlockedBy []string `yaml:"blocked_by"`
 	Touches   []string `yaml:"touches"`
-	Attempts  int      `yaml:"attempts"`
-	Worker    string   `yaml:"worker"`
-	Branch    string   `yaml:"branch"`
-	Worktree  string   `yaml:"worktree"`
-	PR        string   `yaml:"pr"`
 }
 
 // Parse parses ticket file data. id and the slugs come from the file's location (see Store).
+//
+// Files from the per-ticket lifecycle still load: a failed ticket loads as ready, a ticket in one
+// of the LegacyStatuses keeps it (Legacy reports it), and the legacy fields (attempts, worker,
+// branch, worktree, pr) are ignored and dropped when the ticket is next written.
 func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) {
 	fm, body, err := ParseFrontmatter(data)
 	if err != nil {
@@ -139,15 +147,20 @@ func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) 
 	}
 	t := &Ticket{
 		ID: id, FeatureSlug: featureSlug, Slug: slug, Path: path,
-		Title: f.Title, Status: Status(f.Status), Touches: f.Touches, Attempts: f.Attempts,
-		Worker: f.Worker, Branch: f.Branch, Worktree: f.Worktree, PR: f.PR,
+		Title: f.Title, Status: Status(f.Status), Touches: f.Touches,
 		Body: body, fm: fm, raw: data,
 	}
 	if t.Title == "" {
 		t.Title = slug
 	}
-	if !t.Status.Valid() {
-		return nil, fmt.Errorf("frontmatter: status %q: want one of %v", f.Status, Statuses)
+	for _, k := range legacyFields {
+		fm.Delete(k)
+	}
+	switch {
+	case t.Status == Failed:
+		t.SetStatus(Ready)
+	case !slices.Contains(TicketStatuses, t.Status) && !t.Legacy():
+		return nil, fmt.Errorf("frontmatter: status %q: want one of %v", f.Status, TicketStatuses)
 	}
 	for _, ref := range f.BlockedBy {
 		bid, err := parseRef(id.Feature, ref)
@@ -174,32 +187,11 @@ func (t *Ticket) SetStatus(s Status) {
 	t.dirty = true
 }
 
-// SetAttempts sets the attempts field.
-func (t *Ticket) SetAttempts(n int) {
-	t.Attempts = n
-	t.fm.SetInt("attempts", n)
-	t.dirty = true
-}
-
-// SetWorker sets the worker field.
-func (t *Ticket) SetWorker(s string) { t.Worker = s; t.setString("worker", s) }
-
-// SetBranch sets the branch field.
-func (t *Ticket) SetBranch(s string) { t.Branch = s; t.setString("branch", s) }
-
-// SetWorktree sets the worktree field.
-func (t *Ticket) SetWorktree(s string) { t.Worktree = s; t.setString("worktree", s) }
-
-// SetPR sets the pr field.
-func (t *Ticket) SetPR(s string) { t.PR = s; t.setString("pr", s) }
+// Legacy reports whether t is still in one of the LegacyStatuses of the per-ticket lifecycle.
+func (t *Ticket) Legacy() bool { return slices.Contains(LegacyStatuses, t.Status) }
 
 // SetBody replaces everything after the frontmatter.
 func (t *Ticket) SetBody(b []byte) { t.Body = b; t.dirty = true }
-
-func (t *Ticket) setString(key, value string) {
-	t.fm.SetString(key, value)
-	t.dirty = true
-}
 
 // AppendSection appends a "## heading" section holding text to the end of the body.
 func (t *Ticket) AppendSection(heading, text string) { t.SetBody(WithSection(t.Body, heading, text)) }

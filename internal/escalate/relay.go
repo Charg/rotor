@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -41,7 +42,7 @@ func (r *Relay) now() time.Time {
 // Run does one round:
 //
 //  1. queue every escalation Detect finds whose key the queue has never seen;
-//  2. drop pending escalations Detect no longer finds (the ticket was retried, the feature grew);
+//  2. drop pending escalations Detect no longer finds (the feature was retried, or grew);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
 //     delivered.
 //
@@ -53,7 +54,7 @@ func (r *Relay) now() time.Time {
 // the two, the escalation is sent again on restart: at least once, never lost; normal restarts
 // deliver exactly once.
 func (r *Relay) Run(ctx context.Context) []Result {
-	store, err := ticket.Load(r.Root)
+	store, err := feature.Load(r.Root)
 	if err != nil {
 		return []Result{{Err: err}}
 	}

@@ -81,7 +81,7 @@ func TestDispatchRefusesUnsafeAuto(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e, _ := policyEnv(t, config.MergeAuto, true, tt.rules)
-			_, err := e.d.Dispatch(t.Context(), id04)
+			_, err := e.d.DispatchFeature(t.Context(), 1)
 			if err == nil {
 				t.Fatal("want error")
 			}
@@ -90,11 +90,8 @@ func TestDispatchRefusesUnsafeAuto(t *testing.T) {
 					t.Errorf("err = %v, want %q", err, want)
 				}
 			}
-			if s := e.ticket(t).Status; s != ticket.Ready {
-				t.Errorf("ticket is %s, want ready", s)
-			}
-			if a := e.ticket(t).Attempts; a != 0 {
-				t.Errorf("attempts = %d, want 0", a)
+			if s := e.feature(t).Status; s != ticket.Ready {
+				t.Errorf("feature is %s, want ready", s)
 			}
 			e.assertClean(t)
 			if len(e.core.CallsTo("terminal.run")) != 0 {
@@ -120,11 +117,11 @@ func TestDispatchAllowsSafePolicy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e, gh := policyEnv(t, tt.policy, tt.remote, tt.rules)
-			if _, err := e.d.Dispatch(t.Context(), id04); err != nil {
+			if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
 				t.Fatal(err)
 			}
-			if s := e.ticket(t).Status; s != ticket.InProgress {
-				t.Errorf("ticket is %s, want in-progress", s)
+			if s := e.feature(t).Status; s != ticket.InProgress {
+				t.Errorf("feature is %s, want in-progress", s)
 			}
 			if got := len(gh.calls) > 0; got != tt.wantGH {
 				t.Errorf("gh calls = %q, want any: %v", gh.calls, tt.wantGH)
@@ -136,7 +133,7 @@ func TestDispatchAllowsSafePolicy(t *testing.T) {
 func TestDispatchAutoNeedsGH(t *testing.T) {
 	e, _ := policyEnv(t, config.MergeAuto, true, ghReply{out: withChecks})
 	e.d.GH = nil
-	if _, err := e.d.Dispatch(t.Context(), id04); err == nil {
+	if _, err := e.d.DispatchFeature(t.Context(), 1); err == nil {
 		t.Fatal("want error")
 	}
 	e.assertClean(t)
@@ -144,15 +141,15 @@ func TestDispatchAutoNeedsGH(t *testing.T) {
 
 func TestRedispatchNotGatedByAuto(t *testing.T) {
 	e, gh := policyEnv(t, config.MergeAuto, true, ghReply{out: withChecks})
-	first, err := e.d.Dispatch(t.Context(), id04)
+	first, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.must(e.core.Finish(first.Terminal, 1))
-	// The checks went away after the ticket started: carrying it on is still allowed.
+	// The checks went away after the feature started: carrying it on is still allowed.
 	gh.set(rulesCall, ghReply{out: noChecks})
 	calls := len(gh.calls)
-	if _, err := e.d.Redispatch(t.Context(), id04, "worker exited 1"); err != nil {
+	if _, err := e.d.RedispatchFeature(t.Context(), 1, "worker exited 1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(gh.calls) != calls {

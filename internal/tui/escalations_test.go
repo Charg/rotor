@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -27,12 +28,15 @@ func TestGoldenEscalations(t *testing.T) {
 	}
 	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusWorking})
 	m := newModel(fake, Options{Reconciling: true})
-	f := files(
-		tk(t, 1, 1, "rotor", "Ticket model", "failed", "", fmt.Sprintf(body, "01")),
-		tk(t, 2, 1, "docs", "Write the README", "done", "", fmt.Sprintf(body, "01")),
-	)
+	t1 := tk(t, 1, 1, "rotor", "Ticket model", "ready", "", fmt.Sprintf(body, "01"))
+	t2 := tk(t, 2, 1, "docs", "Write the README", "done", "", fmt.Sprintf(body, "01"))
+	f := files(t1, t2)
+	f.Features = map[int]*feature.Feature{
+		1: spec(t, 1, "rotor", "Ticket model", "status: failed\n", t1),
+		2: spec(t, 2, "docs", "Write the docs", "status: done\n", t2),
+	}
 	f.Escalations = []escalate.Pending{
-		{Event: escalate.Failed, Subject: "00001/01", Queued: now.Add(-4 * time.Minute)},
+		{Event: escalate.Failed, Subject: "00001", Queued: now.Add(-4 * time.Minute)},
 		{Event: escalate.FeatureDone, Subject: "docs-00002", Queued: now.Add(-time.Minute)},
 	}
 	stream := fake.Subscribe(t.Context(), hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
@@ -61,24 +65,25 @@ func TestGoldenEscalations(t *testing.T) {
 
 func TestLoadFilesEscalations(t *testing.T) {
 	root := t.TempDir()
-	if err := escalate.Append(root, escalate.Record{Key: "k", Event: escalate.Failed, Subject: "00001/01", State: escalate.Queued}); err != nil {
+	if err := escalate.Append(root, escalate.Record{Key: "k", Event: escalate.Failed, Subject: "00001", State: escalate.Queued}); err != nil {
 		t.Fatal(err)
 	}
 	f, err := LoadFiles(root)
 	if err != nil || f.Err != nil {
 		t.Fatal(err, f.Err)
 	}
-	if len(f.Escalations) != 1 || f.Escalations[0].Subject != "00001/01" {
+	if len(f.Escalations) != 1 || f.Escalations[0].Subject != "00001" {
 		t.Errorf("escalations %+v", f.Escalations)
 	}
 }
 
-// The board's reconciler escalates through the real relay: a failed ticket reaches an idle mgmt
+// The board's reconciler escalates through the real relay: a failed feature reaches an idle mgmt
 // once, and the pass reports it.
 func TestReconcilerEscalates(t *testing.T) {
 	root := testutil.GitRepo(t)
-	testutil.WriteFile(t, root, ".scratch/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: failed\n---\n")
-	if err := events.Append(root, events.Event{Ticket: "00001/01", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
+	testutil.WriteFile(t, root, ".scratch/feat-00001/spec.md", "---\nstatus: failed\n---\n# Feat\n")
+	testutil.WriteFile(t, root, ".scratch/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
+	if err := events.Append(root, events.Event{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
 		t.Fatal(err)
 	}
 	fake := hctest.New()
@@ -95,8 +100,8 @@ func TestReconcilerEscalates(t *testing.T) {
 			}
 		}
 	}
-	if len(got) != 1 || got[0].ID != (ticket.ID{Feature: 1, Number: 1}) || got[0].Err != nil ||
-		got[0].Reason != "failed 00001/01 delivered" {
+	if len(got) != 1 || got[0].ID != ticket.FeatureID(1) || got[0].Err != nil ||
+		got[0].Reason != "failed 00001 delivered" {
 		t.Errorf("escalations %+v", got)
 	}
 	if sent := fake.Sent(mgmt.Address); len(sent) != 1 {

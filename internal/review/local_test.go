@@ -38,8 +38,12 @@ func TestMergeLocalFastForward(t *testing.T) {
 	if s := status(t, cfg.Root).Status; s != ticket.Done {
 		t.Fatalf("status %s, want done", s)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.To != string(ticket.Done) || ev.Actor != string(ticket.Rotor) || !strings.Contains(ev.Detail, "fast-forwarded main") {
-		t.Fatalf("event %+v", ev)
+	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00001" || ev.To != string(ticket.Done) || ev.Actor != string(ticket.Rotor) ||
+		!strings.Contains(ev.Detail, "fast-forwarded main") || ev != res.Event {
+		t.Fatalf("event %+v (result %+v)", ev, res.Event)
+	}
+	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "feature 00001 is done, not review") {
+		t.Errorf("PrepareLocal on a done feature: %v", err)
 	}
 }
 
@@ -107,7 +111,8 @@ func TestMergeLocalDiverged(t *testing.T) {
 	if len(parents) != 3 || parents[1] != head || parents[2] != testutil.Git(t, cfg.Root, "rev-parse", branch) {
 		t.Fatalf("HEAD parents %v, want main %s and the branch", parents, head)
 	}
-	if msg := testutil.Git(t, cfg.Root, "log", "-1", "--format=%B"); !strings.Contains(msg, "Do the thing") || !strings.Contains(msg, "00001/01") {
+	if msg := testutil.Git(t, cfg.Root, "log", "-1", "--format=%B"); !strings.Contains(msg, "Merge "+branch+": Do the thing") ||
+		!strings.Contains(msg, "rotor feature 00001") {
 		t.Fatalf("merge message %q", msg)
 	}
 	if !strings.Contains(res.String(), "merge commit") || status(t, cfg.Root).Status != ticket.Done {
@@ -179,6 +184,9 @@ func TestPrepareLocalRefusals(t *testing.T) {
 			testutil.Git(t, cfg.Root, "checkout", "-q", "--detach")
 			return cfg
 		}, "detached HEAD"},
+		{"a ticket", func(t *testing.T) config.Config {
+			return project(t, config.MergeLocal, ticket.Review)
+		}, "is a ticket"},
 		{"no branch", func(t *testing.T) config.Config {
 			cfg := project(t, config.MergeLocal, ticket.Review)
 			testutil.Git(t, cfg.Root, "branch", "-q", "-D", branch)
@@ -187,7 +195,11 @@ func TestPrepareLocalRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := tc.setup(t)
-			_, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
+			id := id1
+			if tc.name == "a ticket" {
+				id = ticket.ID{Feature: 1, Number: 1}
+			}
+			_, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("PrepareLocal = %v, want %q", err, tc.want)
 			}
