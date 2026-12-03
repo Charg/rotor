@@ -100,7 +100,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 			return transitionText(action.Retry(root, ticket.Human, id))
 		}))
 	case "m":
-		m.fail(fmt.Errorf("m: accepting a local merge is not available yet"))
+		return m.merge(t), true
 	}
 	return nil, true
 }
@@ -252,7 +252,7 @@ func (m *Model) actionHints() []string {
 	add(true, "l log")
 	add(rw && ticket.Check(t.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 	add(rw && t.Status == ticket.Failed, "R retry")
-	add(rw && t.Status == ticket.Review, "m merge (not yet)")
+	add(rw && t.Status == ticket.Review, "m merge")
 	return out
 }
 

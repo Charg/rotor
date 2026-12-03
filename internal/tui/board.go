@@ -7,10 +7,12 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 )
 
 // Board runs the board for the project in cfg until the user quits. It takes the board lock; if
@@ -23,7 +25,7 @@ func Board(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}}
+	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg}
 	loops := []Loop{WatchFiles(cfg.Root)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err
@@ -40,11 +42,13 @@ func Board(ctx context.Context, cfg config.Config) error {
 }
 
 // NewReconciler returns the reconciler a board hosts: real dispatch, reap and grading through the
-// core and app, and delivery of waiting answers, with the review hook left out until it exists.
+// core and app, review by merge_policy through git and gh, and delivery of waiting answers.
 func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconciler {
 	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}}
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
-		Grader: &grade.Grader{D: d}, Answers: answerRelay{root: cfg.Root, core: core}}
+		Grader:  &grade.Grader{D: d},
+		Reviews: &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}},
+		Answers: answerRelay{root: cfg.Root, core: core}}
 }
 
 // answerRelay is the reconciler's answer hook: action.DeliverAnswers.

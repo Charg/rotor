@@ -34,7 +34,8 @@ type Kind string
 const (
 	// Reap removes a done ticket's terminals, tabs, worktree and local branch.
 	Reap Kind = "reap"
-	// WatchReview checks a review ticket's PR (stub hook until ticket 10).
+	// WatchReview takes a review ticket's next merge-policy step: open or poll its PR, or say it
+	// waits for a local merge.
 	WatchReview Kind = "watch-review"
 	// Grade takes the next grading step on a grading ticket: start a grader, or act on its verdict.
 	Grade Kind = "grade"
@@ -127,8 +128,8 @@ func Decide(s State) Decision {
 			}
 		}
 	}
-	// 2. Watch review tickets' PRs.
-	if s.Reviewing && s.Config.MergePolicy != config.MergeLocal {
+	// 2. Watch review tickets: their PRs, or (merge_policy local) the wait for a person to accept them.
+	if s.Reviewing {
 		for _, t := range s.Tickets {
 			if t.Status == ticket.Review {
 				act(t, WatchReview, "")

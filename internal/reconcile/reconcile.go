@@ -31,8 +31,9 @@ type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// ReviewWatcher checks a review ticket's PR and moves the ticket when it is merged or closed
-// (ticket 10). It returns a detail for the event log, or "" when nothing changed.
+// ReviewWatcher takes the next merge-policy step on a review ticket (review.Watcher): opens its PR,
+// moves the ticket when the PR is merged or closed, or (merge_policy local) says it waits to be
+// accepted. It returns a detail for the event log, or "" when nothing changed.
 type ReviewWatcher interface {
 	WatchReview(ctx context.Context, id ticket.ID) (string, error)
 }

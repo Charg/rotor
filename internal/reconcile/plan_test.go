@@ -319,13 +319,13 @@ func TestPlan(t *testing.T) {
 			want: acts("grade 03", "grade 04"),
 		},
 		{
-			name: "local merge policy: no review watching",
+			name: "local merge policy: review watched too (it announces the wait for a local merge)",
 			state: func(t *testing.T) State {
 				c := cfg(3)
 				c.MergePolicy = config.MergeLocal
 				return State{Config: c, Reviewing: true, Tickets: []*ticket.Ticket{tk(t, 1, ticket.Review)}}
 			},
-			want: acts(),
+			want: acts("watch-review 01"),
 		},
 
 		// Order and backoff.

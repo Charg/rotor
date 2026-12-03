@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -274,19 +273,13 @@ func space(root string, l app.Layout) Result {
 // git checks the remote and default branch. It returns the remote ("" if none) and the default
 // branch.
 func (d *Doctor) git(ctx context.Context, root string) (remote, branch string, rs []Result) {
-	out, err := d.Git.Run(ctx, root, "remote")
+	remote, err := d.Git.Remote(ctx, root)
 	if err != nil {
 		return "", "", []Result{{Name: "git remote", Level: Fail, Detail: err.Error()}}
 	}
-	remotes := strings.Fields(out)
-	switch {
-	case len(remotes) == 0:
+	if remote == "" {
 		rs = append(rs, Result{Name: "git remote", Level: Warn, Detail: "none: only merge_policy local works",
 			Fix: "add one with `git remote add origin <url>` to open PRs"})
-	case slices.Contains(remotes, "origin"):
-		remote = "origin"
-	default:
-		remote = remotes[0]
 	}
 	if remote != "" {
 		url, _ := d.Git.Run(ctx, root, "remote", "get-url", remote)
@@ -365,22 +358,31 @@ func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config
 		r.Level, r.Detail, r.Fix = Fail, "auto: can't check "+branch+"'s required status checks", fix
 		return r
 	}
-	out, err := d.GH.Run(ctx, root, "api", "repos/{owner}/{repo}/rules/branches/"+branch)
-	if err != nil {
-		r.Level, r.Detail, r.Fix = Fail, "auto: can't read "+branch+"'s rules: "+firstLine(err.Error()), fix
-		return r
-	}
-	checks, err := RequiredChecks(out)
+	checks, err := AutoMergeSafe(ctx, d.GH, root, branch)
 	if err != nil {
 		r.Level, r.Detail, r.Fix = Fail, "auto: "+err.Error(), fix
 		return r
 	}
-	if len(checks) == 0 {
-		r.Level, r.Detail, r.Fix = Fail, "auto, but "+branch+" has no required status checks: PRs would merge unchecked", fix
-		return r
-	}
 	r.Level, r.Detail = Pass, "auto, "+branch+" requires "+strings.Join(checks, ", ")
 	return r
+}
+
+// AutoMergeSafe is the auto-merge safety check: it returns branch's required status checks, or an
+// error when it has none (auto-merge would merge a PR the moment it opens) or they can't be read.
+// doctor runs it for merge_policy auto, and rotor runs it again before enabling auto-merge on a PR.
+func AutoMergeSafe(ctx context.Context, gh GH, dir, branch string) ([]string, error) {
+	out, err := gh.Run(ctx, dir, "api", "repos/{owner}/{repo}/rules/branches/"+branch)
+	if err != nil {
+		return nil, fmt.Errorf("can't read %s's rules: %s", branch, firstLine(err.Error()))
+	}
+	checks, err := RequiredChecks(out)
+	if err != nil {
+		return nil, err
+	}
+	if len(checks) == 0 {
+		return nil, fmt.Errorf("%s has no required status checks: PRs would merge unchecked", branch)
+	}
+	return checks, nil
 }
 
 func (d *Doctor) command(role string, argv []string) Result {

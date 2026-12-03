@@ -27,6 +27,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -75,6 +76,8 @@ type Options struct {
 	API hc.API
 	// CoreErr is shown when API is nil.
 	CoreErr error
+	// Config is the project's config: the merge key accepts review tickets by its merge_policy.
+	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
 	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
@@ -206,6 +209,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(tick(), read)
 	case attachMsg:
 		return m, m.attach(msg.addr)
+	case mergeMsg:
+		m.confirmMerge(msg.plan)
 	case tea.KeyPressMsg:
 		if m.mode != modeBoard {
 			if msg.String() == "ctrl+c" {
