@@ -25,8 +25,8 @@ type Effects interface {
 	Fail(ctx context.Context, id ticket.ID, reason string) error
 }
 
-// Grader starts a grader on a grading ticket (ticket 09). It returns a detail for the event log,
-// or "" when it did nothing worth logging.
+// Grader takes the next grading step on a grading ticket (grade.Grader): start a grader, or act on
+// its verdict. It returns a detail for the event log, or "" when it did nothing worth logging.
 type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }

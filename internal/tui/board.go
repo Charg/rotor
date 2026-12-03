@@ -8,6 +8,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 )
@@ -38,12 +39,12 @@ func Board(ctx context.Context, cfg config.Config) error {
 	return Run(ctx, New(opts), loops...)
 }
 
-// NewReconciler returns the reconciler a board hosts: real dispatch and reap through the core and
-// app and delivery of waiting answers, with the grade and review hooks left out until they exist.
+// NewReconciler returns the reconciler a board hosts: real dispatch, reap and grading through the
+// core and app, and delivery of waiting answers, with the review hook left out until it exists.
 func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconciler {
 	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}}
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
-		Answers: answerRelay{root: cfg.Root, core: core}}
+		Grader: &grade.Grader{D: d}, Answers: answerRelay{root: cfg.Root, core: core}}
 }
 
 // answerRelay is the reconciler's answer hook: action.DeliverAnswers.

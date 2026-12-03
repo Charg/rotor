@@ -305,6 +305,20 @@ func TestPlan(t *testing.T) {
 			want: acts("watch-review 03", "grade 01"),
 		},
 		{
+			name: "a grader working or blocked is busy; one idle or exited is left to the grade hook",
+			state: func(t *testing.T) State {
+				working, blocked, idle, exited := grader("g1", 1), grader("g2", 2), grader("g3", 3), grader("g4", 4)
+				working.Status = &hc.Status{State: hc.StatusWorking}
+				blocked.Status = &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission}
+				idle.Status = &hc.Status{State: hc.StatusIdle}
+				exited.State = hc.StateFinished
+				return State{Config: cfg(3), Grading: true, Tickets: []*ticket.Ticket{
+					tk(t, 1, ticket.Grading), tk(t, 2, ticket.Grading), tk(t, 3, ticket.Grading), tk(t, 4, ticket.Grading),
+				}, Terminals: []hc.Terminal{working, blocked, idle, exited}}
+			},
+			want: acts("grade 03", "grade 04"),
+		},
+		{
 			name: "local merge policy: no review watching",
 			state: func(t *testing.T) State {
 				c := cfg(3)

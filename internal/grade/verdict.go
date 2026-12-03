@@ -1,0 +1,105 @@
+package grade
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// VerdictDir is where graders write verdicts, relative to the main checkout.
+const VerdictDir = ticket.RotorDir + "/verdicts"
+
+// Verdicts.
+const (
+	Satisfied     = "satisfied"
+	NeedsRevision = "needs_revision"
+	Failed        = "failed"
+)
+
+// Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json.
+type Verdict struct {
+	Verdict  string      `json:"verdict"`
+	Criteria []Criterion `json:"criteria"`
+	Feedback string      `json:"feedback,omitempty"`
+}
+
+// Criterion is one acceptance criterion as the grader judged it.
+type Criterion struct {
+	Text     string `json:"text"`
+	Met      bool   `json:"met"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+// Met counts the criteria met.
+func (v Verdict) Met() int {
+	n := 0
+	for _, c := range v.Criteria {
+		if c.Met {
+			n++
+		}
+	}
+	return n
+}
+
+// VerdictPath is <root>/.rotor/verdicts/<NNNNN>-<NN>.json.
+func VerdictPath(root string, id ticket.ID) string {
+	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+}
+
+// ReadVerdict reads and validates id's verdict. A missing file is an fs.ErrNotExist error.
+func ReadVerdict(root string, id ticket.ID) (Verdict, error) {
+	path := VerdictPath(root, id)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Verdict{}, err
+	}
+	v, err := ParseVerdict(data)
+	if err != nil {
+		return Verdict{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return v, nil
+}
+
+// ParseVerdict decodes and validates a verdict. Unknown fields are ignored.
+func ParseVerdict(data []byte) (Verdict, error) {
+	var v Verdict
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&v); err != nil {
+		return Verdict{}, fmt.Errorf("not JSON: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Verdict{}, errors.New("not JSON: data after the verdict object")
+	}
+	return v, v.Validate()
+}
+
+// Validate checks a verdict is one rotor can act on: a known verdict, at least one criterion, each
+// with text; satisfied only with every criterion met; feedback for anything but satisfied.
+func (v Verdict) Validate() error {
+	switch v.Verdict {
+	case Satisfied, NeedsRevision, Failed:
+	default:
+		return fmt.Errorf("verdict %q is not %s, %s or %s", v.Verdict, Satisfied, NeedsRevision, Failed)
+	}
+	if len(v.Criteria) == 0 {
+		return errors.New("no criteria")
+	}
+	for i, c := range v.Criteria {
+		if c.Text == "" {
+			return fmt.Errorf("criterion %d has no text", i+1)
+		}
+	}
+	if v.Verdict == Satisfied && v.Met() < len(v.Criteria) {
+		return fmt.Errorf("satisfied with %d unmet criteria", len(v.Criteria)-v.Met())
+	}
+	if v.Verdict != Satisfied && v.Feedback == "" {
+		return fmt.Errorf("%s with no feedback", v.Verdict)
+	}
+	return nil
+}
