@@ -1,0 +1,341 @@
+package setup_test
+
+import (
+	"bytes"
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/setup"
+	"github.com/Charg/rotor/internal/testutil"
+)
+
+const board = "/opt/rotor/bin/rotor"
+
+type env struct {
+	root string
+	core *hctest.Fake
+	app  *apptest.Fake
+	out  bytes.Buffer
+}
+
+// newEnv returns a project directory named home and fakes wired so that terminals the app starts
+// with a tab (placeholder shells) live in the fake core, as they do in herdr.
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{root: testutil.Mkdir(t, t.TempDir(), "home"), core: hctest.New(), app: apptest.New()}
+	e.app.NewTerminal = func(folder string, argv []string) string {
+		term, err := e.core.Run(context.Background(), hc.RunParams{Argv: argv, Cwd: folder})
+		if err != nil {
+			t.Errorf("placeholder: %v", err)
+		}
+		return term.Address
+	}
+	return e
+}
+
+func (e *env) init(t *testing.T) {
+	t.Helper()
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out}
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatalf("init: %v\n%s", err, e.out.String())
+	}
+	t.Log("\n" + e.out.String())
+}
+
+// files returns the contents of everything under root.
+func (e *env) files(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(e.root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		out[strings.TrimPrefix(path, e.root+"/")] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func (e *env) mutations() []string {
+	var out []string
+	for _, c := range e.core.Calls() {
+		switch c.Method {
+		case "terminal.list", "terminal.get", "server.status":
+		default:
+			out = append(out, c.Method)
+		}
+	}
+	for _, c := range e.app.Calls() {
+		if c.Command != "ls" {
+			out = append(out, c.Command)
+		}
+	}
+	return out
+}
+
+func (e *env) role(t *testing.T, role string) hc.Terminal {
+	t.Helper()
+	ts, err := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{setup.LabelProject: "home", setup.LabelRole: role}})
+	if err != nil || len(ts) != 1 {
+		t.Fatalf("%s terminals = %+v, %v; want one", role, ts, err)
+	}
+	return ts[0]
+}
+
+func TestInitTwiceChangesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+
+	// First run: config, gitignore, space, and mgmt + board in their own tabs.
+	files := e.files(t)
+	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
+		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
+	}
+	if got := files[".gitignore"]; got != ".rotor/\n.scratch/\n" {
+		t.Fatalf(".gitignore = %q", got)
+	}
+	st, err := app.LoadState(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	space, ok := e.app.Layout().Space(st.SpaceID)
+	if !ok || space.Name != "home" || space.Folder != e.root {
+		t.Fatalf("space %q: %+v, %v", st.SpaceID, space, ok)
+	}
+	tabs := map[string]string{}
+	for _, tb := range space.Tabs {
+		tabs[tb.Name] = tb.ID
+	}
+	for role, argv := range map[string][]string{setup.RoleMgmt: {"claude"}, setup.RoleBoard: {board}} {
+		term := e.role(t, role)
+		if !slices.Equal(term.Argv, argv) || term.Cwd != e.root || term.Name != "home-"+role {
+			t.Errorf("%s terminal = %+v", role, term)
+		}
+		if term.Label(app.LabelSpace) != st.SpaceID || term.Label(app.LabelTab) == "" || term.Label(app.LabelTab) != tabs[role] {
+			t.Errorf("%s labels = %v, tabs %v", role, term.Labels, tabs)
+		}
+	}
+	// The placeholder shells the app started with each tab are gone.
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 2 {
+		t.Errorf("core terminals = %+v, want only mgmt and board", all)
+	}
+
+	// Second run: nothing changes.
+	before := len(e.mutations())
+	e.out.Reset()
+	e.init(t)
+	if got := e.mutations()[before:]; len(got) > 0 {
+		t.Errorf("second run made changes: %v\n%s", got, e.out.String())
+	}
+	if after := e.files(t); !maps.Equal(after, files) {
+		t.Errorf("second run changed files:\nbefore %v\nafter  %v", files, after)
+	}
+}
+
+func TestInitHeadless(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	e.init(t)
+	if !strings.Contains(e.out.String(), "headless") {
+		t.Errorf("output does not say headless:\n%s", e.out.String())
+	}
+	if _, err := os.Stat(filepath.Join(e.root, app.StateFile)); !os.IsNotExist(err) {
+		t.Errorf("headless init wrote %s: %v", app.StateFile, err)
+	}
+	for _, role := range []string{setup.RoleMgmt, setup.RoleBoard} {
+		if term := e.role(t, role); term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
+			t.Errorf("%s labels = %v, want no app labels", role, term.Labels)
+		}
+	}
+	files := e.files(t)
+	before := len(e.mutations())
+	e.init(t)
+	if got := e.mutations()[before:]; len(got) > 0 {
+		t.Errorf("second run made changes: %v", got)
+	}
+	if !maps.Equal(e.files(t), files) {
+		t.Error("second run changed files")
+	}
+}
+
+func TestInitRecreatesClosedSpace(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	old, _ := app.LoadState(e.root)
+	mgmt, brd := e.role(t, setup.RoleMgmt), e.role(t, setup.RoleBoard)
+	space, _ := e.app.Layout().Space(old.SpaceID)
+	for _, tb := range space.Tabs {
+		if err := e.app.CloseTab(t.Context(), tb.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runs := len(e.core.CallsTo("terminal.run"))
+	e.init(t)
+	st, _ := app.LoadState(e.root)
+	if st.SpaceID == "" || st.SpaceID == old.SpaceID {
+		t.Fatalf("space id = %q, want a new one (old %q)", st.SpaceID, old.SpaceID)
+	}
+	// The running terminals move into the new space; the only runs are the app's placeholders.
+	for _, p := range e.core.CallsTo("terminal.run")[runs:] {
+		if p.(hc.RunParams).Labels[setup.LabelRole] != "" {
+			t.Errorf("started a new rotor terminal: %+v", p)
+		}
+	}
+	for _, want := range []hc.Terminal{mgmt, brd} {
+		got := e.role(t, want.Labels[setup.LabelRole])
+		if got.Address != want.Address || got.Label(app.LabelSpace) != st.SpaceID {
+			t.Errorf("%s = %s in space %s, want %s in %s", want.Labels[setup.LabelRole], got.Address, got.Label(app.LabelSpace), want.Address, st.SpaceID)
+		}
+		if _, tb, ok := e.app.Layout().Tab(got.Label(app.LabelTab)); !ok || tb.Name != want.Labels[setup.LabelRole] {
+			t.Errorf("%s tab = %+v, %v", want.Labels[setup.LabelRole], tb, ok)
+		}
+	}
+}
+
+func TestInitRestartsExitedTerminal(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	brd := e.role(t, setup.RoleBoard)
+	if err := e.core.Finish(brd.Address, 0); err != nil {
+		t.Fatal(err)
+	}
+	e.init(t)
+	got := e.role(t, setup.RoleBoard)
+	if got.Address == brd.Address || got.Label(app.LabelTab) != brd.Label(app.LabelTab) {
+		t.Errorf("board = %+v, want a new terminal in the old tab (old %s in %s)", got, brd.Address, brd.Label(app.LabelTab))
+	}
+	if _, err := e.core.Get(t.Context(), brd.Address); !hc.IsKind(err, hc.KindNotFound) {
+		t.Errorf("exited board %s still in the core: %v", brd.Address, err)
+	}
+	if n := len(e.app.Layout().Spaces[0].Tabs); n != 2 {
+		t.Errorf("space has %d tabs, want 2", n)
+	}
+}
+
+func TestInitHeadlessRemovesExited(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	e.init(t)
+	brd := e.role(t, setup.RoleBoard)
+	if err := e.core.Finish(brd.Address, 0); err != nil {
+		t.Fatal(err)
+	}
+	e.init(t)
+	if got := e.role(t, setup.RoleBoard); got.Address == brd.Address {
+		t.Errorf("board not restarted: %+v", got)
+	}
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 2 {
+		t.Errorf("core terminals = %+v, want only the live mgmt and board", all)
+	}
+}
+
+func TestInitKeepsExistingFiles(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	toml := "project = \"other\"\nmerge_policy = \"local\"\n"
+	testutil.WriteFile(t, e.root, config.FileName, toml)
+	testutil.WriteFile(t, e.root, ".gitignore", "bin\n/.rotor")
+	e.init(t)
+	files := e.files(t)
+	if files[config.FileName] != toml {
+		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
+	}
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.scratch/\n" {
+		t.Errorf(".gitignore = %q", got)
+	}
+	// The config's project names the terminals.
+	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{setup.LabelProject: "other"}})
+	if len(ts) != 2 {
+		t.Errorf("terminals for project other = %+v", ts)
+	}
+}
+
+func TestInitRunFailure(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	brd := e.role(t, setup.RoleBoard)
+	if _, err := e.core.Kill(t.Context(), brd.Address); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.CloseTab(t.Context(), brd.Label(app.LabelTab)); err != nil {
+		t.Fatal(err)
+	}
+	e.app.NewTerminal = nil // placeholders stay out of the failing core
+	e.core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindSpawnFailed, "no such program"))
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app}
+	if err := in.Run(t.Context()); !hc.IsKind(err, hc.KindSpawnFailed) {
+		t.Fatalf("init = %v, want spawn_failed", err)
+	}
+	// The tab made for the board is closed again.
+	if tabs := e.app.Layout().Spaces[0].Tabs; len(tabs) != 1 || tabs[0].Name != setup.RoleMgmt {
+		t.Errorf("tabs = %+v, want only mgmt", tabs)
+	}
+}
+
+func TestMissingIgnores(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{"", []string{".rotor/", ".scratch/"}},
+		{".rotor/\n.scratch/\n", nil},
+		{"/.rotor\n  .scratch  \n", nil},
+		{"rotor\n# .scratch/\n", []string{".rotor/", ".scratch/"}},
+		{".scratch", []string{".rotor/"}},
+	} {
+		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
+			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+var commentedSetting = regexp.MustCompile(`(?m)^# ([a-z_]+ = .*)$`)
+
+func TestDefaultConfigLoads(t *testing.T) {
+	root := testutil.Mkdir(t, t.TempDir(), "My Project")
+	project := config.Default(root).Project
+	text := setup.DefaultConfig(project)
+
+	testutil.WriteFile(t, root, config.FileName, text)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("default rotor.toml: %v\n%s", err, text)
+	}
+	want := config.Default(root)
+	want.Path = cfg.Path
+	if cfg.Project != want.Project || cfg.MergePolicy != want.MergePolicy || cfg.WorktreeDir() != want.WorktreeDir() ||
+		!slices.Equal(cfg.Mgmt.Command, want.Mgmt.Command) || !slices.Equal(cfg.Worker.Command, want.Worker.Command) {
+		t.Errorf("default rotor.toml = %+v, want the defaults %+v", cfg, want)
+	}
+
+	// Every commented setting is valid too, and shows the default.
+	settings := commentedSetting.FindAllStringSubmatch(text, -1)
+	if len(settings) < 9 {
+		t.Fatalf("found %d commented settings, want every one", len(settings))
+	}
+	testutil.WriteFile(t, root, config.FileName, commentedSetting.ReplaceAllString(text, "$1"))
+	un, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("uncommented rotor.toml: %v", err)
+	}
+	if un.MaxWorkers != want.MaxWorkers || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
+		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) {
+		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
+	}
+}
