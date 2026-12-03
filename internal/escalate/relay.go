@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
@@ -41,7 +42,10 @@ func (r *Relay) now() time.Time {
 
 // Run does one round:
 //
-//  1. queue every escalation Detect finds whose key the queue has never seen;
+//  1. queue every escalation Detect finds whose key the queue has never seen, except a
+//     feature-done already delivered under another key since the feature last left done: one
+//     delivered under the old rule (keyed by the feature's last ticket done, when its tickets
+//     were all done) isn't repeated when the feature reaches done;
 //  2. drop pending escalations Detect no longer finds (the feature was retried, or grew, or the
 //     concern was resolved);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
@@ -74,7 +78,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 	current := map[string]bool{}
 	for _, e := range Detect(store, evs) {
 		current[e.Key] = true
-		if known[e.Key] {
+		if known[e.Key] || deliveredSince(recs, e) {
 			continue
 		}
 		rec := Record{TS: r.now(), Escalation: e, State: Queued}
@@ -149,4 +153,28 @@ func (r *Relay) mgmt(ctx context.Context) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// deliveredSince reports whether a feature-done for e's subject was delivered, under any key, for
+// a transition at or after the feature last left done before e's done. Keys carry their transition's
+// time from the event log (see key), so this doesn't depend on the queue's clock.
+func deliveredSince(recs []Record, e Escalation) bool {
+	if e.Event != FeatureDone {
+		return false
+	}
+	for _, r := range recs {
+		if r.State != Delivered || r.Event != FeatureDone || r.Subject != e.Subject {
+			continue
+		}
+		if at, ok := keyTime(r.Key); ok && !at.Before(e.since) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyTime is the transition time at the end of a key.
+func keyTime(k string) (time.Time, bool) {
+	at, err := time.Parse(time.RFC3339Nano, k[strings.LastIndexByte(k, ' ')+1:])
+	return at, err == nil
 }

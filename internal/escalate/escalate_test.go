@@ -356,6 +356,7 @@ func TestDropWhenNoLongerApplies(t *testing.T) {
 func TestFeatureDone(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
+	writeSpec(t, e.root, "feat-00001", ticket.InProgress)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	writeTicket(t, e.root, "feat-00001", 2, ticket.Ready)
 	e.run(t)
@@ -363,13 +364,119 @@ func TestFeatureDone(t *testing.T) {
 		t.Fatalf("sent before the feature is done: %q", got)
 	}
 
+	// Every ticket done isn't the feature done: it still has grading and review ahead.
 	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
 	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
+	for _, s := range []ticket.Status{ticket.InProgress, ticket.Grading, ticket.Review} {
+		writeSpec(t, e.root, "feat-00001", s)
+		e.run(t)
+		if got := e.core.Sent(addr); len(got) != 0 {
+			t.Fatalf("sent while the feature is %s: %q", s, got)
+		}
+	}
+
+	writeSpec(t, e.root, "feat-00001", ticket.Done)
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
 	e.run(t)
 	e.run(t)
 	got := e.core.Sent(addr)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
+		t.Fatalf("sent %q", got)
+	}
+	s, evs := load(t, e.root)
+	d := escalate.Detect(s, evs)
+	if len(d) != 1 || !strings.HasSuffix(d[0].Key, " "+t0.Add(time.Hour).Format(time.RFC3339Nano)) {
+		t.Errorf("detected %+v, want keyed by the feature's own done", d)
+	}
+
+	// Reopened and done again: a second, distinct escalation.
+	e.status(t, addr, hc.StatusIdle)
+	writeSpec(t, e.root, "feat-00001", ticket.Ready)
+	logTransition(t, e.root, "00001", ticket.Done, ticket.Ready, t0.Add(2*time.Hour))
+	e.run(t)
+	writeSpec(t, e.root, "feat-00001", ticket.Done)
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(3*time.Hour))
+	e.run(t)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 2 || got[1] != got[0] {
+		t.Errorf("sent %q, want the escalation twice", got)
+	}
+	if s, evs := load(t, e.root); escalate.Detect(s, evs)[0].Key == d[0].Key {
+		t.Errorf("done again kept key %q", d[0].Key)
+	}
+}
+
+// A feature with no frontmatter is done exactly when its tickets are, so it is still keyed by the
+// last of them.
+func TestFeatureDoneDerived(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
+	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
+	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
+	e.run(t)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
 		t.Errorf("sent %q", got)
+	}
+	s, evs := load(t, e.root)
+	if d := escalate.Detect(s, evs); len(d) != 1 || !strings.HasSuffix(d[0].Key, " "+t0.Format(time.RFC3339Nano)) {
+		t.Errorf("detected %+v, want keyed by the last ticket done", d)
+	}
+}
+
+// A feature that escalated under the old rule (when its tickets were all done) isn't escalated again
+// when it reaches done and its key changes; once reopened and done again, it is.
+func TestFeatureDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	writeSpec(t, e.root, "feat-00001", ticket.Review)
+	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
+	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
+	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.FeatureDone, Subject: "feat-00001"}
+	for _, st := range []escalate.State{escalate.Queued, escalate.Delivered} {
+		if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeSpec(t, e.root, "feat-00001", ticket.Done)
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
+	e.run(t)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 0 {
+		t.Fatalf("escalated again under the new key: %q", got)
+	}
+
+	writeSpec(t, e.root, "feat-00001", ticket.Ready)
+	logTransition(t, e.root, "00001", ticket.Done, ticket.Ready, t0.Add(2*time.Hour))
+	e.run(t)
+	writeSpec(t, e.root, "feat-00001", ticket.Done)
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(3*time.Hour))
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q after done again, want one", got)
+	}
+}
+
+// An old-rule escalation still pending when the feature reaches done is replaced, not lost.
+func TestFeatureDoneOldRulePendingReplaced(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	writeSpec(t, e.root, "feat-00001", ticket.Done)
+	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
+	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
+	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.FeatureDone, Subject: "feat-00001"}
+	if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: escalate.Queued}); err != nil {
+		t.Fatal(err)
+	}
+	e.run(t)
+	e.status(t, addr, hc.StatusIdle)
+	e.run(t)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q, want one", got)
 	}
 }
 
