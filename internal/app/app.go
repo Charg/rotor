@@ -249,7 +249,12 @@ func (c *CLI) List(ctx context.Context) (Layout, error) {
 // terminal in `ls`.
 func (c *CLI) NewSpace(ctx context.Context, p NewSpace) (Created, error) {
 	var cr Created
-	if err := c.do(ctx, "space.new", p, &cr); err != nil {
+	err := c.do(ctx, "space.new", p, &cr)
+	if p.Focus != nil && unknownFocus(err) {
+		p.Focus, cr = nil, Created{}
+		err = c.do(ctx, "space.new", p, &cr)
+	}
+	if err != nil {
 		return Created{}, err
 	}
 	return c.complete(ctx, "space.new", cr)
@@ -258,10 +263,22 @@ func (c *CLI) NewSpace(ctx context.Context, p NewSpace) (Created, error) {
 // NewTab runs tab.new, filling in the tab id from `ls` if the reply lacks it.
 func (c *CLI) NewTab(ctx context.Context, p NewTab) (Created, error) {
 	var cr Created
-	if err := c.do(ctx, "tab.new", p, &cr); err != nil {
+	err := c.do(ctx, "tab.new", p, &cr)
+	if p.Focus != nil && unknownFocus(err) {
+		p.Focus, cr = nil, Created{}
+		err = c.do(ctx, "tab.new", p, &cr)
+	}
+	if err != nil {
 		return Created{}, err
 	}
 	return c.complete(ctx, "tab.new", cr)
+}
+
+// unknownFocus reports whether err is an app older than the focus argument refusing it. Such an
+// app always shows what it makes, so the command is retried without focus.
+func unknownFocus(err error) bool {
+	ae, ok := errors.AsType[*Error](err)
+	return ok && strings.Contains(ae.Message, "unknown argument") && strings.Contains(ae.Message, "focus")
 }
 
 func (c *CLI) complete(ctx context.Context, command string, cr Created) (Created, error) {

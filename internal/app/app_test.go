@@ -19,6 +19,11 @@ if [ -n "$FAKE_NOWINDOW" ]; then
   echo "herdr-app: no Herdr window at $FAKE_DIR/herdr-app.sock: No such file or directory (os error 2)" >&2
   exit 2
 fi
+if [ -n "$FAKE_NOFOCUS" ]; then
+  case "$3" in *'"focus"'*)
+    echo "{ \"error\": \"$2: unknown argument(s): focus; valid arguments: name, folder\" }"; exit 1 ;;
+  esac
+fi
 case "$1 $2" in
   "ls ") cat "$FAKE_DIR/layout.json" ;;
   "do space.new") echo '{ "pane": "p9", "terminal": "t9" }' ;;
@@ -100,6 +105,32 @@ func TestCLI(t *testing.T) {
 		`do tab.rename {"id":"tb2","name":"t-04"}`,
 		`do tab.close {"confirmed":true,"id":"tb2"}`,
 		`do agent.focus {"terminal":"t3"}`,
+	}
+	if got := logged(t, log); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("invocations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// An app older than the focus argument refuses it; rotor retries without it.
+func TestCLIOldAppWithoutFocus(t *testing.T) {
+	c, log := setup(t)
+	c.Env = append(c.Env, "FAKE_NOFOCUS=1")
+	ctx := t.Context()
+
+	cr, err := c.NewSpace(ctx, app.NewSpace{Name: "home", Folder: "/src/home", Focus: new(false)})
+	if err != nil || cr.Space != "sp1" || cr.Terminal != "t9" {
+		t.Fatalf("NewSpace = %+v, %v", cr, err)
+	}
+	cr, err = c.NewTab(ctx, app.NewTab{Space: "sp1", Name: "t-04", Focus: new(false)})
+	if err != nil || cr.Tab != "tb2" {
+		t.Fatalf("NewTab = %+v, %v", cr, err)
+	}
+	want := []string{
+		`do space.new {"name":"home","folder":"/src/home","focus":false}`,
+		`do space.new {"name":"home","folder":"/src/home"}`,
+		"ls",
+		`do tab.new {"space":"sp1","name":"t-04","focus":false}`,
+		`do tab.new {"space":"sp1","name":"t-04"}`,
 	}
 	if got := logged(t, log); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("invocations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
