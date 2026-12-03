@@ -121,6 +121,11 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		}
 	} else {
 		plan.Branch, plan.Worktree = or(f.Branch, plan.Branch), or(f.Worktree, plan.Worktree)
+		// Before clearWorkers removes the terminals that tell whether an earlier start got the
+		// waiting answer out.
+		if err := d.settleCarryover(ctx, plan.ID, f.Worker); err != nil {
+			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
+		}
 		if err := d.clearWorkers(ctx, plan.ID, f.Worker); err != nil {
 			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
 		}
@@ -142,6 +147,17 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if err != nil {
 		return res, err
 	}
+	// An answer the dead worker never got goes to the new one.
+	answerPath := ticket.AnswerPath(root, plan.ID)
+	var waiting string
+	if redispatch != "" {
+		if waiting, err = ticket.PendingAnswer(root, plan.ID); err != nil {
+			return res, err
+		}
+		if waiting != "" {
+			prompt += "\n\n" + WaitingFeatureAnswerNote + "\n\n" + waiting
+		}
+	}
 	err = d.launch(ctx, launch{
 		reuse:    redispatch != "",
 		settings: FeatureWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
@@ -151,6 +167,18 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 			EnvRoot:    root,
 			EnvResult:  feature.ResultPath(root, serial),
 		}),
+		// Record where the answer is going before it goes, so a restart after the send doesn't
+		// send it twice (settleCarryover). A failed start closes the worker, so it waits again.
+		beforeSend: func(addr string) error {
+			if waiting == "" {
+				return nil
+			}
+			if err := ticket.MarkSending(answerPath, addr); err != nil {
+				return err
+			}
+			u.push(func(context.Context) error { return ticket.UnmarkSending(answerPath) })
+			return nil
+		},
 	}, &res, &u, &step)
 	if err != nil {
 		return res, err
@@ -166,6 +194,9 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if redispatch != "" {
 		_, _, err = feature.Update(root, serial, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
+		if err == nil && waiting != "" {
+			err = ticket.ClearAnswer(root, plan.ID)
+		}
 		return res, err
 	}
 	_, _, err = feature.Transition(root, feature.Request{

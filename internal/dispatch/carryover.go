@@ -33,17 +33,17 @@ func Received(ctx context.Context, core hc.API, target, worker string) (bool, er
 	return !term.Live() || term.LiveState().Phase != hc.PhaseBooting, nil
 }
 
-// settleCarryover settles t's carried-over texts that an earlier start marked as sending and
-// didn't clear: one its worker received is cleared, one it never received is unmarked so this
-// start sends it.
-func (d *Dispatcher) settleCarryover(ctx context.Context, t *ticket.Ticket) error {
+// settleCarryover settles the carried-over texts of id (a ticket, or a feature's ticket.FeatureID)
+// that an earlier start marked as sending and didn't clear: one its recorded worker received is
+// cleared, one it never received is unmarked so this start sends it.
+func (d *Dispatcher) settleCarryover(ctx context.Context, id ticket.ID, worker string) error {
 	root := d.root()
 	for _, c := range []struct {
 		path  string
 		clear func(string, ticket.ID) error
 	}{
-		{ticket.FeedbackPath(root, t.ID), ticket.ClearFeedback},
-		{ticket.AnswerPath(root, t.ID), ticket.ClearAnswer},
+		{ticket.FeedbackPath(root, id), ticket.ClearFeedback},
+		{ticket.AnswerPath(root, id), ticket.ClearAnswer},
 	} {
 		target, err := ticket.SendingTo(c.path)
 		if err != nil {
@@ -52,12 +52,12 @@ func (d *Dispatcher) settleCarryover(ctx context.Context, t *ticket.Ticket) erro
 		if target == "" {
 			continue
 		}
-		got, err := Received(ctx, d.Core, target, t.Worker)
+		got, err := Received(ctx, d.Core, target, worker)
 		if err != nil {
 			return err
 		}
 		if got {
-			err = c.clear(root, t.ID)
+			err = c.clear(root, id)
 		} else {
 			err = ticket.UnmarkSending(c.path)
 		}

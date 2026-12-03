@@ -202,13 +202,16 @@ func (t *Ticket) setString(key, value string) {
 }
 
 // AppendSection appends a "## heading" section holding text to the end of the body.
-func (t *Ticket) AppendSection(heading, text string) {
-	body := bytes.TrimRight(t.Body, "\n")
+func (t *Ticket) AppendSection(heading, text string) { t.SetBody(WithSection(t.Body, heading, text)) }
+
+// WithSection returns body with a "## heading" section holding text appended to its end.
+func WithSection(body []byte, heading, text string) []byte {
+	body = bytes.TrimRight(body, "\n")
 	var buf bytes.Buffer
 	buf.Write(body)
 	if len(body) > 0 {
 		buf.WriteString("\n\n")
 	}
 	fmt.Fprintf(&buf, "## %s\n\n%s\n", heading, strings.TrimSpace(text))
-	t.SetBody(buf.Bytes())
+	return buf.Bytes()
 }

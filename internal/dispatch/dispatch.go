@@ -172,6 +172,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (Result, error)
 // predecessor never received.
 const WaitingAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket):"
 
+// WaitingFeatureAnswerNote introduces, in a redispatched feature worker's first prompt, an answer
+// its dead predecessor never received.
+const WaitingFeatureAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket it asked on, or in the spec):"
+
 // LostFeedbackNote introduces, in a redispatched worker's first prompt, the grader's revision
 // feedback its dead predecessor never received (saved by grading under ticket.FeedbackPath).
 const LostFeedbackNote = "The worker before you was sent back for revision and died before the grader's feedback reached it. The feedback:"
@@ -215,7 +219,7 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		plan.Branch, plan.Worktree = or(t.Branch, plan.Branch), or(t.Worktree, plan.Worktree)
 		// Before clearWorkers removes the terminals that tell whether an earlier start got its
 		// carried-over texts out.
-		if err := d.settleCarryover(ctx, t); err != nil {
+		if err := d.settleCarryover(ctx, id, t.Worker); err != nil {
 			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
 		}
 		if err := d.clearWorkers(ctx, id, t.Worker); err != nil {

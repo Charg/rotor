@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -101,7 +102,13 @@ func Answer(ctx context.Context, root string, core hc.API, actor ticket.Actor, i
 	if err != nil {
 		return AnswerResult{}, err
 	}
-	res := AnswerResult{Event: ev, Worker: t.Worker}
+	return relayAnswer(ctx, root, core, actor, ticketRecipient(t), text, ev)
+}
+
+// relayAnswer saves text as r's waiting answer after any earlier one, relays them to r's worker
+// and logs what became of them. ev is the answer's transition.
+func relayAnswer(ctx context.Context, root string, core hc.API, actor ticket.Actor, r recipient, text string, ev events.Event) (AnswerResult, error) {
+	res := AnswerResult{Event: ev, Worker: r.worker}
 	unlock, err := ticket.Lock(root)
 	if err != nil {
 		return res, err
@@ -109,19 +116,19 @@ func Answer(ctx context.Context, root string, core hc.API, actor ticket.Actor, i
 	defer unlock()
 	// An earlier answer may still be waiting: send it along so the worker gets them in order. Save
 	// this one after it first, so the relay below sends it from AnswerPath like any waiting answer.
-	if _, err := settleWaiting(ctx, root, core, t); err != nil {
+	if _, err := settleWaiting(ctx, root, core, r); err != nil {
 		return res, err
 	}
-	if err := ticket.SaveAnswer(root, id, text); err != nil {
+	if err := ticket.SaveAnswer(root, r.id, text); err != nil {
 		return res, err
 	}
-	all, err := ticket.PendingAnswer(root, id)
+	all, err := ticket.PendingAnswer(root, r.id)
 	if err != nil {
 		return res, err
 	}
-	res.Waiting, res.Unsure, err = relay(ctx, root, core, t, all)
+	res.Waiting, res.Unsure, err = relay(ctx, root, core, r, all)
 	res.Delivered = res.Waiting == ""
-	return res, errors.Join(err, events.Append(root, events.Event{Ticket: id.String(), Actor: string(actor), Detail: res.String()}))
+	return res, errors.Join(err, events.Append(root, events.Event{Ticket: r.id.String(), Actor: string(actor), Detail: res.String()}))
 }
 
 // RelayMessage is what a worker is sent when its question is answered.
@@ -129,52 +136,67 @@ func RelayMessage(id ticket.ID, answer string) string {
 	return fmt.Sprintf("rotor: your question on ticket %s was answered (it is also under ## Answer in the ticket):\n\n%s\n\nThe ticket is in progress again: carry on.", id, answer)
 }
 
-// relay sends answer, waiting at ticket.AnswerPath, to t's worker if it is ready for input (idle
+// recipient is whose question a waiting answer settles: a ticket's worker, or a feature's (id is
+// then ticket.FeatureID).
+type recipient struct {
+	id     ticket.ID
+	worker string
+	// what names the ticket or feature in messages: "the ticket", "the feature".
+	what    string
+	message func(answer string) string
+}
+
+func ticketRecipient(t *ticket.Ticket) recipient {
+	return recipient{id: t.ID, worker: t.Worker, what: "the ticket",
+		message: func(a string) string { return RelayMessage(t.ID, a) }}
+}
+
+// relay sends answer, waiting at ticket.AnswerPath, to r's worker if it is ready for input (idle
 // or done), and clears it once sent. It returns "" once sent, else why not; the answer keeps
 // waiting then, unless unsure. It marks the answer as sending to the worker first (ticket.MarkSending), so that
 // rotor stopping between the send and the clear doesn't send it twice (settleWaiting). A send
 // refused as busy or gone is unmarked and waits for the next try; a send that failed otherwise
 // may have gone in (unsure), so its mark stays and settleWaiting drops it (the answer is in the
-// ticket). Hold ticket.Lock(root).
-func relay(ctx context.Context, root string, core hc.API, t *ticket.Ticket, answer string) (why string, unsure bool, err error) {
+// ticket or spec). Hold ticket.Lock(root).
+func relay(ctx context.Context, root string, core hc.API, r recipient, answer string) (why string, unsure bool, err error) {
 	switch {
-	case t.Worker == "":
-		return "the ticket has no worker", false, nil
+	case r.worker == "":
+		return r.what + " has no worker", false, nil
 	case core == nil:
 		return "herdr-core is not reachable", false, nil
 	}
-	path := ticket.AnswerPath(root, t.ID)
-	if err := ticket.MarkSending(path, t.Worker); err != nil {
+	path := ticket.AnswerPath(root, r.id)
+	if err := ticket.MarkSending(path, r.worker); err != nil {
 		return "relay failed: " + err.Error(), false, err
 	}
-	r, err := hc.SendWhenReady(ctx, core, hc.SendParams{Terminal: t.Worker, Text: RelayMessage(t.ID, answer)})
+	sent, err := hc.SendWhenReady(ctx, core, hc.SendParams{Terminal: r.worker, Text: r.message(answer)})
 	switch {
 	case err != nil:
 		return "relay failed: " + err.Error(), true, nil
-	case r.Outcome == hc.SendGone:
-		return "worker " + t.Worker + " is gone", false, ticket.UnmarkSending(path)
-	case r.Outcome == hc.SendBusy:
-		return "worker " + t.Worker + " is busy", false, ticket.UnmarkSending(path)
+	case sent.Outcome == hc.SendGone:
+		return "worker " + r.worker + " is gone", false, ticket.UnmarkSending(path)
+	case sent.Outcome == hc.SendBusy:
+		return "worker " + r.worker + " is busy", false, ticket.UnmarkSending(path)
 	}
-	return "", false, ticket.ClearAnswer(root, t.ID)
+	return "", false, ticket.ClearAnswer(root, r.id)
 }
 
-// settleWaiting settles t's waiting answer when an earlier relay marked it as sending and never
+// settleWaiting settles r's waiting answer when an earlier relay marked it as sending and never
 // cleared it: if that terminal got it (dispatch.Received) the answer is cleared and settleWaiting
 // returns the terminal; if not, the mark is removed and the answer waits as before. Hold
 // ticket.Lock(root).
-func settleWaiting(ctx context.Context, root string, core hc.API, t *ticket.Ticket) (string, error) {
-	path := ticket.AnswerPath(root, t.ID)
+func settleWaiting(ctx context.Context, root string, core hc.API, r recipient) (string, error) {
+	path := ticket.AnswerPath(root, r.id)
 	target, err := ticket.SendingTo(path)
 	if err != nil || target == "" {
 		return "", err
 	}
-	got, err := dispatch.Received(ctx, core, target, t.Worker)
+	got, err := dispatch.Received(ctx, core, target, r.worker)
 	switch {
 	case err != nil:
 		return "", err
 	case got:
-		return target, ticket.ClearAnswer(root, t.ID)
+		return target, ticket.ClearAnswer(root, r.id)
 	}
 	return "", ticket.UnmarkSending(path)
 }
@@ -187,9 +209,9 @@ type Delivery struct {
 	Err    error
 }
 
-// DeliverAnswers tries each waiting answer under root once: an in-progress ticket's answer goes to
-// its worker if it's idle and stays waiting if not; an answer for a ticket that has moved on is
-// dropped (the answer is in the ticket, and a new worker reads it there). The reconciler runs it
+// DeliverAnswers tries each waiting answer under root once: an in-progress ticket's or feature's
+// answer goes to its worker if it's idle and stays waiting if not; an answer for one that has
+// moved on is dropped (the answer is in the ticket or spec, and a new worker reads it there). The reconciler runs it
 // every pass. It reports what it delivered or dropped, logging each in the event log.
 func DeliverAnswers(ctx context.Context, root string, core hc.API) []Delivery {
 	ids, err := ticket.PendingAnswers(root)
@@ -218,14 +240,14 @@ func deliverWaiting(ctx context.Context, root string, core hc.API, id ticket.ID)
 		d.Err = err
 		return d, err != nil
 	}
-	t, err := ticket.Find(root, id)
+	r, status, err := findRecipient(root, id)
 	switch {
 	case err != nil:
 		d.Detail = "waiting answer dropped: " + err.Error()
-	case t.Status != ticket.InProgress:
-		d.Detail = "waiting answer dropped: the ticket is " + string(t.Status)
+	case status != ticket.InProgress:
+		d.Detail = "waiting answer dropped: " + r.what + " is " + string(status)
 	default:
-		sentTo, err := settleWaiting(ctx, root, core, t)
+		sentTo, err := settleWaiting(ctx, root, core, r)
 		if err != nil {
 			d.Err = err
 			return d, true
@@ -234,7 +256,7 @@ func deliverWaiting(ctx context.Context, root string, core hc.API, id ticket.ID)
 			d.Detail = "answer already relayed to worker " + sentTo
 			break
 		}
-		why, _, err := relay(ctx, root, core, t, text)
+		why, _, err := relay(ctx, root, core, r, text)
 		if err != nil {
 			d.Err = err
 			return d, true
@@ -242,11 +264,28 @@ func deliverWaiting(ctx context.Context, root string, core hc.API, id ticket.ID)
 		if why != "" {
 			return d, false
 		}
-		d.Detail = "answer relayed to worker " + t.Worker
+		d.Detail = "answer relayed to worker " + r.worker
 	}
 	d.Err = errors.Join(ticket.ClearAnswer(root, id),
 		events.Append(root, events.Event{Ticket: id.String(), Actor: string(ticket.Rotor), Detail: d.Detail}))
 	return d, true
+}
+
+// findRecipient reads the ticket, or the feature when id is a ticket.FeatureID, whose answer waits
+// under id, and its status.
+func findRecipient(root string, id ticket.ID) (recipient, ticket.Status, error) {
+	if id.IsFeature() {
+		f, err := feature.Find(root, id.Feature)
+		if err != nil {
+			return recipient{}, "", err
+		}
+		return featureRecipient(f), f.Status, nil
+	}
+	t, err := ticket.Find(root, id)
+	if err != nil {
+		return recipient{}, "", err
+	}
+	return ticketRecipient(t), t.Status, nil
 }
 
 // Log returns id's events from evs, oldest first (`rotor ticket log`, board key l).

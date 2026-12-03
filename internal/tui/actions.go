@@ -111,10 +111,27 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 }
 
 // featureKey handles an action key on feature serial's header row: r readies the feature and its
-// draft tickets, as `rotor feature ready` does.
+// draft tickets, as `rotor feature ready` does; a answers its worker's question, as `rotor feature
+// answer` does.
 func (m *Model) featureKey(key string, serial int) tea.Cmd {
-	if key != "r" {
-		m.fail(fmt.Errorf("%s: a feature row takes only r; select a ticket", key))
+	switch key {
+	case "r":
+	case "a":
+		f := m.files.Features[serial]
+		if f == nil || f.Status != ticket.NeedsInput {
+			status := ticket.Status("unknown")
+			if f != nil {
+				status = f.Status
+			}
+			m.fail(fmt.Errorf("answer: feature %s is %s, not %s", feature.FormatSerial(serial), status, ticket.NeedsInput))
+			return nil
+		}
+		m.mode, m.target, m.answerErr = modeAnswer, ticket.FeatureID(serial), ""
+		m.answer.Reset()
+		m.sizeAnswer()
+		return m.answer.Focus()
+	default:
+		m.fail(fmt.Errorf("%s: a feature row takes only r and a; select a ticket", key))
 		return nil
 	}
 	root := m.opts.Root
@@ -238,7 +255,13 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.answer.Blur()
 			root, id, api := m.opts.Root, m.target, m.opts.API
 			return m, m.run("answer", func(ctx context.Context) (string, error) {
-				res, err := action.Answer(ctx, root, api, ticket.Human, id, text)
+				var res action.AnswerResult
+				var err error
+				if id.IsFeature() {
+					res, err = action.AnswerFeature(ctx, root, api, ticket.Human, id.Feature, text)
+				} else {
+					res, err = action.Answer(ctx, root, api, ticket.Human, id, text)
+				}
 				if err != nil {
 					return "", err
 				}
@@ -258,9 +281,13 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *Model) actionHints() []string {
 	rw := !m.opts.ReadOnly
 	if serial, ok := m.selectedFeature(); ok {
-		if f := m.files.Features[serial]; rw && f != nil && f.Kind != feature.KindInbox &&
-			(f.Status == ticket.Draft || f.Status == ticket.Failed) {
+		f := m.files.Features[serial]
+		switch {
+		case !rw || f == nil:
+		case f.Kind != feature.KindInbox && (f.Status == ticket.Draft || f.Status == ticket.Failed):
 			return []string{"r ready feature"}
+		case f.Status == ticket.NeedsInput:
+			return []string{"a answer"}
 		}
 		return nil
 	}
@@ -294,19 +321,32 @@ func (m *Model) modalPane(w, maxH int) []string {
 	t := m.target
 	title := t.String()
 	var tk *ticket.Ticket
-	if m.files.Store != nil {
+	var ft *feature.Feature
+	switch {
+	case t.IsFeature():
+		ft = m.files.Features[t.Feature]
+	case m.files.Store != nil:
 		tk = m.files.Store.Get(t)
 	}
-	if tk != nil {
+	switch {
+	case tk != nil:
 		title += " " + tk.Title
+	case ft != nil:
+		title += " " + ft.Title()
 	}
 	var body []string
 	switch m.mode {
 	case modeAnswer:
 		title = "answer " + title
 		q := ""
-		if tk != nil {
+		switch {
+		case tk != nil:
 			q = section(tk.Body, "Question")
+		case ft != nil:
+			var on *ticket.Ticket
+			if q, on = ft.Question(); on != nil {
+				title += " · asked on " + on.ID.String()
+			}
 		}
 		body = append(body, stBold.Render("question"))
 		body = append(body, m.questionLines(q)...)
@@ -335,7 +375,7 @@ const logHeight = 16
 // questionLines is the question as the answer form shows it: its last few lines.
 func (m *Model) questionLines(q string) []string {
 	if q == "" {
-		return []string{stDim.Render("  (no question in the ticket)")}
+		return []string{stDim.Render("  (no open question found)")}
 	}
 	lines := strings.Split(q, "\n")
 	if len(lines) > questionLines {
