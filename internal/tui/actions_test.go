@@ -119,49 +119,30 @@ func (b *actionBoard) wantNotice(t *testing.T, want string, isErr bool) {
 	}
 }
 
-func TestActionReady(t *testing.T) {
-	b := newActionBoard(t, Options{})
-	b.keys(t, "b")
-	b.pick(t, 1)
-	if !strings.Contains(b.screen(), "r ready · ") {
-		t.Errorf("footer lacks r:\n%s", b.screen())
-	}
-	b.keys(t, "r")
-	b.wantNotice(t, "00001/01: draft → ready", false)
-	if s := b.status(t, 1); s != ticket.Ready {
-		t.Errorf("status %s", s)
-	}
-	b.reload(t)
-	b.pick(t, 1)
-	b.keys(t, "r")
-	b.wantNotice(t, "ready: ticket 00001/01 is ready, not draft", true)
-}
-
-// pickFeature selects feature 00001's header row in column col.
-func (b *actionBoard) pickFeature(t *testing.T, col ticket.Status) {
+// pickFeature selects feature serial's card.
+func (b *actionBoard) pickFeature(t *testing.T, serial int) {
 	t.Helper()
-	b.sel, b.selCol = featureRow(1), col
-	if n, ok := b.selectedFeature(); !ok || n != 1 {
-		t.Fatalf("can't select feature 00001 in %s", col)
+	b.sel = ticket.FeatureID(serial)
+	if f := b.selectedFeature(); f == nil || f.Serial != serial {
+		t.Fatalf("can't select feature %05d", serial)
 	}
 }
 
 func TestActionReadyFeature(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	b.keys(t, "b")
-	b.pickFeature(t, ticket.Draft)
+	b.pickFeature(t, 1)
 	if b.selected() != nil {
-		t.Error("a feature row selects a ticket")
+		t.Error("a feature card selects a ticket")
 	}
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready feature"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("hints %v", hints)
 	}
-	if !strings.Contains(b.screen(), "▌00001 draft 0/5") {
-		t.Errorf("header not selected:\n%s", b.screen())
+	if !strings.Contains(b.screen(), "▌00001 rotor") {
+		t.Errorf("card not selected:\n%s", b.screen())
 	}
-	// Keys other than r are for tickets.
 	b.keys(t, "x")
-	b.wantNotice(t, "x: a feature row takes only r", true)
+	b.wantNotice(t, "fail feature 00001: cannot move from draft to failed", true)
 
 	b.keys(t, "r")
 	b.wantNotice(t, "00001: draft → ready (1 draft ticket readied)", false)
@@ -171,8 +152,8 @@ func TestActionReadyFeature(t *testing.T) {
 		}
 	}
 	b.reload(t)
-	b.pickFeature(t, ticket.Ready)
-	if hints := b.actionHints(); len(hints) != 0 {
+	b.pickFeature(t, 1)
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log", "x fail"}) {
 		t.Errorf("ready feature hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -181,8 +162,8 @@ func TestActionReadyFeature(t *testing.T) {
 	// The inbox is never readied.
 	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	b.reload(t)
-	b.pickFeature(t, ticket.Ready)
-	if hints := b.actionHints(); len(hints) != 0 {
+	b.pickFeature(t, 1)
+	if hints := b.actionHints(); slices.Contains(hints, "r ready") {
 		t.Errorf("inbox hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -192,8 +173,8 @@ func TestActionReadyFeature(t *testing.T) {
 func TestActionReadyFeatureReadOnly(t *testing.T) {
 	b := newActionBoard(t, Options{ReadOnly: true})
 	b.keys(t, "b")
-	b.pickFeature(t, ticket.Draft)
-	if hints := b.actionHints(); len(hints) != 0 {
+	b.pickFeature(t, 1)
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log"}) {
 		t.Errorf("read-only hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -329,7 +310,7 @@ func TestActionReadOnly(t *testing.T) {
 	for _, tc := range []struct {
 		n   int
 		key string
-	}{{1, "r"}, {4, "a"}, {2, "x"}, {5, "R"}, {6, "m"}} {
+	}{{4, "a"}, {2, "x"}, {5, "R"}, {6, "m"}} {
 		b.pick(t, tc.n)
 		b.keys(t, tc.key)
 		if b.mode != modeBoard {
@@ -445,8 +426,8 @@ func TestActionAnswerFeature(t *testing.T) {
 	}
 	b.reload(t)
 	b.keys(t, "b")
-	b.pickFeature(t, ticket.Draft)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"a answer"}) {
+	b.pickFeature(t, 1)
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"a answer", "f focus", "l log", "x fail"}) {
 		t.Errorf("hints %v", hints)
 	}
 	b.keys(t, "a")
@@ -472,10 +453,154 @@ func TestActionAnswerFeature(t *testing.T) {
 
 	// Only a feature with a question takes an answer.
 	b.reload(t)
-	b.pickFeature(t, ticket.Draft)
+	b.pickFeature(t, 1)
 	b.keys(t, "a")
 	if b.mode != modeBoard {
 		t.Error("answer form for an in-progress feature")
 	}
 	b.wantNotice(t, "answer: feature 00001 is in-progress, not needs-input", true)
+}
+
+// featureBoard is an action board whose feature 00001 has a spec in status and a worker labelled
+// with the feature in the fake core.
+func featureBoard(t *testing.T, opts Options, status string) (*actionBoard, string) {
+	t.Helper()
+	b := newActionBoard(t, opts)
+	term, err := b.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := b.core.Subscribe(t.Context(), hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
+	drain(t, b.Model, stream)
+	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
+		"---\nstatus: "+status+"\nattempts: 2\nworker: "+term.Address+"\n---\n# The feature\n")
+	b.reload(t)
+	b.keys(t, "b", "d")
+	b.pickFeature(t, 1)
+	return b, term.Address
+}
+
+func (b *actionBoard) feature(t *testing.T) *feature.Feature {
+	t.Helper()
+	f, err := feature.Find(b.root, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestActionFeatureFocusAndLog(t *testing.T) {
+	var attached []string
+	b, w := featureBoard(t, Options{Attach: func(addr string) tea.Cmd {
+		attached = append(attached, addr)
+		return nil
+	}}, "in-progress")
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "x fail"}) {
+		t.Errorf("hints %v", hints)
+	}
+	// f focuses the feature's worker, as action.Focus does for `rotor ticket focus`.
+	b.keys(t, "f")
+	if got := b.app.Focused(); !slices.Equal(got, []string{w}) {
+		t.Errorf("focused %v, want the feature's worker %s", got, w)
+	}
+	b.wantNotice(t, "focused worker "+w, false)
+	b.app.SetUnavailable(true)
+	b.keys(t, "f")
+	if !slices.Equal(attached, []string{w}) {
+		t.Errorf("attached %v", attached)
+	}
+
+	// l shows the feature's log with its tickets' events: action.Log for the feature.
+	for i, e := range []events.Event{
+		{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor", Detail: "worker " + w},
+		{Ticket: "00002", From: "ready", To: "in-progress", Actor: "rotor"},
+		{Ticket: "00001/01", From: "ready", To: "done", Actor: "worker"},
+	} {
+		e.TS = now.Add(time.Duration(i-10) * time.Minute)
+		if err := events.Append(b.root, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.reload(t)
+	b.keys(t, "l")
+	if b.mode != modeLog {
+		t.Fatal("l: no log")
+	}
+	s := b.screen()
+	if !strings.Contains(s, "log 00001 The feature") || !strings.Contains(s, "worker "+w) || !strings.Contains(s, "ready → done  worker") {
+		t.Errorf("log lacks the feature's or its ticket's events:\n%s", s)
+	}
+	if n := strings.Count(s, "ready → in-progress  rotor"); n != 1 {
+		t.Errorf("log shows another feature's event:\n%s", s)
+	}
+}
+
+func TestActionFeatureFailAndRetry(t *testing.T) {
+	b, _ := featureBoard(t, Options{}, "in-progress")
+	b.keys(t, "x")
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "fail feature 00001 (in-progress)?") {
+		t.Fatalf("x: no confirmation:\n%s", b.screen())
+	}
+	b.keys(t, "n")
+	if f := b.feature(t); f.Status != ticket.InProgress {
+		t.Fatalf("cancelled fail moved the feature to %s", f.Status)
+	}
+	// x is action.FailFeature, with the board's reason.
+	b.keys(t, "x", "y")
+	b.wantNotice(t, "00001: in-progress → failed", false)
+	if f := b.feature(t); f.Status != ticket.Failed {
+		t.Fatalf("status %s", f.Status)
+	}
+	evs, _ := events.Read(b.root)
+	if last := evs[len(evs)-1]; last.Ticket != "00001" || last.Actor != "human" || last.Detail != FailReason {
+		t.Errorf("event %+v", last)
+	}
+
+	b.reload(t)
+	b.pickFeature(t, 1)
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "R retry"}) {
+		t.Errorf("failed hints %v", hints)
+	}
+	b.keys(t, "x")
+	b.wantNotice(t, "fail feature 00001: cannot move from failed to failed", true)
+
+	// R is action.RetryFeature: back to ready, attempts reset, draft tickets readied.
+	b.keys(t, "R")
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "retry feature 00001 (back to ready, attempts reset)?") {
+		t.Fatalf("R: no confirmation:\n%s", b.screen())
+	}
+	b.keys(t, "y")
+	b.wantNotice(t, "00001: failed → ready (1 draft ticket readied)", false)
+	if f := b.feature(t); f.Status != ticket.Ready || f.Attempts != 0 {
+		t.Errorf("feature %s attempts %d", f.Status, f.Attempts)
+	}
+	b.reload(t)
+	b.pickFeature(t, 1)
+	b.keys(t, "R")
+	b.wantNotice(t, "retry: feature 00001 is ready, not failed", true)
+	b.keys(t, "m")
+	b.wantNotice(t, "merge: 00001 is ready, not review", true)
+}
+
+func TestActionFeatureReadOnly(t *testing.T) {
+	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "review"} {
+		b, _ := featureBoard(t, Options{ReadOnly: true}, status)
+		for _, k := range []string{"r", "a", "x", "R", "m"} {
+			b.keys(t, k)
+			if b.mode != modeBoard {
+				t.Errorf("%s: %s opened a form on a read-only board", status, k)
+				b.keys(t, "esc")
+			}
+			b.wantNotice(t, k+": read-only board", true)
+		}
+		if f := b.feature(t); string(f.Status) != status {
+			t.Errorf("feature moved to %s on a read-only board", f.Status)
+		}
+		for _, h := range b.actionHints() {
+			if h != "f focus" && h != "l log" {
+				t.Errorf("%s: read-only hint %q", status, h)
+			}
+		}
+	}
 }

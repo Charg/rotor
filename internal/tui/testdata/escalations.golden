@@ -1,8 +1,8 @@
 rotor rotor                                                                                                     core: connected (1 terminal)
 READY 0            │IN-PROGRESS 0      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 1             │FAILED 1
-·                  │·                  │·                  │·                  │·                  │(d to show)        │00001 0/1
-                   │                   │                   │                   │                   │                   │▌01 Ticket model
+·                  │·                  │·                  │·                  │·                  │(d to show)        │▌00001/01 Ticket m…
                    │                   │                   │                   │                   │                   │▌7m
+                   │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │

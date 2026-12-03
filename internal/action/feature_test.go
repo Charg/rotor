@@ -1,9 +1,11 @@
 package action
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -104,5 +106,62 @@ func TestReadyFeatureRejects(t *testing.T) {
 	}
 	if _, err := ReadyFeature(t.TempDir(), ticket.Human, 9); err == nil || !strings.Contains(err.Error(), "no feature 00009") {
 		t.Errorf("missing feature: err = %v", err)
+	}
+}
+
+func TestFailFeature(t *testing.T) {
+	root := featureProject(t, "status: in-progress\nattempts: 1\n")
+	ev, err := FailFeature(root, ticket.Human, 4, "stuck")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Ticket != "00004" || ev.From != "in-progress" || ev.To != "failed" || ev.Detail != "stuck" || ev.Actor != "human" {
+		t.Errorf("event %+v", ev)
+	}
+	if _, err := FailFeature(root, ticket.Human, 4, ""); err == nil || !strings.Contains(err.Error(), "cannot move from failed to failed") {
+		t.Errorf("failing a failed feature: %v", err)
+	}
+}
+
+func TestRetryFeature(t *testing.T) {
+	root := featureProject(t, "status: failed\nattempts: 3\n")
+	res, err := RetryFeature(root, ticket.Human, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := feature.Find(root, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Ready || f.Attempts != 0 || len(res.Tickets) != 2 {
+		t.Errorf("feature %s attempts %d, readied %v", f.Status, f.Attempts, res.Tickets)
+	}
+	if _, err := RetryFeature(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is ready, not failed" {
+		t.Errorf("retrying a ready feature: %v", err)
+	}
+	// A draft feature is readied, not retried.
+	root = featureProject(t, "status: draft\n")
+	if _, err := RetryFeature(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is draft, not failed" {
+		t.Errorf("retrying a draft feature: %v", err)
+	}
+}
+
+func TestLogFeature(t *testing.T) {
+	evs := []events.Event{
+		{Ticket: "00004", To: "ready"},
+		{Ticket: "00004/01", To: "ready"},
+		{Ticket: "00005", To: "ready"},
+		{Ticket: "00004/02", To: "done"},
+		{Ticket: "00040/01", To: "done"},
+	}
+	var got []string
+	for _, e := range Log(evs, ticket.FeatureID(4)) {
+		got = append(got, e.Ticket)
+	}
+	if want := []string{"00004", "00004/01", "00004/02"}; !slices.Equal(got, want) {
+		t.Errorf("feature log %v, want %v", got, want)
+	}
+	if got := Log(evs, ticket.ID{Feature: 4, Number: 1}); len(got) != 1 || got[0].Ticket != "00004/01" {
+		t.Errorf("ticket log %v", got)
 	}
 }

@@ -126,3 +126,24 @@ func featureRecipient(f *feature.Feature) recipient {
 	return recipient{id: ticket.FeatureID(f.Serial), worker: f.Worker, what: "the feature",
 		message: func(a string) string { return FeatureRelayMessage(f.Serial, a) }}
 }
+
+// FailFeature moves a feature to failed (`rotor feature fail`, board key x on a feature card),
+// recording reason in the event log.
+func FailFeature(root string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
+	_, ev, err := feature.Transition(root, feature.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})
+	return ev, err
+}
+
+// RetryFeature sends a failed feature back to ready with its attempts reset, readying its draft
+// tickets with it as ReadyFeature does (board key R on a feature card). It refuses a feature that
+// isn't failed: a draft one is readied, not retried.
+func RetryFeature(root string, actor ticket.Actor, serial int) (ReadyFeatureResult, error) {
+	f, err := feature.Find(root, serial)
+	if err != nil {
+		return ReadyFeatureResult{}, err
+	}
+	if f.Status != ticket.Failed {
+		return ReadyFeatureResult{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
+	}
+	return ReadyFeature(root, actor, serial)
+}

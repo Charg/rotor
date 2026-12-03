@@ -1,8 +1,8 @@
 rotor rotor  1 draft (b)                                                                                       core: connected (2 terminals)
 READY 0            │IN-PROGRESS 1      │NEEDS-INPUT 1      │GRADING 0          │REVIEW 1           │DONE 0             │FAILED 1
-·                  │00001 draft 0/5    │00001 draft 0/5    │·                  │00001 draft 0/5    │(d to show)        │00001 draft 0/5
-                   │▌02 working        │ 04 asking         │                   │ 06 in review      │                   │ 05 broken
+·                  │▌00001/02 working  │ 00001/04 asking   │·                  │ 00001/06 in review│(d to show)        │ 00001/05 broken
                    │▌idle · 7m         │ idle · 0s         │                   │ 0s                │                   │ 0s · try 3
+                   │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │

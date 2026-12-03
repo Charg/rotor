@@ -1,5 +1,6 @@
-// Package tui is rotor's board: a Bubble Tea view of a project's tickets with the live state of
-// their agents.
+// Package tui is rotor's board: a Bubble Tea view of a project's features, placed by status with
+// their tickets as a checklist, and the live state of their agents. Tickets still dispatched one
+// by one (their feature is draft) show as cards of their own.
 //
 // The Model is pure state: everything it learns arrives as a message, so tests drive it with
 // Update and render View without a terminal. What feeds it lives outside, as Loops that Run starts
@@ -11,8 +12,8 @@
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
-// Action keys (actions.go) run the same internal/action functions as the `rotor ticket` commands;
-// the ones that change a ticket are refused on a ReadOnly board.
+// Action keys (actions.go) run the same internal/action functions as the `rotor feature` and
+// `rotor ticket` commands; the ones that change a feature or ticket are refused on a ReadOnly board.
 package tui
 
 import (
@@ -28,6 +29,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -115,9 +117,8 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
-	// sel is the selected row: a ticket, or a feature's header (featureRow) in column selCol.
+	// sel is the selected card: a ticket, or a feature (its ticket.FeatureID).
 	sel        ticket.ID
-	selCol     ticket.Status
 	showDetail bool
 	showDrafts bool
 	showDone   bool
@@ -313,21 +314,73 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // column is one status column as currently shown.
 type column struct {
 	status    ticket.Status
-	tickets   []*ticket.Ticket
+	cards     []card
 	collapsed bool
+}
+
+// card is one thing on the board: a feature, placed by its status, or a ticket still dispatched on
+// its own (its feature is draft, or its spec failed to load), placed by the ticket's status.
+type card struct {
+	feature *feature.Feature // a feature card
+	ticket  *ticket.Ticket   // a legacy ticket card
+}
+
+// id is the card's selection key: the feature's ticket.FeatureID, or the ticket's ID.
+func (c card) id() ticket.ID {
+	if c.feature != nil {
+		return ticket.FeatureID(c.feature.Serial)
+	}
+	return c.ticket.ID
+}
+
+func (c card) status() ticket.Status {
+	if c.feature != nil {
+		return c.feature.Status
+	}
+	return c.ticket.Status
+}
+
+// cards returns every card on the board, by feature, each feature's card before its tickets'.
+func (m *Model) cards() []card {
+	var out []card
+	for _, f := range m.files.Features {
+		out = append(out, card{feature: f})
+	}
+	for _, t := range m.tickets() {
+		if m.legacy(t) {
+			out = append(out, card{ticket: t})
+		}
+	}
+	slices.SortFunc(out, func(a, b card) int {
+		ia, ib := a.id(), b.id()
+		return cmp.Or(cmp.Compare(ia.Feature, ib.Feature), cmp.Compare(ia.Number, ib.Number))
+	})
+	return out
+}
+
+// legacy reports whether t shows as a card of its own: it is dispatched one by one (its feature is
+// draft) and is past draft and not done, or its feature's spec failed to load. Other tickets are
+// their feature card's checklist.
+func (m *Model) legacy(t *ticket.Ticket) bool {
+	f := m.files.Features[t.ID.Feature]
+	if f == nil {
+		return true
+	}
+	return f.Status == ticket.Draft && t.Status != ticket.Draft && t.Status != ticket.Done
 }
 
 // columns returns the board's columns after the draft and done toggles and the filter.
 func (m *Model) columns() []column {
+	cards := m.cards()
 	var out []column
 	for _, s := range ticket.Statuses {
 		if s == ticket.Draft && !m.showDrafts {
 			continue
 		}
 		c := column{status: s, collapsed: s == ticket.Done && !m.showDone}
-		for _, t := range m.tickets() {
-			if t.Status == s && m.matches(t) {
-				c.tickets = append(c.tickets, t)
+		for _, cd := range cards {
+			if cd.status() == s && m.matches(cd) {
+				c.cards = append(c.cards, cd)
 			}
 		}
 		out = append(out, c)
@@ -342,12 +395,24 @@ func (m *Model) tickets() []*ticket.Ticket {
 	return m.files.Store.Tickets
 }
 
-func (m *Model) matches(t *ticket.Ticket) bool {
+// matches reports whether a card passes the filter: a feature on its id, title, slug or status or
+// any of its tickets' titles; a ticket on its id, title, slugs or status.
+func (m *Model) matches(c card) bool {
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
 	}
-	for _, s := range []string{t.ID.String(), t.Title, t.FeatureSlug, t.Slug, string(t.Status)} {
+	var fields []string
+	if f := c.feature; f != nil {
+		fields = []string{f.ID(), f.Title(), f.Slug, string(f.Status)}
+		for _, t := range f.Tickets {
+			fields = append(fields, t.Title)
+		}
+	} else {
+		t := c.ticket
+		fields = []string{t.ID.String(), t.Title, t.FeatureSlug, t.Slug, string(t.Status)}
+	}
+	for _, s := range fields {
 		if strings.Contains(strings.ToLower(s), q) {
 			return true
 		}
@@ -355,73 +420,43 @@ func (m *Model) matches(t *ticket.Ticket) bool {
 	return false
 }
 
-// item is one row the cursor can visit: a feature's header in a column (id.Number 0, so no
-// ticket's ID) or a ticket.
-type item struct {
-	id     ticket.ID
-	status ticket.Status // the column the row is in
-}
-
-// header reports whether the item is a feature's header row.
-func (it item) header() bool { return it.id.Number == 0 }
-
-// featureRow is the ID that stands for feature n's header row.
-func featureRow(n int) ticket.ID { return ticket.ID{Feature: n} }
-
-// selectable returns the rows the cursor can visit, column by column: each feature's header,
-// then its tickets.
-func (m *Model) selectable() [][]item {
-	var out [][]item
+// selectable returns the cards the cursor can visit, column by column.
+func (m *Model) selectable() [][]ticket.ID {
+	var out [][]ticket.ID
 	for _, c := range m.columns() {
-		if c.collapsed || len(c.tickets) == 0 {
+		if c.collapsed || len(c.cards) == 0 {
 			continue
 		}
-		var col []item
-		feature := -1
-		for _, t := range c.tickets {
-			if t.ID.Feature != feature {
-				feature = t.ID.Feature
-				col = append(col, item{id: featureRow(feature), status: c.status})
-			}
-			col = append(col, item{id: t.ID, status: c.status})
+		col := make([]ticket.ID, len(c.cards))
+		for i, cd := range c.cards {
+			col[i] = cd.id()
 		}
 		out = append(out, col)
 	}
 	return out
 }
 
-// isSel reports whether it is the row under the cursor. A feature has a header in every column it
-// has tickets in, so a header matches on its column too.
-func (m *Model) isSel(it item) bool {
-	return it.id == m.sel && (!it.header() || it.status == m.selCol)
-}
-
-func (m *Model) setSel(it item) { m.sel, m.selCol = it.id, it.status }
-
-// position returns the selected row's column and row among selectable, or -1, -1.
-func (m *Model) position(cols [][]item) (int, int) {
+// position returns the selected card's column and row among selectable, or -1, -1.
+func (m *Model) position(cols [][]ticket.ID) (int, int) {
 	for ci, c := range cols {
-		for ri, it := range c {
-			if m.isSel(it) {
-				return ci, ri
-			}
+		if ri := slices.Index(c, m.sel); ri >= 0 {
+			return ci, ri
 		}
 	}
 	return -1, -1
 }
 
-// fixSelection keeps the cursor on a visible row, falling back to the first ticket.
+// fixSelection keeps the cursor on a visible card, falling back to the first one.
 func (m *Model) fixSelection() {
 	cols := m.selectable()
 	if ci, _ := m.position(cols); ci >= 0 {
 		return
 	}
 	if len(cols) == 0 {
-		m.setSel(item{})
+		m.sel = ticket.ID{}
 		return
 	}
-	// A column starts with a header; its first ticket follows.
-	m.setSel(cols[0][min(1, len(cols[0])-1)])
+	m.sel = cols[0][0]
 }
 
 // moveRow moves within a column, running on into the next or previous column at its ends.
@@ -442,7 +477,7 @@ func (m *Model) moveRow(d int) {
 		ri = 0
 	}
 	ri = min(max(ri, 0), len(cols[ci])-1)
-	m.setSel(cols[ci][ri])
+	m.sel = cols[ci][ri]
 }
 
 // moveCol moves to the neighbouring column, keeping the row where it can.
@@ -455,59 +490,92 @@ func (m *Model) moveCol(d int) {
 	}
 	ci = min(max(ci+d, 0), len(cols)-1)
 	ri = min(ri, len(cols[ci])-1)
-	m.setSel(cols[ci][ri])
+	m.sel = cols[ci][ri]
 }
 
-// selectedFeature returns the feature whose header row is under the cursor.
-func (m *Model) selectedFeature() (int, bool) {
-	if m.sel.Number != 0 || m.sel.Feature == 0 {
-		return 0, false
+// selectedFeature returns the feature whose card is under the cursor.
+func (m *Model) selectedFeature() *feature.Feature {
+	if m.sel.Feature == 0 || !m.sel.IsFeature() {
+		return nil
 	}
-	ci, _ := m.position(m.selectable())
-	return m.sel.Feature, ci >= 0
+	f := m.files.Features[m.sel.Feature]
+	if f == nil || !m.matches(card{feature: f}) {
+		return nil
+	}
+	return f
 }
 
-// selected returns the ticket under the cursor.
+// selected returns the ticket whose card is under the cursor.
 func (m *Model) selected() *ticket.Ticket {
-	if m.files.Store == nil {
+	if m.files.Store == nil || m.sel.IsFeature() {
 		return nil
 	}
 	t := m.files.Store.Get(m.sel)
-	if t == nil || !m.matches(t) {
+	if t == nil || !m.legacy(t) || !m.matches(card{ticket: t}) {
 		return nil
 	}
 	return t
 }
 
+// selectedWorker returns the worker terminal of the selected card.
 func (m *Model) selectedWorker() (hc.Terminal, bool) {
-	t := m.selected()
-	if t == nil {
-		return hc.Terminal{}, false
+	if f := m.selectedFeature(); f != nil {
+		return m.featureWorker(f)
 	}
-	return m.worker(t)
+	if t := m.selected(); t != nil {
+		return m.worker(t)
+	}
+	return hc.Terminal{}, false
 }
 
 // worker finds t's worker terminal: one labelled with its ticket that isn't a grader, else the
 // terminal at t.Worker. Among several it prefers t.Worker, then a live one, then the newest.
 func (m *Model) worker(t *ticket.Ticket) (hc.Terminal, bool) {
-	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(hc.LabelRole) != hc.RoleGrader }, true)
+	id := t.ID.String()
+	return m.terminalFor(func(term hc.Terminal) bool {
+		return term.Label(hc.LabelTicket) == id && !isGrader(term)
+	}, t.Worker)
 }
 
 // grader finds t's grader terminal, if one is running or finished but not yet removed.
 func (m *Model) grader(t *ticket.Ticket) (hc.Terminal, bool) {
-	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }, false)
+	id := t.ID.String()
+	return m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelTicket) == id && isGrader(term) }, "")
 }
 
-func (m *Model) terminalFor(t *ticket.Ticket, keep func(hc.Terminal) bool, byAddress bool) (hc.Terminal, bool) {
+// featureWorker finds f's worker terminal: one labelled with the feature that isn't a grader, else
+// the terminal at f.Worker, preferring them as worker does.
+func (m *Model) featureWorker(f *feature.Feature) (hc.Terminal, bool) {
+	id := f.ID()
+	return m.terminalFor(func(term hc.Terminal) bool {
+		return term.Label(hc.LabelFeature) == id && !isGrader(term)
+	}, f.Worker)
+}
+
+// featureGraders returns the graders of f's tickets, by ticket.
+func (m *Model) featureGraders(f *feature.Feature) []hc.Terminal {
+	var out []hc.Terminal
+	for _, t := range f.Tickets {
+		if g, ok := m.grader(t); ok {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func isGrader(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }
+
+// terminalFor picks among the terminals that match: the one at addr, then a live one, then the
+// newest. With none matching it falls back to the terminal at addr, if that isn't a grader.
+func (m *Model) terminalFor(match func(hc.Terminal) bool, addr string) (hc.Terminal, bool) {
 	var cands []hc.Terminal
-	id := t.ID.String()
 	for _, term := range m.mirror.Terminals {
-		if term.Label(hc.LabelTicket) == id && keep(term) {
+		if match(term) {
 			cands = append(cands, term)
 		}
 	}
-	if len(cands) == 0 && byAddress && t.Worker != "" {
-		if term, ok := m.mirror.Terminals[t.Worker]; ok && keep(term) {
+	if len(cands) == 0 && addr != "" {
+		if term, ok := m.mirror.Terminals[addr]; ok && !isGrader(term) {
 			return term, true
 		}
 	}
@@ -516,7 +584,7 @@ func (m *Model) terminalFor(t *ticket.Ticket, keep func(hc.Terminal) bool, byAdd
 	}
 	rank := func(term hc.Terminal) int {
 		r := 0
-		if byAddress && term.Address == t.Worker {
+		if addr != "" && term.Address == addr {
 			r += 2
 		}
 		if term.Live() {

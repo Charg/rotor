@@ -34,8 +34,8 @@ type Files struct {
 	Features map[int]*feature.Feature
 	Events   []events.Event
 	Verdicts map[ticket.ID]Verdict
-	// Since is when each ticket entered its current status: its last transition into it in the event
-	// log, else the file's modification time.
+	// Since is when each ticket, and each feature (under its ticket.FeatureID), entered its current
+	// status: its last transition into it in the event log, else the file's modification time.
 	Since map[ticket.ID]time.Time
 	// Escalations are the escalations waiting for mgmt, oldest first.
 	Escalations []escalate.Pending
@@ -55,6 +55,9 @@ func LoadFiles(root string) (Files, error) {
 	var errs []error
 	for _, ft := range features.Features {
 		f.Features[ft.Serial] = ft
+		if info, err := os.Stat(ft.Path); err == nil {
+			f.Since[ticket.FeatureID(ft.Serial)] = info.ModTime()
+		}
 	}
 	// The ticket problems are in store.Problems; report only the specs' here.
 	for _, p := range features.Problems[len(store.Problems):] {
@@ -81,8 +84,17 @@ func LoadFiles(root string) (Files, error) {
 		}
 	}
 	for _, e := range f.Events {
+		if e.To == "" {
+			continue
+		}
+		if serial, err := feature.ParseSerial(e.Ticket); err == nil {
+			if ft := f.Features[serial]; ft != nil && string(ft.Status) == e.To {
+				f.Since[ticket.FeatureID(serial)] = e.TS
+			}
+			continue
+		}
 		id, err := ticket.ParseID(e.Ticket)
-		if err != nil || e.To == "" {
+		if err != nil {
 			continue
 		}
 		if t := store.Get(id); t != nil && string(t.Status) == e.To {

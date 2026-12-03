@@ -15,14 +15,15 @@ import (
 // mergeMsg carries a local merge that passed its checks, for the user to confirm.
 type mergeMsg struct{ plan review.LocalMerge }
 
-// merge checks, off the update loop, that the review ticket t can be accepted locally (a clean
-// main checkout on the default branch, merge_policy local) and then asks to confirm the merge.
-func (m *Model) merge(t *ticket.Ticket) tea.Cmd {
-	if t.Status != ticket.Review {
-		m.fail(fmt.Errorf("merge: %s is %s, not %s", t.ID, t.Status, ticket.Review))
+// merge checks, off the update loop, that the review ticket or feature (its ticket.FeatureID) id,
+// now in status, can be accepted locally (a clean main checkout on the default branch,
+// merge_policy local) and then asks to confirm the merge.
+func (m *Model) merge(id ticket.ID, status ticket.Status) tea.Cmd {
+	if status != ticket.Review {
+		m.fail(fmt.Errorf("merge: %s is %s, not %s", id, status, ticket.Review))
 		return nil
 	}
-	cfg, id := m.opts.Config, t.ID
+	cfg := m.opts.Config
 	if cfg.Root == "" {
 		m.fail(fmt.Errorf("merge: this board has no project config"))
 		return nil
