@@ -1,0 +1,168 @@
+package feature_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// workRepo is a git repository with feature 00003 in progress on branch feat (cut from HEAD), its
+// tickets 01 (done), 02 and 03 (ready), and feature 00004 in progress with ticket 01 ready.
+func workRepo(t *testing.T, featureStatus ticket.Status) string {
+	t.Helper()
+	root := testutil.GitRepo(t)
+	testutil.WriteFile(t, root, ".scratch/demo-00003/spec.md",
+		fmt.Sprintf("---\nstatus: %s\nbranch: \"feat\"\n---\n# Demo\n", featureStatus))
+	for n, s := range []ticket.Status{ticket.Done, ticket.Ready, ticket.Ready} {
+		testutil.WriteFile(t, root, fmt.Sprintf(".scratch/demo-00003/issues/%02d-t.md", n+1),
+			fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n---\n", n+1, s))
+	}
+	testutil.WriteFile(t, root, ".scratch/other-00004/spec.md", "---\nstatus: in-progress\nbranch: \"other\"\n---\n# Other\n")
+	testutil.WriteFile(t, root, ".scratch/other-00004/issues/01-t.md", "---\ntitle: O1\nstatus: ready\n---\n")
+	testutil.Git(t, root, "branch", "feat")
+	testutil.Git(t, root, "branch", "other")
+	return root
+}
+
+func commitOn(t *testing.T, root, branch, msg string) {
+	t.Helper()
+	testutil.Git(t, root, "checkout", "-q", branch)
+	testutil.Git(t, root, "commit", "-q", "--allow-empty", "-m", msg)
+	testutil.Git(t, root, "checkout", "-q", "-")
+}
+
+func ticketStatus(t *testing.T, root string, id ticket.ID) ticket.Status {
+	t.Helper()
+	tk, err := ticket.Find(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk.Status
+}
+
+func TestTicketDone(t *testing.T) {
+	ctx := t.Context()
+	root := workRepo(t, ticket.InProgress)
+	id2 := ticket.ID{Feature: 3, Number: 2}
+
+	if _, err := feature.TicketDone(ctx, gitx.Git{}, root, 3, 2); err == nil || !strings.Contains(err.Error(), "Rotor-Ticket: 00003/02") {
+		t.Fatalf("done without a commit: err = %v", err)
+	}
+	// A trailer naming another ticket, or only in the subject, doesn't count.
+	commitOn(t, root, "feat", "ticket 00003/02\n\nRotor-Ticket: 00003/03")
+	commitOn(t, root, "other", "other\n\nRotor-Ticket: 00003/02")
+	if _, err := feature.TicketDone(ctx, gitx.Git{}, root, 3, 2); err == nil {
+		t.Fatal("done with a trailer for another ticket or on another branch: want an error")
+	}
+	if got := ticketStatus(t, root, id2); got != ticket.Ready {
+		t.Fatalf("refused done moved the ticket to %s", got)
+	}
+
+	commitOn(t, root, "feat", "feat: two\n\nRotor-Ticket: 00003/02")
+	ev, err := feature.TicketDone(ctx, gitx.Git{}, root, 3, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := testutil.Git(t, root, "rev-parse", "feat")
+	if ev.Ticket != "00003/02" || ev.From != "ready" || ev.To != "done" || ev.Actor != "worker" || ev.Detail != "commit "+sha {
+		t.Errorf("event = %+v", ev)
+	}
+	if got := ticketStatus(t, root, id2); got != ticket.Done {
+		t.Errorf("ticket 02 is %s, want done", got)
+	}
+}
+
+func TestTicketDoneRefuses(t *testing.T) {
+	ctx := t.Context()
+	root := workRepo(t, ticket.InProgress)
+	commitOn(t, root, "feat", "all\n\nRotor-Ticket: 00003/01\nRotor-Ticket: 00003/09")
+	for _, tc := range []struct {
+		name string
+		n    int
+		want string
+	}{
+		{"done ticket", 1, "is done, not ready"},
+		{"missing ticket", 9, "has no ticket 09"},
+	} {
+		if _, err := feature.TicketDone(ctx, gitx.Git{}, root, 3, tc.n); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+
+	root = workRepo(t, ticket.Grading)
+	commitOn(t, root, "feat", "two\n\nRotor-Ticket: 00003/02")
+	if _, err := feature.TicketDone(ctx, gitx.Git{}, root, 3, 2); err == nil || !strings.Contains(err.Error(), "is grading") {
+		t.Errorf("feature not in progress: err = %v", err)
+	}
+}
+
+func TestSubmit(t *testing.T) {
+	root := workRepo(t, ticket.InProgress)
+	if _, err := feature.Submit(root, 3); err == nil || !strings.Contains(err.Error(), "write the result") {
+		t.Fatalf("submit without a result: err = %v", err)
+	}
+	testutil.WriteFile(t, root, ".rotor/results/00003.md", "result\n")
+	if _, err := feature.Submit(root, 3); err == nil || !strings.Contains(err.Error(), "02 is ready, 03 is ready") {
+		t.Fatalf("submit with tickets open: err = %v", err)
+	}
+	for _, n := range []int{2, 3} {
+		testutil.WriteFile(t, root, fmt.Sprintf(".scratch/demo-00003/issues/%02d-t.md", n), "---\nstatus: done\n---\n")
+	}
+	ev, err := feature.Submit(root, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev != (events.Event{TS: ev.TS, Ticket: "00003", From: "in-progress", To: "grading", Actor: "worker"}) {
+		t.Errorf("event = %+v", ev)
+	}
+}
+
+func TestFeatureNeverReadyToDone(t *testing.T) {
+	if err := feature.Check(ticket.Ready, ticket.Done, ticket.Worker); err == nil {
+		t.Error("a feature moved ready → done")
+	}
+	if err := ticket.Check(ticket.Ready, ticket.Done, ticket.Worker); err != nil {
+		t.Errorf("a worker can't check off a ticket: %v", err)
+	}
+	if err := ticket.Check(ticket.Ready, ticket.Done, ticket.Human); err == nil {
+		t.Error("a human checked off a ticket")
+	}
+}
+
+func TestOrderedAndTouches(t *testing.T) {
+	mk := func(n int, s ticket.Status, extra string) *ticket.Ticket {
+		tt, err := ticket.Parse(ticket.ID{Feature: 7, Number: n}, "demo", "x", "x.md",
+			fmt.Appendf(nil, "---\nstatus: %s\n%s\n---\n", s, extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tt
+	}
+	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: ready\n---\n"), []*ticket.Ticket{
+		mk(1, ticket.Done, `touches: ["a/**"]`),
+		mk(2, ticket.Ready, `blocked_by: ["04"]`+"\n"+`touches: ["b/**", "a/**"]`),
+		mk(3, ticket.Ready, `blocked_by: ["01", "00009/01"]`),
+		mk(4, ticket.Ready, `blocked_by: ["03"]`+"\n"+`touches: ["c"]`),
+		mk(5, ticket.Ready, `blocked_by: ["06"]`),
+		mk(6, ticket.Ready, `blocked_by: ["05"]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, tt := range f.Ordered() {
+		got = append(got, tt.ID.Number)
+	}
+	if fmt.Sprint(got) != "[3 4 2 5 6]" {
+		t.Errorf("Ordered = %v, want [3 4 2 5 6]", got)
+	}
+	if got := f.Touches(); fmt.Sprint(got) != "[a/** b/** c]" {
+		t.Errorf("Touches = %v", got)
+	}
+}

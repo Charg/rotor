@@ -4,30 +4,44 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // envTicket names the one ticket a worker may act on. Its presence marks the caller as a worker.
 const envTicket = "ROTOR_TICKET"
 
+// envFeature names the one feature a feature's worker may act on (dispatch.EnvFeature). Its
+// presence marks the caller as that feature's worker.
+const envFeature = "ROTOR_FEATURE"
+
 func addTransitionCmds(parent *cobra.Command, a *app) {
 	parent.AddCommand(
 		newTicketReadyCmd(a), newTicketFailCmd(a), newTicketRetryCmd(a), newTicketAnswerCmd(a),
-		newTicketAskCmd(a), newTicketSubmitCmd(a), newTicketLogCmd(a), newTicketFocusCmd(a),
+		newTicketAskCmd(a), newTicketSubmitCmd(a), newTicketDoneCmd(a), newTicketLogCmd(a), newTicketFocusCmd(a),
 	)
 }
 
-// caller returns who is running the command and, for a worker, its ticket. With $ROTOR_TICKET set
-// (non-empty) the caller is that ticket's worker; otherwise it's a human.
+// caller returns who is running the command and, for a ticket's worker, its ticket. With
+// $ROTOR_TICKET set (non-empty) the caller is that ticket's worker, with $ROTOR_FEATURE set a
+// feature's worker (see featureScope); otherwise it's a human.
 func caller() (ticket.Actor, *ticket.ID, error) {
 	v := os.Getenv(envTicket)
 	if v == "" {
+		serial, err := featureScope()
+		if err != nil {
+			return "", nil, err
+		}
+		if serial != 0 {
+			return ticket.Worker, nil, nil
+		}
 		return ticket.Human, nil, nil
 	}
 	id, err := ticket.ParseID(v)
@@ -46,6 +60,11 @@ func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor t
 	}
 	if scope != nil && *scope != id {
 		return fmt.Errorf("worker for %s may not act on ticket %s", *scope, id)
+	}
+	if serial, err := featureScope(); err != nil {
+		return err
+	} else if serial != 0 && serial != id.Feature {
+		return fmt.Errorf("worker for feature %s may not act on ticket %s", feature.FormatSerial(serial), id)
 	}
 	root, err := a.root(cmd.Context())
 	if err != nil {
@@ -207,6 +226,73 @@ func newTicketSubmitCmd(a *app) *cobra.Command {
 			return a.transition(cmd, id, ticket.InProgress, ticket.Grading, "", nil)
 		},
 	}
+}
+
+func newTicketDoneCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "done <NN>",
+		Short: "Feature worker only: check off a ticket of $ROTOR_FEATURE once its commit is on the feature branch",
+		Long: `Check off ticket <NN> of the feature in $ROTOR_FEATURE: move it from ready to done. rotor refuses
+unless the feature is in progress and a commit on the feature's branch carries the trailer
+"Rotor-Ticket: <NNNNN>/<NN>".`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := featureScope()
+			if err != nil {
+				return err
+			}
+			if serial == 0 {
+				return fmt.Errorf("worker-only command: $%s is not set", envFeature)
+			}
+			n, err := featureTicket(serial, args[0])
+			if err != nil {
+				return err
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ev, err := feature.TicketDone(cmd.Context(), a.git, root, serial, n)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s\n", ev.Ticket, ev.From, ev.To)
+			return nil
+		},
+	}
+}
+
+// featureScope returns the serial in $ROTOR_FEATURE, or 0 when it is not set.
+func featureScope() (int, error) {
+	v := os.Getenv(envFeature)
+	if v == "" {
+		return 0, nil
+	}
+	serial, err := feature.ParseSerial(v)
+	if err != nil {
+		return 0, fmt.Errorf("$%s: %w", envFeature, err)
+	}
+	return serial, nil
+}
+
+// featureTicket parses a ticket of feature serial: its number NN, or its full ID <NNNNN>/<NN>,
+// which must be in that feature.
+func featureTicket(serial int, arg string) (int, error) {
+	if strings.Contains(arg, "/") {
+		id, err := ticket.ParseID(arg)
+		if err != nil {
+			return 0, err
+		}
+		if id.Feature != serial {
+			return 0, fmt.Errorf("worker for feature %s may not act on ticket %s", feature.FormatSerial(serial), id)
+		}
+		return id.Number, nil
+	}
+	n, err := strconv.Atoi(arg)
+	if err != nil || n < 1 || n > 99 {
+		return 0, fmt.Errorf("invalid ticket number %q: want <NN>", arg)
+	}
+	return n, nil
 }
 
 // workerTicket returns $ROTOR_TICKET for a worker-only command. args may repeat that ID but not

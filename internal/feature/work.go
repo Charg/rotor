@@ -1,0 +1,169 @@
+package feature
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// TrailerKey is the git trailer that ties a commit on a feature branch to one of its tickets:
+// "Rotor-Ticket: <NNNNN>/<NN>".
+const TrailerKey = "Rotor-Ticket"
+
+// ResultPath returns where a feature's worker writes its result: <root>/.rotor/results/<NNNNN>.md.
+func ResultPath(root string, serial int) string {
+	return filepath.Join(root, ticket.RotorDir, "results", FormatSerial(serial)+".md")
+}
+
+// Touches returns the union of the feature's tickets' touches, in ticket order without repeats.
+func (f *Feature) Touches() []string {
+	var out []string
+	for _, t := range f.Tickets {
+		for _, g := range t.Touches {
+			if !slices.Contains(out, g) {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
+// Ticket returns the feature's ticket number n, or nil.
+func (f *Feature) Ticket(n int) *ticket.Ticket {
+	for _, t := range f.Tickets {
+		if t.ID.Number == n {
+			return t
+		}
+	}
+	return nil
+}
+
+// Ordered returns the feature's tickets that are not done, in blocked_by order: a ticket comes after
+// the tickets of this feature it is blocked by, and otherwise by number. Blockers outside the
+// feature, missing or done are ignored; tickets caught in a cycle follow in number order.
+func (f *Feature) Ordered() []*ticket.Ticket {
+	var todo []*ticket.Ticket
+	for _, t := range f.Tickets {
+		if t.Status != ticket.Done {
+			todo = append(todo, t)
+		}
+	}
+	slices.SortStableFunc(todo, func(a, b *ticket.Ticket) int { return a.ID.Number - b.ID.Number })
+	placed := map[ticket.ID]bool{}
+	pending := func(b ticket.ID) bool {
+		return !placed[b] && slices.ContainsFunc(todo, func(t *ticket.Ticket) bool { return t.ID == b })
+	}
+	out := make([]*ticket.Ticket, 0, len(todo))
+	for len(out) < len(todo) {
+		next := -1
+		for i, t := range todo {
+			if !placed[t.ID] && !slices.ContainsFunc(t.BlockedBy, pending) {
+				next = i
+				break
+			}
+		}
+		if next < 0 { // a cycle: take the lowest number left
+			next = slices.IndexFunc(todo, func(t *ticket.Ticket) bool { return !placed[t.ID] })
+		}
+		placed[todo[next].ID] = true
+		out = append(out, todo[next])
+	}
+	return out
+}
+
+// Git runs git (gitx.Git does).
+type Git interface {
+	Run(ctx context.Context, dir string, args ...string) (string, error)
+}
+
+// TicketCommit returns the newest commit on branch whose Rotor-Ticket trailer names id, or "" if
+// there is none. dir is any checkout of the repository.
+func TicketCommit(ctx context.Context, git Git, dir, branch string, id ticket.ID) (string, error) {
+	out, err := git.Run(ctx, dir, "log", "--format=%H %(trailers:key="+TrailerKey+",valueonly,separator=%x2C)",
+		branch, "--")
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		sha, values, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		for v := range strings.SplitSeq(values, ",") {
+			if strings.TrimSpace(v) == id.String() {
+				return sha, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// TicketDone checks off ticket number n of feature serial for the feature's worker: it moves the
+// ticket from ready to done, but only while the feature is in progress and once a commit with the
+// ticket's Rotor-Ticket trailer is on the feature's branch.
+func TicketDone(ctx context.Context, git Git, root string, serial, n int) (events.Event, error) {
+	f, err := Find(root, serial)
+	if err != nil {
+		return events.Event{}, err
+	}
+	id := ticket.ID{Feature: serial, Number: n}
+	t := f.Ticket(n)
+	switch {
+	case t == nil:
+		return events.Event{}, fmt.Errorf("feature %s has no ticket %02d", f.ID(), n)
+	case f.Status != ticket.InProgress:
+		return events.Event{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.InProgress)
+	case t.Status != ticket.Ready:
+		return events.Event{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Ready)
+	case f.Branch == "":
+		return events.Event{}, fmt.Errorf("feature %s has no branch", f.ID())
+	}
+	sha, err := TicketCommit(ctx, git, root, f.Branch, id)
+	if err != nil {
+		return events.Event{}, fmt.Errorf("look for the ticket's commit: %w", err)
+	}
+	if sha == "" {
+		return events.Event{}, fmt.Errorf("no commit on %s has the trailer \"%s: %s\": commit the ticket's work with it first",
+			f.Branch, TrailerKey, id)
+	}
+	_, ev, err := ticket.Transition(root, ticket.Request{
+		ID: id, From: ticket.Ready, To: ticket.Done, Actor: ticket.Worker, Detail: "commit " + sha,
+	})
+	return ev, err
+}
+
+// Submit moves feature serial from in-progress to grading for its worker. It refuses while any of
+// the feature's tickets is not done or the result file is missing.
+func Submit(root string, serial int) (events.Event, error) {
+	result := ResultPath(root, serial)
+	if _, err := os.Stat(result); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return events.Event{}, fmt.Errorf("write the result to %s before submitting", result)
+		}
+		return events.Event{}, err
+	}
+	_, ev, err := Transition(root, Request{
+		Serial: serial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
+		Edit: func(f *Feature) error {
+			var open []string
+			for _, t := range f.Tickets {
+				if t.Status != ticket.Done {
+					open = append(open, fmt.Sprintf("%02d is %s", t.ID.Number, t.Status))
+				}
+			}
+			if len(open) > 0 {
+				return fmt.Errorf("not every ticket is done: %s (run rotor ticket done <NN> after each ticket's commit)",
+					strings.Join(open, ", "))
+			}
+			return nil
+		},
+	})
+	return ev, err
+}

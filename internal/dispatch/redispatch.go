@@ -9,19 +9,17 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// clearWorkers removes t's dead worker terminals and closes their tabs, so a new worker can take
-// the name: the one in the worker record, the one at t.Worker, and any other non-grader terminal
-// labelled with the ticket. It refuses while one of them is still live: only a dead worker is
-// replaced.
-func (d *Dispatcher) clearWorkers(ctx context.Context, t *ticket.Ticket) error {
+// clearWorkers removes the dead worker terminals of id (a ticket, or a feature's ticket.FeatureID)
+// and closes their tabs, so a new worker can take the name: the one in the worker record, the one
+// at worker (the recorded address), and any other non-grader terminal labelled with id. It refuses
+// while one of them is still live: only a dead worker is replaced.
+func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker string) error {
 	root := d.root()
-	rec, err := LoadRecord(root, t.ID)
+	rec, err := LoadRecord(root, id)
 	if err != nil {
 		return err
 	}
-	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		hc.LabelProject: d.Config.Project, hc.LabelTicket: t.ID.String(),
-	}})
+	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: d.labels(id)})
 	if err != nil {
 		return err
 	}
@@ -39,7 +37,7 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, t *ticket.Ticket) error {
 		}
 	}
 	add(rec.Terminal, rec.Tab)
-	add(t.Worker, "")
+	add(worker, "")
 	for _, term := range terms {
 		if term.Label(hc.LabelRole) != hc.RoleGrader {
 			add(term.Address, term.Label(app.LabelTab))
@@ -62,5 +60,14 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, t *ticket.Ticket) error {
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	return removeRecord(root, t.ID)
+	return removeRecord(root, id)
+}
+
+// labels are the labels that pick out id's terminals: the project's, and the ticket's or (for a
+// ticket.FeatureID) the feature's.
+func (d *Dispatcher) labels(id ticket.ID) map[string]string {
+	if id.IsFeature() {
+		return map[string]string{hc.LabelProject: d.Config.Project, hc.LabelFeature: id.String()}
+	}
+	return map[string]string{hc.LabelProject: d.Config.Project, hc.LabelTicket: id.String()}
 }

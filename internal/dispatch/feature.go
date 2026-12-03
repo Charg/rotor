@@ -1,0 +1,211 @@
+package dispatch
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// EnvFeature names the one feature a feature's worker may act on. Its presence marks the caller as
+// that feature's worker.
+const EnvFeature = "ROTOR_FEATURE"
+
+// FeaturePrompt is the built-in feature worker prompt template.
+//
+//go:embed feature-prompt.md
+var FeaturePrompt string
+
+// FeaturePlanFor returns where feature f's worker lives under cfg. Its ID is the feature's
+// ticket.FeatureID.
+func FeaturePlanFor(cfg config.Config, f *feature.Feature) Plan {
+	key := f.ID()
+	return Plan{
+		ID:       ticket.FeatureID(f.Serial),
+		Name:     cfg.Project + "-" + key,
+		Branch:   "rotor/" + key + "-" + f.Slug,
+		Worktree: filepath.Join(cfg.WorktreeDir(), key),
+		Tab:      "f-" + key,
+	}
+}
+
+// PromptTicket is one ticket in a feature worker's prompt.
+type PromptTicket struct {
+	ID    string // 00003/02
+	Title string
+	Path  string
+}
+
+// FeaturePromptData is what the feature worker prompt uses.
+type FeaturePromptData struct {
+	ID         string // 00003
+	Title      string
+	SpecPath   string
+	Branch     string
+	Worktree   string
+	Root       string
+	Result     string // $ROTOR_RESULT
+	Verify     []string
+	Project    string
+	Redispatch bool
+	// Tickets are the tickets still to do, in blocked_by order; Done are the done ones.
+	Tickets, Done []PromptTicket
+}
+
+// RenderFeaturePrompt renders the feature worker prompt.
+func RenderFeaturePrompt(data FeaturePromptData) (string, error) {
+	tmpl, err := template.New("feature-prompt.md").Option("missingkey=error").Parse(FeaturePrompt)
+	if err != nil {
+		return "", fmt.Errorf("feature prompt: %w", err)
+	}
+	var b strings.Builder
+	if err := tmpl.Execute(&b, data); err != nil {
+		return "", fmt.Errorf("feature prompt: %w", err)
+	}
+	return strings.TrimSpace(b.String()), nil
+}
+
+// FeatureWorkerSettings returns the settings for feature serial's worker on branch in worktree:
+// those of a ticket's worker, except that it checks off the feature's tickets and asks about or
+// submits the feature instead of a ticket.
+func FeatureWorkerSettings(serial int, branch, worktree string, verify []string) Settings {
+	id := feature.FormatSerial(serial)
+	return workerSettings(branch, worktree, verify, fmt.Sprintf(
+		"rotor ticket done for the tickets of feature %s, and rotor feature submit and rotor feature ask for feature %s.", id, id))
+}
+
+// DispatchFeature starts a worker on a ready feature whose blocking features are all done: one
+// worktree, one branch and one terminal for the whole feature. It moves the feature to in-progress.
+// Any failure undoes the steps before it and leaves the feature ready.
+func (d *Dispatcher) DispatchFeature(ctx context.Context, serial int) (Result, error) {
+	return d.startFeature(ctx, serial, "")
+}
+
+// RedispatchFeature starts a new worker on an in-progress feature whose worker died, on the same
+// branch and worktree, with the tickets already done listed in its prompt. Like Redispatch it logs
+// an event whose detail starts with RedispatchDetail and leaves the feature in progress.
+func (d *Dispatcher) RedispatchFeature(ctx context.Context, serial int, reason string) (Result, error) {
+	return d.startFeature(ctx, serial, or(reason, "worker died"))
+}
+
+func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch string) (res Result, err error) {
+	root := d.root()
+	f, err := feature.Find(root, serial)
+	if err != nil {
+		return Result{}, err
+	}
+	if f.Kind == feature.KindInbox {
+		return Result{}, fmt.Errorf("feature %s is the concern inbox: it is never dispatched", f.ID())
+	}
+	want := ticket.Ready
+	if redispatch != "" {
+		want = ticket.InProgress
+	}
+	if f.Status != want {
+		return Result{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, want)
+	}
+	plan := FeaturePlanFor(d.Config, f)
+	if redispatch == "" {
+		if err := featureBlockersDone(root, f); err != nil {
+			return Result{}, err
+		}
+		if err := d.autoMergeSafe(ctx); err != nil {
+			return Result{}, err
+		}
+	} else {
+		plan.Branch, plan.Worktree = or(f.Branch, plan.Branch), or(f.Worktree, plan.Worktree)
+		if err := d.clearWorkers(ctx, plan.ID, f.Worker); err != nil {
+			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
+		}
+	}
+	res.Plan = plan
+
+	var u undo
+	step := "prompt"
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
+	}()
+
+	prompt, err := RenderFeaturePrompt(d.featurePromptData(f, plan, redispatch != ""))
+	if err != nil {
+		return res, err
+	}
+	err = d.launch(ctx, launch{
+		reuse:    redispatch != "",
+		settings: FeatureWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
+		prompt:   prompt,
+		env: AgentEnv(map[string]string{
+			EnvFeature: f.ID(),
+			EnvRoot:    root,
+			EnvResult:  feature.ResultPath(root, serial),
+		}),
+	}, &res, &u, &step)
+	if err != nil {
+		return res, err
+	}
+
+	step = "transition"
+	edit := func(f *feature.Feature) error {
+		f.SetWorker(res.Terminal)
+		f.SetBranch(plan.Branch)
+		f.SetWorktree(plan.Worktree)
+		return nil
+	}
+	if redispatch != "" {
+		_, _, err = feature.Update(root, serial, ticket.InProgress, ticket.Rotor,
+			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
+		return res, err
+	}
+	_, _, err = feature.Transition(root, feature.Request{
+		Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor,
+		Detail: "worker " + res.Terminal, Edit: edit,
+	})
+	return res, err
+}
+
+// featureBlockersDone fails unless every feature blocking f is done.
+func featureBlockersDone(root string, f *feature.Feature) error {
+	var open []string
+	for _, b := range f.BlockedBy {
+		bf, err := feature.Find(root, b)
+		if err != nil {
+			return fmt.Errorf("blocker %s: %w", feature.FormatSerial(b), err)
+		}
+		if bf.Status != ticket.Done {
+			open = append(open, fmt.Sprintf("%s is %s", bf.ID(), bf.Status))
+		}
+	}
+	if len(open) > 0 {
+		return fmt.Errorf("feature %s is blocked: %v", f.ID(), open)
+	}
+	return nil
+}
+
+func (d *Dispatcher) featurePromptData(f *feature.Feature, plan Plan, redispatch bool) FeaturePromptData {
+	data := FeaturePromptData{
+		ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
+		Root: d.root(), Result: feature.ResultPath(d.root(), f.Serial), Verify: d.Config.Verify,
+		Project: d.Config.Project, Redispatch: redispatch,
+	}
+	for _, t := range f.Ordered() {
+		data.Tickets = append(data.Tickets, PromptTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+	}
+	for _, t := range f.Tickets {
+		if t.Status == ticket.Done {
+			data.Done = append(data.Done, PromptTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+		}
+	}
+	return data
+}

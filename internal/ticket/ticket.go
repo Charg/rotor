@@ -38,7 +38,20 @@ type ID struct {
 	Number  int
 }
 
-func (id ID) String() string { return fmt.Sprintf("%05d/%02d", id.Feature, id.Number) }
+func (id ID) String() string {
+	if id.IsFeature() {
+		return fmt.Sprintf("%05d", id.Feature)
+	}
+	return fmt.Sprintf("%05d/%02d", id.Feature, id.Number)
+}
+
+// FeatureID is the ID that names feature serial itself rather than one of its tickets: number 00.
+// The reconciler uses it to plan, back off and log feature actions beside ticket ones. It prints
+// as the bare serial, the way feature events name a feature.
+func FeatureID(serial int) ID { return ID{Feature: serial} }
+
+// IsFeature reports whether id names a feature itself (FeatureID) rather than a ticket.
+func (id ID) IsFeature() bool { return id.Number == 0 }
 
 // Less orders IDs by feature, then number.
 func (id ID) Less(o ID) bool {

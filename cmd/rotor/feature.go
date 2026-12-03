@@ -19,7 +19,7 @@ func newFeatureCmd(a *app) *cobra.Command {
 		Use:   "feature",
 		Short: "Inspect and move features",
 	}
-	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a))
+	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a))
 	return cmd
 }
 
@@ -247,4 +247,41 @@ func newFeatureFailCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the feature failed (recorded in the event log)")
 	return cmd
+}
+
+func newFeatureSubmitCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "submit [<NNNNN>]",
+		Short: "Feature worker only: submit the feature for grading once every ticket is done",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := featureScope()
+			if err != nil {
+				return err
+			}
+			if serial == 0 {
+				return fmt.Errorf("worker-only command: $%s is not set", envFeature)
+			}
+			if len(args) > 0 {
+				n, err := feature.ParseSerial(args[0])
+				if err != nil {
+					return err
+				}
+				if n != serial {
+					return fmt.Errorf("worker for feature %s may not act on feature %s",
+						feature.FormatSerial(serial), feature.FormatSerial(n))
+				}
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ev, err := feature.Submit(root, serial)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s\n", ev.Ticket, ev.From, ev.To)
+			return nil
+		},
+	}
 }
