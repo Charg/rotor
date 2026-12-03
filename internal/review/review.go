@@ -1,4 +1,7 @@
-// Package review takes a satisfied ticket from review to done according to merge_policy.
+// Package review takes a satisfied ticket, or feature, from review to done according to
+// merge_policy. A feature (given as its ticket.FeatureID) goes through review as a ticket does,
+// with one PR for the whole feature: titled after the feature, its body lists each ticket with its
+// commits (FeatureBody).
 //
 // With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the ticket's branch,
 // opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
@@ -17,6 +20,8 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -65,22 +70,108 @@ func Resolve(ctx context.Context, git gitx.Git, cfg config.Config) (Target, erro
 	return t, nil
 }
 
-// branch is the ticket's branch: the one recorded, else the one dispatch would cut.
-func branch(cfg config.Config, t *ticket.Ticket) string {
-	if t.Branch != "" {
-		return t.Branch
-	}
-	return dispatch.PlanFor(cfg, t).Branch
+// subject is what goes through review: a ticket, or a feature given as its ticket.FeatureID.
+type subject struct {
+	ID       ticket.ID
+	Title    string
+	Branch   string // recorded, else the one dispatch would cut
+	PR       string
+	Worker   string
+	Attempts int
+	// Ticket or Feature is the subject itself.
+	Ticket  *ticket.Ticket
+	Feature *feature.Feature
 }
 
-// find loads a ticket and checks it is in review.
-func find(root string, id ticket.ID) (*ticket.Ticket, error) {
-	t, err := ticket.Find(root, id)
+// noun is "ticket" or "feature".
+func (s subject) noun() string {
+	if s.Feature != nil {
+		return "feature"
+	}
+	return "ticket"
+}
+
+// mergeCmd is the command that accepts the subject locally.
+func (s subject) mergeCmd() string { return "rotor " + s.noun() + " merge " + s.ID.String() }
+
+// find loads a ticket or feature and checks it is in review.
+func find(cfg config.Config, id ticket.ID) (subject, error) {
+	var s subject
+	if id.IsFeature() {
+		f, err := feature.Find(cfg.Root, id.Feature)
+		if err != nil {
+			return s, err
+		}
+		s = subject{ID: id, Title: f.Title(), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
+			PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Feature: f}
+		if f.Status != ticket.Review {
+			return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
+		}
+		return s, nil
+	}
+	t, err := ticket.Find(cfg.Root, id)
 	if err != nil {
-		return nil, err
+		return s, err
 	}
+	s = subject{ID: id, Title: t.Title, Branch: or(t.Branch, dispatch.PlanFor(cfg, t).Branch),
+		PR: t.PR, Worker: t.Worker, Attempts: t.Attempts, Ticket: t}
 	if t.Status != ticket.Review {
-		return nil, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Review)
+		return s, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Review)
 	}
-	return t, nil
+	return s, nil
+}
+
+// change is an edit to make with a move: a new PR (when PR is set) and attempt count (when
+// Attempts is above 0).
+type change struct {
+	PR       *string
+	Attempts int
+}
+
+// move moves the subject out of review to status to (to == review updates it in place), with the
+// change applied, logging detail. It returns the logged event.
+func (s subject) move(root string, to ticket.Status, detail string, c change) (events.Event, error) {
+	if s.Feature != nil {
+		edit := func(f *feature.Feature) error {
+			if c.PR != nil {
+				f.SetPR(*c.PR)
+			}
+			if c.Attempts > 0 {
+				f.SetAttempts(c.Attempts)
+			}
+			return nil
+		}
+		if to == ticket.Review {
+			_, ev, err := feature.Update(root, s.ID.Feature, ticket.Review, ticket.Rotor, detail, edit)
+			return ev, err
+		}
+		_, ev, err := feature.Transition(root, feature.Request{
+			Serial: s.ID.Feature, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
+		})
+		return ev, err
+	}
+	edit := func(t *ticket.Ticket) error {
+		if c.PR != nil {
+			t.SetPR(*c.PR)
+		}
+		if c.Attempts > 0 {
+			t.SetAttempts(c.Attempts)
+		}
+		return nil
+	}
+	if to == ticket.Review {
+		_, ev, err := ticket.Update(root, s.ID, ticket.Review, ticket.Rotor, detail, edit)
+		return ev, err
+	}
+	_, ev, err := ticket.Transition(root, ticket.Request{
+		ID: s.ID, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
+	})
+	return ev, err
+}
+
+func or(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
 }

@@ -58,9 +58,9 @@ func Transition(root string, req Request) (*Feature, events.Event, error) {
 }
 
 // Check reports whether actor may move a feature from one status to another: ticket.Rules, less
-// ready → done, which only checks off a feature's ticket.
+// ready → done and done → ready, which only check off a feature's ticket and reopen it.
 func Check(from, to ticket.Status, actor ticket.Actor) error {
-	if from == ticket.Ready && to == ticket.Done {
+	if (from == ticket.Ready && to == ticket.Done) || (from == ticket.Done && to == ticket.Ready) {
 		return &ticket.TransitionError{From: from, To: to, Actor: actor}
 	}
 	return ticket.Check(from, to, actor)

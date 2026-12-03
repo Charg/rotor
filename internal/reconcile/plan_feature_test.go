@@ -247,3 +247,132 @@ func TestRedispatchesCountsFeatures(t *testing.T) {
 		t.Errorf("Redispatches = %v, want only 00003: 1", got)
 	}
 }
+
+// featureGrader is a terminal labelled as the grader of ticket n of feature serial.
+func featureGrader(addr string, serial, n int, phase string) hc.Terminal {
+	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
+		"rotor.project": "proj", "rotor.role": "grader", "rotor.feature": feature.FormatSerial(serial),
+		"rotor.ticket": ticket.ID{Feature: serial, Number: n}.String(),
+	}}
+	switch phase {
+	case "working":
+		term.Status = &hc.Status{State: hc.StatusWorking}
+	case "idle":
+		term.Status = &hc.Status{State: hc.StatusIdle}
+	case "exited":
+		code := 0
+		term.State, term.ExitCode, term.Reason = hc.StateFinished, &code, "exited"
+	}
+	return term
+}
+
+func TestPlanFeatureGradeReviewReap(t *testing.T) {
+	grading := func(t *testing.T) *feature.Feature {
+		return ft(t, 1, ticket.Grading, `worker: "w1"`,
+			ftk(t, 1, 1, ticket.Done), ftk(t, 1, 2, ticket.Done), ftk(t, 1, 3, ticket.Done))
+	}
+	tests := []struct {
+		name  string
+		state func(t *testing.T) State
+		want  []string
+	}{
+		{
+			name: "a submitted feature with no graders yet: grade it",
+			state: func(t *testing.T) State {
+				return alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "every ticket's grader working: nothing to do",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"),
+					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working"))
+				return s
+			},
+		},
+		{
+			name: "graders working or graded this round: nothing to do",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g2", 1, 2, "working"))
+				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 3}: true}
+				return s
+			},
+		},
+		{
+			name: "one grader idle, the others working: collect its verdict",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "idle"),
+					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working"))
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a ticket with no grader and none graded (restart mid-start): start the missing one",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"), featureGrader("g2", 1, 2, "working"))
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "every ticket graded (an earlier step stopped short of acting): grade it",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, []*feature.Feature{grading(t)}), "w1")
+				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 2}: true, {Feature: 1, Number: 3}: true}
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a feature's graders are not a done ticket's leftovers, nor a dead worker's replacement",
+			state: func(t *testing.T) State {
+				s := fstate(3, []*feature.Feature{grading(t)})
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true), featureGrader("g1", 1, 1, "exited"),
+					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working")}
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a feature in review is watched",
+			state: func(t *testing.T) State {
+				return alive(fstate(3, []*feature.Feature{ft(t, 1, ticket.Review, `worker: "w1"`, ftk(t, 1, 1, ticket.Done))}), "w1")
+			},
+			want: []string{"watch-review 00001"},
+		},
+		{
+			name: "a done feature with its worker or worktree left is reaped; a clean one is not",
+			state: func(t *testing.T) State {
+				s := fstate(3, []*feature.Feature{
+					ft(t, 1, ticket.Done, `worker: "w1"`, ftk(t, 1, 1, ticket.Done)),
+					ft(t, 2, ticket.Done, `worktree: "/repo-wt/00002"`, ftk(t, 2, 1, ticket.Done)),
+					ft(t, 3, ticket.Done, "", ftk(t, 3, 1, ticket.Done)),
+				})
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Worktrees = []string{"/repo-wt/00002"}
+				return s
+			},
+			want: []string{"reap 00001", "reap 00002"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.state(t)
+			s.Config.WorktreeRoot = "/repo-wt"
+			s.Grading, s.Reviewing = true, true
+			got := []string{}
+			for _, a := range Plan(s) {
+				got = append(got, fmt.Sprintf("%s %s", a.Kind, a.ID))
+			}
+			if !slices.Equal(got, append([]string{}, tt.want...)) {
+				t.Errorf("actions = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

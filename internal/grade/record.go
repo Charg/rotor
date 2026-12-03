@@ -29,11 +29,19 @@ type Record struct {
 	// Done: the verdict was valid and the grader removed. Sent: the feedback reached the worker.
 	Done bool `json:"done,omitempty"`
 	Sent bool `json:"sent,omitempty"`
+	// Unusable, on a feature's ticket, is why its graders gave no usable verdict twice: the
+	// ticket counts as failed.
+	Unusable string `json:"unusable,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json.
+// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a ticket, <NNNNN>.json for a feature
+// (ticket.FeatureID).
 func RecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	name := fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number)
+	if id.IsFeature() {
+		name = fmt.Sprintf("%05d.json", id.Feature)
+	}
+	return filepath.Join(root, ticket.RotorDir, "graders", name)
 }
 
 // LoadRecord reads id's grading record; a missing one is the zero Record (round 0).

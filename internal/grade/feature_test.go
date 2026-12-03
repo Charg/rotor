@@ -1,0 +1,625 @@
+package grade_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+const fserial = 2
+
+var fid = ticket.FeatureID(fserial)
+
+func ftid(n int) ticket.ID { return ticket.ID{Feature: fserial, Number: n} }
+
+const failedVerdict = `{"verdict":"failed","criteria":[{"text":"it works","met":false}],"feedback":"wrong design"}`
+
+// fproject is a repository with feature 00002 (tickets 01-03, each with a commit on the feature
+// branch) whose worker has submitted it, a fake core and app wired like herdr, and graders that
+// boot idle and start working when prompted. Tests play the graders' part with answer.
+type fproject struct {
+	root    string
+	cfg     config.Config
+	core    *hctest.Fake
+	app     *apptest.Fake
+	worker  string
+	commits map[int]string
+}
+
+func newFeatureProject(t *testing.T, maxAttempts int) *fproject {
+	t.Helper()
+	root := testutil.GitRepo(t)
+	cfg := config.Default(root)
+	cfg.Project, cfg.MaxAttempts = "proj", maxAttempts
+	cfg.Grader.Command = []string{"grader-agent"}
+	cfg.Verify = []string{"just test"}
+	p := &fproject{root: root, cfg: cfg, core: hctest.New(), app: apptest.New(), commits: map[int]string{}}
+
+	created, err := p.app.NewSpace(t.Context(), app.NewSpace{Name: "proj", Tab: "mgmt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+created.Space+`"}`)
+	p.app.NewTerminal = func(folder string, _ []string) string {
+		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
+		if err != nil {
+			panic(err)
+		}
+		return term.Address
+	}
+	p.core.After("terminal.run", func(c hctest.Call) {
+		rp := c.Params.(hc.RunParams)
+		if rp.Labels[hc.LabelRole] != hc.RoleGrader {
+			return
+		}
+		terms, err := p.core.List(context.Background(), hc.ListParams{Labels: rp.Labels})
+		if err != nil || len(terms) == 0 {
+			panic(fmt.Sprint("grader not found: ", err))
+		}
+		term := terms[len(terms)-1]
+		if tab := term.Label(app.LabelTab); tab != "" {
+			if err := p.app.AddTerminal(tab, term.Address); err != nil {
+				panic(err)
+			}
+		}
+		if err := p.core.SetStatus(term.Address, idle); err != nil {
+			panic(err)
+		}
+	})
+	p.core.After("terminal.send", func(c hctest.Call) {
+		sp := c.Params.(hc.SendParams)
+		if sp.Terminal == p.worker {
+			return
+		}
+		if err := p.core.SetStatus(sp.Terminal, &hc.Status{State: hc.StatusWorking}); err != nil {
+			panic(err)
+		}
+	})
+
+	w, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: fid.String(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.worker = w.Address
+	if err := p.core.SetStatus(w.Address, idle); err != nil {
+		t.Fatal(err)
+	}
+
+	branch := "rotor/00002-feat"
+	testutil.Git(t, root, "branch", branch)
+	testutil.Git(t, root, "checkout", "-q", branch)
+	for n := 1; n <= 3; n++ {
+		testutil.Git(t, root, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("feat: %d\n\nRotor-Ticket: 00002/%02d", n, n))
+		p.commits[n] = testutil.Git(t, root, "rev-parse", "HEAD")
+	}
+	testutil.Git(t, root, "checkout", "-q", "main")
+
+	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", fmt.Sprintf(
+		"---\nstatus: in-progress\nattempts: 0\nworker: %s\nbranch: %s\nworktree: /wt/00002\n---\n# Feature two\n", w.Address, branch))
+	for n := 1; n <= 3; n++ {
+		testutil.WriteFile(t, root, fmt.Sprintf(".scratch/feat-00002/issues/%02d-t%d.md", n, n), fmt.Sprintf(
+			"---\ntitle: T%d\nstatus: done\n---\n\n# %02d\n\n## Acceptance criteria\n- [ ] it works\n", n, n))
+	}
+	p.submit(t)
+	return p
+}
+
+func (p *fproject) grader() *grade.Grader {
+	return &grade.Grader{D: &dispatch.Dispatcher{
+		Config: p.cfg, Core: p.core, App: p.app, Git: gitx.Git{},
+		Poll: time.Millisecond, BootTimeout: 2 * time.Second, ShowTimeout: 200 * time.Millisecond,
+	}}
+}
+
+// submit is the worker running `rotor feature submit`.
+func (p *fproject) submit(t *testing.T) {
+	t.Helper()
+	if _, _, err := feature.Transition(p.root, feature.Request{
+		Serial: fserial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// redo is the worker fixing ticket n and running `rotor ticket done`.
+func (p *fproject) redo(t *testing.T, n int) {
+	t.Helper()
+	if _, _, err := ticket.Transition(p.root, ticket.Request{
+		ID: ftid(n), From: ticket.Ready, To: ticket.Done, Actor: ticket.Worker,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *fproject) feature(t *testing.T) *feature.Feature {
+	t.Helper()
+	f, err := feature.Find(p.root, fserial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (p *fproject) statuses(t *testing.T) string {
+	t.Helper()
+	f := p.feature(t)
+	out := string(f.Status)
+	for _, tk := range f.Tickets {
+		out += fmt.Sprintf(" %02d:%s", tk.ID.Number, tk.Status)
+	}
+	return out
+}
+
+// graders returns the grader terminals the core still has, by ticket number.
+func (p *fproject) graders(t *testing.T) map[int]hc.Terminal {
+	t.Helper()
+	terms, err := p.core.List(t.Context(), hc.ListParams{All: true, Labels: map[string]string{hc.LabelRole: hc.RoleGrader}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[int]hc.Terminal{}
+	for _, term := range terms {
+		id, err := ticket.ParseID(term.Label(hc.LabelTicket))
+		if err != nil {
+			t.Fatalf("grader %s ticket label: %v", term.Address, err)
+		}
+		if _, dup := out[id.Number]; dup {
+			t.Fatalf("two graders for %s", id)
+		}
+		out[id.Number] = term
+	}
+	return out
+}
+
+// runs counts graders started, by ticket number.
+func (p *fproject) runs() map[int]int {
+	out := map[int]int{}
+	for _, c := range p.core.CallsTo("terminal.run") {
+		rp := c.(hc.RunParams)
+		if rp.Labels[hc.LabelRole] == hc.RoleGrader {
+			id, _ := ticket.ParseID(rp.Labels[hc.LabelTicket])
+			out[id.Number]++
+		}
+	}
+	return out
+}
+
+// answer plays ticket n's running grader: it writes verdict ("" writes nothing) and goes idle.
+func (p *fproject) answer(t *testing.T, n int, verdict string) {
+	t.Helper()
+	g, ok := p.graders(t)[n]
+	if !ok || !g.Live() {
+		t.Fatalf("no live grader for %02d: %+v", n, p.graders(t))
+	}
+	if verdict != "" {
+		testutil.WriteFile(t, p.root, fmt.Sprintf(".rotor/verdicts/00002-%02d.json", n), verdict)
+	}
+	if err := p.core.SetStatus(g.Address, idle); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *fproject) step(t *testing.T) string {
+	t.Helper()
+	detail, err := p.grader().Grade(t.Context(), fid)
+	if err != nil {
+		t.Fatalf("grade: %v", err)
+	}
+	return detail
+}
+
+func (p *fproject) tabs() []string {
+	var out []string
+	for _, s := range p.app.Layout().Spaces {
+		for _, tb := range s.Tabs {
+			out = append(out, tb.Name)
+		}
+	}
+	return out
+}
+
+func TestFeatureSatisfied(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002-01.json", revise) // stale, from nowhere
+
+	detail := p.step(t)
+	gs := p.graders(t)
+	if len(gs) != 3 {
+		t.Fatalf("graders = %+v, want one per ticket", gs)
+	}
+	for n := 1; n <= 3; n++ {
+		g := gs[n]
+		if !strings.Contains(detail, fmt.Sprintf("grader %s for 00002/%02d", g.Address, n)) {
+			t.Errorf("detail %q lacks grader %s for %02d", detail, g.Address, n)
+		}
+		if g.Label(hc.LabelProject) != "proj" || g.Label(hc.LabelFeature) != "00002" || g.Label(app.LabelTab) == "" {
+			t.Errorf("grader %02d labels = %v", n, g.Labels)
+		}
+		if tab := fmt.Sprintf("g-00002-%02d", n); !slices.Contains(p.tabs(), tab) {
+			t.Errorf("tabs = %q, want %s", p.tabs(), tab)
+		}
+		prompt := p.core.Sent(g.Address)
+		if len(prompt) != 1 {
+			t.Fatalf("grader %02d got %q", n, prompt)
+		}
+		for _, want := range []string{
+			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "feature 00002: Feature two", p.feature(t).Tickets[n-1].Path,
+			p.feature(t).Path, "git show " + p.commits[n], "git diff main...HEAD", "`just test`",
+			grade.VerdictPath(p.root, ftid(n)), feature.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat",
+		} {
+			if !strings.Contains(prompt[0], want) {
+				t.Errorf("grader %02d prompt lacks %q:\n%s", n, want, prompt[0])
+			}
+		}
+		for m := 1; m <= 3; m++ {
+			if m != n && strings.Contains(prompt[0], p.commits[m]) {
+				t.Errorf("grader %02d prompt names ticket %02d's commit", n, m)
+			}
+		}
+	}
+	run := p.core.CallsTo("terminal.run")
+	if rp := run[len(run)-1].(hc.RunParams); rp.Cwd != "/wt/00002" || rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.root, ftid(3)) {
+		t.Errorf("run = %+v", rp)
+	}
+	if _, err := os.Stat(grade.VerdictPath(p.root, ftid(1))); !os.IsNotExist(err) {
+		t.Errorf("stale verdict not removed: %v", err)
+	}
+
+	// Still working: nothing to do.
+	if d := p.step(t); d != "" {
+		t.Fatalf("while working: %q", d)
+	}
+	// Two finish: their graders go, the feature waits for the third.
+	p.answer(t, 1, satisfied)
+	p.answer(t, 3, satisfied)
+	p.step(t)
+	if gs := p.graders(t); len(gs) != 1 || gs[2].Address == "" {
+		t.Errorf("graders = %+v, want only 02's", gs)
+	}
+	if got := p.statuses(t); got != "grading 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	p.answer(t, 2, satisfied)
+	p.step(t)
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if gs := p.graders(t); len(gs) != 0 {
+		t.Errorf("graders left: %+v", gs)
+	}
+	if len(p.tabs()) != 1 {
+		t.Errorf("tabs = %q, want only mgmt", p.tabs())
+	}
+	for _, id := range []ticket.ID{ftid(1), ftid(2), ftid(3), fid} {
+		if _, err := os.Stat(grade.RecordPath(p.root, id)); !os.IsNotExist(err) {
+			t.Errorf("record %s left: %v", id, err)
+		}
+	}
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("worker got %q", got)
+	}
+	if want := map[int]int{1: 1, 2: 1, 3: 1}; !maps(p.runs(), want) {
+		t.Errorf("runs = %v", p.runs())
+	}
+	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets, 3/3 criteria met" {
+		t.Errorf("events = %q", got)
+	}
+}
+
+func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	p.answer(t, 1, satisfied)
+	p.answer(t, 2, revise)
+	p.answer(t, 3, `{"verdict":"needs_revision","criteria":[{"text":"it works","met":false}],"feedback":"three is off"}`)
+	p.step(t)
+
+	if got := p.statuses(t); got != "in-progress 01:done 02:ready 03:ready" {
+		t.Errorf("statuses = %s", got)
+	}
+	if f := p.feature(t); f.Attempts != 1 {
+		t.Errorf("attempts = %d", f.Attempts)
+	}
+	sent := p.core.Sent(p.worker)
+	if len(sent) != 1 {
+		t.Fatalf("worker got %q", sent)
+	}
+	want := grade.FeatureFeedback(1, 3, []grade.TicketFeedback{
+		{ID: ftid(2), Title: "T2", Feedback: "TestIt fails:\n  want 2, got 3"},
+		{ID: ftid(3), Title: "T3", Feedback: "three is off"},
+	})
+	if sent[0] != want {
+		t.Errorf("feedback =\n%s\nwant\n%s", sent[0], want)
+	}
+	if gs := p.graders(t); len(gs) != 0 {
+		t.Errorf("graders left: %+v", gs)
+	}
+	got := moves(t, p.root)
+	wantTail := []string{
+		"done>ready needs revision: feature 00002 attempt 1/3",
+		"done>ready needs revision: feature 00002 attempt 1/3",
+		"grading>in-progress needs revision (1/3 criteria met), attempt 1/3: tickets 02, 03 back to ready",
+	}
+	if len(got) < 3 || !slices.Equal(got[len(got)-3:], wantTail) {
+		t.Errorf("events = %q\nwant tail %q", got, wantTail)
+	}
+
+	// The worker fixes both and submits again: a new round grades every ticket again.
+	p.redo(t, 2)
+	p.redo(t, 3)
+	p.submit(t)
+	p.step(t)
+	if want := map[int]int{1: 2, 2: 2, 3: 2}; !maps(p.runs(), want) {
+		t.Fatalf("runs = %v", p.runs())
+	}
+	for n := 1; n <= 3; n++ {
+		p.answer(t, n, satisfied)
+	}
+	p.step(t)
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if f := p.feature(t); f.Attempts != 1 {
+		t.Errorf("attempts = %d", f.Attempts)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 1 {
+		t.Errorf("worker got %q", got)
+	}
+}
+
+func TestFeatureAttemptsExhausted(t *testing.T) {
+	p := newFeatureProject(t, 1)
+	p.step(t)
+	p.answer(t, 1, satisfied)
+	p.answer(t, 2, revise)
+	p.answer(t, 3, satisfied)
+	p.step(t)
+	if got := p.statuses(t); got != "in-progress 01:done 02:ready 03:done" {
+		t.Fatalf("statuses = %s", got)
+	}
+	p.redo(t, 2)
+	p.submit(t)
+	p.step(t)
+	p.answer(t, 1, satisfied)
+	p.answer(t, 2, revise)
+	p.answer(t, 3, satisfied)
+	p.step(t)
+	if got := p.statuses(t); got != "failed 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if f := p.feature(t); f.Attempts != 1 {
+		t.Errorf("attempts = %d", f.Attempts)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 1 {
+		t.Errorf("worker got %q, want only the first feedback", got)
+	}
+	got := moves(t, p.root)
+	if last := got[len(got)-1]; last != "grading>failed needs revision after 1 attempts (max_attempts 1): 00002/02: TestIt fails:" {
+		t.Errorf("last event = %q", last)
+	}
+	if gs := p.graders(t); len(gs) != 0 {
+		t.Errorf("graders left: %+v", gs)
+	}
+}
+
+func TestFeatureFailedBeatsRevision(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	p.answer(t, 1, revise)
+	p.answer(t, 2, failedVerdict)
+	p.answer(t, 3, satisfied)
+	p.step(t)
+	if got := p.statuses(t); got != "failed 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("worker got %q", got)
+	}
+	got := moves(t, p.root)
+	if last := got[len(got)-1]; last != "grading>failed grader: failed (1/3 criteria met): 00002/02: wrong design" {
+		t.Errorf("last event = %q", last)
+	}
+}
+
+func TestFeatureUnusableVerdictRetriesThenFails(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	first := p.graders(t)[2].Address
+	p.answer(t, 1, satisfied)
+	p.answer(t, 2, `{"verdict":"satisfied","criteria":[]}`)
+	p.answer(t, 3, satisfied)
+	detail := p.step(t)
+	gs := p.graders(t)
+	if len(gs) != 1 || gs[2].Address == first || !gs[2].Live() {
+		t.Fatalf("graders = %+v", gs)
+	}
+	if !strings.Contains(detail, "00002/02: invalid verdict") || !strings.HasSuffix(detail, "retrying with grader "+gs[2].Address) {
+		t.Errorf("detail = %q", detail)
+	}
+	if prompt := p.core.Sent(gs[2].Address); len(prompt) != 1 || !strings.Contains(prompt[0], "no criteria") {
+		t.Errorf("retry prompt = %q", prompt)
+	}
+	if err := p.core.Finish(gs[2].Address, 0); err != nil {
+		t.Fatal(err)
+	}
+	p.step(t)
+	if got := p.statuses(t); got != "failed 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	got := moves(t, p.root)
+	if last := got[len(got)-1]; last != "grading>failed grader: failed (2/2 criteria met): 00002/02: grader gave no usable verdict twice: no verdict written" {
+		t.Errorf("last event = %q", last)
+	}
+	if want := map[int]int{1: 1, 2: 2, 3: 1}; !maps(p.runs(), want) {
+		t.Errorf("runs = %v", p.runs())
+	}
+}
+
+func TestFeatureWorkerGoneSavesFeedback(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	p.answer(t, 1, revise)
+	p.answer(t, 2, satisfied)
+	p.answer(t, 3, satisfied)
+	if err := p.core.Finish(p.worker, 1); err != nil {
+		t.Fatal(err)
+	}
+	p.step(t)
+	if got := p.statuses(t); got != "in-progress 01:ready 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	got := moves(t, p.root)
+	if last := got[len(got)-1]; !strings.HasSuffix(last, "worker "+p.worker+" is gone, feedback saved for the next worker") {
+		t.Errorf("last event = %q", last)
+	}
+	want := grade.FeatureFeedback(1, 3, []grade.TicketFeedback{{ID: ftid(1), Title: "T1", Feedback: "TestIt fails:\n  want 2, got 3"}})
+	if saved, err := ticket.PendingFeedback(p.root, fid); err != nil || saved != want {
+		t.Errorf("saved feedback = %q, %v; want %q", saved, err, want)
+	}
+}
+
+func TestFeatureWorkerBusyRetriesFeedbackOnce(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	p.answer(t, 1, revise)
+	p.answer(t, 2, satisfied)
+	p.answer(t, 3, satisfied)
+	if err := p.core.SetStatus(p.worker, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.grader().Grade(t.Context(), fid); err == nil || !strings.Contains(err.Error(), "send feedback") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := p.statuses(t); got != "grading 01:done 02:done 03:done" {
+		t.Fatalf("statuses = %s", got)
+	}
+	if err := p.core.SetStatus(p.worker, idle); err != nil {
+		t.Fatal(err)
+	}
+	p.step(t)
+	if got := p.statuses(t); got != "in-progress 01:ready 02:done 03:done" {
+		t.Fatalf("statuses = %s", got)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 1 {
+		t.Errorf("worker got %q", got)
+	}
+	if want := map[int]int{1: 1, 2: 1, 3: 1}; !maps(p.runs(), want) {
+		t.Errorf("runs = %v", p.runs())
+	}
+}
+
+// A board killed after the feedback went out and a ticket was reopened, but before the feature
+// moved: the next step finishes the job without sending again.
+func TestFeatureResumeAfterFeedbackSent(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	p.step(t)
+	p.answer(t, 1, revise)
+	p.answer(t, 2, revise)
+	p.answer(t, 3, satisfied)
+	// The crashed step's effects, done by hand: the feedback went out, 01 was reopened.
+	round, err := grade.Round(p.root, fid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, p.root, ".rotor/graders/00002.json", fmt.Sprintf(`{"round": %d, "terminal": "", "sent": true}`, round))
+	if _, _, err := ticket.Transition(p.root, ticket.Request{
+		ID: ftid(1), From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.step(t)
+	if got := p.statuses(t); got != "in-progress 01:ready 02:ready 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("worker got %q", got)
+	}
+}
+
+// fboard is one board process's reconciler with the real grade hook: a fresh one per "restart",
+// sharing only the disk and the core.
+func (p *fproject) board() *reconcile.Reconciler {
+	g := p.grader()
+	return &reconcile.Reconciler{Config: p.cfg, Core: p.core, Git: gitx.Git{}, Effects: reconcile.Live{D: g.D}, Grader: g}
+}
+
+// A restart while some graders are done and others are running starts only the missing graders.
+func TestFeatureRestartStartsOnlyMissingGraders(t *testing.T) {
+	p := newFeatureProject(t, 3)
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"grade 00002"}) {
+		t.Fatalf("board 1 did %q", got)
+	}
+	// While every grader works, restarted boards do nothing.
+	if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 || len(pass.Next) != 0 {
+		t.Fatalf("restart did %q, next %v", done(pass), pass.Next)
+	}
+	// 01 finishes and is collected; 02 keeps working; 03's grader never came up, as if the board
+	// died starting it: no record, and its terminal gone.
+	p.answer(t, 1, satisfied)
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"grade 00002"}) {
+		t.Fatalf("after 01's verdict: %q", got)
+	}
+	if err := os.Remove(grade.RecordPath(p.root, ftid(3))); err != nil {
+		t.Fatal(err)
+	}
+	lost := p.graders(t)[3].Address
+	if err := p.core.Finish(lost, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	pass := p.board().Pass(t.Context())
+	if got := done(pass); !slices.Equal(got, []string{"grade 00002"}) {
+		t.Fatalf("restart did %q", got)
+	}
+	if want := map[int]int{1: 1, 2: 1, 3: 2}; !maps(p.runs(), want) {
+		t.Fatalf("runs = %v, want only 03's grader again", p.runs())
+	}
+	gs := p.graders(t)
+	if len(gs) != 2 || gs[3].Address == lost {
+		t.Fatalf("graders = %+v, want 02's and a new 03's", gs)
+	}
+	// Now every remaining grader is busy: nothing to do.
+	if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 {
+		t.Fatalf("restart did %q", done(pass))
+	}
+	p.answer(t, 2, satisfied)
+	p.answer(t, 3, satisfied)
+	p.board().Pass(t.Context())
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+		t.Errorf("statuses = %s", got)
+	}
+	if want := map[int]int{1: 1, 2: 1, 3: 2}; !maps(p.runs(), want) {
+		t.Errorf("runs = %v", p.runs())
+	}
+}
+
+func maps(got, want map[int]int) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for k, v := range want {
+		if got[k] != v {
+			return false
+		}
+	}
+	return true
+}

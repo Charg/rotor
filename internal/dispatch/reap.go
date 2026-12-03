@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -25,27 +26,42 @@ type ReapResult struct {
 }
 
 // Reap removes a ticket's terminals (worker and any grader), their tabs, its worktree and its local
-// branch. It refuses an active ticket unless force is set. Anything already gone is skipped, so
-// Reap is safe to repeat. It doesn't change the ticket's status.
+// branch; given a feature's ticket.FeatureID, it removes the feature's (its worker and its tickets'
+// graders). It refuses an active ticket or feature unless force is set. Anything already gone is
+// skipped, so Reap is safe to repeat. It doesn't change the ticket's or feature's status.
 func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapResult, error) {
 	root := d.root()
-	t, err := ticket.Find(root, id)
-	if err != nil {
-		return ReapResult{}, err
+	var (
+		status                   ticket.Status
+		worker, worktree, branch string
+		labels                   = map[string]string{hc.LabelProject: d.Config.Project}
+	)
+	if id.IsFeature() {
+		f, err := feature.Find(root, id.Feature)
+		if err != nil {
+			return ReapResult{}, err
+		}
+		plan := FeaturePlanFor(d.Config, f)
+		status, worker, worktree, branch = f.Status, f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
+		labels[hc.LabelFeature] = f.ID()
+	} else {
+		t, err := ticket.Find(root, id)
+		if err != nil {
+			return ReapResult{}, err
+		}
+		plan := PlanFor(d.Config, t)
+		status, worker, worktree, branch = t.Status, t.Worker, or(t.Worktree, plan.Worktree), or(t.Branch, plan.Branch)
+		labels[hc.LabelTicket] = id.String()
 	}
-	if Active(t.Status) && !force {
-		return ReapResult{}, fmt.Errorf("ticket %s is %s: reaping would stop its worker (use --force)", id, t.Status)
+	if Active(status) && !force {
+		return ReapResult{}, fmt.Errorf("%s %s is %s: reaping would stop its worker (use --force)", kind(id), id, status)
 	}
-	plan := PlanFor(d.Config, t)
-	worktree, branch := or(t.Worktree, plan.Worktree), or(t.Branch, plan.Branch)
 
 	rec, err := LoadRecord(root, id)
 	if err != nil {
 		return ReapResult{}, err
 	}
-	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		hc.LabelProject: d.Config.Project, hc.LabelTicket: id.String(),
-	}})
+	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: labels})
 	if err != nil {
 		return ReapResult{}, err
 	}
@@ -64,8 +80,11 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 		}
 	}
 	add(rec.Terminal, rec.Tab)
-	add(t.Worker, "")
+	add(worker, "")
 	for _, term := range terms {
+		if !id.IsFeature() && term.Label(hc.LabelFeature) != "" {
+			continue // a grader of the ticket's feature: the feature's to reap
+		}
 		add(term.Address, term.Label(app.LabelTab))
 	}
 
@@ -115,6 +134,13 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 		res.Branch = branch
 	}
 	return res, nil
+}
+
+func kind(id ticket.ID) string {
+	if id.IsFeature() {
+		return "feature"
+	}
+	return "ticket"
 }
 
 // terminalExists reports whether the core still has the terminal at addr.

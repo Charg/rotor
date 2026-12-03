@@ -86,11 +86,22 @@ type Git interface {
 // TicketCommit returns the newest commit on branch whose Rotor-Ticket trailer names id, or "" if
 // there is none. dir is any checkout of the repository.
 func TicketCommit(ctx context.Context, git Git, dir, branch string, id ticket.ID) (string, error) {
+	shas, err := TicketCommits(ctx, git, dir, branch, id)
+	if err != nil || len(shas) == 0 {
+		return "", err
+	}
+	return shas[0], nil
+}
+
+// TicketCommits returns every commit on branch whose Rotor-Ticket trailer names id, newest first.
+// A ticket sent back for revision gains a commit per round. dir is any checkout of the repository.
+func TicketCommits(ctx context.Context, git Git, dir, branch string, id ticket.ID) ([]string, error) {
 	out, err := git.Run(ctx, dir, "log", "--format=%H %(trailers:key="+TrailerKey+",valueonly,separator=%x2C)",
 		branch, "--")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	var shas []string
 	for line := range strings.SplitSeq(out, "\n") {
 		sha, values, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if !ok {
@@ -98,11 +109,12 @@ func TicketCommit(ctx context.Context, git Git, dir, branch string, id ticket.ID
 		}
 		for v := range strings.SplitSeq(values, ",") {
 			if strings.TrimSpace(v) == id.String() {
-				return sha, nil
+				shas = append(shas, sha)
+				break
 			}
 		}
 	}
-	return "", nil
+	return shas, nil
 }
 
 // TicketDone checks off ticket number n of feature serial for the feature's worker: it moves the

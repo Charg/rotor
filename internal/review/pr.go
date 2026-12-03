@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
@@ -49,8 +50,7 @@ type Watcher struct {
 //     checks: a failure is rerun once per head commit, and a second failure sends the ticket back to
 //     in-progress with the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
-	root := w.Config.Root
-	t, err := find(root, id)
+	t, err := find(w.Config, id)
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +68,7 @@ func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error)
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to review.
-func (w *Watcher) notifyLocal(t *ticket.Ticket, target Target) (string, error) {
+func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 	evs, err := events.Read(w.Config.Root)
 	if err != nil {
 		return "", err
@@ -85,7 +85,7 @@ func (w *Watcher) notifyLocal(t *ticket.Ticket, target Target) (string, error) {
 			break
 		}
 	}
-	msg := fmt.Sprintf("%s of %s into %s: press m on the board or run `rotor ticket merge %s`", AwaitingLocal, branch(w.Config, t), target.Base, id)
+	msg := fmt.Sprintf("%s of %s into %s: press m on the board or run `%s`", AwaitingLocal, t.Branch, target.Base, t.mergeCmd())
 	if warn := target.FallbackWarning(); warn != "" {
 		msg += " (" + warn + ")"
 	}
@@ -100,11 +100,11 @@ type pr struct {
 }
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
-// the ticket. Every step is safe to repeat: until the PR is recorded, the next pass does it again
-// and adopts the PR it opened.
-func (w *Watcher) open(ctx context.Context, t *ticket.Ticket, target Target) error {
+// the ticket or feature. Every step is safe to repeat: until the PR is recorded, the next pass does
+// it again and adopts the PR it opened.
+func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	root := w.Config.Root
-	b := branch(w.Config, t)
+	b := t.Branch
 	if _, err := w.Git.Run(ctx, root, "push", "--quiet", target.Remote, "refs/heads/"+b+":refs/heads/"+b); err != nil {
 		return fmt.Errorf("push %s: %w", b, err)
 	}
@@ -118,7 +118,7 @@ func (w *Watcher) open(ctx context.Context, t *ticket.Ticket, target Target) err
 	}
 	detail := "PR " + url + " adopted"
 	if url == "" {
-		body, err := Body(root, t)
+		body, err := w.body(ctx, t)
 		if err != nil {
 			return err
 		}
@@ -134,10 +134,7 @@ func (w *Watcher) open(ctx context.Context, t *ticket.Ticket, target Target) err
 	if target.Policy == config.MergeAuto && state == StateOpen {
 		detail += "; " + w.enableAuto(ctx, url, target.Base)
 	}
-	_, _, err = ticket.Update(root, t.ID, ticket.Review, ticket.Rotor, "review: "+detail, func(tk *ticket.Ticket) error {
-		tk.SetPR(url)
-		return nil
-	})
+	_, err = t.move(root, ticket.Review, "review: "+detail, change{PR: &url})
 	return err
 }
 
@@ -179,7 +176,7 @@ func (w *Watcher) enableAuto(ctx context.Context, url, base string) string {
 }
 
 // poll moves t on when its PR is merged or closed, and watches its checks while it is open.
-func (w *Watcher) poll(ctx context.Context, t *ticket.Ticket) (string, error) {
+func (w *Watcher) poll(ctx context.Context, t subject) (string, error) {
 	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state,headRefOid")
 	if err != nil {
 		return "", fmt.Errorf("check PR %s: %w", t.PR, err)
@@ -188,19 +185,66 @@ func (w *Watcher) poll(ctx context.Context, t *ticket.Ticket) (string, error) {
 	if err := json.Unmarshal(out, &p); err != nil {
 		return "", fmt.Errorf("gh pr view: %w", err)
 	}
-	req := ticket.Request{ID: t.ID, From: ticket.Review, Actor: ticket.Rotor}
 	switch p.State {
 	case StateMerged:
-		req.To, req.Detail = ticket.Done, "PR merged: "+t.PR
+		_, err := t.move(w.Config.Root, ticket.Done, "PR merged: "+t.PR, change{})
+		return "", err
 	case StateClosed:
-		req.To, req.Detail = ticket.Failed, "PR closed without merging: "+t.PR
+		_, err := t.move(w.Config.Root, ticket.Failed, "PR closed without merging: "+t.PR, change{})
+		return "", err
 	case StateOpen:
 		return w.checkPR(ctx, t, p.HeadRefOid)
-	default:
-		return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
 	}
-	_, _, err = ticket.Transition(w.Config.Root, req)
-	return "", err
+	return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
+}
+
+// body is t's PR body: Body for a ticket, FeatureBody for a feature.
+func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
+	if t.Feature == nil {
+		return Body(w.Config.Root, t.Ticket)
+	}
+	root := w.Config.Root
+	result, err := os.ReadFile(feature.ResultPath(root, t.ID.Feature))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	commits := map[int][]string{}
+	for _, tk := range t.Feature.Tickets {
+		shas, err := feature.TicketCommits(ctx, w.Git, root, t.Branch, tk.ID)
+		if err != nil {
+			return "", fmt.Errorf("find %s's commits: %w", tk.ID, err)
+		}
+		commits[tk.ID.Number] = shas
+	}
+	return FeatureBody(string(result), t.Feature, commits), nil
+}
+
+// FeatureBody is a feature's PR body: the worker's result notes, then a line naming the feature and
+// a list of its tickets, each with its commits (newest first, as commits gives them by ticket
+// number).
+func FeatureBody(result string, f *feature.Feature, commits map[int][]string) string {
+	result = strings.TrimSpace(result)
+	if result == "" {
+		result = "(the worker left no result notes)"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n---\nrotor feature %s: %s\n\nTickets:\n", result, f.ID(), f.Title())
+	for _, t := range f.Tickets {
+		fmt.Fprintf(&b, "- %s: %s", t.ID, t.Title)
+		shas := commits[t.ID.Number]
+		if len(shas) == 0 {
+			b.WriteString(" (no commit)")
+		}
+		for i, sha := range shas {
+			sep := ", "
+			if i == 0 {
+				sep = " - "
+			}
+			b.WriteString(sep + sha)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // Body is a ticket's PR body: the worker's result notes, then a line naming the ticket.

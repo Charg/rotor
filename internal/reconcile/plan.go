@@ -33,12 +33,13 @@ type Kind string
 
 // Action kinds, in the order a pass plans them.
 const (
-	// Reap removes a done ticket's terminals, tabs, worktree and local branch.
+	// Reap removes a done ticket's or feature's terminals, tabs, worktree and local branch.
 	Reap Kind = "reap"
-	// WatchReview takes a review ticket's next merge-policy step: open or poll its PR, or say it
-	// waits for a local merge.
+	// WatchReview takes a review ticket's or feature's next merge-policy step: open or poll its
+	// PR, or say it waits for a local merge.
 	WatchReview Kind = "watch-review"
-	// Grade takes the next grading step on a grading ticket: start a grader, or act on its verdict.
+	// Grade takes the next grading step on a grading ticket or feature: start graders, or act on
+	// their verdicts.
 	Grade Kind = "grade"
 	// Redispatch replaces an in-progress ticket's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
@@ -51,8 +52,7 @@ const (
 // Action is one thing a pass will do to one ticket, or to a feature dispatched as a whole.
 type Action struct {
 	Kind Kind
-	// ID is the ticket, or for a feature its ticket.FeatureID. Features take only Dispatch,
-	// Redispatch and Fail.
+	// ID is the ticket, or for a feature its ticket.FeatureID.
 	ID ticket.ID
 	// Reason says why, for the log and the board.
 	Reason string
@@ -92,6 +92,8 @@ type State struct {
 	Worktrees []string
 	// Redispatches counts each ticket's and feature's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
+	// Graded are the tickets of grading features whose verdict this round is already collected.
+	Graded map[ticket.ID]bool
 	// Backoff holds tickets whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -123,7 +125,7 @@ func Decide(s State) Decision {
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
 	}
 
-	// 1. Reap done tickets that still have something running or checked out.
+	// 1. Reap done tickets and features that still have something running or checked out.
 	for _, t := range s.Tickets {
 		if t.Status == ticket.Done {
 			if left := s.leftovers(t); left != "" {
@@ -131,19 +133,38 @@ func Decide(s State) Decision {
 			}
 		}
 	}
-	// 2. Watch review tickets: their PRs, or (merge_policy local) the wait for a person to accept them.
+	for _, f := range s.features() {
+		if f.Status == ticket.Done {
+			if left := s.leftoversOf(featureUnit(s.Config, f)); left != "" {
+				act(ticket.FeatureID(f.Serial), Reap, left)
+			}
+		}
+	}
+	// 2. Watch review tickets and features: their PRs, or (merge_policy local) the wait for a
+	// person to accept them.
 	if s.Reviewing {
 		for _, t := range s.Tickets {
 			if t.Status == ticket.Review {
 				act(t.ID, WatchReview, "")
 			}
 		}
+		for _, f := range s.features() {
+			if f.Status == ticket.Review {
+				act(ticket.FeatureID(f.Serial), WatchReview, "")
+			}
+		}
 	}
-	// 3. Take the next grading step for submitted tickets whose grader isn't busy.
+	// 3. Take the next grading step for submitted tickets whose grader isn't busy, and for submitted
+	// features unless every ticket's grader is busy or done with this round.
 	if s.Grading {
 		for _, t := range s.Tickets {
 			if t.Status == ticket.Grading && !s.graderBusy(t) {
 				act(t.ID, Grade, "")
+			}
+		}
+		for _, f := range s.features() {
+			if f.Status == ticket.Grading && !s.featureGradersBusy(f) {
+				act(ticket.FeatureID(f.Serial), Grade, "")
 			}
 		}
 	}
@@ -205,17 +226,30 @@ func ticketUnit(cfg config.Config, t *ticket.Ticket) unit {
 	return unit{t.ID, t.Status, t.Worker, t.Touches, []string{dispatch.PlanFor(cfg, t).Worktree, t.Worktree}}
 }
 
+func featureUnit(cfg config.Config, f *feature.Feature) unit {
+	return unit{ticket.FeatureID(f.Serial), f.Status, f.Worker, f.Touches(),
+		[]string{dispatch.FeaturePlanFor(cfg, f).Worktree, f.Worktree}}
+}
+
+// features returns the features other than the inbox.
+func (s State) features() []*feature.Feature {
+	var out []*feature.Feature
+	for _, f := range s.Features {
+		if f.Kind != feature.KindInbox {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // units returns the tickets, then the features other than the inbox.
 func (s State) units() []unit {
 	var out []unit
 	for _, t := range s.Tickets {
 		out = append(out, ticketUnit(s.Config, t))
 	}
-	for _, f := range s.Features {
-		if f.Kind != feature.KindInbox {
-			out = append(out, unit{ticket.FeatureID(f.Serial), f.Status, f.Worker, f.Touches(),
-				[]string{dispatch.FeaturePlanFor(s.Config, f).Worktree, f.Worktree}})
-		}
+	for _, f := range s.features() {
+		out = append(out, featureUnit(s.Config, f))
 	}
 	return out
 }
@@ -284,7 +318,8 @@ func overlapping(u unit, active []unit) *unit {
 }
 
 // terminals returns u's terminals: those labelled with its ticket (or feature), plus the one at
-// its recorded worker address.
+// its recorded worker address. A ticket's terminals leave out its feature's graders, which also
+// carry the ticket's label but belong to the feature.
 func (s State) terminals(u unit) []hc.Terminal {
 	key, label := u.id.String(), hc.LabelTicket
 	if u.id.IsFeature() {
@@ -292,6 +327,9 @@ func (s State) terminals(u unit) []hc.Terminal {
 	}
 	var out []hc.Terminal
 	for _, term := range s.Terminals {
+		if !u.id.IsFeature() && term.Label(hc.LabelFeature) != "" {
+			continue
+		}
 		if term.Label(label) == key || (u.worker != "" && term.Address == u.worker) {
 			out = append(out, term)
 		}
@@ -332,6 +370,24 @@ func (s State) graderBusy(t *ticket.Ticket) bool {
 	return slices.ContainsFunc(s.terminals(ticketUnit(s.Config, t)), func(term hc.Terminal) bool {
 		return isGrader(term) && grade.Busy(term)
 	})
+}
+
+// featureGradersBusy reports whether a grading step on f has nothing to do yet: every ticket's
+// grader is either still at it or already graded this round, and at least one is still at it.
+func (s State) featureGradersBusy(f *feature.Feature) bool {
+	terms := s.terminals(featureUnit(s.Config, f))
+	busy := false
+	for _, t := range f.Tickets {
+		switch {
+		case slices.ContainsFunc(terms, func(term hc.Terminal) bool {
+			return isGrader(term) && term.Label(hc.LabelTicket) == t.ID.String() && grade.Busy(term)
+		}):
+			busy = true
+		case !s.Graded[t.ID]:
+			return false
+		}
+	}
+	return busy
 }
 
 // deadWorker says how u's worker died, or "" if one is alive.
