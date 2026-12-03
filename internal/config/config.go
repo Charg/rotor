@@ -33,7 +33,7 @@ type Config struct {
 	Verify       []string `toml:"verify"`
 	Worker       Agent    `toml:"worker"`
 	Grader       Agent    `toml:"grader"`
-	Mgmt         Mgmt     `toml:"mgmt"`
+	Mgmt         Agent    `toml:"mgmt"`
 
 	// Root is the main checkout the config belongs to.
 	Root string `toml:"-"`
@@ -41,20 +41,16 @@ type Config struct {
 	Path string `toml:"-"`
 }
 
-// Agent configures a herdr agent rotor starts.
+// Agent configures an agent rotor starts in a core terminal.
 type Agent struct {
-	Kind   string   `toml:"kind"`
-	Args   []string `toml:"args"`
-	Prompt string   `toml:"prompt"`
+	// Command is the program and its arguments, run as given (no shell).
+	Command []string `toml:"command"`
+	// Prompt optionally overrides the built-in prompt template (workers only).
+	Prompt string `toml:"prompt"`
 }
 
-// Mgmt configures the manager agent rotor escalates to.
-type Mgmt struct {
-	Agent string `toml:"agent"`
-}
-
-// herdr agent names are [a-z][a-z0-9_-]{0,31}. Worker names are <project>-NNNNN-NN, so the project
-// name may use at most 32 - len("-NNNNN-NN") characters.
+// Core terminal names are 1-32 of [a-z0-9-_.]. Worker names are <project>-NNNNN-NN, so the project
+// name may use at most 32 - len("-NNNNN-NN") characters. It is also used in label values.
 var projectRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,22}$`)
 
 // Default returns the defaults for a project rooted at root.
@@ -65,9 +61,9 @@ func Default(root string) Config {
 		MaxAttempts:  3,
 		MergePolicy:  MergePR,
 		WorktreeRoot: "../{project}-wt",
-		Worker:       Agent{Kind: "claude"},
-		Grader:       Agent{Kind: "codex"},
-		Mgmt:         Mgmt{Agent: "{project}-mgmt"},
+		Worker:       Agent{Command: []string{"claude"}},
+		Grader:       Agent{Command: []string{"codex"}},
+		Mgmt:         Agent{Command: []string{"claude"}},
 		Root:         root,
 	}
 }
@@ -113,7 +109,13 @@ func Load(root string) (Config, error) {
 		for i, k := range undecoded {
 			keys[i] = k.String()
 		}
-		return Config{}, fmt.Errorf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
+		msg := fmt.Sprintf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
+		if slices.ContainsFunc(keys, func(k string) bool {
+			return strings.HasSuffix(k, ".kind") || strings.HasSuffix(k, ".args") || k == "mgmt.agent"
+		}) {
+			msg += ` (agents now take command = ["program", "arg", ...]; mgmt is found by its label)`
+		}
+		return Config{}, errors.New(msg)
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
@@ -138,11 +140,13 @@ func (c Config) validate() error {
 	if c.WorktreeRoot == "" {
 		errs = append(errs, errors.New("worktree_root: must not be empty"))
 	}
-	if c.Worker.Kind == "" {
-		errs = append(errs, errors.New("worker.kind: must not be empty"))
-	}
-	if c.Grader.Kind == "" {
-		errs = append(errs, errors.New("grader.kind: must not be empty"))
+	for _, a := range []struct {
+		name string
+		Agent
+	}{{"worker", c.Worker}, {"grader", c.Grader}, {"mgmt", c.Mgmt}} {
+		if len(a.Command) == 0 || a.Command[0] == "" {
+			errs = append(errs, fmt.Errorf("%s.command: must name a program", a.name))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -158,9 +162,4 @@ func (c Config) WorktreeDir() string {
 		dir = filepath.Join(c.Root, dir)
 	}
 	return filepath.Clean(dir)
-}
-
-// MgmtAgent returns the herdr agent name of the manager.
-func (c Config) MgmtAgent() string {
-	return c.expand(c.Mgmt.Agent)
 }
