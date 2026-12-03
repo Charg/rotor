@@ -71,6 +71,9 @@ type Dispatcher struct {
 	Poll time.Duration
 	// BootTimeout bounds the wait for the worker to come up idle (default DefaultBootTimeout).
 	BootTimeout time.Duration
+	// ShowTimeout bounds the wait for the app to show the worker in its tab (default
+	// app.DefaultShowTimeout).
+	ShowTimeout time.Duration
 }
 
 // Plan is where a ticket's worker lives. It is derived from the ticket and config alone.
@@ -220,7 +223,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 	}
 
 	step = "run"
-	term, tab, err := openTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
+	term, tab, err := app.OpenTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
 		Argv: append(slices.Clone(d.Config.Worker.Command), "--settings", settings),
 		Cwd:  plan.Worktree,
 		Env:  d.workerEnv(id),
@@ -228,7 +231,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 			hc.LabelProject: d.Config.Project, hc.LabelRole: hc.RoleWorker, hc.LabelTicket: id.String(),
 		},
 		Name: plan.Name,
-	})
+	}, app.ShowTimeout(d.ShowTimeout), app.ShowPoll(d.Poll))
 	if err != nil {
 		return res, err
 	}
@@ -238,7 +241,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 	} else if res.Headless == "" {
 		res.Headless = "app unavailable"
 	}
-	u.push(func(ctx context.Context) error { return closeTerminalTab(ctx, d.App, d.Core, term.Address, res.TabID) })
+	u.push(func(ctx context.Context) error {
+		return app.CloseTerminalTab(ctx, d.App, d.Core, term.Address, res.TabID)
+	})
 
 	step = "record"
 	if err := saveRecord(root, id, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID}); err != nil {
@@ -319,12 +324,13 @@ func (d *Dispatcher) space(ctx context.Context, res *Result) (string, error) {
 		res.Headless = "no app"
 		return "", nil
 	}
-	space, err := spaceID(d.root())
+	st, err := app.LoadState(d.root())
 	if err != nil {
 		return "", err
 	}
+	space := st.SpaceID
 	if space == "" {
-		res.Headless = "no space recorded in " + appStateFile + " (run rotor init)"
+		res.Headless = "no space recorded in " + app.StateFile + " (run rotor init)"
 		return "", nil
 	}
 	layout, err := d.App.List(ctx)

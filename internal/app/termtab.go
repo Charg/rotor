@@ -1,0 +1,201 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"time"
+
+	"github.com/Charg/rotor/internal/hc"
+)
+
+// Defaults for OpenTerminalTab's wait for the app to show the new terminal in its tab.
+const (
+	DefaultShowTimeout = 10 * time.Second
+	DefaultShowPoll    = 250 * time.Millisecond
+)
+
+// OpenOption tunes OpenTerminalTab.
+type OpenOption func(*openOptions)
+
+type openOptions struct {
+	showTimeout, showPoll time.Duration
+}
+
+// ShowTimeout bounds the wait for the app to show the new terminal in its tab (default
+// DefaultShowTimeout). Zero keeps the default.
+func ShowTimeout(d time.Duration) OpenOption {
+	return func(o *openOptions) {
+		if d > 0 {
+			o.showTimeout = d
+		}
+	}
+}
+
+// ShowPoll is how often the layout is checked during that wait (default DefaultShowPoll). Zero
+// keeps the default.
+func ShowPoll(d time.Duration) OpenOption {
+	return func(o *openOptions) {
+		if d > 0 {
+			o.showPoll = d
+		}
+	}
+}
+
+// OpenTerminalTab starts p in the core and shows it in a new tab named tabName in space spaceID.
+//
+// The app makes the tab (tab.new), which comes with a shell of its own. p then runs through the
+// core with the tab's herdr.space and herdr.tab labels merged into its labels, so env, name and
+// no_parent stay under rotor's control. Once `ls` shows the new terminal in the tab, the shell is
+// ended and removed; removing it earlier could close the tab under the new terminal. If the app
+// never shows it (ShowTimeout), or any step fails, everything made so far is undone.
+//
+// When spaceID is empty, a is nil or the app is unavailable, it just runs p, headless, and returns
+// a zero Tab.
+func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName string, p hc.RunParams, opts ...OpenOption) (hc.Terminal, Tab, error) {
+	o := openOptions{showTimeout: DefaultShowTimeout, showPoll: DefaultShowPoll}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if spaceID == "" || a == nil {
+		t, err := core.Run(ctx, p)
+		return t, Tab{}, err
+	}
+	cr, err := a.NewTab(ctx, NewTab{Space: spaceID, Name: tabName, Folder: p.Cwd, Focus: new(false)})
+	if errors.Is(err, ErrUnavailable) {
+		t, err := core.Run(ctx, p)
+		return t, Tab{}, err
+	}
+	if err != nil {
+		return hc.Terminal{}, Tab{}, err
+	}
+	if cr.Tab == "" {
+		return hc.Terminal{}, Tab{}, errors.Join(
+			&Error{Command: "tab.new", Message: "reply names no tab"}, dropTerminal(ctx, core, cr.Terminal))
+	}
+
+	p.Labels = maps.Clone(p.Labels)
+	if p.Labels == nil {
+		p.Labels = map[string]string{}
+	}
+	p.Labels[LabelSpace], p.Labels[LabelTab] = spaceID, cr.Tab
+	t, err := core.Run(ctx, p)
+	if err != nil {
+		return hc.Terminal{}, Tab{}, errors.Join(err, closeTab(ctx, a, core, cr.Tab, cr.Terminal))
+	}
+	undo := func(err error) (hc.Terminal, Tab, error) {
+		return hc.Terminal{}, Tab{}, errors.Join(err,
+			CloseTerminalTab(ctx, a, core, t.Address, cr.Tab), dropTerminal(ctx, core, cr.Terminal))
+	}
+	pane, err := waitShown(ctx, a, t.Address, cr.Tab, o.showTimeout, o.showPoll)
+	if err != nil {
+		return undo(err)
+	}
+	if err := dropTerminal(ctx, core, cr.Terminal); err != nil {
+		return undo(fmt.Errorf("remove the tab's own terminal: %w", err))
+	}
+	return t, Tab{ID: cr.Tab, Name: tabName, Terminals: []Pane{pane}}, nil
+}
+
+// WaitShown waits until the app's layout shows terminal addr in tab tabID, as it does for a
+// terminal labelled into that tab. Only ShowTimeout and ShowPoll apply.
+func WaitShown(ctx context.Context, a App, addr, tabID string, opts ...OpenOption) (Pane, error) {
+	o := openOptions{showTimeout: DefaultShowTimeout, showPoll: DefaultShowPoll}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return waitShown(ctx, a, addr, tabID, o.showTimeout, o.showPoll)
+}
+
+func waitShown(ctx context.Context, a App, addr, tab string, timeout, poll time.Duration) (Pane, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	tick := time.NewTicker(poll)
+	defer tick.Stop()
+	for {
+		l, err := a.List(ctx)
+		if err != nil && ctx.Err() == nil {
+			return Pane{}, err
+		}
+		if err == nil {
+			if _, tb, ok := l.FindTerminal(addr); ok && tb.ID == tab {
+				for _, p := range tb.Terminals {
+					if p.Terminal == addr {
+						return p, nil
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return Pane{}, fmt.Errorf("app never showed %s in tab %s: %w", addr, tab, ctx.Err())
+		case <-tick.C:
+		}
+	}
+}
+
+// CloseTerminalTab undoes OpenTerminalTab: it ends and removes terminal, then closes tabID unless
+// it is "". A terminal or tab that is already gone, a nil App, or an unavailable app is not an
+// error. The tab is closed even if the terminal can't be removed.
+func CloseTerminalTab(ctx context.Context, a App, core hc.API, terminal, tabID string) error {
+	errs := []error{dropTerminal(ctx, core, terminal)}
+	if tabID != "" && a != nil {
+		errs = append(errs, closeIfOpen(ctx, a, tabID))
+	}
+	return errors.Join(errs...)
+}
+
+func closeIfOpen(ctx context.Context, a App, tabID string) error {
+	l, err := a.List(ctx)
+	if errors.Is(err, ErrUnavailable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, _, ok := l.Tab(tabID); !ok {
+		return nil
+	}
+	if err := a.CloseTab(ctx, tabID); err != nil && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("close tab %s: %w", tabID, err)
+	}
+	return nil
+}
+
+// closeTab closes a tab rotor just made, and its shell in case closing the tab doesn't end it.
+func closeTab(ctx context.Context, a App, core hc.API, tabID, shell string) error {
+	var errs []error
+	if err := a.CloseTab(ctx, tabID); err != nil && !errors.Is(err, ErrUnavailable) {
+		errs = append(errs, fmt.Errorf("close tab %s: %w", tabID, err))
+	}
+	return errors.Join(append(errs, dropTerminal(ctx, core, shell))...)
+}
+
+// dropTerminal ends and forgets a terminal. One that is already finished or gone is fine. The
+// program may take a moment to exit after the kill, so removal is retried while it is still live.
+func dropTerminal(ctx context.Context, core hc.API, addr string) error {
+	if addr == "" {
+		return nil
+	}
+	if _, err := core.Kill(ctx, addr); hc.IsKind(err, hc.KindNotFound) {
+		return nil
+	} else if err != nil && !hc.IsKind(err, hc.KindFinished) {
+		return fmt.Errorf("end terminal %s: %w", addr, err)
+	}
+	for range 50 {
+		err := core.Remove(ctx, addr)
+		switch {
+		case err == nil, hc.IsKind(err, hc.KindNotFound):
+			return nil
+		case !hc.IsKind(err, hc.KindLive):
+			return fmt.Errorf("remove terminal %s: %w", addr, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("terminal %s is still live after being killed", addr)
+}

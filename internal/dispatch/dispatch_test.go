@@ -102,6 +102,7 @@ func newEnv(t *testing.T) *env {
 	})
 	e.d = &dispatch.Dispatcher{
 		Config: cfg, Core: e.core, App: e.app, Poll: time.Millisecond, BootTimeout: 2 * time.Second,
+		ShowTimeout: 200 * time.Millisecond,
 	}
 	return e
 }
@@ -250,6 +251,14 @@ func TestDispatch(t *testing.T) {
 		t.Errorf("send = %+v", send)
 	}
 
+	// The tab shows only the worker: the app's own terminal is gone.
+	if _, tab, ok := e.app.Layout().Tab(res.TabID); !ok || tab.Name != "t-04" {
+		t.Fatalf("tab %s: %+v", res.TabID, e.app.Layout())
+	}
+	if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 1 || terms[0].Address != res.Terminal {
+		t.Errorf("core terminals = %+v", terms)
+	}
+
 	// The ticket records the worker.
 	tk := e.ticket(t)
 	if tk.Status != ticket.InProgress || tk.Worker != res.Terminal || tk.Branch != plan.Branch || tk.Worktree != plan.Worktree {
@@ -300,6 +309,9 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		{"terminal.run fails", func(_ *testing.T, e *env) {
 			e.core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindSpawnFailed, "no such program"))
 		}, "run:", false},
+		{"app never shows the worker", func(_ *testing.T, e *env) {
+			e.onWorkerRun(func(term hc.Terminal) { e.must(e.core.SetStatus(term.Address, trustPrompt)) })
+		}, "never showed", false},
 		{"other permission prompt", func(_ *testing.T, e *env) {
 			e.onWorkerRun(func(term hc.Terminal) {
 				if tab := term.Label(app.LabelTab); tab != "" {
