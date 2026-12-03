@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -54,4 +55,77 @@ func (g Git) MainRoot(ctx context.Context, dir string) (string, error) {
 		return "", ErrBare
 	}
 	return filepath.Dir(common), nil
+}
+
+// BranchExists reports whether the local branch exists in the repository containing dir.
+func (g Git) BranchExists(ctx context.Context, dir, branch string) (bool, error) {
+	cmd := exec.CommandContext(ctx, g.bin(), "-C", dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("git show-ref %s: %w", branch, err)
+	}
+	return true, nil
+}
+
+// AddWorktree checks out branch in a new worktree at path. If the branch doesn't exist it is created
+// at base; created reports whether it was.
+func (g Git) AddWorktree(ctx context.Context, dir, path, branch, base string) (created bool, err error) {
+	exists, err := g.BranchExists(ctx, dir, branch)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		_, err = g.Run(ctx, dir, "worktree", "add", "--quiet", path, branch)
+		return false, err
+	}
+	_, err = g.Run(ctx, dir, "worktree", "add", "--quiet", "-b", branch, path, base)
+	return err == nil, err
+}
+
+// Worktrees returns the absolute paths of the repository's worktrees, the main checkout first.
+func (g Git) Worktrees(ctx context.Context, dir string) ([]string, error) {
+	out, err := g.Run(ctx, dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// RemoveWorktree removes the worktree at path, discarding any uncommitted changes in it, and prunes
+// git's record of it. A path that is not a worktree is not an error.
+func (g Git) RemoveWorktree(ctx context.Context, dir, path string) error {
+	paths, err := g.Worktrees(ctx, dir)
+	if err != nil {
+		return err
+	}
+	path = filepath.Clean(path)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	if slices.Contains(paths, path) {
+		if _, err := g.Run(ctx, dir, "worktree", "remove", "--force", "--force", path); err != nil {
+			return err
+		}
+	}
+	_, err = g.Run(ctx, dir, "worktree", "prune")
+	return err
+}
+
+// DeleteBranch force-deletes a local branch. A missing branch is not an error.
+func (g Git) DeleteBranch(ctx context.Context, dir, branch string) error {
+	exists, err := g.BranchExists(ctx, dir, branch)
+	if err != nil || !exists {
+		return err
+	}
+	_, err = g.Run(ctx, dir, "branch", "--quiet", "-D", branch)
+	return err
 }
