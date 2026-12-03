@@ -206,12 +206,17 @@ func (g *Grader) apply(ctx context.Context, t *ticket.Ticket, rec Record, v Verd
 	n := t.Attempts + 1
 	detail := fmt.Sprintf("needs revision (%s), attempt %d/%d", met, n, limit)
 	if !rec.Sent {
-		sent, err := g.sendFeedback(ctx, t, n, v.Feedback)
+		text := Feedback(n, limit, v.Feedback)
+		sent, err := g.sendFeedback(ctx, t, text)
 		if err != nil {
 			return "", err
 		}
 		if !sent {
-			detail += "; worker " + t.Worker + " is gone, feedback not sent"
+			// The reconciler replaces the worker; its successor gets the feedback in its first prompt.
+			if err := ticket.SaveFeedback(root, t.ID, text); err != nil {
+				return "", err
+			}
+			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
 		}
 		rec.Sent = true
 		if err := saveRecord(root, t.ID, rec); err != nil {
@@ -232,36 +237,20 @@ func Feedback(attempt, limit int, feedback string) string {
 }
 
 // sendFeedback sends the worker its feedback. It reports false when the worker is gone (finished
-// or removed): the ticket then goes back to in-progress anyway and the reconciler replaces it.
-func (g *Grader) sendFeedback(ctx context.Context, t *ticket.Ticket, attempt int, feedback string) (bool, error) {
+// or removed): the ticket then goes back to in-progress anyway and the reconciler replaces it. A
+// busy worker is an error, so the next pass tries again.
+func (g *Grader) sendFeedback(ctx context.Context, t *ticket.Ticket, text string) (bool, error) {
 	if t.Worker == "" {
 		return false, nil
 	}
-	w, err := g.D.Core.Get(ctx, t.Worker)
+	r, err := hc.SendWhenReady(ctx, g.D.Core, hc.SendParams{Terminal: t.Worker, Text: text})
 	switch {
-	case hc.IsKind(err, hc.KindNotFound):
-		return false, nil
 	case err != nil:
-		return false, err
-	case !w.Live():
-		return false, nil
-	}
-	// Type only into an idle worker; "done" is idle too (it finished its turn while unseen).
-	word := hc.StatusIdle
-	if w.Status != nil && w.Status.State == hc.StatusDone {
-		word = hc.StatusDone
-	}
-	_, err = g.D.Core.Send(ctx, hc.SendParams{
-		Terminal: t.Worker, Text: Feedback(attempt, g.D.Config.MaxAttempts, feedback), If: word,
-	})
-	switch {
-	case err == nil:
-		return true, nil
-	case hc.IsKind(err, hc.KindNotFound), hc.IsKind(err, hc.KindFinished):
-		return false, nil
-	default:
 		return false, fmt.Errorf("send feedback to worker %s: %w", t.Worker, err)
+	case r.Outcome == hc.SendBusy:
+		return false, fmt.Errorf("send feedback to worker %s: it is %s", t.Worker, r)
 	}
+	return r.Outcome == hc.SendDelivered, nil
 }
 
 // finish moves the ticket out of grading and forgets the round's record.
@@ -333,11 +322,14 @@ func (g *Grader) start(ctx context.Context, t *ticket.Ticket, rec Record) (strin
 	if err := g.D.Boot(ctx, term.Address); err != nil {
 		return undo(fmt.Errorf("grader %s: %w", term.Address, err))
 	}
-	sent, err := g.D.Core.Send(ctx, hc.SendParams{Terminal: term.Address, Text: prompt, If: hc.StatusIdle})
+	sent, err := hc.SendWhenReady(ctx, g.D.Core, hc.SendParams{Terminal: term.Address, Text: prompt})
+	if err == nil && sent.Outcome != hc.SendDelivered {
+		err = fmt.Errorf("it is %s", sent)
+	}
 	if err != nil {
 		return undo(fmt.Errorf("grader %s: send prompt: %w", term.Address, err))
 	}
-	rec.Terminal, rec.Space, rec.Tab, rec.Turn = term.Address, space, tab.ID, sent.Turn
+	rec.Terminal, rec.Space, rec.Tab, rec.Turn = term.Address, space, tab.ID, sent.Result.Turn
 	if tab.ID == "" {
 		rec.Space = ""
 	}

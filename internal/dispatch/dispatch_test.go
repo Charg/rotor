@@ -497,3 +497,18 @@ func TestReapInactiveHeadless(t *testing.T) {
 	}
 	e.assertClean(t)
 }
+
+// A worker that boots and reports done (idle, unseen) gets its prompt: done is as ready as idle.
+func TestDispatchSendsToDoneWorker(t *testing.T) {
+	e := newEnv(t)
+	e.core.After("terminal.keys", func(c hctest.Call) {
+		e.must(e.core.SetStatus(c.Params.(hctest.KeysCall).Terminal, &hc.Status{State: hc.StatusDone, App: "claude-code"}))
+	})
+	res, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.core.Sent(res.Terminal); len(sent) != 1 {
+		t.Errorf("sent = %q", sent)
+	}
+}
