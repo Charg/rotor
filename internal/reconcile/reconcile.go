@@ -48,6 +48,17 @@ type AnswerRelay interface {
 // DeliverAnswer is the kind of an AnswerRelay outcome.
 const DeliverAnswer Kind = "deliver-answer"
 
+// EscalationRelay queues escalations to mgmt and delivers waiting ones (ticket 11). A pass runs it
+// after the answers and reports what it delivered or dropped, as outcomes of kind Escalate; it logs
+// them itself. Because it derives escalations from the ticket files and event log, it sees every
+// failure, whichever code path made it.
+type EscalationRelay interface {
+	Escalate(ctx context.Context) []Outcome
+}
+
+// Escalate is the kind of an EscalationRelay outcome. Its Reason names the escalation.
+const Escalate Kind = "escalate"
+
 // Worktrees lists a repository's worktrees (gitx.Git does).
 type Worktrees interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
@@ -134,6 +145,8 @@ type Reconciler struct {
 	Reviews ReviewWatcher
 	// Answers delivers waiting answers; nil leaves that step out.
 	Answers AnswerRelay
+	// Escalations tells mgmt about failures and finished features; nil leaves that step out.
+	Escalations EscalationRelay
 
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -220,6 +233,9 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	}
 	if r.Answers != nil && ctx.Err() == nil {
 		p.Done = append(p.Done, r.Answers.DeliverAnswers(ctx)...)
+	}
+	if r.Escalations != nil && ctx.Err() == nil {
+		p.Done = append(p.Done, r.Escalations.Escalate(ctx)...)
 	}
 	if s, err = r.Observe(ctx); err != nil {
 		p.Err = err

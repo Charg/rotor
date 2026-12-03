@@ -63,7 +63,8 @@ func (m *Model) Render() string {
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
 	}
-	foot := append(m.reconLines(w), m.footer(w))
+	foot := append(m.escalationLine(w), m.reconLines(w)...)
+	foot = append(foot, m.footer(w))
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string

@@ -1,0 +1,105 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+func TestGoldenEscalations(t *testing.T) {
+	fake := hctest.New()
+	mgmt, err := fake.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "rotor", hc.LabelRole: hc.RoleMgmt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusWorking})
+	m := newModel(fake, Options{Reconciling: true})
+	f := files(
+		tk(t, 1, 1, "rotor", "Ticket model", "failed", "", fmt.Sprintf(body, "01")),
+		tk(t, 2, 1, "docs", "Write the README", "done", "", fmt.Sprintf(body, "01")),
+	)
+	f.Escalations = []escalate.Pending{
+		{Event: escalate.Failed, Subject: "00001/01", Queued: now.Add(-4 * time.Minute)},
+		{Event: escalate.FeatureDone, Subject: "docs-00002", Queued: now.Add(-time.Minute)},
+	}
+	stream := fake.Subscribe(t.Context(), hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 12}, FilesMsg{Files: f})
+	drain(t, m, stream)
+	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now.Add(-time.Second), Done: []reconcile.Outcome{
+		{Kind: reconcile.Escalate, Reason: "feature-done rotor-00003 delivered"},
+	}}})
+	out := m.Render()
+	checkSize(t, out, 140, 12)
+	golden(t, "escalations", out)
+
+	// mgmt gone: the line says so.
+	_ = fake.Finish(mgmt.Address, 0)
+	drain(t, m, stream)
+	if got := ansi.Strip(m.Render()); !strings.Contains(got, "no mgmt terminal") {
+		t.Errorf("missing mgmt not shown:\n%s", got)
+	}
+	// Nothing waiting: no line.
+	f.Escalations = nil
+	send(t, m, FilesMsg{Files: f})
+	if got := ansi.Strip(m.Render()); strings.Contains(got, "waiting for mgmt") {
+		t.Errorf("escalation line with nothing waiting:\n%s", got)
+	}
+}
+
+func TestLoadFilesEscalations(t *testing.T) {
+	root := t.TempDir()
+	if err := escalate.Append(root, escalate.Record{Key: "k", Event: escalate.Failed, Subject: "00001/01", State: escalate.Queued}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadFiles(root)
+	if err != nil || f.Err != nil {
+		t.Fatal(err, f.Err)
+	}
+	if len(f.Escalations) != 1 || f.Escalations[0].Subject != "00001/01" {
+		t.Errorf("escalations %+v", f.Escalations)
+	}
+}
+
+// The board's reconciler escalates through the real relay: a failed ticket reaches an idle mgmt
+// once, and the pass reports it.
+func TestReconcilerEscalates(t *testing.T) {
+	root := testutil.GitRepo(t)
+	testutil.WriteFile(t, root, ".scratch/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: failed\n---\n")
+	if err := events.Append(root, events.Event{Ticket: "00001/01", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
+		t.Fatal(err)
+	}
+	fake := hctest.New()
+	mgmt, _ := fake.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RoleMgmt}})
+	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusIdle})
+	cfg := config.Default(root)
+	cfg.Project = "proj"
+	r := NewReconciler(cfg, fake, nil)
+	var got []reconcile.Outcome
+	for range 2 {
+		for _, o := range r.Pass(t.Context()).Done {
+			if o.Kind == reconcile.Escalate {
+				got = append(got, o)
+			}
+		}
+	}
+	if len(got) != 1 || got[0].ID != (ticket.ID{Feature: 1, Number: 1}) || got[0].Err != nil ||
+		got[0].Reason != "failed 00001/01 delivered" {
+		t.Errorf("escalations %+v", got)
+	}
+	if sent := fake.Sent(mgmt.Address); len(sent) != 1 {
+		t.Errorf("sent %q", sent)
+	}
+}

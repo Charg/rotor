@@ -1,5 +1,5 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, and makes sure the project's herdr space and its mgmt and board terminals exist.
+// out of git, installs the mgmt skill, and makes sure the project's herdr space and its mgmt and board terminals exist.
 // Every step is idempotent: a second run changes nothing.
 package setup
 
@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
+	"github.com/Charg/rotor/skills"
 )
 
 // Ignored are the .gitignore entries init adds: rotor's runtime state and the ticket tracker.
@@ -49,6 +50,9 @@ func (in *Init) Run(ctx context.Context) error {
 		return err
 	}
 	if err := in.ignore(); err != nil {
+		return err
+	}
+	if err := in.skill(); err != nil {
 		return err
 	}
 	ws, err := in.space(ctx, cfg)
@@ -95,6 +99,29 @@ func (in *Init) writeConfig() error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	in.say("%s: written with the defaults, edit it to taste", config.FileName)
+	return nil
+}
+
+// SkillPath is where init installs the mgmt skill, relative to the main checkout: a project skill,
+// which the mgmt Claude Code session (started in the main checkout) loads.
+var SkillPath = filepath.Join(".claude", "skills", skills.MgmtName, "SKILL.md")
+
+// skill installs the mgmt skill unless the project has one, which it leaves alone: it may be edited.
+func (in *Init) skill() error {
+	path := filepath.Join(in.Root, SkillPath)
+	if _, err := os.Stat(path); err == nil {
+		in.say("%s: present", SkillPath)
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, skills.Mgmt, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	in.say("%s: written: how mgmt handles escalations", SkillPath)
 	return nil
 }
 

@@ -1,0 +1,360 @@
+package escalate_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+var t0 = time.Date(2026, 3, 4, 10, 0, 0, 123456789, time.UTC)
+
+func writeTicket(t *testing.T, root, feature string, n int, status ticket.Status) {
+	t.Helper()
+	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/%s/issues/%02d-t%d.md", feature, n, n),
+		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n---\n\n# T%d\n", n, status, n))
+}
+
+func logTransition(t *testing.T, root, id string, from, to ticket.Status, at time.Time) {
+	t.Helper()
+	if err := events.Append(root, events.Event{TS: at, Ticket: id, From: string(from), To: string(to), Actor: "rotor"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func load(t *testing.T, root string) (*ticket.Store, []events.Event) {
+	t.Helper()
+	s, err := ticket.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, err := events.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, evs
+}
+
+func names(es []escalate.Escalation) []string {
+	var out []string
+	for _, e := range es {
+		out = append(out, e.String())
+	}
+	return out
+}
+
+func TestDetect(t *testing.T) {
+	root := t.TempDir()
+	// feat-00001: one failed, one done; feat-00002: all done; feat-00003: all done but a broken file.
+	writeTicket(t, root, "feat-00001", 1, ticket.Failed)
+	writeTicket(t, root, "feat-00001", 2, ticket.Done)
+	writeTicket(t, root, "docs-00002", 1, ticket.Done)
+	writeTicket(t, root, "docs-00002", 2, ticket.Done)
+	writeTicket(t, root, "misc-00003", 1, ticket.Done)
+	testutil.WriteFile(t, root, ".scratch/misc-00003/issues/02-broken.md", "no frontmatter")
+	logTransition(t, root, "00001/01", ticket.InProgress, ticket.Failed, t0)
+	logTransition(t, root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	logTransition(t, root, "00001/01", ticket.InProgress, ticket.Failed, t0.Add(2*time.Minute))
+	logTransition(t, root, "00002/01", ticket.Review, ticket.Done, t0.Add(time.Minute))
+	logTransition(t, root, "00002/02", ticket.Review, ticket.Done, t0.Add(3*time.Minute))
+
+	got := escalate.Detect(load(t, root))
+	if want := []string{"failed 00001/01", "feature-done docs-00002"}; !slices.Equal(names(got), want) {
+		t.Fatalf("detected %v, want %v", names(got), want)
+	}
+	// Keyed by the last failure and the last done, so a re-failure after a retry is a new one.
+	if !strings.Contains(got[0].Key, t0.Add(2*time.Minute).Format(time.RFC3339Nano)) {
+		t.Errorf("failed key %q isn't the last failure", got[0].Key)
+	}
+	if !strings.Contains(got[1].Key, t0.Add(3*time.Minute).Format(time.RFC3339Nano)) {
+		t.Errorf("feature key %q isn't the last done", got[1].Key)
+	}
+	if l := got[0].Line(); l != "rotor: failed 00001/01 - see rotor ticket show 00001/01" {
+		t.Errorf("line %q", l)
+	}
+	if l := got[1].Line(); !strings.HasPrefix(l, "rotor: feature-done docs-00002 - see ") || strings.Contains(l, "\n") {
+		t.Errorf("line %q", l)
+	}
+}
+
+type env struct {
+	root  string
+	core  *hctest.Fake
+	relay *escalate.Relay
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	root := t.TempDir()
+	core := hctest.New()
+	return &env{root: root, core: core, relay: &escalate.Relay{Root: root, Project: "proj", Core: core}}
+}
+
+// mgmt starts a mgmt terminal for the project in the given status.
+func (e *env) mgmt(t *testing.T, state string) string {
+	t.Helper()
+	term, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RoleMgmt}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.status(t, term.Address, state)
+	return term.Address
+}
+
+func (e *env) status(t *testing.T, addr, state string) {
+	t.Helper()
+	if err := e.core.SetStatus(addr, &hc.Status{State: state}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fail fails ticket n of feat-00001 at time at.
+func (e *env) fail(t *testing.T, n int, at time.Time) {
+	t.Helper()
+	writeTicket(t, e.root, "feat-00001", n, ticket.Failed)
+	logTransition(t, e.root, fmt.Sprintf("00001/%02d", n), ticket.InProgress, ticket.Failed, at)
+}
+
+func (e *env) run(t *testing.T) []escalate.Result {
+	t.Helper()
+	res := e.relay.Run(context.Background())
+	for _, r := range res {
+		if r.Err != nil {
+			t.Errorf("%s: %v", r.Escalation, r.Err)
+		}
+	}
+	return res
+}
+
+func (e *env) pending(t *testing.T) []string {
+	t.Helper()
+	p, err := escalate.ReadPending(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, x := range p {
+		out = append(out, x.String())
+	}
+	return out
+}
+
+func TestDeliverWhenIdle(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	e.fail(t, 1, t0)
+
+	res := e.run(t)
+	if len(res) != 1 || res[0].State != escalate.Delivered {
+		t.Fatalf("results %+v", res)
+	}
+	if got := e.core.Sent(addr); !slices.Equal(got, []string{"rotor: failed 00001/01 - see rotor ticket show 00001/01"}) {
+		t.Errorf("sent %q", got)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Errorf("still pending %v", p)
+	}
+	// Logged on the ticket.
+	_, evs := load(t, e.root)
+	if last := evs[len(evs)-1]; last.Ticket != "00001/01" || !strings.Contains(last.Detail, "delivered") {
+		t.Errorf("last event %+v", last)
+	}
+	// Never through a raw condition the core rejects.
+	for _, c := range e.core.CallsTo("terminal.send") {
+		if p := c.(hc.SendParams); p.If != "" && p.If != hc.StatusIdle {
+			t.Errorf("send with if %q", p.If)
+		}
+	}
+}
+
+func TestDeliverWhenWorkingGoesIdle(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	e.fail(t, 1, t0)
+
+	if res := e.run(t); len(res) != 0 {
+		t.Errorf("results while working %+v", res)
+	}
+	if got := e.core.Sent(addr); len(got) != 0 {
+		t.Fatalf("typed into a working mgmt: %q", got)
+	}
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+		t.Fatalf("pending %v", p)
+	}
+
+	e.status(t, addr, hc.StatusIdle)
+	if res := e.run(t); len(res) != 1 || res[0].State != escalate.Delivered {
+		t.Fatalf("results after idle %+v", res)
+	}
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestDeliverWhenDone(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusDone)
+	e.fail(t, 1, t0)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestQueueWhileMgmtMissing(t *testing.T) {
+	e := newEnv(t)
+	e.fail(t, 1, t0)
+	// A mgmt of another project and an exited one don't count.
+	other, _ := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "other", hc.LabelRole: hc.RoleMgmt}})
+	e.status(t, other.Address, hc.StatusIdle)
+	dead := e.mgmt(t, hc.StatusIdle)
+	if err := e.core.Finish(dead, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := e.run(t); len(res) != 0 {
+		t.Errorf("results with no mgmt %+v", res)
+	}
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+		t.Fatalf("pending %v", p)
+	}
+	if len(e.core.CallsTo("terminal.send")) != 0 {
+		t.Errorf("sent with no mgmt")
+	}
+
+	addr := e.mgmt(t, hc.StatusIdle)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q", got)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Errorf("still pending %v", p)
+	}
+}
+
+func TestQueueWhenMgmtGoneMidSend(t *testing.T) {
+	e := newEnv(t)
+	e.mgmt(t, hc.StatusIdle)
+	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindNotFound, "gone"))
+	e.fail(t, 1, t0)
+	e.run(t)
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+		t.Errorf("pending %v", p)
+	}
+}
+
+func TestExactlyOnceAcrossRestarts(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	e.fail(t, 1, t0)
+	e.run(t)
+
+	// A new board: a fresh Relay on the same files, many passes.
+	for range 3 {
+		restarted := &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+		if res := restarted.Run(t.Context()); len(res) != 0 {
+			t.Errorf("results after restart %+v", res)
+		}
+	}
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Fatalf("sent %d times: %q", len(got), got)
+	}
+
+	// Retried and failed again: a new failure, escalated once more.
+	logTransition(t, e.root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	e.fail(t, 1, t0.Add(2*time.Minute))
+	e.run(t)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 2 {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestQueuedSurvivesRestart(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	e.fail(t, 1, t0)
+	e.run(t)
+
+	e.status(t, addr, hc.StatusIdle)
+	restarted := &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+	restarted.Run(t.Context())
+	restarted.Run(t.Context())
+	if got := e.core.Sent(addr); len(got) != 1 {
+		t.Errorf("sent %q", got)
+	}
+	recs, err := escalate.Read(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 || recs[0].State != escalate.Queued || recs[1].State != escalate.Delivered {
+		t.Errorf("records %+v", recs)
+	}
+}
+
+func TestOnePerRoundOldestFirst(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	e.fail(t, 2, t0.Add(time.Minute))
+	e.fail(t, 1, t0)
+
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 1 || !strings.Contains(got[0], "00001/01") {
+		t.Fatalf("first round sent %q", got)
+	}
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 2 || !strings.Contains(got[1], "00001/02") {
+		t.Errorf("second round sent %q", got)
+	}
+}
+
+func TestDropWhenNoLongerApplies(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	e.fail(t, 1, t0)
+	e.run(t)
+
+	// The human retried it before mgmt was free.
+	writeTicket(t, e.root, "feat-00001", 1, ticket.Ready)
+	logTransition(t, e.root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	e.status(t, addr, hc.StatusIdle)
+	res := e.run(t)
+	if len(res) != 1 || res[0].State != escalate.Dropped {
+		t.Fatalf("results %+v", res)
+	}
+	if got := e.core.Sent(addr); len(got) != 0 {
+		t.Errorf("sent %q", got)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Errorf("still pending %v", p)
+	}
+}
+
+func TestFeatureDone(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
+	writeTicket(t, e.root, "feat-00001", 2, ticket.Review)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 0 {
+		t.Fatalf("sent before the feature is done: %q", got)
+	}
+
+	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
+	logTransition(t, e.root, "00001/02", ticket.Review, ticket.Done, t0)
+	e.run(t)
+	e.run(t)
+	got := e.core.Sent(addr)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
+		t.Errorf("sent %q", got)
+	}
+}

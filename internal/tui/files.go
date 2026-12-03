@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
@@ -23,8 +24,8 @@ type Verdict = grade.Verdict
 // Criterion is one acceptance criterion as the grader judged it.
 type Criterion = grade.Criterion
 
-// Files is everything the board reads from the main checkout: the tickets, the event log and the
-// verdicts. It is rebuilt whole on every change, so the board never holds half an update.
+// Files is everything the board reads from the main checkout: the tickets, the event log, the
+// verdicts and the escalation queue. It is rebuilt whole on every change, so the board never holds half an update.
 type Files struct {
 	Store    *ticket.Store
 	Events   []events.Event
@@ -32,7 +33,9 @@ type Files struct {
 	// Since is when each ticket entered its current status: its last transition into it in the event
 	// log, else the file's modification time.
 	Since map[ticket.ID]time.Time
-	// Err is a failure to read the event log or verdicts. The tickets are still usable.
+	// Escalations are the escalations waiting for mgmt, oldest first.
+	Escalations []escalate.Pending
+	// Err is a failure to read the event log, verdicts or escalation queue. The tickets are still usable.
 	Err error
 }
 
@@ -47,6 +50,9 @@ func LoadFiles(root string) (Files, error) {
 	var errs []error
 	f.Events, err = events.Read(root)
 	if err != nil {
+		errs = append(errs, err)
+	}
+	if f.Escalations, err = escalate.ReadPending(root); err != nil {
 		errs = append(errs, err)
 	}
 	for _, t := range store.Tickets {
