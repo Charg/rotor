@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -256,4 +257,16 @@ func (t *Ticket) valueNode(key string) *yaml.Node {
 	v := &yaml.Node{}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
 	return v
+}
+
+// AppendSection appends a "## heading" section holding text to the end of the body.
+func (t *Ticket) AppendSection(heading, text string) {
+	body := bytes.TrimRight(t.Body, "\n")
+	var buf bytes.Buffer
+	buf.Write(body)
+	if len(body) > 0 {
+		buf.WriteString("\n\n")
+	}
+	fmt.Fprintf(&buf, "## %s\n\n%s\n", heading, strings.TrimSpace(text))
+	t.SetBody(buf.Bytes())
 }
