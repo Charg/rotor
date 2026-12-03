@@ -121,7 +121,7 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 		return m.run("ready", func(context.Context) (string, error) {
 			return transitionText(action.Ready(root, ticket.Human, id))
 		}), true
-	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M":
+	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M", "o":
 		return nil, false
 	default:
 		// Board-only keys (filter, column moves, drafts, done) do nothing here.

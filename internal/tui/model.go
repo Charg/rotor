@@ -29,6 +29,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/feature"
@@ -84,6 +85,8 @@ type Options struct {
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
+	// Opener opens a PR in the browser (o); nil means there is none.
+	Opener action.Opener
 	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
 	Attach func(addr string) tea.Cmd
 	// Now is the clock; nil means time.Now.

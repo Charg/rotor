@@ -98,7 +98,8 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 }
 
 // pr is one entry of `gh pr list --json url,state,headRefOid`, or what poll reads with
-// `gh pr view`, which adds its mergeability and review decision.
+// `gh pr view --json prViewFields`, which adds its base, mergeability, review decision and
+// auto-merge.
 type pr struct {
 	URL              string `json:"url"`
 	State            string `json:"state"`
@@ -106,7 +107,13 @@ type pr struct {
 	Mergeable        string `json:"mergeable"`
 	MergeStateStatus string `json:"mergeStateStatus"`
 	ReviewDecision   string `json:"reviewDecision"`
+	BaseRefName      string `json:"baseRefName"`
+	// AutoMergeRequest is null unless auto-merge is enabled.
+	AutoMergeRequest json.RawMessage `json:"autoMergeRequest"`
 }
+
+// prViewFields are what poll reads with `gh pr view --json`.
+const prViewFields = "state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
 // the feature. Every step is safe to repeat: until the PR is recorded, the next pass does
@@ -143,7 +150,11 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	if target.Policy == config.MergeAuto && state == StateOpen {
 		detail += "; " + w.enableAuto(ctx, url, target.Base)
 	}
-	_, err = t.move(root, ticket.Review, "review: "+detail, change{PR: &url})
+	if _, err := t.move(root, ticket.Review, "review: "+detail, change{PR: &url}); err != nil {
+		return err
+	}
+	// A new or re-adopted PR replaces the snapshot of the one before (bounced, say).
+	_, err = SavePRSnapshot(root, t.ID, PRSnapshot{URL: url, State: state, Base: target.Base}, w.now())
 	return err
 }
 
@@ -184,9 +195,11 @@ func (w *Watcher) enableAuto(ctx context.Context, url, base string) string {
 	return "auto-merge enabled"
 }
 
-// poll moves t on when its PR is merged or closed, and watches it while it is open (watchOpen).
+// poll moves t on when its PR is merged or closed, and watches it while it is open (watchOpen). It
+// records what it read in the PR's snapshot (PRSnapshot): before moving the feature when the PR
+// is merged or closed, after watching it while it is open, and marked bounced by a bounce.
 func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, error) {
-	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state,headRefOid,mergeable,mergeStateStatus,reviewDecision")
+	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", prViewFields)
 	if err != nil {
 		return "", fmt.Errorf("check PR %s: %w", t.PR, err)
 	}
@@ -194,17 +207,72 @@ func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, e
 	if err := json.Unmarshal(out, &p); err != nil {
 		return "", fmt.Errorf("gh pr view: %w", err)
 	}
+	snap, err := w.snapshot(t, p)
+	if err != nil {
+		return "", err
+	}
+	t.snap = &snap
 	switch p.State {
 	case StateMerged:
+		if err := w.saveSnapshot(t); err != nil {
+			return "", err
+		}
 		_, err := t.move(w.Config.Root, ticket.Done, "PR merged: "+t.PR, change{})
 		return "", err
 	case StateClosed:
+		if err := w.saveSnapshot(t); err != nil {
+			return "", err
+		}
 		_, err := t.move(w.Config.Root, ticket.Failed, "PR closed without merging: "+t.PR, change{})
 		return "", err
 	case StateOpen:
-		return w.watchOpen(ctx, t, target, p)
+		detail, err := w.watchOpen(ctx, t, target, p)
+		if err != nil || snap.Bounced != "" {
+			return detail, err
+		}
+		return detail, w.saveSnapshot(t)
 	}
 	return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
+}
+
+// snapshot starts t's PR snapshot from what gh pr view reported. The checks are only read while the
+// PR is open and mergeable, so it keeps the last ones read at the same head until checkPR reads them
+// again.
+func (w *Watcher) snapshot(t subject, p pr) (PRSnapshot, error) {
+	s := PRSnapshot{
+		URL: t.PR, State: p.State, Head: p.HeadRefOid, Base: p.BaseRefName, Mergeable: p.Mergeable,
+		MergeState: p.MergeStateStatus, ReviewDecision: p.ReviewDecision,
+		AutoMerge: len(p.AutoMergeRequest) > 0 && string(p.AutoMergeRequest) != "null",
+	}
+	old, ok, err := LoadPRSnapshot(w.Config.Root, t.ID)
+	if err != nil {
+		return s, err
+	}
+	if ok && old.URL == s.URL && old.Head == s.Head && old.Bounced == "" {
+		s.Checks = old.Checks
+	}
+	return s, nil
+}
+
+// saveSnapshot saves t's snapshot, noting whether a rerun of its head's failed checks is in flight.
+func (w *Watcher) saveSnapshot(t subject) error {
+	rec, err := loadChecksRecord(w.Config.Root, t.ID)
+	if err != nil {
+		return err
+	}
+	t.snap.Rerun = rec.Rerun && rec.Head == t.snap.Head
+	_, err = SavePRSnapshot(w.Config.Root, t.ID, *t.snap, w.now())
+	return err
+}
+
+// markBounced records in t's snapshot that its PR sent it back to the worker, and why (a Status
+// label). The board shows it on the in-progress card until the next submit.
+func (w *Watcher) markBounced(t subject, why string) error {
+	if t.snap == nil {
+		return nil
+	}
+	t.snap.Bounced = why
+	return w.saveSnapshot(t)
 }
 
 // body is t's PR body (FeatureBody).

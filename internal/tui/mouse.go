@@ -27,6 +27,7 @@ const (
 	hitViewList                    // the feature view's list (wheel)
 	hitViewRow                     // a feature view list row (idx)
 	hitViewport                    // the feature view's viewport (wheel)
+	hitPR                          // a card's PR line: opens feature id's PR
 )
 
 // target is what a hit acts on.
@@ -146,6 +147,11 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case hitRef:
 		m.jumpTo(t.id)
 		return m, m.readSelected()
+	case hitPR:
+		m.sel = t.id
+		if f := m.files.Features[t.id.Feature]; f != nil {
+			return m, m.openPR(f)
+		}
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)

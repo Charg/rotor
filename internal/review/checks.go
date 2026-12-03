@@ -106,6 +106,9 @@ func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head st
 	if err != nil {
 		return "", err
 	}
+	if t.snap != nil {
+		t.snap.Checks = countChecks(checks)
+	}
 	rec, err := loadChecksRecord(root, t.ID)
 	if err != nil {
 		return "", err
@@ -225,6 +228,9 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 		if err := saveChecksRecord(root, t.ID, rec); err != nil {
 			return err
 		}
+	}
+	if err := w.markBounced(t, StatusTestsFailed); err != nil {
+		return err
 	}
 	noPR := ""
 	_, err = t.move(root, ticket.InProgress, detail, change{PR: &noPR, Attempts: n})

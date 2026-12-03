@@ -25,15 +25,15 @@ func featureTitle(f *feature.Feature) string {
 	return title
 }
 
-// featureCard renders a feature for a column w cells wide: its title, its one-line state, its
-// unfinished blockers and its tickets as a checklist.
+// featureCard renders a feature for a column w cells wide: its title, its one-line state, its PR's
+// status, its unfinished blockers and its tickets as a checklist.
 func (m *Model) featureCard(f *feature.Feature, w int) []string {
 	lines, _ := m.featureCardHits(f, w)
 	return lines
 }
 
-// featureCardHits is featureCard with each line's hits: the card, each blocker and held id, and
-// each checklist row.
+// featureCardHits is featureCard with each line's hits: the card, each blocker and held id, the PR
+// line, and each checklist row.
 func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
 	id := ticket.FeatureID(f.Serial)
 	mark, title := " ", featureTitle(f)
@@ -67,6 +67,10 @@ func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
 	if s := m.featureStatus(f); s != "" {
 		lines = append(lines, mark+fit(s, w-1))
 		hits = append(hits, card)
+	}
+	if p := m.prLine(f); p != "" {
+		lines = append(lines, mark+fit(p, w-1))
+		hits = append(hits, append(slices.Clone(card), hit{x0: 1, x1: w, t: target{kind: hitPR, id: id}}))
 	}
 	if b := m.featureBlockers(f); b != "" {
 		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
@@ -105,6 +109,9 @@ func (m *Model) featureLine(f *feature.Feature, w int) string {
 	meta := stDim.Render(fmt.Sprintf("%d/%d done", f.DoneTickets(), len(f.Tickets)))
 	if s := m.featureStatus(f); s != "" {
 		meta += sep + s
+	}
+	if p := m.prLine(f); p != "" {
+		meta += sep + p
 	}
 	if b := m.featureBlockers(f); b != "" {
 		meta += sep + stBlocker.Render("blocked by "+b)
@@ -173,7 +180,7 @@ func (m *Model) featureBlockers(f *feature.Feature) string {
 	return strings.Join(out, " ")
 }
 
-// featureInfo is the detail pane's text about f: the facts (status, worker, branch, blockers),
+// featureInfo is the detail pane's text about f: the facts (status, worker, branch, blockers, PR),
 // then the sections (question and answer, the tickets with their verdicts, recent events).
 func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	sep := stDim.Render(" · ")
@@ -208,7 +215,7 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	if f.Branch != "" {
 		refs = append(refs, "branch "+f.Branch)
 	}
-	if f.PR != "" {
+	if _, ok := m.prSnapshot(f); f.PR != "" && !ok {
 		refs = append(refs, "pr "+f.PR)
 	}
 	if len(refs) > 0 {
@@ -228,6 +235,7 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	}
 
 	facts = append(facts, m.heldInfo(f)...)
+	facts = append(facts, m.prInfo(f)...)
 
 	sections = m.featureQA(f)
 	sections = append(sections, stBold.Render("tickets"))

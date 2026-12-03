@@ -31,6 +31,9 @@ const (
 	reasonReview   = "review"
 )
 
+// bounceStatus is the Status label a PR round's snapshot is marked bounced with, by reason.
+var bounceStatus = map[string]string{reasonConflict: StatusConflicts, reasonReview: StatusChangesRequested}
+
 // prRoundPrefix starts the event-log detail of every PR round, which is how prRounds counts them
 // against max_pr_rounds.
 const prRoundPrefix = "PR round "
@@ -220,6 +223,9 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 		if err := saveRecord(path, rec); err != nil {
 			return err
 		}
+	}
+	if err := w.markBounced(t, bounceStatus[reason]); err != nil {
+		return err
 	}
 	noPR := ""
 	_, err = t.move(root, ticket.InProgress, detail, change{PR: &noPR})

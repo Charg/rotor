@@ -13,11 +13,15 @@ import (
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // VerdictDir is where graders write verdicts, relative to the main checkout.
 const VerdictDir = grade.VerdictDir
+
+// PRDir is where the review watcher keeps its PR snapshots, relative to the main checkout.
+const PRDir = review.PRDir
 
 // Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json. The board shows whatever
 // decodes, valid or not.
@@ -27,7 +31,8 @@ type Verdict = grade.Verdict
 type Criterion = grade.Criterion
 
 // Files is everything the board reads from the main checkout: the tickets, the event log, the
-// verdicts and the escalation queue. It is rebuilt whole on every change, so the board never holds half an update.
+// verdicts, the escalation queue and the PR snapshots. It is rebuilt whole on every change, so the
+// board never holds half an update.
 type Files struct {
 	Store *ticket.Store
 	// Features are the features the tickets belong to, by serial. A feature whose spec failed to
@@ -43,6 +48,8 @@ type Files struct {
 	// Decision is the reconciler's last decision (reconcile.Record), whichever board hosts it; nil
 	// when there is none.
 	Decision *reconcile.Record
+	// PRs are the review watcher's PR snapshots, by feature serial.
+	PRs map[int]review.PRSnapshot
 	// Err is a failure to read the event log, verdicts, escalation queue or reconciler decision.
 	// The tickets are still usable.
 	Err error
@@ -78,6 +85,7 @@ func LoadFiles(root string) (Files, error) {
 	if f.Decision, err = reconcile.LoadRecord(root); err != nil {
 		errs = append(errs, err)
 	}
+	f.PRs = review.LoadPRSnapshots(root)
 	for _, t := range store.Tickets {
 		if info, err := os.Stat(t.Path); err == nil {
 			f.Since[t.ID] = info.ModTime()
