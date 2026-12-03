@@ -16,7 +16,7 @@ func newTicketCmd(a *app) *cobra.Command {
 		Use:   "ticket",
 		Short: "Inspect and move tickets",
 	}
-	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a))
+	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a), newTicketMergeCmd(a))
 	addTransitionCmds(cmd, a)
 	return cmd
 }

@@ -129,3 +129,68 @@ func (g Git) DeleteBranch(ctx context.Context, dir, branch string) error {
 	_, err = g.Run(ctx, dir, "branch", "--quiet", "-D", branch)
 	return err
 }
+
+// Remote returns the remote rotor pushes to: origin if there is one, else the first remote, else
+// "" when the repository has none.
+func (g Git) Remote(ctx context.Context, dir string) (string, error) {
+	out, err := g.Run(ctx, dir, "remote")
+	if err != nil {
+		return "", err
+	}
+	remotes := strings.Fields(out)
+	switch {
+	case len(remotes) == 0:
+		return "", nil
+	case slices.Contains(remotes, "origin"):
+		return "origin", nil
+	}
+	return remotes[0], nil
+}
+
+// ErrDetached is returned by CurrentBranch when HEAD is not on a branch.
+var ErrDetached = errors.New("HEAD is detached")
+
+// CurrentBranch returns the branch checked out in dir.
+func (g Git) CurrentBranch(ctx context.Context, dir string) (string, error) {
+	ref, err := g.Run(ctx, dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil {
+		return "", ErrDetached
+	}
+	return ref, nil
+}
+
+// DefaultBranch returns the repository's default branch: the branch remote/HEAD points at, else
+// the branch checked out in dir. remote may be "".
+func (g Git) DefaultBranch(ctx context.Context, dir, remote string) (string, error) {
+	if remote != "" {
+		if ref, err := g.Run(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/"+remote+"/HEAD"); err == nil {
+			return strings.TrimPrefix(ref, remote+"/"), nil
+		}
+	}
+	return g.CurrentBranch(ctx, dir)
+}
+
+// Changes lists dir's uncommitted changes to tracked files, in `git status --porcelain` form.
+// Untracked files are left out: a merge that would overwrite one refuses by itself.
+func (g Git) Changes(ctx context.Context, dir string) ([]string, error) {
+	out, err := g.Run(ctx, dir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+// IsAncestor reports whether commit a is an ancestor of (or the same as) commit b.
+func (g Git) IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
+	cmd := exec.CommandContext(ctx, g.bin(), "-C", dir, "merge-base", "--is-ancestor", a, b)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("git merge-base --is-ancestor %s %s: %s", a, b, strings.TrimSpace(stderr.String()+" "+err.Error()))
+	}
+	return true, nil
+}

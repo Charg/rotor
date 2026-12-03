@@ -88,3 +88,67 @@ func TestWorktreeLifecycle(t *testing.T) {
 		t.Fatalf("DeleteBranch again: %v", err)
 	}
 }
+
+func TestRemote(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	g := gitx.Git{}
+	ctx := t.Context()
+	if r, err := g.Remote(ctx, repo); err != nil || r != "" {
+		t.Fatalf("Remote with none = %q, %v", r, err)
+	}
+	testutil.Git(t, repo, "remote", "add", "upstream", "https://example.invalid/u.git")
+	if r, _ := g.Remote(ctx, repo); r != "upstream" {
+		t.Fatalf("Remote = %q, want upstream", r)
+	}
+	testutil.Git(t, repo, "remote", "add", "origin", "https://example.invalid/o.git")
+	if r, _ := g.Remote(ctx, repo); r != "origin" {
+		t.Fatalf("Remote = %q, want origin", r)
+	}
+}
+
+func TestDefaultBranch(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	g := gitx.Git{}
+	ctx := t.Context()
+	testutil.Git(t, repo, "checkout", "-q", "-b", "side")
+	if b, err := g.DefaultBranch(ctx, repo, ""); err != nil || b != "side" {
+		t.Fatalf("DefaultBranch without remote = %q, %v; want the checked-out branch", b, err)
+	}
+	testutil.Git(t, repo, "remote", "add", "origin", "https://example.invalid/o.git")
+	if b, _ := g.DefaultBranch(ctx, repo, "origin"); b != "side" {
+		t.Fatalf("DefaultBranch without origin/HEAD = %q, want side", b)
+	}
+	testutil.Git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	testutil.Git(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	if b, _ := g.DefaultBranch(ctx, repo, "origin"); b != "main" {
+		t.Fatalf("DefaultBranch = %q, want main", b)
+	}
+	testutil.Git(t, repo, "checkout", "-q", "--detach")
+	if _, err := g.CurrentBranch(ctx, repo); err != gitx.ErrDetached {
+		t.Fatalf("CurrentBranch detached = %v, want ErrDetached", err)
+	}
+}
+
+func TestChangesAndIsAncestor(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	g := gitx.Git{}
+	ctx := t.Context()
+	testutil.WriteFile(t, repo, "a.txt", "a\n")
+	if c, err := g.Changes(ctx, repo); err != nil || len(c) != 0 {
+		t.Fatalf("Changes with only an untracked file = %v, %v; want none", c, err)
+	}
+	testutil.Git(t, repo, "add", "a.txt")
+	if c, _ := g.Changes(ctx, repo); len(c) != 1 {
+		t.Fatalf("Changes with a staged file = %v", c)
+	}
+	testutil.Git(t, repo, "commit", "-q", "-m", "a")
+	if ok, err := g.IsAncestor(ctx, repo, "HEAD~1", "HEAD"); err != nil || !ok {
+		t.Fatalf("IsAncestor(HEAD~1, HEAD) = %v, %v", ok, err)
+	}
+	if ok, err := g.IsAncestor(ctx, repo, "HEAD", "HEAD~1"); err != nil || ok {
+		t.Fatalf("IsAncestor(HEAD, HEAD~1) = %v, %v", ok, err)
+	}
+	if _, err := g.IsAncestor(ctx, repo, "nope", "HEAD"); err == nil {
+		t.Fatal("IsAncestor of an unknown ref: want error")
+	}
+}

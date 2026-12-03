@@ -348,14 +348,12 @@ func TestActionLogAndMerge(t *testing.T) {
 	}
 
 	b.pick(t, 6)
-	if !slices.Contains(b.actionHints(), "m merge (not yet)") {
+	if !slices.Contains(b.actionHints(), "m merge") {
 		t.Errorf("hints %v", b.actionHints())
 	}
+	b.pick(t, 2)
 	b.keys(t, "m")
-	b.wantNotice(t, "not available yet", true)
-	if s := b.status(t, 6); s != ticket.Review {
-		t.Errorf("status %s", s)
-	}
+	b.wantNotice(t, "merge: 00001/02 is in-progress, not review", true)
 }
 
 func TestActionModalQuit(t *testing.T) {

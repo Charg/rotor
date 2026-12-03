@@ -1,0 +1,237 @@
+package review_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+const (
+	prURL     = "https://github.com/o/r/pull/7"
+	listCmd   = "pr list --head " + branch + " --state all --json url,state,headRefOid"
+	rulesCmd  = "api repos/{owner}/{repo}/rules/branches/main"
+	withRules = `[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "test"}]}}]`
+)
+
+func watcher(cfg config.Config, gh *fakeGH) *review.Watcher {
+	return &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh}
+}
+
+func TestWatchReviewOpensPR(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review)
+	bare := withRemote(t, cfg.Root)
+	testutil.WriteFile(t, cfg.Root, ".rotor/results/00001-01.md", "## Summary\nDid the thing.\n")
+	gh := &fakeGH{replies: map[string]ghReply{
+		listCmd:     {out: "[]"},
+		"pr create": {out: "Creating pull request\n" + prURL + "\n"},
+	}}
+
+	detail, err := watcher(cfg, gh).WatchReview(t.Context(), id1)
+	if err != nil || detail != "" {
+		t.Fatalf("WatchReview = %q, %v", detail, err)
+	}
+	if got, want := testutil.Git(t, bare, "rev-parse", branch), testutil.Git(t, cfg.Root, "rev-parse", branch); got != want {
+		t.Fatalf("pushed %s = %s, want %s", branch, got, want)
+	}
+	create := gh.called("pr create")
+	if create == nil {
+		t.Fatal("no gh pr create")
+	}
+	flag := func(name string) string {
+		i := slices.Index(create, name)
+		if i < 0 || i+1 >= len(create) {
+			t.Fatalf("gh pr create without %s: %v", name, create)
+		}
+		return create[i+1]
+	}
+	if flag("--head") != branch || flag("--base") != "main" || flag("--title") != "Do the thing" {
+		t.Fatalf("gh pr create %v", create)
+	}
+	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor ticket 00001/01") {
+		t.Fatalf("body %q", body)
+	}
+	if gh.called("pr merge") != nil {
+		t.Fatal("pr policy enabled auto-merge")
+	}
+	tk := status(t, cfg.Root)
+	if tk.PR != prURL || tk.Status != ticket.Review {
+		t.Fatalf("ticket pr %q status %s", tk.PR, tk.Status)
+	}
+	if ev := lastEvent(t, cfg.Root); ev.Detail != "review: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestWatchReviewAdoptsOpenPR(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review)
+	withRemote(t, cfg.Root)
+	gh := &fakeGH{replies: map[string]ghReply{
+		listCmd: {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"},
+			{"url": "` + prURL + `", "state": "OPEN", "headRefOid": "y"}]`},
+	}}
+	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	if gh.called("pr create") != nil {
+		t.Fatal("opened a second PR")
+	}
+	if tk := status(t, cfg.Root); tk.PR != prURL {
+		t.Fatalf("ticket pr %q, want the open one", tk.PR)
+	}
+	if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, "adopted") {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestWatchReviewIgnoresClosedPR(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review)
+	withRemote(t, cfg.Root)
+	gh := &fakeGH{replies: map[string]ghReply{
+		listCmd:     {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"}]`},
+		"pr create": {out: prURL + "\n"},
+	}}
+	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	if tk := status(t, cfg.Root); tk.PR != prURL {
+		t.Fatalf("ticket pr %q, want a new PR", tk.PR)
+	}
+}
+
+func TestWatchReviewAutoMerge(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		rules   ghReply
+		enabled bool
+		detail  string
+	}{
+		{"safe", ghReply{out: withRules}, true, "auto-merge enabled"},
+		{"no required checks", ghReply{out: "[]"}, false, "auto-merge not enabled (main has no required status checks"},
+		{"rules unreadable", ghReply{err: errors.New("HTTP 404")}, false, "auto-merge not enabled (can't read main's rules"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := project(t, config.MergeAuto, ticket.Review)
+			withRemote(t, cfg.Root)
+			gh := &fakeGH{replies: map[string]ghReply{
+				listCmd:                                  {out: "[]"},
+				"pr create":                              {out: prURL + "\n"},
+				rulesCmd:                                 tc.rules,
+				"pr merge " + prURL + " --auto --squash": {},
+			}}
+			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+				t.Fatal(err)
+			}
+			if got := gh.called("pr merge") != nil; got != tc.enabled {
+				t.Fatalf("gh pr merge called %v, want %v", got, tc.enabled)
+			}
+			if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, tc.detail) {
+				t.Fatalf("event %q, want %q", ev.Detail, tc.detail)
+			}
+			if tk := status(t, cfg.Root); tk.PR != prURL {
+				t.Fatalf("ticket pr %q", tk.PR)
+			}
+		})
+	}
+}
+
+func TestWatchReviewPolls(t *testing.T) {
+	for _, tc := range []struct {
+		state  string
+		want   ticket.Status
+		detail string
+	}{
+		{"OPEN", ticket.Review, ""},
+		{"MERGED", ticket.Done, "PR merged: " + prURL},
+		{"CLOSED", ticket.Failed, "PR closed without merging: " + prURL},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			cfg := project(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+			withRemote(t, cfg.Root)
+			gh := &fakeGH{replies: map[string]ghReply{
+				"pr view " + prURL + " --json state": {out: `{"state": "` + tc.state + `"}`},
+			}}
+			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+				t.Fatal(err)
+			}
+			if s := status(t, cfg.Root).Status; s != tc.want {
+				t.Fatalf("status %s, want %s", s, tc.want)
+			}
+			if gh.called("pr create") != nil || gh.called("pr list") != nil {
+				t.Fatal("touched the PR again after recording it")
+			}
+			if tc.detail != "" {
+				if ev := lastEvent(t, cfg.Root); ev.Detail != tc.detail || ev.Actor != string(ticket.Rotor) {
+					t.Fatalf("event %+v", ev)
+				}
+			}
+		})
+	}
+}
+
+func TestWatchReviewGHFailure(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+	withRemote(t, cfg.Root)
+	gh := &fakeGH{replies: map[string]ghReply{"pr view": {err: errors.New("gh: network down")}}}
+	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
+		t.Fatalf("WatchReview = %v", err)
+	}
+	if s := status(t, cfg.Root).Status; s != ticket.Review {
+		t.Fatalf("status %s", s)
+	}
+}
+
+func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
+	for _, policy := range []string{config.MergeLocal, config.MergePR} {
+		t.Run(policy, func(t *testing.T) {
+			cfg := project(t, policy, ticket.Review)
+			gh := &fakeGH{}
+			w := watcher(cfg, gh)
+			detail, err := w.WatchReview(t.Context(), id1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor ticket merge 00001/01") {
+				t.Fatalf("detail %q", detail)
+			}
+			if fallback := strings.Contains(detail, "falling back to local"); fallback != (policy != config.MergeLocal) {
+				t.Fatalf("detail %q: fallback warning %v for %s", detail, fallback, policy)
+			}
+			// The reconciler logs it; after that it stays quiet.
+			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), Actor: "rotor", Detail: "review: " + detail}); err != nil {
+				t.Fatal(err)
+			}
+			if detail, err := w.WatchReview(t.Context(), id1); err != nil || detail != "" {
+				t.Fatalf("second WatchReview = %q, %v; want quiet", detail, err)
+			}
+			if len(gh.calls) != 0 {
+				t.Fatalf("local policy ran gh: %v", gh.calls)
+			}
+			// Back in review after another round: notified again.
+			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), From: "grading", To: "review", Actor: "rotor"}); err != nil {
+				t.Fatal(err)
+			}
+			if detail, _ := w.WatchReview(t.Context(), id1); detail == "" {
+				t.Fatal("not notified after going back to review")
+			}
+		})
+	}
+}
+
+func TestBodyWithoutResult(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review)
+	body, err := review.Body(cfg.Root, status(t, cfg.Root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "no result notes") || !strings.Contains(body, "Do the thing") {
+		t.Fatalf("body %q", body)
+	}
+}
