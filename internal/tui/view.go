@@ -229,7 +229,8 @@ func (m *Model) columnLines(c column, w, h int) []string {
 	for _, t := range c.tickets {
 		if t.ID.Feature != feature {
 			feature = t.ID.Feature
-			blocks = append(blocks, block{lines: []string{stFeature.Render(fmt.Sprintf("%s-%05d", t.FeatureSlug, t.ID.Feature))}})
+			it := item{id: featureRow(feature), status: c.status}
+			blocks = append(blocks, block{lines: []string{m.featureRow(t, it, w, "")}, sel: m.isSel(it)})
 		}
 		blocks = append(blocks, block{lines: append(m.card(t, w), ""), sel: t.ID == m.sel})
 	}
@@ -363,9 +364,10 @@ func (m *Model) stacked(w, h int) []string {
 		blocks = append(blocks, block{lines: []string{head}})
 		feature := -1
 		for _, t := range c.tickets {
-			if t.ID.Feature != feature && m.features() > 1 {
+			if t.ID.Feature != feature {
 				feature = t.ID.Feature
-				blocks = append(blocks, block{lines: []string{"  " + stFeature.Render(fmt.Sprintf("%s-%05d", t.FeatureSlug, t.ID.Feature))}})
+				it := item{id: featureRow(feature), status: c.status}
+				blocks = append(blocks, block{lines: []string{m.featureRow(t, it, w, "  ")}, sel: m.isSel(it)})
 			}
 			blocks = append(blocks, block{lines: []string{m.row(t, w)}, sel: t.ID == m.sel})
 		}
@@ -407,12 +409,52 @@ func (m *Model) row(t *ticket.Ticket, w int) string {
 	return mark + fit(title, room-mw-1) + " " + meta
 }
 
-func (m *Model) features() int {
-	seen := map[int]bool{}
-	for _, t := range m.tickets() {
-		seen[t.ID.Feature] = true
+// featureRow renders the header row of t's feature in a column w cells wide: its name, status
+// and ticket progress. indent is the room left of the name when the row isn't selected.
+func (m *Model) featureRow(t *ticket.Ticket, it item, w int, indent string) string {
+	status := ""
+	if f := m.files.Features[t.ID.Feature]; f != nil {
+		status = string(f.Status)
+		if f.Kind != "" {
+			status += " (" + f.Kind + ")"
+		}
 	}
-	return len(seen)
+	done, all := m.progress(t.ID.Feature)
+	room := w - len(indent)
+	// The longest form that fits: a narrow column keeps the progress and drops the slug first.
+	serial, count := fmt.Sprintf("%05d", t.ID.Feature), fmt.Sprintf("%d/%d", done, all)
+	var text string
+	for _, form := range []struct {
+		parts []string
+		sep   string
+	}{
+		{[]string{t.FeatureSlug + "-" + serial, status, count + " done"}, " · "},
+		{[]string{serial, status, count}, " "},
+		{[]string{serial, count}, " "},
+	} {
+		text = strings.Join(slices.DeleteFunc(form.parts, func(s string) bool { return s == "" }), form.sep)
+		if ansi.StringWidth(text) <= room {
+			break
+		}
+	}
+	if m.isSel(it) {
+		mark := stCursor.Render("▌") + strings.Repeat(" ", max(len(indent)-1, 0))
+		return mark + fit(stCursor.Render(text), w-ansi.StringWidth(mark))
+	}
+	return indent + fit(stFeature.Render(text), room)
+}
+
+// progress counts feature n's done tickets and all its tickets.
+func (m *Model) progress(n int) (done, all int) {
+	for _, t := range m.tickets() {
+		if t.ID.Feature == n {
+			all++
+			if t.Status == ticket.Done {
+				done++
+			}
+		}
+	}
+	return done, all
 }
 
 // scroll flattens blocks into at most h lines, keeping the selected block in view and marking cut

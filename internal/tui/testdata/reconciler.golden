@@ -1,6 +1,6 @@
 rotor rotor                                                                                                    core: connected (0 terminals)
 READY 1            │IN-PROGRESS 1      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 0             │FAILED 0
-rotor-00001        │rotor-00001        │·                  │·                  │·                  │(d to show)        │·
+00001 0/2          │00001 0/2          │·                  │·                  │·                  │(d to show)        │·
 ▌02 State machine  │ 01 Ticket model   │                   │                   │                   │                   │
 ▌14m               │ no worker · 7m    │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │

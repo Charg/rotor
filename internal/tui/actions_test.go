@@ -136,6 +136,72 @@ func TestActionReady(t *testing.T) {
 	b.wantNotice(t, "ready: ticket 00001/01 is ready, not draft", true)
 }
 
+// pickFeature selects feature 00001's header row in column col.
+func (b *actionBoard) pickFeature(t *testing.T, col ticket.Status) {
+	t.Helper()
+	b.sel, b.selCol = featureRow(1), col
+	if n, ok := b.selectedFeature(); !ok || n != 1 {
+		t.Fatalf("can't select feature 00001 in %s", col)
+	}
+}
+
+func TestActionReadyFeature(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	b.keys(t, "b")
+	b.pickFeature(t, ticket.Draft)
+	if b.selected() != nil {
+		t.Error("a feature row selects a ticket")
+	}
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready feature"}) {
+		t.Errorf("hints %v", hints)
+	}
+	if !strings.Contains(b.screen(), "▌00001 draft 0/5") {
+		t.Errorf("header not selected:\n%s", b.screen())
+	}
+	// Keys other than r are for tickets.
+	b.keys(t, "x")
+	b.wantNotice(t, "x: a feature row takes only r", true)
+
+	b.keys(t, "r")
+	b.wantNotice(t, "00001: draft → ready (1 draft ticket readied)", false)
+	for n, want := range map[int]ticket.Status{1: ticket.Ready, 2: ticket.InProgress, 4: ticket.NeedsInput, 5: ticket.Failed, 6: ticket.Review} {
+		if s := b.status(t, n); s != want {
+			t.Errorf("00001/%02d is %s, want %s", n, s, want)
+		}
+	}
+	b.reload(t)
+	b.pickFeature(t, ticket.Ready)
+	if hints := b.actionHints(); len(hints) != 0 {
+		t.Errorf("ready feature hints %v", hints)
+	}
+	b.keys(t, "r")
+	b.wantNotice(t, "ready: feature 00001 is ready: only a draft or failed feature can be readied", true)
+
+	// The inbox is never readied.
+	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+	b.reload(t)
+	b.pickFeature(t, ticket.Ready)
+	if hints := b.actionHints(); len(hints) != 0 {
+		t.Errorf("inbox hints %v", hints)
+	}
+	b.keys(t, "r")
+	b.wantNotice(t, "ready: feature 00001 is the concern inbox: it is never readied", true)
+}
+
+func TestActionReadyFeatureReadOnly(t *testing.T) {
+	b := newActionBoard(t, Options{ReadOnly: true})
+	b.keys(t, "b")
+	b.pickFeature(t, ticket.Draft)
+	if hints := b.actionHints(); len(hints) != 0 {
+		t.Errorf("read-only hints %v", hints)
+	}
+	b.keys(t, "r")
+	b.wantNotice(t, "r: read-only board", true)
+	if s := b.status(t, 1); s != ticket.Draft {
+		t.Errorf("00001/01 is %s on a read-only board", s)
+	}
+}
+
 func TestActionAnswer(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	b.pick(t, 4)

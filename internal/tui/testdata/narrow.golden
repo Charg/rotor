@@ -1,19 +1,19 @@
 rotor rotor  1 draft (b)                           core: connected (5 terminals)
 READY 2
-  rotor-00001
+  rotor-00001 · in-progress · 2/11 done
   07 Reconciler                                           49m · blocked by 06 08
   08 Action keys                                             56m · blocked by 07
 IN-PROGRESS 3
-  rotor-00001
+  rotor-00001 · in-progress · 2/11 done
 ▌ 03 herdr client                                          working · 21m · try 1
   05 Board TUI with a rather long title  exited 1 (exited) · 35m · blocked by 03
-  docs-00002
+  docs-00002 · draft · 0/1 done
   01 Write the README                                               booting · 1h
 NEEDS-INPUT 1
-  rotor-00001
+  rotor-00001 · in-progress · 2/11 done
   04 Dispatch and reap                   blocked (question): which colour? · 28m
 GRADING 1
-  rotor-00001
+  rotor-00001 · in-progress · 2/11 done
   06 Grading                                        grader working · 42m · try 2
 ↓ 7 more
 ─ 00001/03 herdr client ────────────────────────────────────────────────────────

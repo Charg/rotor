@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/ticket"
@@ -38,6 +39,17 @@ func tk(t *testing.T, f, n int, feature, title, status string, extra, body strin
 		t.Fatal(err)
 	}
 	return tt
+}
+
+// spec parses feature f's spec with the given frontmatter lines.
+func spec(t *testing.T, f int, slug, fm string) *feature.Feature {
+	t.Helper()
+	dir := fmt.Sprintf("/repo/.scratch/%s-%05d", slug, f)
+	ft, err := feature.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+slug+"\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ft
 }
 
 func files(ts ...*ticket.Ticket) Files {
@@ -236,6 +248,10 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		tk(t, 2, 1, "docs", "Write the README", "in-progress", "worker: "+w9+"\n", fmt.Sprintf(body, "01")),
 	}
 	f := files(ts...)
+	f.Features = map[int]*feature.Feature{
+		1: spec(t, 1, "rotor", "status: in-progress\n"),
+		2: spec(t, 2, "docs", "status: draft\n"),
+	}
 	f.Verdicts[ticket.ID{Feature: 1, Number: 9}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
 	f.Events = []events.Event{
 		{TS: now.Add(-50 * time.Minute), Ticket: "00001/03", From: "ready", To: "in-progress", Actor: "rotor"},
@@ -383,9 +399,12 @@ func TestNavigationAndToggles(t *testing.T) {
 		want string
 	}{
 		{"", "00001/07"},       // first ready ticket
-		{"j", "00001/08"},      // down the column
-		{"j", "00001/03"},      // runs on into in-progress
-		{"jj", "00002/01"},     // across features
+		{"k", "00001/00"},      // up to its feature's header row
+		{"jj", "00001/08"},     // down the column
+		{"j", "00001/00"},      // runs on into in-progress, at the feature's header there
+		{"j", "00001/03"},      // its first ticket
+		{"jj", "00002/00"},     // the next feature's header
+		{"j", "00002/01"},      // across features
 		{">", "00001/04"},      // needs-input
 		{">>>", "00001/10"},    // grading, review, failed (done is collapsed)
 		{">", "00001/10"},      // stops at the last column
