@@ -31,6 +31,7 @@ type KeysCall struct {
 // events to Subscribe streams whose label filter matches. Programs never do anything on their own:
 // tests drive them with SetStatus, Finish and SetScreen, or react to calls with After. Waits never
 // block: Wait answers from the current state, with a timeout result while working.
+// Like the real client, a call on a done context fails with the context's error and does nothing.
 // All methods are safe for concurrent use.
 type Fake struct {
 	mu       sync.Mutex
@@ -174,7 +175,10 @@ func statusWord(t *hc.Terminal) string {
 }
 
 // ServerStatus reports terminal counts.
-func (f *Fake) ServerStatus(context.Context) (hc.ServerStatus, error) {
+func (f *Fake) ServerStatus(ctx context.Context) (hc.ServerStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.ServerStatus{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("server.status", nil); err != nil {
@@ -192,7 +196,10 @@ func (f *Fake) ServerStatus(context.Context) (hc.ServerStatus, error) {
 }
 
 // Run creates a live terminal that hasn't reported a status yet, and emits created.
-func (f *Fake) Run(_ context.Context, p hc.RunParams) (hc.Terminal, error) {
+func (f *Fake) Run(ctx context.Context, p hc.RunParams) (hc.Terminal, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.Terminal{}, err
+	}
 	out, err := f.run(p)
 	if err == nil {
 		f.done("terminal.run", p)
@@ -228,7 +235,10 @@ func (f *Fake) run(p hc.RunParams) (hc.Terminal, error) {
 }
 
 // Get returns one terminal by address or name.
-func (f *Fake) Get(_ context.Context, target string) (hc.Terminal, error) {
+func (f *Fake) Get(ctx context.Context, target string) (hc.Terminal, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.Terminal{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.get", target); err != nil {
@@ -242,7 +252,10 @@ func (f *Fake) Get(_ context.Context, target string) (hc.Terminal, error) {
 }
 
 // List returns matching terminals in creation order.
-func (f *Fake) List(_ context.Context, p hc.ListParams) ([]hc.Terminal, error) {
+func (f *Fake) List(ctx context.Context, p hc.ListParams) ([]hc.Terminal, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.list", p); err != nil {
@@ -264,7 +277,10 @@ type LabelCall struct {
 }
 
 // Label sets labels (an empty value removes one) and emits labels.
-func (f *Fake) Label(_ context.Context, target string, labels map[string]string) (hc.Terminal, error) {
+func (f *Fake) Label(ctx context.Context, target string, labels map[string]string) (hc.Terminal, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.Terminal{}, err
+	}
 	out, err := f.label(target, labels)
 	if err == nil {
 		f.done("terminal.label", LabelCall{target, maps.Clone(labels)})
@@ -297,7 +313,10 @@ func (f *Fake) label(target string, labels map[string]string) (hc.Terminal, erro
 // Send records text like the core: refused when finished, blocked, or not in status p.If (which,
 // as in the core, may only be idle or working). It
 // doesn't change the status; drive that with SetStatus.
-func (f *Fake) Send(_ context.Context, p hc.SendParams) (hc.SendResult, error) {
+func (f *Fake) Send(ctx context.Context, p hc.SendParams) (hc.SendResult, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.SendResult{}, err
+	}
 	r, err := f.send(p)
 	if err == nil {
 		f.done("terminal.send", p)
@@ -331,7 +350,10 @@ func (f *Fake) send(p hc.SendParams) (hc.SendResult, error) {
 }
 
 // Keys records the keys pressed.
-func (f *Fake) Keys(_ context.Context, target string, keys ...string) (hc.KeysResult, error) {
+func (f *Fake) Keys(ctx context.Context, target string, keys ...string) (hc.KeysResult, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.KeysResult{}, err
+	}
 	r, err := f.keys(target, keys)
 	if err == nil {
 		f.done("terminal.keys", KeysCall{target, keys})
@@ -353,7 +375,10 @@ func (f *Fake) keys(target string, keys []string) (hc.KeysResult, error) {
 }
 
 // Interrupt stops a working agent (it goes idle); other states are left alone.
-func (f *Fake) Interrupt(_ context.Context, target string) (hc.InterruptResult, error) {
+func (f *Fake) Interrupt(ctx context.Context, target string) (hc.InterruptResult, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.InterruptResult{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.interrupt", target); err != nil {
@@ -373,7 +398,10 @@ func (f *Fake) Interrupt(_ context.Context, target string) (hc.InterruptResult, 
 }
 
 // Read returns the text set with SetScreen.
-func (f *Fake) Read(_ context.Context, target string, lines int) (hc.ReadResult, error) {
+func (f *Fake) Read(ctx context.Context, target string, lines int) (hc.ReadResult, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.ReadResult{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.read", target); err != nil {
@@ -392,7 +420,10 @@ func (f *Fake) Read(_ context.Context, target string, lines int) (hc.ReadResult,
 
 // Wait answers at once: exit if finished, output if the screen contains p.Output, status if not
 // working, else a timeout check-in.
-func (f *Fake) Wait(_ context.Context, p hc.WaitParams) (hc.WaitResult, error) {
+func (f *Fake) Wait(ctx context.Context, p hc.WaitParams) (hc.WaitResult, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.WaitResult{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.wait", p); err != nil {
@@ -417,7 +448,10 @@ func (f *Fake) Wait(_ context.Context, p hc.WaitParams) (hc.WaitResult, error) {
 }
 
 // Kill finishes a live terminal with reason killed and signal 1.
-func (f *Fake) Kill(_ context.Context, target string) (hc.Terminal, error) {
+func (f *Fake) Kill(ctx context.Context, target string) (hc.Terminal, error) {
+	if err := ctx.Err(); err != nil {
+		return hc.Terminal{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.kill", target); err != nil {
@@ -435,7 +469,10 @@ func (f *Fake) Kill(_ context.Context, target string) (hc.Terminal, error) {
 }
 
 // Remove forgets a finished terminal and emits removed.
-func (f *Fake) Remove(_ context.Context, target string) error {
+func (f *Fake) Remove(ctx context.Context, target string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.rm", target); err != nil {

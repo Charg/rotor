@@ -16,6 +16,17 @@ const (
 	DefaultShowPoll    = 250 * time.Millisecond
 )
 
+// RollbackTimeout bounds undoing a launch that failed or was cancelled (see Rollback). It is a
+// variable so tests can shorten it.
+var RollbackTimeout = 10 * time.Second
+
+// Rollback returns the context to undo a failed launch on: ctx's values without its cancellation
+// or deadline, bounded by RollbackTimeout. A launch cancelled because rotor is quitting still
+// cleans up after itself, and a core that never answers can't hold the undo up for long.
+func Rollback(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), RollbackTimeout)
+}
+
 // OpenOption tunes OpenTerminalTab.
 type OpenOption func(*openOptions)
 
@@ -49,7 +60,8 @@ func ShowPoll(d time.Duration) OpenOption {
 // core with the tab's herdr.space and herdr.tab labels merged into its labels, so env, name and
 // no_parent stay under rotor's control. Once `ls` shows the new terminal in the tab, the shell is
 // ended and removed; removing it earlier could close the tab under the new terminal. If the app
-// never shows it (ShowTimeout), or any step fails, everything made so far is undone.
+// never shows it (ShowTimeout), or any step fails or ctx is cancelled, everything made so far is
+// undone on a Rollback context, and the error joins the failure with anything the undo hit.
 //
 // When spaceID is empty, a is nil or the app is unavailable, it just runs p, headless, and returns
 // a zero Tab.
@@ -71,8 +83,10 @@ func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName s
 		return hc.Terminal{}, Tab{}, err
 	}
 	if cr.Tab == "" {
+		rb, cancel := Rollback(ctx)
+		defer cancel()
 		return hc.Terminal{}, Tab{}, errors.Join(
-			&Error{Command: "tab.new", Message: "reply names no tab"}, dropTerminal(ctx, core, cr.Terminal))
+			&Error{Command: "tab.new", Message: "reply names no tab"}, dropTerminal(rb, core, cr.Terminal))
 	}
 
 	p.Labels = maps.Clone(p.Labels)
@@ -82,11 +96,15 @@ func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName s
 	p.Labels[LabelSpace], p.Labels[LabelTab] = spaceID, cr.Tab
 	t, err := core.Run(ctx, p)
 	if err != nil {
-		return hc.Terminal{}, Tab{}, errors.Join(err, closeTab(ctx, a, core, cr.Tab, cr.Terminal))
+		rb, cancel := Rollback(ctx)
+		defer cancel()
+		return hc.Terminal{}, Tab{}, errors.Join(err, closeTab(rb, a, core, cr.Tab, cr.Terminal))
 	}
 	undo := func(err error) (hc.Terminal, Tab, error) {
+		rb, cancel := Rollback(ctx)
+		defer cancel()
 		return hc.Terminal{}, Tab{}, errors.Join(err,
-			CloseTerminalTab(ctx, a, core, t.Address, cr.Tab), dropTerminal(ctx, core, cr.Terminal))
+			CloseTerminalTab(rb, a, core, t.Address, cr.Tab), dropTerminal(rb, core, cr.Terminal))
 	}
 	pane, err := waitShown(ctx, a, t.Address, cr.Tab, o.showTimeout, o.showPoll)
 	if err != nil {

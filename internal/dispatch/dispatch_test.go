@@ -380,6 +380,43 @@ func TestDispatchFailureUndoes(t *testing.T) {
 	}
 }
 
+// A dispatch cancelled midway (rotor quitting) still undoes everything it made: the rollback runs
+// on a context of its own, so no exited terminal is left labelled for the feature.
+func TestDispatchCancelledUndoes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shown bool // the app shows the worker before the cancel
+	}{
+		{"while the app is yet to show the worker", false},
+		{"while the worker boots", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			e.d.ShowTimeout, e.d.BootTimeout = 10*time.Second, 10*time.Second
+			e.onWorkerRun(func(term hc.Terminal) {
+				if tab := term.Label(app.LabelTab); tab != "" && tc.shown {
+					e.must(e.app.AddTerminal(tab, term.Address))
+				}
+				// Booting, never idle: only the cancel ends the wait.
+				time.AfterFunc(20*time.Millisecond, cancel)
+			})
+			_, err := e.d.DispatchFeature(ctx, 1)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want the cancellation", err)
+			}
+			var se *dispatch.StepError
+			if !errors.As(err, &se) || se.Undo != nil {
+				t.Fatalf("err = %#v, want a StepError with a clean undo", err)
+			}
+			e.assertClean(t)
+			if s := e.feature(t).Status; s != ticket.Ready {
+				t.Errorf("feature %s, want ready", s)
+			}
+		})
+	}
+}
+
 func TestDispatchKeepsExistingBranch(t *testing.T) {
 	e := newEnv(t)
 	plan := e.plan(t)
