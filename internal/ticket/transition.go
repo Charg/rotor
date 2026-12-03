@@ -38,6 +38,8 @@ var Rules = []Rule{
 	{Review, InProgress, []Actor{Rotor}}, // the PR's required checks failed twice
 	// A feature's worker checks off one of its tickets (rotor ticket done).
 	{Ready, Done, []Actor{Worker}},
+	// A feature's graders send a checked-off ticket back for revision.
+	{Done, Ready, []Actor{Rotor}},
 	// Any queued or active ticket can be failed; failed tickets go back to ready.
 	{Ready, Failed, []Actor{Human, Rotor}},
 	{InProgress, Failed, []Actor{Human, Rotor}},

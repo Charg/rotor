@@ -30,6 +30,7 @@ var allowed = []move{
 	{ticket.Grading, ticket.Failed, ticket.Rotor},
 	{ticket.Review, ticket.Done, ticket.Rotor},
 	{ticket.Ready, ticket.Done, ticket.Worker}, // a feature's worker checks off a ticket
+	{ticket.Done, ticket.Ready, ticket.Rotor},  // a feature's graders reopen a ticket for revision
 	{ticket.Ready, ticket.Failed, ticket.Human},
 	{ticket.Ready, ticket.Failed, ticket.Rotor},
 	{ticket.InProgress, ticket.Failed, ticket.Human},

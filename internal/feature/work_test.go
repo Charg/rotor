@@ -166,3 +166,21 @@ func TestOrderedAndTouches(t *testing.T) {
 		t.Errorf("Touches = %v", got)
 	}
 }
+
+func TestTicketCommits(t *testing.T) {
+	ctx := t.Context()
+	root := workRepo(t, ticket.InProgress)
+	id := ticket.ID{Feature: 3, Number: 2}
+	if shas, err := feature.TicketCommits(ctx, gitx.Git{}, root, "feat", id); err != nil || len(shas) != 0 {
+		t.Fatalf("no commits: %q, %v", shas, err)
+	}
+	commitOn(t, root, "feat", "first\n\nRotor-Ticket: 00003/02")
+	first := testutil.Git(t, root, "rev-parse", "feat")
+	commitOn(t, root, "feat", "other\n\nRotor-Ticket: 00003/03")
+	commitOn(t, root, "feat", "revision\n\nRotor-Ticket: 00003/02")
+	second := testutil.Git(t, root, "rev-parse", "feat")
+	shas, err := feature.TicketCommits(ctx, gitx.Git{}, root, "feat", id)
+	if err != nil || len(shas) != 2 || shas[0] != second || shas[1] != first {
+		t.Errorf("commits = %q, %v; want [%s %s]", shas, err, second, first)
+	}
+}

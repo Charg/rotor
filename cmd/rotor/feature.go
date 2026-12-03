@@ -19,7 +19,7 @@ func newFeatureCmd(a *app) *cobra.Command {
 		Use:   "feature",
 		Short: "Inspect and move features",
 	}
-	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a),
+	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a), newFeatureMergeCmd(a),
 		newFeatureAskCmd(a), newFeatureAnswerCmd(a))
 	return cmd
 }

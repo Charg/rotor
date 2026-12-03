@@ -126,7 +126,7 @@ func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
 //   - failed again after the rerun (or not rerunnable): bounce the ticket to in-progress with the
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
 //     once attempts run out.
-func (w *Watcher) checkPR(ctx context.Context, t *ticket.Ticket, head string) (string, error) {
+func (w *Watcher) checkPR(ctx context.Context, t subject, head string) (string, error) {
 	root := w.Config.Root
 	checks, err := w.requiredChecks(ctx, t.PR)
 	if err != nil {
@@ -182,7 +182,7 @@ func (w *Watcher) requiredChecks(ctx context.Context, url string) ([]prCheck, er
 
 // rerun reruns the failed jobs of the failed checks' runs and records that it did, for head. It
 // returns "" when nothing could be rerun: the caller bounces the ticket straight away.
-func (w *Watcher) rerun(ctx context.Context, t *ticket.Ticket, head string, failed []prCheck) (string, error) {
+func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []prCheck) (string, error) {
 	rec := ChecksRecord{Head: head}
 	var reran, problems []string
 	for _, id := range runIDs(failed) {
@@ -217,14 +217,12 @@ func (w *Watcher) rerun(ctx context.Context, t *ticket.Ticket, head string, fail
 // bounce sends t back to in-progress with the failing checks and their log tail sent to its worker,
 // or fails it once max_attempts is used up. The PR is forgotten so that the next review pushes the
 // fix and adopts the PR again by its head branch.
-func (w *Watcher) bounce(ctx context.Context, t *ticket.Ticket, failed []prCheck) error {
+func (w *Watcher) bounce(ctx context.Context, t subject, failed []prCheck) error {
 	root := w.Config.Root
-	req := ticket.Request{ID: t.ID, From: ticket.Review, Actor: ticket.Rotor}
 	limit := w.Config.MaxAttempts
 	if t.Attempts >= limit {
-		req.To = ticket.Failed
-		req.Detail = fmt.Sprintf("PR checks failed (%s) after %d attempts (max_attempts %d): %s", labels(failed), t.Attempts, limit, t.PR)
-		_, _, err := ticket.Transition(root, req)
+		_, err := t.move(root, ticket.Failed,
+			fmt.Sprintf("PR checks failed (%s) after %d attempts (max_attempts %d): %s", labels(failed), t.Attempts, limit, t.PR), change{})
 		return err
 	}
 	round, err := reviewRound(root, t.ID)
@@ -236,10 +234,12 @@ func (w *Watcher) bounce(ctx context.Context, t *ticket.Ticket, failed []prCheck
 		return err
 	}
 	n := t.Attempts + 1
-	req.To = ticket.InProgress
-	req.Detail = fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
+	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
 		text := grade.Feedback(n, limit, w.checksFeedback(ctx, t.PR, failed))
+		if t.Feature != nil {
+			text = grade.FeatureChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed))
+		}
 		sent, err := w.send(ctx, t, text)
 		if err != nil {
 			return err
@@ -248,19 +248,15 @@ func (w *Watcher) bounce(ctx context.Context, t *ticket.Ticket, failed []prCheck
 			if err := ticket.SaveFeedback(root, t.ID, text); err != nil {
 				return err
 			}
-			req.Detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
+			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
 		}
 		rec.Round, rec.Sent = round, true
 		if err := saveChecksRecord(root, t.ID, rec); err != nil {
 			return err
 		}
 	}
-	req.Edit = func(tk *ticket.Ticket) error {
-		tk.SetAttempts(n)
-		tk.SetPR("")
-		return nil
-	}
-	_, _, err = ticket.Transition(root, req)
+	noPR := ""
+	_, err = t.move(root, ticket.InProgress, detail, change{PR: &noPR, Attempts: n})
 	return err
 }
 
@@ -285,7 +281,7 @@ func (w *Watcher) checksFeedback(ctx context.Context, url string, failed []prChe
 
 // send types text into t's worker. It reports false when the worker is gone, or when there is no
 // core to reach it through; a busy worker is an error, so the next pass tries again.
-func (w *Watcher) send(ctx context.Context, t *ticket.Ticket, text string) (bool, error) {
+func (w *Watcher) send(ctx context.Context, t subject, text string) (bool, error) {
 	if t.Worker == "" || w.Core == nil {
 		return false, nil
 	}

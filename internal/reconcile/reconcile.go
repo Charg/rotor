@@ -13,28 +13,30 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Effects carries out actions. Live is the real one; tests use fakes. Dispatch, Redispatch and
-// Fail also take a feature, as its ticket.FeatureID.
+// Effects carries out actions. Live is the real one; tests use fakes. Every action also takes a
+// feature, as its ticket.FeatureID.
 type Effects interface {
 	Dispatch(ctx context.Context, id ticket.ID) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
-	// Reap removes what a done ticket left behind and describes it ("" if nothing was there).
+	// Reap removes what a done ticket or feature left behind and describes it ("" if nothing was
+	// there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
 	Fail(ctx context.Context, id ticket.ID, reason string) error
 }
 
-// Grader takes the next grading step on a grading ticket (grade.Grader): start a grader, or act on
-// its verdict. It returns a detail for the event log, or "" when it did nothing worth logging.
+// Grader takes the next grading step on a grading ticket or feature (grade.Grader): start graders,
+// or act on their verdicts. It returns a detail for the event log, or "" when it did nothing worth logging.
 type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// ReviewWatcher takes the next merge-policy step on a review ticket (review.Watcher): opens its PR,
-// moves the ticket when the PR is merged or closed, or (merge_policy local) says it waits to be
+// ReviewWatcher takes the next merge-policy step on a review ticket or feature (review.Watcher):
+// opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
 // accepted. It returns a detail for the event log, or "" when nothing changed.
 type ReviewWatcher interface {
 	WatchReview(ctx context.Context, id ticket.ID) (string, error)
@@ -93,7 +95,7 @@ func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error
 	return err
 }
 
-// Reap removes a done ticket's terminals, tabs, worktree and branch.
+// Reap removes a done ticket's or feature's terminals, tabs, worktree and branch.
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	res, err := l.D.Reap(ctx, id, false)
 	var parts []string
@@ -218,6 +220,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Tickets: store.Tickets.Tickets, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
+	s.Graded = graded(root, store.Features, evs)
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
@@ -227,6 +230,24 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// graded finds the tickets of grading features whose verdict this round is collected. A record
+// that can't be read counts as not graded: the grading step then reports it.
+func graded(root string, features []*feature.Feature, evs []events.Event) map[ticket.ID]bool {
+	out := map[ticket.ID]bool{}
+	for _, f := range features {
+		if f.Status != ticket.Grading {
+			continue
+		}
+		round := grade.RoundOf(evs, ticket.FeatureID(f.Serial))
+		for _, t := range f.Tickets {
+			if ok, _ := grade.Graded(root, t.ID, round); ok {
+				out[t.ID] = true
+			}
+		}
+	}
+	return out
 }
 
 // Pass runs one pass: observe, plan, act, and observe again to report what's next.

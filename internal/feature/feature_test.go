@@ -227,7 +227,7 @@ func TestTransitionRejects(t *testing.T) {
 }
 
 // TestTransitionFollowsRules drives every (from, to, actor) through Transition: exactly the moves in
-// feature.Check (ticket.Rules less ready → done) succeed.
+// feature.Check (ticket.Rules less ready → done and done → ready) succeed.
 func TestTransitionFollowsRules(t *testing.T) {
 	r := t.TempDir()
 	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}

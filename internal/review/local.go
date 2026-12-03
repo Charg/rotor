@@ -7,9 +7,7 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -69,58 +67,63 @@ func (e *DirtyError) Error() string {
 	return s + "): commit or stash them, then merge again"
 }
 
-// PrepareLocal checks that the review ticket id (or feature, for a ticket.FeatureID) can be accepted locally and says how: it must be in
-// review under an effective merge_policy of local, the main checkout must be clean and on the
-// default branch, and the ticket's branch must exist.
+// PrepareLocal checks that the review ticket or feature (its ticket.FeatureID) id can be accepted
+// locally and says how: it must be in review under an effective merge_policy of local, the main
+// checkout must be clean and on the default branch, and its branch must exist.
 func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, error) {
-	root := cfg.Root
-	s, err := findSubject(cfg, id)
+	m, _, err := prepareLocal(ctx, git, cfg, id)
+	return m, err
+}
+
+func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, subject, error) {
+	t, err := find(cfg, id)
 	if err != nil {
-		return LocalMerge{}, err
+		return LocalMerge{}, t, err
 	}
 	target, err := Resolve(ctx, git, cfg)
 	if err != nil {
-		return LocalMerge{}, err
+		return LocalMerge{}, t, err
 	}
 	if target.Policy != config.MergeLocal {
 		pr := "its PR"
-		if s.pr != "" {
-			pr = s.pr
+		if t.PR != "" {
+			pr = t.PR
 		}
-		return LocalMerge{}, fmt.Errorf("merge_policy is %s: %s merges through %s, not locally", target.Policy, id, pr)
+		return LocalMerge{}, t, fmt.Errorf("merge_policy is %s: %s merges through %s, not locally", target.Policy, id, pr)
 	}
-	m := LocalMerge{ID: id, Title: s.title, Branch: s.branch, Into: target.Base, Warning: target.FallbackWarning()}
+	root := cfg.Root
+	m := LocalMerge{ID: id, Title: t.Title, Branch: t.Branch, Into: target.Base, Warning: target.FallbackWarning()}
 	cur, err := git.CurrentBranch(ctx, root)
 	if errors.Is(err, gitx.ErrDetached) {
-		return m, fmt.Errorf("the main checkout has a detached HEAD: check out %s there first", m.Into)
+		return m, t, fmt.Errorf("the main checkout has a detached HEAD: check out %s there first", m.Into)
 	}
 	if err != nil {
-		return m, err
+		return m, t, err
 	}
 	if cur != m.Into {
-		return m, fmt.Errorf("the main checkout has %s checked out, not the default branch %s: check out %s there first", cur, m.Into, m.Into)
+		return m, t, fmt.Errorf("the main checkout has %s checked out, not the default branch %s: check out %s there first", cur, m.Into, m.Into)
 	}
 	changes, err := git.Changes(ctx, root)
 	if err != nil {
-		return m, err
+		return m, t, err
 	}
 	if len(changes) > 0 {
-		return m, &DirtyError{Root: root, Changes: changes}
+		return m, t, &DirtyError{Root: root, Changes: changes}
 	}
 	if ok, err := git.BranchExists(ctx, root, m.Branch); err != nil {
-		return m, err
+		return m, t, err
 	} else if !ok {
-		return m, fmt.Errorf("branch %s doesn't exist", m.Branch)
+		return m, t, fmt.Errorf("branch %s doesn't exist", m.Branch)
 	}
 	if m.Merged, err = git.IsAncestor(ctx, root, m.Branch, "HEAD"); err != nil {
-		return m, err
+		return m, t, err
 	}
 	if !m.Merged {
 		if m.FastForward, err = git.IsAncestor(ctx, root, "HEAD", m.Branch); err != nil {
-			return m, err
+			return m, t, err
 		}
 	}
-	return m, nil
+	return m, t, nil
 }
 
 // LocalResult is what MergeLocal did.
@@ -143,14 +146,14 @@ func (r LocalResult) String() string {
 	return fmt.Sprintf("%s → done: %s %s %s", r.ID, how, r.Into, r.Branch)
 }
 
-// MergeLocal accepts the review ticket id: it merges the ticket's branch into the default branch in
+// MergeLocal accepts the review ticket, or feature (its ticket.FeatureID), id: it merges the ticket's branch into the default branch in
 // the main checkout and moves the ticket to done (the reconciler then reaps it). It fast-forwards
 // when it can; when the branch has diverged it creates a merge commit only if mergeCommit is set
 // (the person confirmed it), and otherwise refuses with a DivergedError. A merge that conflicts is
 // aborted, leaving the main checkout as it was. Run again after a crash, it finds the branch
 // already merged and only finishes the transition.
 func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, mergeCommit bool) (LocalResult, error) {
-	m, err := PrepareLocal(ctx, git, cfg, id)
+	m, t, err := prepareLocal(ctx, git, cfg, id)
 	if err != nil {
 		return LocalResult{}, err
 	}
@@ -168,11 +171,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	case !mergeCommit:
 		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
 	default:
-		kind := "ticket"
-		if id.IsFeature() {
-			kind = "feature"
-		}
-		msg := fmt.Sprintf("Merge %s: %s\n\nrotor %s %s", m.Branch, m.Title, kind, m.ID)
+		msg := fmt.Sprintf("Merge %s: %s\n\nrotor %s %s", m.Branch, m.Title, t.noun(), m.ID)
 		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
 			_, abortErr := git.Run(ctx, root, "merge", "--abort")
 			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)
@@ -185,42 +184,8 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	if !m.Merged {
 		detail += " (" + short(res.Commit) + ")"
 	}
-	if id.IsFeature() {
-		_, res.Event, err = feature.Transition(root, feature.Request{
-			Serial: id.Feature, From: ticket.Review, To: ticket.Done, Actor: ticket.Rotor, Detail: detail,
-		})
-		return res, err
-	}
-	_, res.Event, err = ticket.Transition(root, ticket.Request{
-		ID: id, From: ticket.Review, To: ticket.Done, Actor: ticket.Rotor, Detail: detail,
-	})
+	res.Event, err = t.move(root, ticket.Done, detail, change{})
 	return res, err
-}
-
-// subject is what a local merge needs to know of the ticket or feature it accepts.
-type subject struct{ title, branch, pr string }
-
-// findSubject loads the review ticket id, or for a ticket.FeatureID the review feature.
-func findSubject(cfg config.Config, id ticket.ID) (subject, error) {
-	if !id.IsFeature() {
-		t, err := find(cfg.Root, id)
-		if err != nil {
-			return subject{}, err
-		}
-		return subject{t.Title, branch(cfg, t), t.PR}, nil
-	}
-	f, err := feature.Find(cfg.Root, id.Feature)
-	if err != nil {
-		return subject{}, err
-	}
-	if f.Status != ticket.Review {
-		return subject{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
-	}
-	b := f.Branch
-	if b == "" {
-		b = dispatch.FeaturePlanFor(cfg, f).Branch
-	}
-	return subject{f.Title(), b, f.PR}, nil
 }
 
 func short(sha string) string {

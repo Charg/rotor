@@ -58,3 +58,20 @@ func TestTicketMergeRefusesWorker(t *testing.T) {
 		t.Fatalf("merge as a worker = %v", err)
 	}
 }
+
+func TestFeatureMerge(t *testing.T) {
+	repo := mergeProject(t)
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/01-model.md", "---\ntitle: Ticket model\nstatus: done\n---\nbody\n")
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md",
+		"---\nstatus: review\nbranch: rotor/00001-01-model\n---\n# The feature\n")
+	out, _, err := run(t, "-C", repo, "feature", "merge", "00001", "--merge-commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "00001 → done: merge commit") {
+		t.Fatalf("stdout %q", out)
+	}
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.Contains(msg, "rotor feature 00001") {
+		t.Errorf("merge commit message %q", msg)
+	}
+}

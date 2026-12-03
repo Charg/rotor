@@ -147,10 +147,15 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if err != nil {
 		return res, err
 	}
-	// An answer the dead worker never got goes to the new one.
-	answerPath := ticket.AnswerPath(root, plan.ID)
-	var waiting string
+	// Revision feedback and an answer the dead worker never got go to the new one.
+	var feedback, waiting string
 	if redispatch != "" {
+		if feedback, err = ticket.PendingFeedback(root, plan.ID); err != nil {
+			return res, err
+		}
+		if feedback != "" {
+			prompt += "\n\n" + LostFeedbackNote + "\n\n" + feedback
+		}
 		if waiting, err = ticket.PendingAnswer(root, plan.ID); err != nil {
 			return res, err
 		}
@@ -167,16 +172,20 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 			EnvRoot:    root,
 			EnvResult:  feature.ResultPath(root, serial),
 		}),
-		// Record where the answer is going before it goes, so a restart after the send doesn't
-		// send it twice (settleCarryover). A failed start closes the worker, so it waits again.
+		// Record where the texts are going before they go, so a restart after the send doesn't
+		// send them twice (settleCarryover). A failed start closes the worker, so they wait again.
 		beforeSend: func(addr string) error {
-			if waiting == "" {
-				return nil
+			for _, carried := range []struct{ path, text string }{
+				{ticket.FeedbackPath(root, plan.ID), feedback}, {ticket.AnswerPath(root, plan.ID), waiting},
+			} {
+				if carried.text == "" {
+					continue
+				}
+				if err := ticket.MarkSending(carried.path, addr); err != nil {
+					return err
+				}
+				u.push(func(context.Context) error { return ticket.UnmarkSending(carried.path) })
 			}
-			if err := ticket.MarkSending(answerPath, addr); err != nil {
-				return err
-			}
-			u.push(func(context.Context) error { return ticket.UnmarkSending(answerPath) })
 			return nil
 		},
 	}, &res, &u, &step)
@@ -194,6 +203,9 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if redispatch != "" {
 		_, _, err = feature.Update(root, serial, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
+		if err == nil && feedback != "" {
+			err = ticket.ClearFeedback(root, plan.ID)
+		}
 		if err == nil && waiting != "" {
 			err = ticket.ClearAnswer(root, plan.ID)
 		}
@@ -203,6 +215,11 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor,
 		Detail: "worker " + res.Terminal, Edit: edit,
 	})
+	if err == nil {
+		// Feedback left from an earlier run of a feature reset to ready is stale: this worker starts
+		// over, and a later redispatch mustn't hand it on.
+		err = ticket.ClearFeedback(root, plan.ID)
+	}
 	return res, err
 }
 
