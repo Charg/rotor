@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -759,5 +760,57 @@ func TestRelevant(t *testing.T) {
 		if got := relevant("/r", p); got != want {
 			t.Errorf("relevant(%s) = %v, want %v", p, got, want)
 		}
+	}
+}
+
+// The inbox is its own column, after the statuses: one card per open concern, naming the feature
+// that raised it. The inbox feature has no card, and resolved concerns don't show.
+func TestInboxColumn(t *testing.T) {
+	feat := spec(t, 1, "rotor", "Dispatch features", "status: in-progress\n", tk(t, 1, 1, "rotor", "A", "ready", "", ""))
+	c1 := tk(t, 2, 1, "inbox", "Flaky lock test", "draft", "raised_by: \"00001/01\"\nraised_branch: \"rotor/00001\"\n", "")
+	c2 := tk(t, 2, 2, "inbox", "Docs gap", "draft", "", "")
+	c3 := tk(t, 2, 3, "inbox", "Old one", "done", "raised_by: \"00001\"\n", "")
+	inbox := spec(t, 2, "inbox", "Concern inbox", "status: draft\nkind: inbox\n", c1, c2, c3)
+	f := files(append(slices.Clone(feat.Tickets), c1, c2, c3)...)
+	f.Features = map[int]*feature.Feature{1: feat, 2: inbox}
+	m := newModel(hctest.New(), Options{})
+	send(t, m, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
+	m.showDrafts, m.showDone = true, true
+
+	cols := m.columns()
+	last := cols[len(cols)-1]
+	if !last.inbox || last.title() != "INBOX" {
+		t.Fatalf("last column %+v", last)
+	}
+	var got []string
+	for _, cd := range last.cards {
+		got = append(got, cd.id().String())
+	}
+	if want := []string{"00002/01", "00002/02"}; !slices.Equal(got, want) {
+		t.Errorf("inbox cards %v, want %v", got, want)
+	}
+	for _, c := range cols[:len(cols)-1] {
+		for _, cd := range c.cards {
+			if cd.id().Feature == 2 {
+				t.Errorf("%s column has inbox card %s", c.title(), cd.id())
+			}
+		}
+	}
+	card := ansi.Strip(strings.Join(m.concernCard(c1, 60), "\n"))
+	if !strings.Contains(card, "00002/01 Flaky lock test") || !strings.Contains(card, "from 00001/01 Dispatch features") {
+		t.Errorf("card:\n%s", card)
+	}
+	if card := ansi.Strip(strings.Join(m.concernCard(c2, 60), "\n")); !strings.Contains(card, "from a person") {
+		t.Errorf("card:\n%s", card)
+	}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "INBOX 2") {
+		t.Errorf("view lacks the inbox column:\n%s", view)
+	}
+
+	// A selected concern offers no ready key.
+	m.sel = c1.ID
+	if hints := strings.Join(m.actionHints(), " "); strings.Contains(hints, "ready") || !strings.Contains(hints, "l log") {
+		t.Errorf("hints %q", hints)
 	}
 }

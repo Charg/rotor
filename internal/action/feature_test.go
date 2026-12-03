@@ -165,3 +165,15 @@ func TestLogFeature(t *testing.T) {
 		t.Errorf("ticket log %v", got)
 	}
 }
+
+func TestReadyRefusesConcern(t *testing.T) {
+	root := featureProject(t, "status: draft\nkind: inbox\n")
+	_, err := Ready(root, ticket.Human, ticket.ID{Feature: 4, Number: 1})
+	if err == nil || !strings.Contains(err.Error(), "ticket 00004/01 is a concern in the inbox: it is never readied") {
+		t.Fatalf("err = %v", err)
+	}
+	tk, err := ticket.Find(root, ticket.ID{Feature: 4, Number: 1})
+	if err != nil || tk.Status != ticket.Draft {
+		t.Fatalf("ticket %v, %v", tk, err)
+	}
+}

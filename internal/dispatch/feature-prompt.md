@@ -35,3 +35,5 @@ Every ticket is done: what is left is to verify, write the result and submit.
 6. Run `rotor feature submit`.
 
 If you are blocked on a decision only a person can make, run `rotor feature ask "<question>"` (with `--ticket <NN>` when it is about one ticket) and stop. The answer will arrive here as a message.
+
+If you find something worth doing outside the feature's scope (a bug, debt, a missing piece), don't fix it and don't stop: run `rotor concern "<title>"` (with `--ticket <NN>` for the ticket you were on, `--body-file <file>` for the details and `--touches <glob>` for the files it concerns) and carry on. Use `rotor feature ask` only when you can't continue without a decision; raise a concern for everything else.

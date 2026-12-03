@@ -106,6 +106,14 @@ func TestPlanFeatures(t *testing.T) {
 			},
 		},
 		{
+			name: "a ready concern in a draft inbox is never dispatched on its own",
+			state: func(t *testing.T) State {
+				return fstate(3, []*feature.Feature{
+					ft(t, 1, ticket.Draft, "kind: inbox", ftk(t, 1, 1, ticket.Ready)),
+				})
+			},
+		},
+		{
 			name: "blocked features wait until every blocking feature is done",
 			state: func(t *testing.T) State {
 				return fstate(5, []*feature.Feature{

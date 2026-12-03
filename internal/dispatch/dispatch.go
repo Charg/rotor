@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
@@ -199,6 +200,11 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	t, err := ticket.Find(root, id)
 	if err != nil {
 		return Result{}, err
+	}
+	if inbox, err := concern.IsInbox(root, id.Feature); err != nil {
+		return Result{}, err
+	} else if inbox {
+		return Result{}, fmt.Errorf("ticket %s is a concern in the inbox: it is never dispatched", id)
 	}
 	want := ticket.Ready
 	if redispatch != "" {

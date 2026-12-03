@@ -98,7 +98,7 @@ func TestDispatchFeature(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow := strings.Join(settings.AutoMode.Allow, "\n")
-	for _, want := range []string{"rotor ticket done", "rotor feature submit", "rotor feature ask", plan.Branch} {
+	for _, want := range []string{"rotor ticket done", "rotor feature submit", "rotor feature ask", "rotor concern", plan.Branch} {
 		if !strings.Contains(allow, want) {
 			t.Errorf("settings allow no %q:\n%s", want, allow)
 		}
@@ -111,7 +111,7 @@ func TestDispatchFeature(t *testing.T) {
 	f := e.feature(t)
 	for _, want := range []string{
 		"feature 00001: rotor-00001 - The feature", f.Path, plan.Branch, plan.Worktree,
-		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor feature submit", "subagents must not write",
+		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor feature submit", "subagents must not write", `rotor concern "<title>"`, "--ticket <NN>",
 		"`just lint`", filepath.Join(e.root, ".rotor/results/00001.md"),
 		"- 00001/01 Base",
 	} {

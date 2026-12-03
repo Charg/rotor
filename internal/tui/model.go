@@ -311,18 +311,29 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// column is one status column as currently shown.
+// column is one status column as currently shown, or the concern inbox.
 type column struct {
 	status    ticket.Status
+	inbox     bool // the concern inbox's column: open concerns, whatever their status
 	cards     []card
 	collapsed bool
 }
 
-// card is one thing on the board: a feature, placed by its status, or a ticket still dispatched on
-// its own (its feature is draft, or its spec failed to load), placed by the ticket's status.
+// title is the column's heading.
+func (c column) title() string {
+	if c.inbox {
+		return "INBOX"
+	}
+	return strings.ToUpper(string(c.status))
+}
+
+// card is one thing on the board: a feature, placed by its status, a ticket still dispatched on
+// its own (its feature is draft, or its spec failed to load), placed by the ticket's status, or an
+// open concern, in the inbox column.
 type card struct {
 	feature *feature.Feature // a feature card
-	ticket  *ticket.Ticket   // a legacy ticket card
+	ticket  *ticket.Ticket   // a legacy ticket card or a concern
+	concern bool             // ticket is an open concern
 }
 
 // id is the card's selection key: the feature's ticket.FeatureID, or the ticket's ID.
@@ -340,14 +351,20 @@ func (c card) status() ticket.Status {
 	return c.ticket.Status
 }
 
-// cards returns every card on the board, by feature, each feature's card before its tickets'.
+// cards returns every card on the board, by feature, each feature's card before its tickets'. The
+// inbox has no card of its own: its open concerns are cards.
 func (m *Model) cards() []card {
 	var out []card
 	for _, f := range m.files.Features {
-		out = append(out, card{feature: f})
+		if f.Kind != feature.KindInbox {
+			out = append(out, card{feature: f})
+		}
 	}
 	for _, t := range m.tickets() {
-		if m.legacy(t) {
+		switch {
+		case m.concern(t):
+			out = append(out, card{ticket: t, concern: true})
+		case m.legacy(t):
 			out = append(out, card{ticket: t})
 		}
 	}
@@ -366,7 +383,23 @@ func (m *Model) legacy(t *ticket.Ticket) bool {
 	if f == nil {
 		return true
 	}
-	return f.Status == ticket.Draft && t.Status != ticket.Draft && t.Status != ticket.Done
+	return f.Kind != feature.KindInbox && f.Status == ticket.Draft && t.Status != ticket.Draft && t.Status != ticket.Done
+}
+
+// inbox returns the concern inbox, or nil.
+func (m *Model) inbox() *feature.Feature {
+	for _, f := range m.files.Features {
+		if f.Kind == feature.KindInbox {
+			return f
+		}
+	}
+	return nil
+}
+
+// concern reports whether t is an open concern: a ticket of the inbox that is not resolved.
+func (m *Model) concern(t *ticket.Ticket) bool {
+	f := m.files.Features[t.ID.Feature]
+	return f != nil && f.Kind == feature.KindInbox && t.Status != ticket.Done
 }
 
 // columns returns the board's columns after the draft and done toggles and the filter.
@@ -379,13 +412,22 @@ func (m *Model) columns() []column {
 		}
 		c := column{status: s, collapsed: s == ticket.Done && !m.showDone}
 		for _, cd := range cards {
-			if cd.status() == s && m.matches(cd) {
+			if !cd.concern && cd.status() == s && m.matches(cd) {
 				c.cards = append(c.cards, cd)
 			}
 		}
 		out = append(out, c)
 	}
-	return out
+	if m.inbox() == nil {
+		return out
+	}
+	c := column{inbox: true}
+	for _, cd := range cards {
+		if cd.concern && m.matches(cd) {
+			c.cards = append(c.cards, cd)
+		}
+	}
+	return append(out, c)
 }
 
 func (m *Model) tickets() []*ticket.Ticket {
@@ -410,7 +452,7 @@ func (m *Model) matches(c card) bool {
 		}
 	} else {
 		t := c.ticket
-		fields = []string{t.ID.String(), t.Title, t.FeatureSlug, t.Slug, string(t.Status)}
+		fields = []string{t.ID.String(), t.Title, t.FeatureSlug, t.Slug, string(t.Status), t.RaisedBy}
 	}
 	for _, s := range fields {
 		if strings.Contains(strings.ToLower(s), q) {
@@ -511,7 +553,7 @@ func (m *Model) selected() *ticket.Ticket {
 		return nil
 	}
 	t := m.files.Store.Get(m.sel)
-	if t == nil || !m.legacy(t) || !m.matches(card{ticket: t}) {
+	if t == nil || (!m.legacy(t) && !m.concern(t)) || !m.matches(card{ticket: t}) {
 		return nil
 	}
 	return t

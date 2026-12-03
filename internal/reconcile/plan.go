@@ -255,7 +255,8 @@ func (s State) units() []unit {
 }
 
 // candidates returns the ready tickets and features whose blockers are done, oldest feature first.
-// A ticket of a feature that is not draft goes with its feature, never on its own.
+// A ticket of a feature that is not draft goes with its feature, never on its own; a concern in the
+// inbox never goes.
 func (s State) candidates() []unit {
 	byID := map[ticket.ID]*ticket.Ticket{}
 	for _, t := range s.Tickets {
@@ -274,7 +275,8 @@ func (s State) candidates() []unit {
 			if !featureBlockersDone(bySerial[u.id.Feature], bySerial) {
 				continue
 			}
-		} else if f := bySerial[u.id.Feature]; (f != nil && f.Status != ticket.Draft) || !blockersDone(byID[u.id], byID) {
+		} else if f := bySerial[u.id.Feature]; (f != nil && (f.Status != ticket.Draft || f.Kind == feature.KindInbox)) ||
+			!blockersDone(byID[u.id], byID) {
 			continue
 		}
 		out = append(out, u)

@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
@@ -25,6 +26,11 @@ import (
 
 // Ready moves a draft ticket to ready (`rotor ticket ready`, board key r).
 func Ready(root string, actor ticket.Actor, id ticket.ID) (events.Event, error) {
+	if inbox, err := concern.IsInbox(root, id.Feature); err != nil {
+		return events.Event{}, err
+	} else if inbox {
+		return events.Event{}, fmt.Errorf("ticket %s is a concern in the inbox: it is never readied", id)
+	}
 	_, ev, err := ticket.Transition(root, ticket.Request{ID: id, From: ticket.Draft, To: ticket.Ready, Actor: actor})
 	return ev, err
 }

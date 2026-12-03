@@ -107,6 +107,11 @@ type Ticket struct {
 	Worktree  string
 	PR        string
 
+	// RaisedBy and RaisedBranch are set on a concern (a ticket of the concern inbox): the feature
+	// or ticket whose agent raised it, as <NNNNN> or <NNNNN>/<NN>, and that agent's branch.
+	RaisedBy     string
+	RaisedBranch string
+
 	// Body is everything after the closing frontmatter delimiter.
 	Body []byte
 
@@ -125,6 +130,9 @@ type fields struct {
 	Branch    string   `yaml:"branch"`
 	Worktree  string   `yaml:"worktree"`
 	PR        string   `yaml:"pr"`
+
+	RaisedBy     string `yaml:"raised_by"`
+	RaisedBranch string `yaml:"raised_branch"`
 }
 
 // Parse parses ticket file data. id and the slugs come from the file's location (see Store).
@@ -141,6 +149,7 @@ func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) 
 		ID: id, FeatureSlug: featureSlug, Slug: slug, Path: path,
 		Title: f.Title, Status: Status(f.Status), Touches: f.Touches, Attempts: f.Attempts,
 		Worker: f.Worker, Branch: f.Branch, Worktree: f.Worktree, PR: f.PR,
+		RaisedBy: f.RaisedBy, RaisedBranch: f.RaisedBranch,
 		Body: body, fm: fm, raw: data,
 	}
 	if t.Title == "" {

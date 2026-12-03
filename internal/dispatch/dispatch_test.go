@@ -213,7 +213,8 @@ func TestDispatch(t *testing.T) {
 	if err := json.Unmarshal(b, &settings); err != nil {
 		t.Fatal(err)
 	}
-	if settings.Permissions.DefaultMode != "auto" || !strings.Contains(strings.Join(settings.AutoMode.Allow, "\n"), plan.Branch) {
+	if settings.Permissions.DefaultMode != "auto" || !strings.Contains(strings.Join(settings.AutoMode.Allow, "\n"), plan.Branch) ||
+		!strings.Contains(strings.Join(settings.AutoMode.Allow, "\n"), "rotor concern") {
 		t.Errorf("settings = %s", b)
 	}
 
@@ -410,6 +411,9 @@ func TestDispatchRefuses(t *testing.T) {
 		{"blocker not done", func(t *testing.T, e *env) {
 			writeTicket(t, e.root, "01-base.md", "Base", "review", "")
 		}, "00001/01 is review"},
+		{"concern in the inbox", func(t *testing.T, e *env) {
+			testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+		}, "is a concern in the inbox: it is never dispatched"},
 		{"worktree exists", func(t *testing.T, e *env) { testutil.Mkdir(t, e.plan(t).Worktree) }, "already exists"},
 		{"name taken", func(t *testing.T, e *env) {
 			if _, err := e.core.Run(t.Context(), hc.RunParams{Name: "proj-00001-04"}); err != nil {

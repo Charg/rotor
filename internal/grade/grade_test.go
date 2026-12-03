@@ -222,7 +222,7 @@ func TestSatisfied(t *testing.T) {
 	run := p.core.CallsTo("terminal.run")
 	rp := run[len(run)-1].(hc.RunParams)
 	if !slices.Equal(rp.Argv, []string{"grader-agent", "--flag"}) || rp.Cwd != "/wt/00001-09" ||
-		rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.root, tid) {
+		rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.root, tid) || rp.Env[grade.EnvGrading] != tid.String() {
 		t.Errorf("run = %+v", rp)
 	}
 	if _, ok := rp.Env["CLAUDECODE"]; !ok {
@@ -240,7 +240,7 @@ func TestSatisfied(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ticket 00001/09: Grading", p.ticket(t).Path, "git diff main...HEAD", "`just test`",
-		grade.VerdictPath(p.root, tid), "rotor/00001-09-grading",
+		grade.VerdictPath(p.root, tid), "rotor/00001-09-grading", `rotor concern "<title>"`,
 	} {
 		if !strings.Contains(prompt[0], want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt[0])

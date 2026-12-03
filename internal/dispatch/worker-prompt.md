@@ -14,3 +14,5 @@ You are in your own git worktree, {{.Worktree}}, on branch {{.Branch}}. The tick
 6. Run `rotor ticket submit`.
 
 If you are blocked on a decision only a person can make, run `rotor ticket ask "<question>"` and stop. The answer will arrive here as a message.
+
+If you find something worth doing outside the ticket's scope (a bug, debt, a missing piece), don't fix it and don't stop: run `rotor concern "<title>"` (with `--body-file <file>` for the details and `--touches <glob>` for the files it concerns) and carry on. Ask only when you can't continue without a decision; raise a concern for everything else.

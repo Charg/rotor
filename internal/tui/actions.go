@@ -327,6 +327,11 @@ func (m *Model) actionHints() []string {
 	if t == nil {
 		return nil
 	}
+	if m.concern(t) {
+		// A concern is resolved with rotor concern resolve; it has no worker and is never readied.
+		add(true, "l log")
+		return out
+	}
 	_, hasWorker := m.worker(t)
 	add(rw && t.Status == ticket.Draft, "r ready")
 	add(rw && t.Status == ticket.NeedsInput, "a answer")

@@ -36,6 +36,9 @@ type ticketJSON struct {
 	Worktree  string        `json:"worktree"`
 	PR        string        `json:"pr"`
 	Path      string        `json:"path"`
+	// RaisedBy and RaisedBranch are set on a concern.
+	RaisedBy     string `json:"raised_by,omitempty"`
+	RaisedBranch string `json:"raised_branch,omitempty"`
 }
 
 func toJSON(t *ticket.Ticket) ticketJSON {
@@ -43,6 +46,7 @@ func toJSON(t *ticket.Ticket) ticketJSON {
 		ID: t.ID, Feature: t.FeatureSlug, Slug: t.Slug, Title: t.Title, Status: t.Status,
 		BlockedBy: nonNil(t.BlockedBy), Touches: nonNil(t.Touches), Attempts: t.Attempts,
 		Worker: t.Worker, Branch: t.Branch, Worktree: t.Worktree, PR: t.PR, Path: t.Path,
+		RaisedBy: t.RaisedBy, RaisedBranch: t.RaisedBranch,
 	}
 }
 

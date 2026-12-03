@@ -20,7 +20,7 @@ func TestRenderPrompt(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ticket 00001/04: Dispatch", data.TicketPath, data.SpecPath, data.Branch, data.Result,
-		"`just lint`; `just test`;", "rotor ticket submit", "rotor ticket ask",
+		"`just lint`; `just test`;", "rotor ticket submit", "rotor ticket ask", `rotor concern "<title>"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, got)

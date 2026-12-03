@@ -94,6 +94,9 @@ type Request struct {
 	// written, under the same lock: set fields (worker, branch, attempts) or append to the body. An
 	// error aborts the transition and nothing is written.
 	Edit func(*Ticket) error
+	// Check, if set, replaces the package's Check for this move: the concern inbox has its own
+	// rules for its tickets.
+	Check func(from, to Status, actor Actor) error
 }
 
 // Transition moves a ticket under the main checkout root through the state machine. Under the
@@ -115,7 +118,11 @@ func Transition(root string, req Request) (*Ticket, events.Event, error) {
 	if req.From != "" && from != req.From {
 		return nil, events.Event{}, fmt.Errorf("ticket %s is %s, not %s", req.ID, from, req.From)
 	}
-	if err := Check(from, req.To, req.Actor); err != nil {
+	check := Check
+	if req.Check != nil {
+		check = req.Check
+	}
+	if err := check(from, req.To, req.Actor); err != nil {
 		return nil, events.Event{}, fmt.Errorf("ticket %s: %w", req.ID, err)
 	}
 	t.SetStatus(req.To)

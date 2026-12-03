@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -41,7 +42,8 @@ func (r *Relay) now() time.Time {
 // Run does one round:
 //
 //  1. queue every escalation Detect finds whose key the queue has never seen;
-//  2. drop pending escalations Detect no longer finds (the ticket was retried, the feature grew);
+//  2. drop pending escalations Detect no longer finds (the ticket was retried, the feature grew,
+//     the concern was resolved);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
 //     delivered.
 //
@@ -53,9 +55,15 @@ func (r *Relay) now() time.Time {
 // the two, the escalation is sent again on restart: at least once, never lost; normal restarts
 // deliver exactly once.
 func (r *Relay) Run(ctx context.Context) []Result {
-	store, err := ticket.Load(r.Root)
+	features, err := feature.Load(r.Root)
 	if err != nil {
 		return []Result{{Err: err}}
+	}
+	inbox := 0
+	for _, f := range features.Features {
+		if f.Kind == feature.KindInbox {
+			inbox = f.Serial
+		}
 	}
 	evs, err := events.Read(r.Root)
 	if err != nil {
@@ -70,7 +78,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 		known[rec.Key] = true
 	}
 	current := map[string]bool{}
-	for _, e := range Detect(store, evs) {
+	for _, e := range Detect(features.Tickets, evs, inbox) {
 		current[e.Key] = true
 		if known[e.Key] {
 			continue
@@ -122,7 +130,7 @@ func (r *Relay) end(res Result) error {
 	err := Append(r.Root, Record{TS: r.now(), Escalation: res.Escalation, State: res.State, Detail: res.Detail})
 	ev := events.Event{TS: r.now(), Actor: string(ticket.Rotor),
 		Detail: fmt.Sprintf("escalation %s %s: %s", res.Event, res.State, res.Detail)}
-	if res.Event == Failed {
+	if res.Event == Failed || res.Event == Concern {
 		ev.Ticket = res.Subject
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)

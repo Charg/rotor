@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
@@ -177,7 +178,7 @@ func (m *Model) footer(w int) string {
 func (m *Model) count(s ticket.Status) int {
 	n := 0
 	for _, c := range m.cards() {
-		if c.status() == s {
+		if !c.concern && c.status() == s {
 			n++
 		}
 	}
@@ -218,7 +219,7 @@ type block struct {
 }
 
 func (m *Model) columnLines(c column, w, h int) []string {
-	head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
+	head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
 	if c.collapsed {
 		return []string{head, stDim.Render("(d to show)")}
 	}
@@ -228,9 +229,12 @@ func (m *Model) columnLines(c column, w, h int) []string {
 	var blocks []block
 	for _, cd := range c.cards {
 		var lines []string
-		if cd.feature != nil {
+		switch {
+		case cd.feature != nil:
 			lines = m.featureCard(cd.feature, w)
-		} else {
+		case cd.concern:
+			lines = m.concernCard(cd.ticket, w)
+		default:
 			lines = m.card(cd.ticket, w)
 		}
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cd.id() == m.sel})
@@ -254,6 +258,44 @@ func (m *Model) card(t *ticket.Ticket, w int) []string {
 		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
 	}
 	return lines
+}
+
+// concernCard renders an open concern for the inbox column: its title and who raised it.
+func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
+	mark := " "
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
+	if t.ID == m.sel {
+		mark = stCursor.Render("▌")
+		title = stCursor.Render(title)
+	}
+	return []string{mark + fit(title, w-1), mark + fit(stDim.Render(m.raisedBy(t)), w-1)}
+}
+
+// concernRow renders an open concern as one line of the narrow layout.
+func (m *Model) concernRow(t *ticket.Ticket, w int) string {
+	mark := "  "
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
+	if t.ID == m.sel {
+		mark = stCursor.Render("▌ ")
+		title = stCursor.Render(title)
+	}
+	return line(mark, title, stDim.Render(m.raisedBy(t)), w)
+}
+
+// raisedBy names who raised a concern: "from" the feature (and ticket), with the feature's title
+// when it is known.
+func (m *Model) raisedBy(t *ticket.Ticket) string {
+	if t.RaisedBy == "" {
+		return "from a person"
+	}
+	s := "from " + t.RaisedBy
+	serial, _, _ := strings.Cut(t.RaisedBy, "/")
+	if n, err := feature.ParseSerial(serial); err == nil {
+		if f := m.files.Features[n]; f != nil {
+			s += " " + f.Title()
+		}
+	}
+	return s
 }
 
 // status is a ticket's one-line state: live agent state, time in status, attempts.
@@ -357,7 +399,7 @@ func (m *Model) stacked(w, h int) []string {
 		if len(c.cards) == 0 {
 			continue
 		}
-		head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
+		head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}})
 			continue
@@ -365,9 +407,12 @@ func (m *Model) stacked(w, h int) []string {
 		blocks = append(blocks, block{lines: []string{head}})
 		for _, cd := range c.cards {
 			var line string
-			if cd.feature != nil {
+			switch {
+			case cd.feature != nil:
 				line = m.featureLine(cd.feature, w)
-			} else {
+			case cd.concern:
+				line = m.concernRow(cd.ticket, w)
+			default:
 				line = m.row(cd.ticket, w)
 			}
 			blocks = append(blocks, block{lines: []string{line}, sel: cd.id() == m.sel})

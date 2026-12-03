@@ -33,11 +33,14 @@ type AutoMode struct {
 }
 
 // WorkerSettings returns the settings for a worker on branch in worktree: auto mode, allowed to
-// commit and push its own branch, manage its own PR, run the verify commands and ask or submit its
-// own ticket; never to push elsewhere or force-push.
+// commit and push its own branch, manage its own PR, run the verify commands, ask or submit its
+// own ticket and raise concerns; never to push elsewhere or force-push.
 func WorkerSettings(id ticket.ID, branch, worktree string, verify []string) Settings {
 	return workerSettings(branch, worktree, verify, fmt.Sprintf("rotor ticket ask and rotor ticket submit for ticket %s.", id))
 }
+
+// ConcernRule allows an agent to raise concerns into the inbox.
+const ConcernRule = `rotor concern "<title>" (with --body-file, --ticket or --touches) to raise a concern into the project's inbox.`
 
 // workerSettings are a worker's settings, with rotor the rule for the rotor commands it may run.
 func workerSettings(branch, worktree string, verify []string, rotor string) Settings {
@@ -46,6 +49,7 @@ func workerSettings(branch, worktree string, verify []string, rotor string) Sett
 		fmt.Sprintf("git add, git commit and git push (without any force option or + refspec) of branch %s, run in the worktree %s.", branch, worktree),
 		fmt.Sprintf("gh pr create, view, edit, comment and checks for the pull request whose head branch is %s.", branch),
 		rotor,
+		ConcernRule,
 	}
 	if len(verify) > 0 {
 		allow = append(allow, "Running the project's verify commands in the worktree: "+strings.Join(verify, "; ")+".")
