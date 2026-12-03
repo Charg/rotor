@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -46,11 +48,12 @@ func files(ts ...*ticket.Ticket) Files {
 	return f
 }
 
-// settle runs cmd and feeds back the screen reads it produces. Other commands (ticks, cursor
-// blinks) are dropped: the tests drive time themselves.
+// settle runs cmd to completion and feeds back the screen reads, notices and attaches it produces.
+// Timers (ticks, cursor blinks) are dropped without running: the tests drive time themselves.
+// Everything else is waited for, so an action's notice has always landed when settle returns.
 func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 	t.Helper()
-	if cmd == nil {
+	if cmd == nil || timer(cmd) {
 		return
 	}
 	ch := make(chan tea.Msg, 1)
@@ -58,8 +61,8 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 	var msg tea.Msg
 	select {
 	case msg = <-ch:
-	case <-time.After(50 * time.Millisecond):
-		return
+	case <-time.After(settleTimeout):
+		t.Fatalf("command %s did not finish within %s", cmdName(cmd), settleTimeout)
 	}
 	switch msg := msg.(type) {
 	case screenMsg, NoticeMsg, attachMsg:
@@ -70,6 +73,29 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 			settle(t, m, c)
 		}
 	}
+}
+
+// settleTimeout bounds how long settle waits for a command. It is generous so a slow CI runner
+// doesn't fail an action that is merely slow; a command that hits it is stuck.
+const settleTimeout = 10 * time.Second
+
+// timers are the closures behind tea.Tick and tea.Every (the board's clock) and the cursor's
+// blink. They block until their timer fires, so settle never runs them. Match on the function a
+// closure was declared in rather than the full name, which changes if the compiler inlines it.
+var timers = []string{".Tick.func", ".Every.func", ".Blink.func"}
+
+func timer(cmd tea.Cmd) bool {
+	name := cmdName(cmd)
+	for _, s := range timers {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdName(cmd tea.Cmd) string {
+	return runtime.FuncForPC(reflect.ValueOf(cmd).Pointer()).Name()
 }
 
 func send(t *testing.T, m *Model, msgs ...tea.Msg) {

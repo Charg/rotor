@@ -104,8 +104,8 @@ func TestActionMergeRefusesPRPolicy(t *testing.T) {
 	b.wantNotice(t, "merge_policy is pr: 00001/06 merges through its PR, not locally", true)
 }
 
-// press presses keys, running the git work they start to completion: settle's short timeout is
-// for the fake core, not for real git.
+// press presses keys, running the git work they start to completion and feeding back the merge
+// plans and notices it produces (settle feeds back only screen reads, notices and attaches).
 func (b *actionBoard) press(t *testing.T, keys ...string) {
 	t.Helper()
 	for _, k := range keys {
