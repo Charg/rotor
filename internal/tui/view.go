@@ -30,6 +30,7 @@ var (
 	stCursor    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("5"))
 	stBlocker   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	stHeld      = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	stStruck    = lipgloss.NewStyle().Faint(true).Strikethrough(true)
 	stErrText   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	stWarnBand  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
 	stErrBand   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
@@ -50,6 +51,9 @@ var (
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.Render())
 	v.AltScreen = true
+	if !m.mouseOff {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	v.WindowTitle = "rotor " + m.opts.Project
 	return v
 }
@@ -60,6 +64,7 @@ func (m *Model) Render() string {
 		return ""
 	}
 	w := m.width
+	m.hits = m.hits[:0]
 	var top []string
 	top = append(top, m.header(w))
 	top = append(top, m.banners(w)...)
@@ -67,7 +72,7 @@ func (m *Model) Render() string {
 		top = append(top, fit(m.filter.View(), w))
 	}
 	foot := append(m.escalationLine(w), m.reconLines(w)...)
-	foot = append(foot, m.footer(w))
+	foot = append(foot, m.footer(w, m.height-1))
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
@@ -83,11 +88,11 @@ func (m *Model) Render() string {
 	if rest > 0 {
 		switch {
 		case m.viewing != 0:
-			board = m.featureView(w, rest)
+			board = m.featureView(w, rest, len(top))
 		case w < NarrowWidth:
-			board = m.stacked(w, rest)
+			board = m.stacked(w, rest, len(top))
 		default:
-			board = m.board(w, rest)
+			board = m.board(w, rest, len(top))
 		}
 		for len(board) < rest {
 			board = append(board, "")
@@ -156,16 +161,24 @@ func (m *Model) banners(w int) []string {
 	return out
 }
 
-func (m *Model) footer(w int) string {
-	keys := m.modalKeys()
-	if keys == "" && m.viewing != 0 {
-		keys = strings.Join(m.viewHints(), " · ")
+// footerHints are the footer's key hints: the open form's, the feature view's or the board's.
+func (m *Model) footerHints() []string {
+	if keys := m.modalKeys(); keys != "" {
+		return []string{keys}
 	}
-	if keys == "" {
-		// The selected ticket's actions first: they matter most on a narrow screen.
-		keys = strings.Join(slices.Concat(m.actionHints(),
-			[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", "q quit"}), " · ")
+	if m.viewing != 0 {
+		return m.viewHints()
 	}
+	// The selected ticket's actions first: they matter most on a narrow screen.
+	return slices.Concat(m.actionHints(),
+		[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint(), "q quit"})
+}
+
+// footer renders the notice and key hints on row y, recording each clickable hint's hit.
+func (m *Model) footer(w, y int) string {
+	hints := m.footerHints()
+	plain := strings.Join(hints, " · ")
+	keys := m.styleHints(hints)
 	notice, st := m.notice, stDim
 	switch {
 	case m.mode == modeConfirm:
@@ -174,11 +187,28 @@ func (m *Model) footer(w int) string {
 		st = stErrText
 	}
 	if notice == "" {
-		return stDim.Render(fit(keys, w))
+		m.hintHits(hints, 0, w, y)
+		return fit(keys, w)
 	}
 	// The notice gets what the keys leave, but at least half the line.
-	nw := max(w-ansi.StringWidth(keys)-3, w/2)
-	return st.Render(fit(notice, nw)) + "   " + stDim.Render(fit(keys, w-nw-3))
+	nw := max(w-ansi.StringWidth(plain)-3, w/2)
+	m.hintHits(hints, nw+3, w, y)
+	return st.Render(fit(notice, nw)) + "   " + fit(keys, w-nw-3)
+}
+
+// styleHints renders the footer's hints dim, striking through on a read-only board the ones whose
+// key it refuses.
+func (m *Model) styleHints(hints []string) string {
+	out := make([]string, len(hints))
+	for i, h := range hints {
+		k, ok := hintKey(h)
+		if m.opts.ReadOnly && m.mode == modeBoard && ok && isActionKey(k) && mutates(k) {
+			out[i] = stStruck.Render(h)
+		} else {
+			out[i] = stDim.Render(h)
+		}
+	}
+	return strings.Join(out, stDim.Render(" · "))
 }
 
 // count is how many cards are in status s.
@@ -192,14 +222,18 @@ func (m *Model) count(s ticket.Status) int {
 	return n
 }
 
-// board renders the columns side by side in h lines.
-func (m *Model) board(w, h int) []string {
+// board renders the columns side by side in h lines starting at row y0, recording their hits.
+func (m *Model) board(w, h, y0 int) []string {
 	cols := m.columns()
 	sep := stDim.Render("│")
 	cw := (w - (len(cols) - 1)) / len(cols)
 	rendered := make([][]string, len(cols))
 	for i, c := range cols {
-		rendered[i] = m.columnLines(c, cw, h)
+		var hits [][]hit
+		rendered[i], hits = m.columnLines(c, cw, h)
+		x0 := i * (cw + 1)
+		m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: i, status: c.status, inbox: c.inbox})
+		m.addLineHits(hits, x0, y0, cw)
 	}
 	out := make([]string, h)
 	for row := range h {
@@ -219,10 +253,12 @@ func (m *Model) board(w, h int) []string {
 	return out
 }
 
-// block is a run of lines that scrolls as one; sel marks the cursor's.
+// block is a run of lines that scrolls as one; sel marks the cursor's. hits, if set, are what
+// each line holds where (see hit), x relative to the line.
 type block struct {
 	lines []string
 	sel   bool
+	hits  [][]hit
 }
 
 // columnHead is a column's heading: its title, its card count and how many of them are held.
@@ -234,22 +270,28 @@ func (m *Model) columnHead(c column) string {
 	return head
 }
 
-func (m *Model) columnLines(c column, w, h int) []string {
+// columnLines renders a column in at most h lines, with each line's hits.
+func (m *Model) columnLines(c column, w, h int) ([]string, [][]hit) {
 	head := m.columnHead(c)
+	headHits := []hit{{x0: 0, x1: w, t: target{kind: hitHeader, status: c.status, inbox: c.inbox}}}
 	if c.collapsed {
-		return []string{head, stDim.Render("(d to show)")}
+		return []string{head, stDim.Render("(d to show)")}, [][]hit{headHits, headHits}
 	}
 	if c.size() == 0 {
-		return []string{head, stDim.Render("·")}
+		return []string{head, stDim.Render("·")}, [][]hit{headHits}
 	}
 	var blocks []block
 	for _, f := range c.cards {
-		blocks = append(blocks, block{lines: append(m.featureCard(f, w), ""), sel: cardID(f) == m.sel})
+		lines, hits := m.featureCardHits(f, w)
+		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 	}
 	for _, t := range c.concerns {
-		blocks = append(blocks, block{lines: append(m.concernCard(t, w), ""), sel: t.ID == m.sel})
+		lines := append(m.concernCard(t, w), "")
+		card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: t.ID}}}
+		blocks = append(blocks, block{lines: lines, sel: t.ID == m.sel, hits: [][]hit{card, card}})
 	}
-	return append([]string{head}, scroll(blocks, h-1)...)
+	lines, hits := scrollHits(blocks, h-1)
+	return append([]string{head}, lines...), append([][]hit{headHits}, hits...)
 }
 
 // concernCard renders an open concern for the inbox column: its title and who raised it.
@@ -303,30 +345,38 @@ func phase(s hc.LiveState) string {
 	return st.Render(s.String())
 }
 
-// stacked renders the narrow layout: one section per status, one line per card.
-func (m *Model) stacked(w, h int) []string {
+// stacked renders the narrow layout in h lines from row y0: one section per status, one line per
+// card.
+func (m *Model) stacked(w, h, y0 int) []string {
 	var blocks []block
+	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
 	for _, c := range m.columns() {
 		if c.size() == 0 {
 			continue
 		}
 		head := m.columnHead(c)
+		headHit := line(target{kind: hitHeader, status: c.status, inbox: c.inbox})
 		if c.collapsed {
-			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}})
+			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
 			continue
 		}
-		blocks = append(blocks, block{lines: []string{head}})
+		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
 		for _, f := range c.cards {
-			blocks = append(blocks, block{lines: []string{m.featureLine(f, w)}, sel: cardID(f) == m.sel})
+			blocks = append(blocks, block{lines: []string{m.featureLine(f, w)}, sel: cardID(f) == m.sel,
+				hits: line(target{kind: hitCard, id: cardID(f)})})
 		}
 		for _, t := range c.concerns {
-			blocks = append(blocks, block{lines: []string{m.concernRow(t, w)}, sel: t.ID == m.sel})
+			blocks = append(blocks, block{lines: []string{m.concernRow(t, w)}, sel: t.ID == m.sel,
+				hits: line(target{kind: hitCard, id: t.ID})})
 		}
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}
 	}
-	return scroll(blocks, h)
+	m.addHit(0, y0, w, y0+h, target{kind: hitColumn, col: -1})
+	lines, hits := scrollHits(blocks, h)
+	m.addLineHits(hits, 0, y0, w)
+	return lines
 }
 
 func (m *Model) emptyText() string {
@@ -350,10 +400,17 @@ func line(mark, title, meta string, w int) string {
 // scroll flattens blocks into at most h lines, keeping the selected block in view and marking cut
 // content with "↑ n" / "↓ n" lines.
 func scroll(blocks []block, h int) []string {
+	lines, _ := scrollHits(blocks, h)
+	return lines
+}
+
+// scrollHits is scroll, also returning each kept line's hits (nil on the "more" lines).
+func scrollHits(blocks []block, h int) ([]string, [][]hit) {
 	if h <= 0 {
-		return nil
+		return nil, nil
 	}
 	var lines []string
+	var hits [][]hit
 	selStart, selEnd := -1, -1
 	for _, b := range blocks {
 		if b.sel {
@@ -361,20 +418,29 @@ func scroll(blocks []block, h int) []string {
 			selEnd = len(lines) + len(b.lines)
 		}
 		lines = append(lines, b.lines...)
+		for i := range b.lines {
+			var lh []hit
+			if i < len(b.hits) {
+				lh = b.hits[i]
+			}
+			hits = append(hits, lh)
+		}
 	}
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+		lines, hits = lines[:len(lines)-1], hits[:len(hits)-1]
 	}
 	if len(lines) <= h {
-		return lines
+		return lines, hits
 	}
 	start := 0
 	if selStart >= 0 && selEnd > h-1 {
 		start = max(min(selStart, selEnd-(h-2)), 0)
 	}
 	var out []string
+	var outHits [][]hit
 	if start > 0 {
 		out = append(out, stDim.Render(fmt.Sprintf("↑ %d more", start)))
+		outHits = append(outHits, nil)
 		h--
 	}
 	end := min(start+h, len(lines))
@@ -382,10 +448,12 @@ func scroll(blocks []block, h int) []string {
 		end--
 	}
 	out = append(out, lines[start:end]...)
+	outHits = append(outHits, hits[start:end]...)
 	if end < len(lines) {
 		out = append(out, stDim.Render(fmt.Sprintf("↓ %d more", len(lines)-end)))
+		outHits = append(outHits, nil)
 	}
-	return out
+	return out, outHits
 }
 
 // detail renders the selected card's pane in exactly h lines.

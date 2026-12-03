@@ -143,6 +143,11 @@ type Model struct {
 	md    markdown
 	light bool
 
+	// hits are what the last Render drew where, for the mouse; mouseOff releases the mouse so
+	// the terminal can select text.
+	hits     []hit
+	mouseOff bool
+
 	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
 	target    ticket.ID
@@ -215,6 +220,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.recon = &p
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
+	case tea.MouseClickMsg:
+		return m.click(msg)
+	case tea.MouseWheelMsg:
+		return m.wheel(msg)
 	case NoticeMsg:
 		m.notice, m.noticeErr = msg.Text, msg.Err != nil
 		if msg.Err != nil {
@@ -322,6 +331,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.openView()
 	case "tab":
 		m.showDetail = !m.showDetail
+	case "M":
+		m.mouseOff = !m.mouseOff
 	case "b":
 		m.showDrafts = !m.showDrafts
 		m.fixSelection()

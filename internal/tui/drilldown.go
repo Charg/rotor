@@ -121,7 +121,7 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 		return m.run("ready", func(context.Context) (string, error) {
 			return transitionText(action.Ready(root, ticket.Human, id))
 		}), true
-	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m":
+	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M":
 		return nil, false
 	default:
 		// Board-only keys (filter, column moves, drafts, done) do nothing here.
@@ -133,15 +133,15 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 // viewHints are the footer's keys in the feature view.
 func (m *Model) viewHints() []string {
 	var out []string
-	if t := m.viewTicket(); t != nil && t.Status == ticket.Draft && !m.opts.ReadOnly {
+	if t := m.viewTicket(); t != nil && t.Status == ticket.Draft {
 		out = append(out, "r ready "+fmt.Sprintf("%02d", t.ID.Number))
 	}
-	return slices.Concat(out, m.actionHints(), []string{"↑↓ select", "pgup/pgdn scroll", "esc back", "q quit"})
+	return slices.Concat(out, m.actionHints(), []string{"↑↓ select", "pgup/pgdn scroll", "esc back", m.mouseHint(), "q quit"})
 }
 
-// featureView renders the open feature in h lines: a title rule, then the entry list beside (or,
-// narrow, above) the selected entry.
-func (m *Model) featureView(w, h int) []string {
+// featureView renders the open feature in h lines from row y0: a title rule, then the entry list
+// beside (or, narrow, above) the selected entry. It records the list rows' and viewport's hits.
+func (m *Model) featureView(w, h, y0 int) []string {
 	f := m.viewFeature()
 	if f == nil || h <= 0 {
 		return nil
@@ -155,8 +155,9 @@ func (m *Model) featureView(w, h int) []string {
 	if w >= NarrowWidth {
 		lw := max(w/3, 24)
 		rw := w - lw - 1
-		left := m.viewList(f, lw, body)
+		left := m.viewList(f, lw, body, 0, y0+1)
 		right := m.viewContent(f, rw, body)
+		m.addHit(lw+1, y0+1, w, y0+1+body, target{kind: hitViewport})
 		for i := range body {
 			l, r := "", ""
 			if i < len(left) {
@@ -171,19 +172,21 @@ func (m *Model) featureView(w, h int) []string {
 	}
 	// Narrow: the list on top, at most a third of the room, then the selected entry.
 	lh := min(len(f.Tickets)+1, max(body/3, 2))
-	out = append(out, m.viewList(f, w, lh)...)
+	out = append(out, m.viewList(f, w, lh, 0, y0+1)...)
 	for len(out) < 1+lh {
 		out = append(out, "")
 	}
 	out = append(out, stDim.Render(strings.Repeat("─", w)))
 	if ch := body - lh - 1; ch > 0 {
 		out = append(out, m.viewContent(f, w, ch)...)
+		m.addHit(0, y0+2+lh, w, y0+2+lh+ch, target{kind: hitViewport})
 	}
 	return out
 }
 
-// viewList is the view's left side: the spec, then each ticket with its status mark and verdict.
-func (m *Model) viewList(f *feature.Feature, w, h int) []string {
+// viewList is the view's left side: the spec, then each ticket with its status mark and verdict,
+// in h lines at (x0, y0).
+func (m *Model) viewList(f *feature.Feature, w, h, x0, y0 int) []string {
 	row := func(idx int, text, meta string) block {
 		mark := " "
 		if idx == m.viewIdx {
@@ -198,7 +201,7 @@ func (m *Model) viewList(f *feature.Feature, w, h int) []string {
 		if meta != "" {
 			l += " " + meta
 		}
-		return block{lines: []string{l}, sel: idx == m.viewIdx}
+		return block{lines: []string{l}, sel: idx == m.viewIdx, hits: [][]hit{{{x0: 0, x1: w, t: target{kind: hitViewRow, idx: idx}}}}}
 	}
 	blocks := []block{row(0, "spec", "")}
 	for i, t := range f.Tickets {
@@ -212,7 +215,10 @@ func (m *Model) viewList(f *feature.Feature, w, h int) []string {
 		}
 		blocks = append(blocks, row(i+1, checkItem(t), meta))
 	}
-	return scroll(blocks, h)
+	m.addHit(x0, y0, x0+w, y0+h, target{kind: hitViewList})
+	lines, hits := scrollHits(blocks, h)
+	m.addLineHits(hits, x0, y0, w)
+	return lines
 }
 
 // viewContent is the selected entry, wrapped to w and scrolled by the viewport, in h lines.

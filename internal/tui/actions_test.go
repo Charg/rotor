@@ -159,7 +159,8 @@ func TestActionReadyFeatureReadOnly(t *testing.T) {
 	b := newActionBoard(t, Options{ReadOnly: true})
 	b.keys(t, "b")
 	b.pickFeature(t, 1)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log"}) {
+	// The hints are the same as on a writable board; using one is refused.
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("read-only hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -443,9 +444,11 @@ func TestActionFeatureReadOnly(t *testing.T) {
 		if f := b.feature(t); string(f.Status) != status {
 			t.Errorf("feature moved to %s on a read-only board", f.Status)
 		}
+		// Mutating hints show struck through.
+		foot := b.footer(200, 0)
 		for _, h := range b.actionHints() {
-			if h != "f focus" && h != "l log" {
-				t.Errorf("%s: read-only hint %q", status, h)
+			if mutates(h[:1]) && !strings.Contains(foot, stStruck.Render(h)) {
+				t.Errorf("%s: read-only hint %q not struck through in %q", status, h, foot)
 			}
 		}
 		// Looking is fine.
