@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/hc"
@@ -78,7 +77,7 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 			errs = append(errs, err)
 			continue
 		}
-		if err := closeTerminalTab(ctx, d.App, d.Core, addr, tabOf[addr]); err != nil {
+		if err := app.CloseTerminalTab(ctx, d.App, d.Core, addr, tabOf[addr]); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -125,27 +124,4 @@ func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error)
 		return false, nil
 	}
 	return err == nil, err
-}
-
-// removeTerminal kills and forgets a terminal. One that is already gone is not an error.
-func removeTerminal(ctx context.Context, core hc.API, addr string) error {
-	if _, err := core.Kill(ctx, addr); hc.IsKind(err, hc.KindNotFound) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	// The program may take a moment to exit after the kill.
-	for range 50 {
-		err := core.Remove(ctx, addr)
-		switch {
-		case err == nil, hc.IsKind(err, hc.KindNotFound):
-			return nil
-		case !hc.IsKind(err, hc.KindLive):
-			return err
-		}
-		if err := sleep(ctx, 100*time.Millisecond); err != nil {
-			return err
-		}
-	}
-	return fmt.Errorf("terminal %s is still live after being killed", addr)
 }

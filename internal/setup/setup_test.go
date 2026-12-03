@@ -34,6 +34,23 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{root: testutil.Mkdir(t, t.TempDir(), "home"), core: hctest.New(), app: apptest.New()}
+	// The app shows a terminal labelled into one of its tabs there.
+	e.core.After("terminal.run", func(c hctest.Call) {
+		p := c.Params.(hc.RunParams)
+		if tab := p.Labels[app.LabelTab]; tab != "" {
+			ts, _ := e.core.List(context.Background(), hc.ListParams{Labels: p.Labels})
+			for _, term := range ts {
+				e.adopt(t, tab, term.Address)
+			}
+		}
+	})
+	e.core.After("terminal.label", func(c hctest.Call) {
+		p := c.Params.(hctest.LabelCall)
+		if tab := p.Labels[app.LabelTab]; tab != "" {
+			term, _ := e.core.Get(context.Background(), p.Terminal)
+			e.adopt(t, tab, term.Address)
+		}
+	})
 	e.app.NewTerminal = func(folder string, argv []string) string {
 		term, err := e.core.Run(context.Background(), hc.RunParams{Argv: argv, Cwd: folder})
 		if err != nil {
@@ -42,6 +59,12 @@ func newEnv(t *testing.T) *env {
 		return term.Address
 	}
 	return e
+}
+
+func (e *env) adopt(t *testing.T, tab, addr string) {
+	if err := e.app.AddTerminal(tab, addr); err != nil {
+		t.Errorf("adopt %s into %s: %v", addr, tab, err)
+	}
 }
 
 func (e *env) init(t *testing.T) {

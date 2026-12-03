@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
@@ -22,11 +23,28 @@ func fakes(t *testing.T) (*apptest.Fake, *hctest.Fake, string) {
 		}
 		return term.Address
 	}
+	// The app shows a terminal labelled into one of its tabs there.
+	core.After("terminal.run", func(c hctest.Call) { adopt(t, a, core, c) })
 	cr, err := a.NewSpace(t.Context(), app.NewSpace{Name: "home", Tab: "mgmt"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return a, core, cr.Space
+}
+
+// adopt shows the terminal a terminal.run call made in the tab it is labelled with.
+func adopt(t *testing.T, a *apptest.Fake, core *hctest.Fake, c hctest.Call) {
+	p := c.Params.(hc.RunParams)
+	tab := p.Labels[app.LabelTab]
+	if tab == "" {
+		return
+	}
+	ts, _ := core.List(context.Background(), hc.ListParams{Labels: p.Labels})
+	for _, term := range ts {
+		if err := a.AddTerminal(tab, term.Address); err != nil {
+			t.Errorf("adopt: %v", err)
+		}
+	}
 }
 
 func params() hc.RunParams {
@@ -57,7 +75,7 @@ func TestOpenTerminalTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tab.ID == "" || tab.Name != "t-04" || len(tab.Terminals) != 1 || tab.Terminals[0].Terminal != term.Address {
+	if tab.ID == "" || tab.Name != "t-04" || len(tab.Terminals) != 1 || tab.Terminals[0].Terminal != term.Address || tab.Terminals[0].Pane == "" {
 		t.Errorf("tab = %+v", tab)
 	}
 	if s, tb, ok := a.Layout().Tab(tab.ID); !ok || s.ID != space || tb.Name != "t-04" {
@@ -82,7 +100,7 @@ func TestOpenTerminalTab(t *testing.T) {
 		t.Errorf("env not passed: %+v", runs[len(runs)-1])
 	}
 
-	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab); err != nil {
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := a.Layout().Tab(tab.ID); ok {
@@ -92,7 +110,7 @@ func TestOpenTerminalTab(t *testing.T) {
 		t.Errorf("terminal still in the core: %v", err)
 	}
 	// Closing again is fine.
-	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab); err != nil {
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
 		t.Errorf("second close: %v", err)
 	}
 }
@@ -113,7 +131,7 @@ func TestOpenTerminalTabHeadless(t *testing.T) {
 			if tab.ID != "" || term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
 				t.Errorf("headless open = %+v, %+v", term, tab)
 			}
-			if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, app.Tab{}); err != nil {
+			if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, ""); err != nil {
 				t.Fatal(err)
 			}
 			if n := len(all(t, core)); n != 0 {
@@ -138,6 +156,9 @@ func TestOpenTerminalTabRollback(t *testing.T) {
 		{"run fails", func(_ *apptest.Fake, core *hctest.Fake) {
 			core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindNameTaken, "taken"))
 		}},
+		{"the app never shows the terminal", func(_ *apptest.Fake, core *hctest.Fake) {
+			core.After("terminal.run", nil)
+		}},
 		{"removing the shell fails", func(_ *apptest.Fake, core *hctest.Fake) {
 			core.Fail("terminal.rm", hctest.ErrorKind("terminal.rm", hc.KindUnavailable, "busy"))
 		}},
@@ -147,7 +168,9 @@ func TestOpenTerminalTabRollback(t *testing.T) {
 			tabs := tabCount(a, space)
 			live, _ := core.List(t.Context(), hc.ListParams{})
 			tc.fail(a, core)
-			if _, _, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", params()); err == nil {
+			_, _, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", params(),
+				app.ShowTimeout(50*time.Millisecond), app.ShowPoll(time.Millisecond))
+			if err == nil {
 				t.Fatal("want an error")
 			}
 			if n := tabCount(a, space); n != tabs {

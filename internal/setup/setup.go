@@ -65,7 +65,7 @@ func (in *Init) Run(ctx context.Context) error {
 	}
 	if ws.first != "" {
 		// The new space's own first tab, now that the role tabs hold the space.
-		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, app.Tab{ID: ws.first})
+		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, ws.first)
 	}
 	return nil
 }
@@ -227,9 +227,9 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 	}
 
 	for _, x := range exited {
-		var tab app.Tab
+		tab := ""
 		if w.inSpace(x) {
-			tab.ID = x.Label(app.LabelTab)
+			tab = x.Label(app.LabelTab)
 		}
 		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, tab); err != nil {
 			return err
@@ -255,9 +255,13 @@ func (in *Init) move(ctx context.Context, w window, role string, t hc.Terminal) 
 		return err
 	}
 	if _, err := in.Core.Label(ctx, t.Address, map[string]string{app.LabelSpace: w.space, app.LabelTab: cr.Tab}); err != nil {
-		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, app.Tab{ID: cr.Tab}))
+		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, cr.Tab))
+	}
+	if _, err := app.WaitShown(ctx, in.App, t.Address, cr.Tab); err != nil {
+		// Leave the terminal running; only the new tab goes.
+		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, cr.Tab))
 	}
 	in.say("%s: running as %s, moved into tab %s", role, t.Address, cr.Tab)
-	// The tab's shell gives way to the moved terminal.
-	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, app.Tab{})
+	// The tab's shell gives way to the moved terminal, now that the app shows it there.
+	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, "")
 }
