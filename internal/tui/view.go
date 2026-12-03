@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
@@ -226,14 +227,16 @@ func (m *Model) count(s ticket.Status) int {
 func (m *Model) board(w, h, y0 int) []string {
 	cols := m.columns()
 	sep := stDim.Render("│")
-	cw := (w - (len(cols) - 1)) / len(cols)
+	widths := m.columnWidths(cols, w)
 	rendered := make([][]string, len(cols))
+	x0 := 0
 	for i, c := range cols {
 		var hits [][]hit
+		cw := widths[i]
 		rendered[i], hits = m.columnLines(c, cw, h)
-		x0 := i * (cw + 1)
 		m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: i, status: c.status, inbox: c.inbox})
 		m.addLineHits(hits, x0, y0, cw)
+		x0 += cw + 1
 	}
 	out := make([]string, h)
 	for row := range h {
@@ -246,11 +249,46 @@ func (m *Model) board(w, h, y0 int) []string {
 			if row < len(rendered[i]) {
 				line = rendered[i][row]
 			}
-			b.WriteString(fit(line, cw))
+			b.WriteString(fit(line, widths[i]))
 		}
 		out[row] = b.String()
 	}
 	return out
+}
+
+// minColumn is the narrowest an empty or collapsed column gets.
+const minColumn = 12
+
+// columnWidths shares w (less the separators) among cols: an empty or collapsed column takes just
+// its heading's width, at least minColumn, and the columns with cards share the rest equally (all
+// columns do, when none has cards). Leftover cells go to the first columns.
+func (m *Model) columnWidths(cols []column, w int) []int {
+	room := w - (len(cols) - 1)
+	widths := make([]int, len(cols))
+	var wide []int
+	for i, c := range cols {
+		if c.collapsed || c.size() == 0 {
+			widths[i] = max(ansi.StringWidth(m.columnHead(c)), minColumn)
+			room -= widths[i]
+			continue
+		}
+		wide = append(wide, i)
+	}
+	if len(wide) == 0 || room < len(wide)*minColumn {
+		// Nothing to give room to, or too little room: equal columns, as before.
+		cw := (w - (len(cols) - 1)) / len(cols)
+		for i := range widths {
+			widths[i] = cw
+		}
+		return widths
+	}
+	for k, i := range wide {
+		widths[i] = room / len(wide)
+		if k < room%len(wide) {
+			widths[i]++
+		}
+	}
+	return widths
 }
 
 // block is a run of lines that scrolls as one; sel marks the cursor's. hits, if set, are what
@@ -465,8 +503,19 @@ func (m *Model) detail(w, h int) []string {
 	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
 	body := h - 1
 	info := slices.Concat(facts, sections)
-	scr := m.screenLines()
 	var lines []string
+	if _, ok := m.selectedWorker(); !ok {
+		// No screen to show: the info takes the full width.
+		for i := range body {
+			l := ""
+			if i < len(info) {
+				l = info[i]
+			}
+			lines = append(lines, fit(l, w))
+		}
+		return append([]string{head}, lines...)
+	}
+	scr := m.screenLines()
 	if w >= NarrowWidth {
 		lw := w * 11 / 20
 		rw := w - lw - 1
@@ -510,11 +559,21 @@ func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
 		e := evs[i]
 		line := fmt.Sprintf("  %s ago  ", age(m.now.Sub(e.TS)))
 		if named {
-			who := "feature"
+			// Consecutive tickets with the same transition, actor and detail within a minute (a
+			// feature readied with its tickets) are one line naming the range.
+			nums := []int{}
 			if eid, err := ticket.ParseID(e.Ticket); err == nil {
-				who = fmt.Sprintf("%02d", eid.Number)
+				nums = append(nums, eid.Number)
+				for i > 0 && sameEvent(evs[i-1], e) {
+					prev, err := ticket.ParseID(evs[i-1].Ticket)
+					if err != nil {
+						break
+					}
+					i--
+					nums = append(nums, prev.Number)
+				}
 			}
-			line += stFeature.Render(fmt.Sprintf("%-7s", who)) + " "
+			line += stFeature.Render(fmt.Sprintf("%-7s", ticketRange(nums))) + " "
 		}
 		line += fmt.Sprintf("%s→%s", orDash(e.From), orDash(e.To))
 		if e.Actor != "" {
@@ -526,6 +585,34 @@ func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
 		out = append(out, line)
 	}
 	return out
+}
+
+// sameEvent reports whether a and b are the same change to different tickets, close together.
+func sameEvent(a, b events.Event) bool {
+	d := a.TS.Sub(b.TS)
+	return a.Ticket != b.Ticket && a.From == b.From && a.To == b.To && a.Actor == b.Actor && a.Detail == b.Detail &&
+		d <= time.Minute && d >= -time.Minute
+}
+
+// ticketRange names tickets by number: "feature" for none, "02", "01–03" for a run, else
+// "01,03,04".
+func ticketRange(nums []int) string {
+	if len(nums) == 0 {
+		return "feature"
+	}
+	slices.Sort(nums)
+	nums = slices.Compact(nums)
+	if len(nums) == 1 {
+		return fmt.Sprintf("%02d", nums[0])
+	}
+	if nums[len(nums)-1]-nums[0] == len(nums)-1 {
+		return fmt.Sprintf("%02d–%02d", nums[0], nums[len(nums)-1])
+	}
+	parts := make([]string, len(nums))
+	for i, n := range nums {
+		parts[i] = fmt.Sprintf("%02d", n)
+	}
+	return strings.Join(parts, ",")
 }
 
 // screenLines is the selected worker's last screen lines, or why there are none.

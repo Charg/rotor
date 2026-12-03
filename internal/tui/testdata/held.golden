@@ -1,24 +1,24 @@
 rotor rotor                                                                                                    core: connected (0 terminals)
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
-READY 2 (1 held)   │IN-PROGRESS 1      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 0             │FAILED 0
-▌00002 Show held w…│ 00001 Board cards │·                  │·                  │·                  │(d to show)        │·
-▌⏸ held: touches o…│ no worker · 10m   │                   │                   │                   │                   │
-▌20m               │  ○ 01 Cards       │                   │                   │                   │                   │
-▌ ○ 01 Held display│                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
- 00003 Write docs  │                   │                   │                   │                   │                   │
- 30m               │                   │                   │                   │                   │                   │
-  ○ 01 Docs        │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
+READY 2 (1 held)                     │IN-PROGRESS 1                       │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
+▌00002 Show held work                │ 00001 Board cards                  │·            │·           │·           │(d to show) │·
+▌⏸ held: touches overlap 00001       │ no worker · 10m                    │             │            │            │            │
+▌20m                                 │  ○ 01 Cards                        │             │            │            │            │
+▌ ○ 01 Held display                  │                                    │             │            │            │            │
+                                     │                                    │             │            │            │            │
+ 00003 Write docs                    │                                    │             │            │            │            │
+ 30m                                 │                                    │             │            │            │            │
+  ○ 01 Docs                          │                                    │             │            │            │            │
+                                     │                                    │             │            │            │            │
+                                     │                                    │             │            │            │            │
+                                     │                                    │             │            │            │            │
+                                     │                                    │             │            │            │            │
 ─ 00002 Show held work ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 20m · try 0/3 · 0/1 tickets done                                     │screen
-worker: none                                                                 │no worker terminal
-⏸ held 5m: touches overlap 00001                                             │
-  00001 in-progress Board cards                                              │
-  paths internal/tui/view.go                                                 │
-tickets                                                                      │
-  ○ 01 Held display                                                          │
+ready · 20m · try 0/3 · 0/1 tickets done
+worker: none
+⏸ held 5m: touches overlap 00001
+  00001 in-progress Board cards
+  paths internal/tui/view.go
+tickets
+  ○ 01 Held display
 l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · q quit
