@@ -10,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/lock"
 )
 
 // Seams for tests: the core and app dispatch and reap talk to.
@@ -28,21 +29,28 @@ var (
 	newApp = func() herdrapp.App { return &herdrapp.CLI{} }
 )
 
-// dispatcher builds a Dispatcher for the main checkout.
-func (a *app) dispatcher(ctx context.Context) (*dispatch.Dispatcher, error) {
+// dispatcher builds a Dispatcher for the main checkout. It first takes the board lock, so a
+// command can't race a running board's reconciler, and fails with lock.ErrHeld if another process
+// has it. The caller holds the lock until it calls release.
+func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release func(), err error) {
 	root, err := a.root(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg, err := config.Load(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	release, err = lock.Acquire(root)
+	if err != nil {
+		return nil, nil, err
 	}
 	core, err := newCore(ctx)
 	if err != nil {
-		return nil, err
+		release()
+		return nil, nil, err
 	}
-	return &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git}, nil
+	return &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git}, release, nil
 }
 
 func newDispatchCmd(a *app) *cobra.Command {
@@ -55,10 +63,11 @@ func newDispatchCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			d, err := a.dispatcher(cmd.Context())
+			d, release, err := a.dispatcher(cmd.Context())
 			if err != nil {
 				return err
 			}
+			defer release()
 			res, err := d.Dispatch(cmd.Context(), id)
 			if err != nil {
 				return fmt.Errorf("dispatch %s: %w", id, err)

@@ -12,17 +12,18 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Board runs the board for the project in cfg until the user quits. It takes the board lock; if
-// another board holds it, this one opens read-only. A core that can't be reached is shown as a
+// another board or a rotor dispatch, grade or reap holds it, this one opens read-only. A core that can't be reached is shown as a
 // banner, and the board keeps working from files while the subscription retries. The board that
 // holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
 func Board(ctx context.Context, cfg config.Config) error {
-	release, held, err := TryLock(cfg.Root)
+	release, held, err := lock.Try(cfg.Root)
 	if err != nil {
 		return err
 	}

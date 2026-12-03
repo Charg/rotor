@@ -12,6 +12,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -61,7 +62,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		return nil, true
 	}
 	if m.opts.ReadOnly && mutates(key) {
-		m.fail(fmt.Errorf("%s: read-only board (another board holds %s)", key, BoardLock))
+		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 		return nil, true
 	}
 	root, id := m.opts.Root, t.ID

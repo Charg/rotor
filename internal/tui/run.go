@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -148,36 +147,4 @@ func relevant(root, name string) bool {
 			parts[1] == path.Base(VerdictDir)
 	}
 	return false
-}
-
-// BoardLock is the board's single-instance lock file, relative to the main checkout.
-const BoardLock = ticket.RotorDir + "/lock"
-
-// TryLock takes the board lock for root without waiting. held is false when another board has it;
-// this one should then run read-only. release frees the lock (the kernel also frees it if the
-// process dies).
-func TryLock(root string) (release func(), held bool, err error) {
-	path := filepath.Join(root, BoardLock)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, false, err
-	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
-	if err != nil {
-		return nil, false, err
-	}
-	for {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
-	switch {
-	case errors.Is(err, syscall.EWOULDBLOCK):
-		_ = f.Close()
-		return func() {}, false, nil
-	case err != nil:
-		_ = f.Close()
-		return nil, false, fmt.Errorf("lock %s: %w", path, err)
-	}
-	return func() { _ = f.Close() }, true, nil
 }
