@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/testutil"
@@ -433,4 +434,48 @@ func TestActionModalQuit(t *testing.T) {
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("ctrl+c in the form: want tea.Quit")
 	}
+}
+
+func TestActionAnswerFeature(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
+		"---\nstatus: in-progress\nworker: "+b.w2+"\n---\n# The feature\n")
+	if _, err := feature.Ask(b.root, 1, 1, "Which lock?"); err != nil {
+		t.Fatal(err)
+	}
+	b.reload(t)
+	b.keys(t, "b")
+	b.pickFeature(t, ticket.Draft)
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"a answer"}) {
+		t.Errorf("hints %v", hints)
+	}
+	b.keys(t, "a")
+	if b.mode != modeAnswer {
+		t.Fatal("a: no answer form")
+	}
+	if s := b.screen(); !strings.Contains(s, "answer 00001 The feature · asked on 00001/01") || !strings.Contains(s, "Which lock?") {
+		t.Errorf("form lacks the question:\n%s", s)
+	}
+	b.typeText(t, "Use flock.")
+	b.keys(t, "ctrl+s")
+	b.wantNotice(t, "00001: needs-input → in-progress · answer relayed to worker "+b.w2, false)
+	if sent := b.core.Sent(b.w2); len(sent) != 1 || !strings.Contains(sent[0], "Use flock.") {
+		t.Errorf("sent %q", sent)
+	}
+	f, err := feature.Find(b.root, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.InProgress || !strings.HasSuffix(string(f.Ticket(1).Body), "## Answer\n\nUse flock.\n") {
+		t.Errorf("feature %s, ticket 01:\n%s", f.Status, f.Ticket(1).Body)
+	}
+
+	// Only a feature with a question takes an answer.
+	b.reload(t)
+	b.pickFeature(t, ticket.Draft)
+	b.keys(t, "a")
+	if b.mode != modeBoard {
+		t.Error("answer form for an in-progress feature")
+	}
+	b.wantNotice(t, "answer: feature 00001 is in-progress, not needs-input", true)
 }

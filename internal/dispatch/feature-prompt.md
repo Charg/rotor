@@ -34,4 +34,4 @@ Every ticket is done: what is left is to verify, write the result and submit.
 5. Write your result to $ROTOR_RESULT ({{.Result}}): a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents.
 6. Run `rotor feature submit`.
 
-If you are blocked on a decision only a person can make, run `rotor feature ask "<question>"` and stop. The answer will arrive here as a message.
+If you are blocked on a decision only a person can make, run `rotor feature ask "<question>"` (with `--ticket <NN>` when it is about one ticket) and stop. The answer will arrive here as a message.

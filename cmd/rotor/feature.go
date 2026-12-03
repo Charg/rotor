@@ -19,7 +19,8 @@ func newFeatureCmd(a *app) *cobra.Command {
 		Use:   "feature",
 		Short: "Inspect and move features",
 	}
-	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a))
+	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a),
+		newFeatureAskCmd(a), newFeatureAnswerCmd(a))
 	return cmd
 }
 
@@ -255,22 +256,9 @@ func newFeatureSubmitCmd(a *app) *cobra.Command {
 		Short: "Feature worker only: submit the feature for grading once every ticket is done",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := featureScope()
+			serial, err := workerFeature(args)
 			if err != nil {
 				return err
-			}
-			if serial == 0 {
-				return fmt.Errorf("worker-only command: $%s is not set", envFeature)
-			}
-			if len(args) > 0 {
-				n, err := feature.ParseSerial(args[0])
-				if err != nil {
-					return err
-				}
-				if n != serial {
-					return fmt.Errorf("worker for feature %s may not act on feature %s",
-						feature.FormatSerial(serial), feature.FormatSerial(n))
-				}
 			}
 			root, err := a.root(cmd.Context())
 			if err != nil {
@@ -281,6 +269,115 @@ func newFeatureSubmitCmd(a *app) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(a.stdout, "%s: %s → %s\n", ev.Ticket, ev.From, ev.To)
+			return nil
+		},
+	}
+}
+
+// workerFeature returns $ROTOR_FEATURE for a feature-worker-only command. args may repeat that
+// serial but not name another.
+func workerFeature(args []string) (int, error) {
+	serial, err := featureScope()
+	if err != nil {
+		return 0, err
+	}
+	if serial == 0 {
+		return 0, fmt.Errorf("worker-only command: $%s is not set", envFeature)
+	}
+	if len(args) > 0 {
+		n, err := feature.ParseSerial(args[0])
+		if err != nil {
+			return 0, err
+		}
+		if n != serial {
+			return 0, fmt.Errorf("worker for feature %s may not act on feature %s",
+				feature.FormatSerial(serial), feature.FormatSerial(n))
+		}
+	}
+	return serial, nil
+}
+
+func newFeatureAskCmd(a *app) *cobra.Command {
+	var on string
+	cmd := &cobra.Command{
+		Use:   "ask <question>",
+		Short: "Feature worker only: ask the human a question and wait for the answer",
+		Long: `Ask the human a question about the feature in $ROTOR_FEATURE and move the feature to needs-input.
+The question is recorded under ## Question in the ticket named with --ticket, else in the spec.
+Stop after asking: the answer arrives as a message.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := workerFeature(nil)
+			if err != nil {
+				return err
+			}
+			n := 0
+			if on != "" {
+				if n, err = featureTicket(serial, on); err != nil {
+					return err
+				}
+			}
+			text, err := nonEmpty("question", args[0])
+			if err != nil {
+				return err
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ev, err := feature.Ask(root, serial, n, text)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s\n", ev.Ticket, ev.From, ev.To)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&on, "ticket", "", "the ticket (<NN>) the question is about; it is recorded there")
+	return cmd
+}
+
+func newFeatureAnswerCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "answer <NNNNN> <answer>",
+		Short: "Answer a feature worker's question, resume the feature and relay the answer to the worker",
+		Long: `Answer a feature worker's question: record the answer beside the question (in the ticket it was
+asked on, else in the spec), move the feature back to in-progress and send the answer to the
+worker. If the worker is busy or gone, the answer waits and the board's reconciler delivers it (or
+hands it to the worker that replaces a dead one).`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := feature.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			text, err := action.AnswerText(args[1])
+			if err != nil {
+				return err
+			}
+			actor, _, err := caller()
+			if err != nil {
+				return err
+			}
+			if actor != ticket.Human {
+				// Refuse before talking to the core; AnswerFeature would refuse too.
+				return ticket.Check(ticket.NeedsInput, ticket.InProgress, actor)
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			core, err := newCore(cmd.Context())
+			if err != nil {
+				fmt.Fprintln(a.stderr, "warning:", err)
+				core = nil
+			}
+			res, err := action.AnswerFeature(cmd.Context(), root, core, actor, serial, text)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s\n", res.Event.Ticket, res.Event.From, res.Event.To)
+			fmt.Fprintln(a.stdout, "  "+res.String())
 			return nil
 		},
 	}

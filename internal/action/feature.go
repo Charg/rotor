@@ -1,11 +1,13 @@
 package action
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -88,4 +90,39 @@ func readiable(f *feature.Feature) error {
 
 func errInbox(f *feature.Feature) error {
 	return fmt.Errorf("feature %s is the concern inbox: it is never readied", f.ID())
+}
+
+// AnswerFeature records text as the answer to a needs-input feature's question, beside the question
+// (in the ticket it was asked on, else in the spec), moves the feature back to in-progress
+// (`rotor feature answer`, board key a on a feature row) and relays the answer to its worker as
+// Answer does for a ticket: at once if the worker is idle, else saved under ticket.AnswerPath for
+// the feature's ticket.FeatureID, for DeliverAnswers or a redispatch. Only the transition can fail
+// AnswerFeature; what happened to the relay is in the result.
+func AnswerFeature(ctx context.Context, root string, core hc.API, actor ticket.Actor, serial int, text string) (AnswerResult, error) {
+	text, err := AnswerText(text)
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	f, ev, err := feature.Transition(root, feature.Request{
+		Serial: serial, From: ticket.NeedsInput, To: ticket.InProgress, Actor: actor, Detail: text,
+		Edit: func(f *feature.Feature) error {
+			_, err := feature.RecordAnswer(f, text)
+			return err
+		},
+	})
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	return relayAnswer(ctx, root, core, actor, featureRecipient(f), text, ev)
+}
+
+// FeatureRelayMessage is what feature serial's worker is sent when its question is answered.
+func FeatureRelayMessage(serial int, answer string) string {
+	return fmt.Sprintf("rotor: your question on feature %s was answered (it is also under ## Answer in the ticket you asked it on, or in the spec):\n\n%s\n\nThe feature is in progress again: carry on.",
+		feature.FormatSerial(serial), answer)
+}
+
+func featureRecipient(f *feature.Feature) recipient {
+	return recipient{id: ticket.FeatureID(f.Serial), worker: f.Worker, what: "the feature",
+		message: func(a string) string { return FeatureRelayMessage(f.Serial, a) }}
 }
