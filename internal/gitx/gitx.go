@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -193,4 +194,34 @@ func (g Git) IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
 		return false, fmt.Errorf("git merge-base --is-ancestor %s %s: %s", a, b, strings.TrimSpace(stderr.String()+" "+err.Error()))
 	}
 	return true, nil
+}
+
+// Dirty reports whether the worktree at dir has uncommitted changes: tracked changes or untracked
+// files, ignored ones aside.
+func (g Git) Dirty(ctx context.Context, dir string) (bool, error) {
+	out, err := g.Run(ctx, dir, "status", "--porcelain")
+	return out != "", err
+}
+
+// Unmerged counts the commits on local branch beyond its base: commits neither the main checkout's
+// HEAD nor, when there is a remote, its default branch has.
+func (g Git) Unmerged(ctx context.Context, dir, branch string) (int, error) {
+	args := []string{"rev-list", "--count", "refs/heads/" + branch, "--not", "HEAD"}
+	remote, err := g.Remote(ctx, dir)
+	if err != nil {
+		return 0, err
+	}
+	if remote != "" {
+		if def, err := g.DefaultBranch(ctx, dir, remote); err == nil {
+			ref := "refs/remotes/" + remote + "/" + def
+			if _, err := g.Run(ctx, dir, "rev-parse", "--verify", "--quiet", ref); err == nil {
+				args = append(args, ref)
+			}
+		}
+	}
+	out, err := g.Run(ctx, dir, args...)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(out)
 }

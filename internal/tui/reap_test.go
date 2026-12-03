@@ -149,6 +149,20 @@ func TestActionReapActiveForces(t *testing.T) {
 	}
 }
 
+// D on a ready feature whose worktree holds work says what is lost.
+func TestActionReapNamesUnsafe(t *testing.T) {
+	b, w, _ := reapBoard(t, Options{}, "ready", true)
+	wt := dispatchWorktree(b, t)
+	testutil.Git(t, b.root, "worktree", "add", "-q", "-b", "rotor/00001-rotor", wt)
+	testutil.Git(t, wt, "commit", "-q", "--allow-empty", "-m", "work")
+	b.keys(t, "D")
+	if want := "branch rotor/00001-rotor (branch has 1 commit)?"; b.mode != modeConfirm || !strings.HasSuffix(b.confirm.prompt, want) {
+		t.Fatalf("mode %v, prompt %q, want it to end %q", b.mode, b.confirm.prompt, want)
+	}
+	b.keys(t, "y")
+	b.wantNotice(t, "00001: removed terminals "+w, false)
+}
+
 func dispatchWorktree(b *actionBoard, t *testing.T) string {
 	t.Helper()
 	f, err := feature.Find(b.root, 1)

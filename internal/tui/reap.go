@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -50,6 +51,10 @@ func (m *Model) confirmReap(msg reapMsg) {
 	}
 	force := dispatch.Active(f.Status)
 	prompt := fmt.Sprintf("reap %s: %s?", f.ID(), msg.left)
+	if unsafe := msg.left.Unsafe(); len(unsafe) > 0 && !force {
+		// What the reconciler won't reap on its own: say what is lost.
+		prompt = fmt.Sprintf("reap %s: %s (%s)?", f.ID(), msg.left, strings.Join(unsafe, ", "))
+	}
 	if force {
 		prompt = fmt.Sprintf("%s is %s: reaping stops its worker and loses uncommitted changes in its worktree. %s",
 			f.ID(), f.Status, prompt)

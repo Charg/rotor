@@ -258,9 +258,61 @@ func TestPlan(t *testing.T) {
 				s := fstate(3, ready(t, 1, "", ""), ready(t, 2, "", ""))
 				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
 				s.Worktrees = []string{"/repo-wt/00002"}
+				s.Git = map[ticket.ID]GitFacts{fid(2): {Branch: "rotor/00002-f", Dirty: true}}
 				return s
 			},
-			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1", "leftover: 00002 left over from an earlier worker: worktree /repo-wt/00002"},
+			wait: []string{
+				"leftover: 00001 left over from an earlier worker: terminal w1; terminal w1 is live (reap it)",
+				"leftover: 00002 left over from an earlier worker: worktree /repo-wt/00002, branch rotor/00002-f; worktree has uncommitted changes",
+			},
+		},
+		{
+			name: "the 00004 case: a ready feature's exited worker is reaped, not waited on",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				return s
+			},
+			want: []string{"reap 00001"},
+		},
+		{
+			name: "a clean worktree on a branch with no commits of its own is reaped",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f"}}
+				return s
+			},
+			want: []string{"reap 00001"},
+		},
+		{
+			name: "commits on the branch wait for a person",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 3}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, worktree /repo-wt/00001, branch rotor/00001-f; branch has 3 commits (reap it)"},
+		},
+		{
+			name: "git that can't tell is unsafe",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Err: "boom"}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: worktree /repo-wt/00001; git: boom"},
+		},
+		{
+			name: "only ready features' leftovers are reaped on their own: a failed feature's are kept to look at",
+			state: func(t *testing.T) State {
+				s := fstate(3, ft(t, 1, ticket.Failed, ""), ft(t, 2, ticket.Draft, ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false), featureWorker("w2", 2, false)}
+				return s
+			},
 		},
 
 		// Dead workers.

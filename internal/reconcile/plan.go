@@ -34,7 +34,8 @@ type Kind string
 
 // Action kinds, in the order a pass plans them.
 const (
-	// Reap removes a done feature's terminals, tabs, worktree and local branch.
+	// Reap removes a done feature's terminals, tabs, worktree and local branch, or what an earlier
+	// worker of a ready feature left behind that can't hold work.
 	Reap Kind = "reap"
 	// WatchReview takes a review feature's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
@@ -191,8 +192,15 @@ func Decide(s State) Decision {
 		}
 	}
 	for _, u := range s.candidates() {
+		// What can't hold work is reaped, and the feature dispatched on a later pass; the rest
+		// waits for a person.
 		if left := s.leftovers(u); left.Blocks() {
-			d.Waiting = append(d.Waiting, Wait{u.id, WaitLeftover, "left over from an earlier worker: " + left.String() + " (reap it)"})
+			if unsafe := left.Unsafe(); len(unsafe) > 0 {
+				d.Waiting = append(d.Waiting, Wait{u.id, WaitLeftover, "left over from an earlier worker: " +
+					left.String() + "; " + strings.Join(unsafe, ", ") + " (reap it)"})
+			} else {
+				act(u.id, Reap, "safe leftover: "+left.String())
+			}
 			continue
 		}
 		if o := overlapping(u, active); o != nil {
@@ -314,6 +322,12 @@ func (s State) worktree(u unit) string {
 type GitFacts struct {
 	// Branch is the feature's local branch, "" if it doesn't exist.
 	Branch string
+	// Dirty is set when the feature's worktree has uncommitted changes.
+	Dirty bool
+	// Commits counts the commits on Branch beyond its base (gitx.Git.Unmerged).
+	Commits int
+	// Err is set when git couldn't tell: the leftovers then count as unsafe.
+	Err string
 }
 
 // Leftovers is what of a feature is still around from an earlier worker: its terminals (worker
@@ -348,6 +362,28 @@ func (l Leftovers) String() string {
 		parts = append(parts, "branch "+l.Branch)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// Unsafe says what of l may hold work, so that only a person may reap it: a live terminal,
+// uncommitted changes in the worktree, commits on the branch, or git not saying. Exited terminals,
+// their tabs, and a clean worktree on a branch with no commits of its own are safe to reap.
+func (l Leftovers) Unsafe() []string {
+	var out []string
+	for _, term := range l.Terminals {
+		if term.Live() {
+			out = append(out, "terminal "+term.Address+" is live")
+		}
+	}
+	if l.Worktree != "" && l.Dirty {
+		out = append(out, "worktree has uncommitted changes")
+	}
+	if l.Commits > 0 {
+		out = append(out, fmt.Sprintf("branch has %d commit%s", l.Commits, plural(l.Commits, "s")))
+	}
+	if l.Err != "" {
+		out = append(out, "git: "+l.Err)
+	}
+	return out
 }
 
 // leftovers returns what of u is still around.

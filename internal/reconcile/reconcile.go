@@ -67,6 +67,10 @@ const Escalate Kind = "escalate"
 type Git interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
 	BranchExists(ctx context.Context, dir, branch string) (bool, error)
+	// Dirty reports uncommitted changes in a worktree, untracked files included.
+	Dirty(ctx context.Context, dir string) (bool, error)
+	// Unmerged counts a branch's commits beyond its base.
+	Unmerged(ctx context.Context, dir, branch string) (int, error)
 }
 
 // Live carries out actions with a Dispatcher and feature transitions.
@@ -205,10 +209,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
-	s.Git, err = gitFacts(ctx, r.Git, r.Config, s)
-	if err != nil {
-		return State{}, err
-	}
+	s.Git = gitFacts(ctx, r.Git, r.Config, s)
 	s.Graded = graded(root, store.Features, evs)
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
@@ -221,34 +222,43 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	return s, nil
 }
 
-// gitFacts gathers GitFacts for each feature in s with a worktree.
-func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) (map[ticket.ID]GitFacts, error) {
+// gitFacts gathers GitFacts for each feature in s with a worktree. Git failing for one feature
+// marks its facts (GitFacts.Err) rather than failing the pass.
+func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[ticket.ID]GitFacts {
 	out := map[ticket.ID]GitFacts{}
 	for _, f := range s.features() {
 		u := featureUnit(cfg, f)
-		if s.worktree(u) == "" {
-			continue
+		if wt := s.worktree(u); wt != "" {
+			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
 		}
-		g, err := branchFacts(ctx, git, cfg, f)
-		if err != nil {
-			return nil, err
-		}
-		out[u.id] = g
 	}
-	return out, nil
+	return out
 }
 
-// branchFacts asks git about feature f's branch.
-func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Feature) (GitFacts, error) {
+// branchFacts asks git about feature f's branch, and its worktree at wt unless wt is "".
+func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Feature, wt string) GitFacts {
+	var g GitFacts
+	var errs []error
+	if wt != "" {
+		var err error
+		g.Dirty, err = git.Dirty(ctx, wt)
+		errs = append(errs, err)
+	}
 	branch := f.Branch
 	if branch == "" {
 		branch = dispatch.FeaturePlanFor(cfg, f).Branch
 	}
 	ok, err := git.BranchExists(ctx, cfg.Root, branch)
-	if err != nil || !ok {
-		return GitFacts{}, err
+	errs = append(errs, err)
+	if ok {
+		g.Branch = branch
+		g.Commits, err = git.Unmerged(ctx, cfg.Root, branch)
+		errs = append(errs, err)
 	}
-	return GitFacts{Branch: branch}, nil
+	if err := errors.Join(errs...); err != nil {
+		g.Err = err.Error()
+	}
+	return g
 }
 
 // FeatureLeftovers is what of feature f is still around, by the same check a pass makes before
@@ -268,11 +278,7 @@ func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git G
 	}
 	u := featureUnit(cfg, f)
 	s := State{Config: cfg, Features: []*feature.Feature{f}, Terminals: terms, Worktrees: wts}
-	g, err := branchFacts(ctx, git, cfg, f)
-	if err != nil {
-		return Leftovers{}, err
-	}
-	s.Git = map[ticket.ID]GitFacts{u.id: g}
+	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
 	return s.leftovers(u), nil
 }
 

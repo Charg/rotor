@@ -152,3 +152,41 @@ func TestChangesAndIsAncestor(t *testing.T) {
 		t.Fatal("IsAncestor of an unknown ref: want error")
 	}
 }
+
+func TestDirtyAndUnmerged(t *testing.T) {
+	ctx, g := t.Context(), gitx.Git{}
+	repo := testutil.GitRepo(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	testutil.Git(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
+
+	if dirty, err := g.Dirty(ctx, wt); err != nil || dirty {
+		t.Errorf("fresh worktree: dirty %v, %v", dirty, err)
+	}
+	if n, err := g.Unmerged(ctx, repo, "feature"); err != nil || n != 0 {
+		t.Errorf("fresh branch: %d commits, %v", n, err)
+	}
+	// An untracked file is uncommitted work too; an ignored one is not.
+	testutil.WriteFile(t, wt, ".gitignore", "ignored\n")
+	if dirty, _ := g.Dirty(ctx, wt); !dirty {
+		t.Error("untracked file: not dirty")
+	}
+	testutil.Git(t, wt, "add", ".gitignore")
+	testutil.Git(t, wt, "commit", "-q", "-m", "ignore")
+	testutil.WriteFile(t, wt, "ignored", "x\n")
+	if dirty, _ := g.Dirty(ctx, wt); dirty {
+		t.Error("ignored file: dirty")
+	}
+	testutil.Git(t, wt, "commit", "-q", "--allow-empty", "-m", "two")
+	if n, err := g.Unmerged(ctx, repo, "feature"); err != nil || n != 2 {
+		t.Errorf("two commits: %d, %v", n, err)
+	}
+
+	// Commits the remote's default branch already has are its base, not the branch's own work.
+	origin := testutil.GitRepo(t)
+	testutil.Git(t, repo, "remote", "add", "origin", origin)
+	testutil.Git(t, repo, "fetch", "-q", "origin", "main")
+	testutil.Git(t, wt, "reset", "-q", "--hard", "origin/main")
+	if n, err := g.Unmerged(ctx, repo, "feature"); err != nil || n != 0 {
+		t.Errorf("branch at origin/main: %d commits, %v", n, err)
+	}
+}
