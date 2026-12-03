@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -219,7 +218,7 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		if err := d.settleCarryover(ctx, t); err != nil {
 			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
 		}
-		if err := d.clearWorkers(ctx, t); err != nil {
+		if err := d.clearWorkers(ctx, id, t.Worker); err != nil {
 			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
 		}
 	}
@@ -236,33 +235,6 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		defer cancel()
 		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
 	}()
-
-	step = "worktree"
-	_, err = os.Stat(plan.Worktree)
-	switch {
-	case err == nil && redispatch != "":
-		// The dead worker's worktree, with whatever it left uncommitted: carry on in it.
-	case !errors.Is(err, fs.ErrNotExist):
-		return res, fmt.Errorf("%s already exists (reap the ticket first)", plan.Worktree)
-	default:
-		if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
-			return res, err
-		}
-		created, err := d.Git.AddWorktree(ctx, root, plan.Worktree, plan.Branch, or(d.Base, "HEAD"))
-		if err != nil {
-			return res, err
-		}
-		if created {
-			u.push(func(ctx context.Context) error { return d.Git.DeleteBranch(ctx, root, plan.Branch) })
-		}
-		u.push(func(ctx context.Context) error { return d.Git.RemoveWorktree(ctx, root, plan.Worktree) })
-	}
-
-	step = "settings"
-	settings, err := writeSettings(plan.Worktree, WorkerSettings(id, plan.Branch, plan.Worktree, d.Config.Verify))
-	if err != nil {
-		return res, err
-	}
 
 	step = "prompt"
 	prompt, err := RenderPrompt(root, d.Config.Worker.Prompt, d.promptData(t, plan))
@@ -286,78 +258,42 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		}
 	}
 
-	step = "space"
-	space, err := d.space(ctx, &res)
-	if err != nil {
-		return res, err
-	}
-
-	step = "run"
-	term, tab, err := app.OpenTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
-		Argv: append(slices.Clone(d.Config.Worker.Command), "--settings", settings),
-		Cwd:  plan.Worktree,
-		Env:  d.workerEnv(id),
-		Labels: map[string]string{
-			hc.LabelProject: d.Config.Project, hc.LabelRole: hc.RoleWorker, hc.LabelTicket: id.String(),
+	err = d.launch(ctx, launch{
+		reuse:    redispatch != "",
+		settings: WorkerSettings(id, plan.Branch, plan.Worktree, d.Config.Verify),
+		prompt:   prompt,
+		env:      d.workerEnv(id),
+		// Record where the texts are going before they go, so a restart after the send doesn't
+		// send them twice (settleCarryover). A failed start closes the worker, so the texts wait
+		// again.
+		beforeSend: func(addr string) error {
+			for _, carried := range []struct{ path, text string }{
+				{ticket.FeedbackPath(root, id), feedback}, {ticket.AnswerPath(root, id), waiting},
+			} {
+				if carried.text == "" {
+					continue
+				}
+				if err := ticket.MarkSending(carried.path, addr); err != nil {
+					return err
+				}
+				u.push(func(context.Context) error { return ticket.UnmarkSending(carried.path) })
+			}
+			return nil
 		},
-		Name: plan.Name,
-	}, app.ShowTimeout(d.ShowTimeout), app.ShowPoll(d.Poll))
+	}, &res, &u, &step)
 	if err != nil {
 		return res, err
 	}
-	res.Terminal = term.Address
-	if tab.ID != "" {
-		res.Space, res.TabID = space, tab.ID
-	} else if res.Headless == "" {
-		res.Headless = "app unavailable"
-	}
-	u.push(func(ctx context.Context) error {
-		return app.CloseTerminalTab(ctx, d.App, d.Core, term.Address, res.TabID)
-	})
-
-	step = "record"
-	if err := saveRecord(root, id, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID}); err != nil {
-		return res, err
-	}
-	u.push(func(context.Context) error { return removeRecord(root, id) })
-
-	step = "boot"
-	if err := d.boot(ctx, term.Address); err != nil {
-		return res, err
-	}
-
-	step = "send"
-	// Record where the texts are going before they go, so a restart after the send doesn't send
-	// them twice (settleCarryover). A failed start closes the worker, so the texts wait again.
-	for _, carried := range []struct{ path, text string }{
-		{ticket.FeedbackPath(root, id), feedback}, {ticket.AnswerPath(root, id), waiting},
-	} {
-		if carried.text == "" {
-			continue
-		}
-		if err := ticket.MarkSending(carried.path, term.Address); err != nil {
-			return res, err
-		}
-		u.push(func(context.Context) error { return ticket.UnmarkSending(carried.path) })
-	}
-	sent, err := hc.SendWhenReady(ctx, d.Core, hc.SendParams{Terminal: term.Address, Text: prompt})
-	if err != nil {
-		return res, err
-	}
-	if sent.Outcome != hc.SendDelivered {
-		return res, fmt.Errorf("worker %s is %s", term.Address, sent)
-	}
-
 	step = "transition"
 	edit := func(t *ticket.Ticket) error {
-		t.SetWorker(term.Address)
+		t.SetWorker(res.Terminal)
 		t.SetBranch(plan.Branch)
 		t.SetWorktree(plan.Worktree)
 		return nil
 	}
 	if redispatch != "" {
 		_, _, err = ticket.Update(root, id, ticket.InProgress, ticket.Rotor,
-			RedispatchDetail+": "+redispatch+"; worker "+term.Address, edit)
+			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
 		if err == nil && feedback != "" {
 			err = ticket.ClearFeedback(root, id)
 		}
@@ -367,7 +303,7 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		return res, err
 	}
 	_, _, err = ticket.Transition(root, ticket.Request{
-		ID: id, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: "worker " + term.Address,
+		ID: id, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: "worker " + res.Terminal,
 		Edit: edit,
 	})
 	if err == nil {

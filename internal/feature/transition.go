@@ -42,7 +42,7 @@ func Transition(root string, req Request) (*Feature, events.Event, error) {
 	if req.From != "" && from != req.From {
 		return nil, events.Event{}, fmt.Errorf("feature %s is %s, not %s", id, from, req.From)
 	}
-	if err := ticket.Check(from, req.To, req.Actor); err != nil {
+	if err := Check(from, req.To, req.Actor); err != nil {
 		return nil, events.Event{}, fmt.Errorf("feature %s: %w", id, err)
 	}
 	f.SetStatus(req.To)
@@ -55,6 +55,15 @@ func Transition(root string, req Request) (*Feature, events.Event, error) {
 		}
 	}
 	return write(root, f, from, req.To, req.Actor, req.Detail)
+}
+
+// Check reports whether actor may move a feature from one status to another: ticket.Rules, less
+// ready → done, which only checks off a feature's ticket.
+func Check(from, to ticket.Status, actor ticket.Actor) error {
+	if from == ticket.Ready && to == ticket.Done {
+		return &ticket.TransitionError{From: from, To: to, Actor: actor}
+	}
+	return ticket.Check(from, to, actor)
 }
 
 // Update edits a feature under root without moving it: under the ticket lock it re-reads the

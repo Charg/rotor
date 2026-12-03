@@ -399,11 +399,11 @@ func TestNavigationAndToggles(t *testing.T) {
 		want string
 	}{
 		{"", "00001/07"},       // first ready ticket
-		{"k", "00001/00"},      // up to its feature's header row
+		{"k", "00001"},         // up to its feature's header row
 		{"jj", "00001/08"},     // down the column
-		{"j", "00001/00"},      // runs on into in-progress, at the feature's header there
+		{"j", "00001"},         // runs on into in-progress, at the feature's header there
 		{"j", "00001/03"},      // its first ticket
-		{"jj", "00002/00"},     // the next feature's header
+		{"jj", "00002"},        // the next feature's header
 		{"j", "00002/01"},      // across features
 		{">", "00001/04"},      // needs-input
 		{">>>", "00001/10"},    // grading, review, failed (done is collapsed)

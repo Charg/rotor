@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
@@ -47,10 +48,12 @@ const (
 	Dispatch Kind = "dispatch"
 )
 
-// Action is one thing a pass will do to one ticket.
+// Action is one thing a pass will do to one ticket, or to a feature dispatched as a whole.
 type Action struct {
 	Kind Kind
-	ID   ticket.ID
+	// ID is the ticket, or for a feature its ticket.FeatureID. Features take only Dispatch,
+	// Redispatch and Fail.
+	ID ticket.ID
 	// Reason says why, for the log and the board.
 	Reason string
 }
@@ -76,6 +79,10 @@ type State struct {
 	Config config.Config
 	// Tickets are the project's tickets, sorted by ID.
 	Tickets []*ticket.Ticket
+	// Features are the project's features, sorted by serial, with their tickets. A feature that is
+	// not draft is dispatched as a whole and its tickets are not dispatched one by one; the tickets
+	// of a draft feature, or of none, are.
+	Features []*feature.Feature
 	// Terminals are the project's core terminals, finished ones included.
 	Terminals []hc.Terminal
 	// CoreErr is set when the terminals couldn't be read. Every action depends on knowing which
@@ -83,7 +90,7 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
-	// Redispatches counts each ticket's redispatches (see Redispatches).
+	// Redispatches counts each ticket's and feature's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
 	// Backoff holds tickets whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
@@ -102,29 +109,25 @@ type Decision struct {
 // Plan returns the actions s calls for, in the order to take them.
 func Plan(s State) []Action { return Decide(s).Actions }
 
-// Decide is Plan, also reporting the tickets it holds back.
+// Decide is Plan, also reporting the tickets and features it holds back.
 func Decide(s State) Decision {
 	var d Decision
 	if s.CoreErr != nil {
 		return d
 	}
-	byID := map[ticket.ID]*ticket.Ticket{}
-	for _, t := range s.Tickets {
-		byID[t.ID] = t
-	}
-	act := func(t *ticket.Ticket, k Kind, reason string) {
-		if until, ok := s.Backoff[t.ID]; ok && s.Now.Before(until) {
-			d.Waiting = append(d.Waiting, Wait{t.ID, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
+	act := func(id ticket.ID, k Kind, reason string) {
+		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
+			d.Waiting = append(d.Waiting, Wait{id, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
 			return
 		}
-		d.Actions = append(d.Actions, Action{Kind: k, ID: t.ID, Reason: reason})
+		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
 	}
 
 	// 1. Reap done tickets that still have something running or checked out.
 	for _, t := range s.Tickets {
 		if t.Status == ticket.Done {
 			if left := s.leftovers(t); left != "" {
-				act(t, Reap, left)
+				act(t.ID, Reap, left)
 			}
 		}
 	}
@@ -132,7 +135,7 @@ func Decide(s State) Decision {
 	if s.Reviewing {
 		for _, t := range s.Tickets {
 			if t.Status == ticket.Review {
-				act(t, WatchReview, "")
+				act(t.ID, WatchReview, "")
 			}
 		}
 	}
@@ -140,55 +143,111 @@ func Decide(s State) Decision {
 	if s.Grading {
 		for _, t := range s.Tickets {
 			if t.Status == ticket.Grading && !s.graderBusy(t) {
-				act(t, Grade, "")
+				act(t.ID, Grade, "")
 			}
 		}
 	}
-	// 4. Replace dead workers once, then fail the ticket.
-	for _, t := range s.Tickets {
-		if t.Status != ticket.InProgress {
+	// 4. Replace dead workers once, then fail the ticket or feature.
+	for _, u := range s.units() {
+		if u.status != ticket.InProgress {
 			continue
 		}
-		dead := s.deadWorker(t)
+		dead := s.deadWorker(u)
 		if dead == "" {
 			continue
 		}
-		if n := s.Redispatches[t.ID]; n < MaxRedispatches {
-			act(t, Redispatch, dead)
+		if n := s.Redispatches[u.id]; n < MaxRedispatches {
+			act(u.id, Redispatch, dead)
 		} else {
-			act(t, Fail, fmt.Sprintf("%s after %d redispatch%s", dead, n, plural(n, "es")))
+			act(u.id, Fail, fmt.Sprintf("%s after %d redispatch%s", dead, n, plural(n, "es")))
 		}
 	}
-	// 5. Dispatch ready tickets, oldest first, up to max_workers, never two that touch the same paths.
-	var active []*ticket.Ticket
-	for _, t := range s.Tickets {
-		if dispatch.Active(t.Status) {
-			active = append(active, t)
+	// 5. Dispatch ready tickets and features, oldest first, up to max_workers, never two that touch
+	// the same paths. Features and tickets dispatched one by one share the slots.
+	var active []unit
+	for _, u := range s.units() {
+		if dispatch.Active(u.status) {
+			active = append(active, u)
 		}
 	}
-	for _, t := range s.Tickets {
-		if t.Status != ticket.Ready || !blockersDone(t, byID) {
+	for _, u := range s.candidates() {
+		if left := s.leftoversOf(u); left != "" {
+			d.Waiting = append(d.Waiting, Wait{u.id, "left over from an earlier worker: " + left + " (reap it)"})
 			continue
 		}
-		if left := s.leftovers(t); left != "" {
-			d.Waiting = append(d.Waiting, Wait{t.ID, "left over from an earlier worker: " + left + " (reap it)"})
-			continue
-		}
-		if o := overlapping(t, active); o != nil {
-			d.Waiting = append(d.Waiting, Wait{t.ID, "touches overlap " + o.ID.String()})
+		if o := overlapping(u, active); o != nil {
+			d.Waiting = append(d.Waiting, Wait{u.id, "touches overlap " + o.id.String()})
 			continue
 		}
 		if len(active) >= s.Config.MaxWorkers {
-			d.Waiting = append(d.Waiting, Wait{t.ID, fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
+			d.Waiting = append(d.Waiting, Wait{u.id, fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
 		n := len(d.Actions)
-		act(t, Dispatch, "")
+		act(u.id, Dispatch, "")
 		if len(d.Actions) > n {
-			active = append(active, t)
+			active = append(active, u)
 		}
 	}
 	return d
+}
+
+// unit is what one worker works on: a ticket, or a whole feature (id is its ticket.FeatureID).
+type unit struct {
+	id        ticket.ID
+	status    ticket.Status
+	worker    string
+	touches   []string
+	worktrees []string // where its worktree is, planned or recorded
+}
+
+func ticketUnit(cfg config.Config, t *ticket.Ticket) unit {
+	return unit{t.ID, t.Status, t.Worker, t.Touches, []string{dispatch.PlanFor(cfg, t).Worktree, t.Worktree}}
+}
+
+// units returns the tickets, then the features other than the inbox.
+func (s State) units() []unit {
+	var out []unit
+	for _, t := range s.Tickets {
+		out = append(out, ticketUnit(s.Config, t))
+	}
+	for _, f := range s.Features {
+		if f.Kind != feature.KindInbox {
+			out = append(out, unit{ticket.FeatureID(f.Serial), f.Status, f.Worker, f.Touches(),
+				[]string{dispatch.FeaturePlanFor(s.Config, f).Worktree, f.Worktree}})
+		}
+	}
+	return out
+}
+
+// candidates returns the ready tickets and features whose blockers are done, oldest feature first.
+// A ticket of a feature that is not draft goes with its feature, never on its own.
+func (s State) candidates() []unit {
+	byID := map[ticket.ID]*ticket.Ticket{}
+	for _, t := range s.Tickets {
+		byID[t.ID] = t
+	}
+	bySerial := map[int]*feature.Feature{}
+	for _, f := range s.Features {
+		bySerial[f.Serial] = f
+	}
+	var out []unit
+	for _, u := range s.units() {
+		if u.status != ticket.Ready {
+			continue
+		}
+		if u.id.IsFeature() {
+			if !featureBlockersDone(bySerial[u.id.Feature], bySerial) {
+				continue
+			}
+		} else if f := bySerial[u.id.Feature]; (f != nil && f.Status != ticket.Draft) || !blockersDone(byID[u.id], byID) {
+			continue
+		}
+		out = append(out, u)
+	}
+	// Stable: tickets of one feature keep their order.
+	slices.SortStableFunc(out, func(a, b unit) int { return a.id.Feature - b.id.Feature })
+	return out
 }
 
 // blockersDone reports whether every ticket blocking t exists and is done.
@@ -201,25 +260,39 @@ func blockersDone(t *ticket.Ticket, byID map[ticket.ID]*ticket.Ticket) bool {
 	return true
 }
 
-// overlapping returns the first active ticket whose touches overlap t's, or nil. A ticket with no
-// touches declares no paths and overlaps nothing.
-func overlapping(t *ticket.Ticket, active []*ticket.Ticket) *ticket.Ticket {
-	for _, a := range active {
-		for _, g := range t.Touches {
-			if slices.ContainsFunc(a.Touches, func(h string) bool { return Overlap(g, h) }) {
-				return a
+// featureBlockersDone reports whether every feature blocking f exists and is done.
+func featureBlockersDone(f *feature.Feature, bySerial map[int]*feature.Feature) bool {
+	for _, b := range f.BlockedBy {
+		if bf := bySerial[b]; bf == nil || bf.Status != ticket.Done {
+			return false
+		}
+	}
+	return true
+}
+
+// overlapping returns the first active unit whose touches overlap u's, or nil. No touches declares
+// no paths and overlaps nothing.
+func overlapping(u unit, active []unit) *unit {
+	for i, a := range active {
+		for _, g := range u.touches {
+			if slices.ContainsFunc(a.touches, func(h string) bool { return Overlap(g, h) }) {
+				return &active[i]
 			}
 		}
 	}
 	return nil
 }
 
-// terminals returns t's terminals: those labelled with its ticket, plus the one at t.Worker.
-func (s State) terminals(t *ticket.Ticket) []hc.Terminal {
-	id := t.ID.String()
+// terminals returns u's terminals: those labelled with its ticket (or feature), plus the one at
+// its recorded worker address.
+func (s State) terminals(u unit) []hc.Terminal {
+	key, label := u.id.String(), hc.LabelTicket
+	if u.id.IsFeature() {
+		label = hc.LabelFeature
+	}
 	var out []hc.Terminal
 	for _, term := range s.Terminals {
-		if term.Label(hc.LabelTicket) == id || (t.Worker != "" && term.Address == t.Worker) {
+		if term.Label(label) == key || (u.worker != "" && term.Address == u.worker) {
 			out = append(out, term)
 		}
 	}
@@ -228,27 +301,26 @@ func (s State) terminals(t *ticket.Ticket) []hc.Terminal {
 
 func isGrader(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }
 
-// worktree returns where t's worktree is, recorded or planned, if git has it.
-func (s State) worktree(t *ticket.Ticket) string {
-	paths := []string{dispatch.PlanFor(s.Config, t).Worktree}
-	if t.Worktree != "" {
-		paths = append(paths, t.Worktree)
-	}
-	for _, p := range paths {
-		if slices.Contains(s.Worktrees, filepath.Clean(p)) {
+// worktree returns where u's worktree is, planned or recorded, if git has it.
+func (s State) worktree(u unit) string {
+	for _, p := range u.worktrees {
+		if p != "" && slices.Contains(s.Worktrees, filepath.Clean(p)) {
 			return p
 		}
 	}
 	return ""
 }
 
-// leftovers describes what of t is still around (terminals, worktree), or "".
-func (s State) leftovers(t *ticket.Ticket) string {
+// leftovers describes what of ticket t is still around (terminals, worktree), or "".
+func (s State) leftovers(t *ticket.Ticket) string { return s.leftoversOf(ticketUnit(s.Config, t)) }
+
+// leftoversOf describes what of u is still around (terminals, worktree), or "".
+func (s State) leftoversOf(u unit) string {
 	var parts []string
-	for _, term := range s.terminals(t) {
+	for _, term := range s.terminals(u) {
 		parts = append(parts, "terminal "+term.Address)
 	}
-	if wt := s.worktree(t); wt != "" {
+	if wt := s.worktree(u); wt != "" {
 		parts = append(parts, "worktree")
 	}
 	return strings.Join(parts, ", ")
@@ -257,42 +329,48 @@ func (s State) leftovers(t *ticket.Ticket) string {
 // graderBusy reports whether t has a grader still at it. An idle or exited grader leaves the next
 // step to the grade hook, which tells a finished turn from a stale idle.
 func (s State) graderBusy(t *ticket.Ticket) bool {
-	return slices.ContainsFunc(s.terminals(t), func(term hc.Terminal) bool { return isGrader(term) && grade.Busy(term) })
+	return slices.ContainsFunc(s.terminals(ticketUnit(s.Config, t)), func(term hc.Terminal) bool {
+		return isGrader(term) && grade.Busy(term)
+	})
 }
 
-// deadWorker says how t's worker died, or "" if one is alive.
-func (s State) deadWorker(t *ticket.Ticket) string {
+// deadWorker says how u's worker died, or "" if one is alive.
+func (s State) deadWorker(u unit) string {
 	var last *hc.Terminal
-	for _, term := range s.terminals(t) {
+	for _, term := range s.terminals(u) {
 		if isGrader(term) {
 			continue
 		}
 		if term.Live() {
 			return ""
 		}
-		if last == nil || term.Address == t.Worker {
+		if last == nil || term.Address == u.worker {
 			last = &term
 		}
 	}
 	switch {
 	case last != nil:
 		return "worker " + last.Address + " " + last.LiveState().String()
-	case t.Worker != "":
-		return "worker " + t.Worker + " is gone"
+	case u.worker != "":
+		return "worker " + u.worker + " is gone"
 	default:
 		return "no worker"
 	}
 }
 
-// Redispatches counts each ticket's redispatches in the event log since it last went ready →
-// in-progress.
+// Redispatches counts each ticket's and feature's (under its ticket.FeatureID) redispatches in the
+// event log since it last went ready → in-progress.
 func Redispatches(evs []events.Event) map[ticket.ID]int {
 	n := map[ticket.ID]int{}
 	in := string(ticket.InProgress)
 	for _, e := range evs {
 		id, err := ticket.ParseID(e.Ticket)
 		if err != nil {
-			continue
+			serial, ferr := feature.ParseSerial(e.Ticket)
+			if ferr != nil {
+				continue
+			}
+			id = ticket.FeatureID(serial)
 		}
 		switch {
 		case e.From == string(ticket.Ready) && e.To == in:

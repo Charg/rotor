@@ -19,9 +19,14 @@ type Record struct {
 	Tab      string `json:"tab,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/workers/<NNNNN>-<NN>.json.
+// RecordPath is <root>/.rotor/workers/<NNNNN>-<NN>.json for a ticket, <NNNNN>.json for a feature
+// (ticket.FeatureID).
 func RecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "workers", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	name := fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number)
+	if id.IsFeature() {
+		name = fmt.Sprintf("%05d.json", id.Feature)
+	}
+	return filepath.Join(root, ticket.RotorDir, "workers", name)
 }
 
 // LoadRecord reads id's worker record; a missing one is the zero Record.

@@ -438,3 +438,25 @@ func TestRunPassesOnChanges(t *testing.T) {
 	}
 	next("core event")
 }
+
+func TestPassDispatchesFeatures(t *testing.T) {
+	root := t.TempDir()
+	// Feature 00001 has no frontmatter: its ready ticket goes one by one. Feature 00002 is ready as a
+	// whole; feature 00003's dead worker is replaced, and its failure to start is logged under it.
+	writeTicket(t, root, 1, ticket.Ready)
+	testutil.WriteFile(t, root, ".scratch/two-00002/spec.md", "---\nstatus: ready\n---\n# Two\n")
+	testutil.WriteFile(t, root, ".scratch/two-00002/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
+	testutil.WriteFile(t, root, ".scratch/three-00003/spec.md", "---\nstatus: in-progress\nworker: \"w3\"\n---\n# Three\n")
+	fx := &fakeEffects{fail: map[string]error{"redispatch 00003": errors.New("boom")}}
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root}}
+
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if got := fx.Calls(); !slices.Equal(got, []string{"redispatch 00003", "dispatch 00001/01", "dispatch 00002"}) {
+		t.Errorf("calls = %q", got)
+	}
+	if got := detailsOf(t, root); !slices.Equal(got, []string{"00003 redispatch failed: boom"}) {
+		t.Errorf("events = %q", got)
+	}
+}

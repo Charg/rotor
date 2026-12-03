@@ -36,11 +36,16 @@ type AutoMode struct {
 // commit and push its own branch, manage its own PR, run the verify commands and ask or submit its
 // own ticket; never to push elsewhere or force-push.
 func WorkerSettings(id ticket.ID, branch, worktree string, verify []string) Settings {
+	return workerSettings(branch, worktree, verify, fmt.Sprintf("rotor ticket ask and rotor ticket submit for ticket %s.", id))
+}
+
+// workerSettings are a worker's settings, with rotor the rule for the rotor commands it may run.
+func workerSettings(branch, worktree string, verify []string, rotor string) Settings {
 	allow := []string{
 		"$defaults",
 		fmt.Sprintf("git add, git commit and git push (without any force option or + refspec) of branch %s, run in the worktree %s.", branch, worktree),
 		fmt.Sprintf("gh pr create, view, edit, comment and checks for the pull request whose head branch is %s.", branch),
-		fmt.Sprintf("rotor ticket ask and rotor ticket submit for ticket %s.", id),
+		rotor,
 	}
 	if len(verify) > 0 {
 		allow = append(allow, "Running the project's verify commands in the worktree: "+strings.Join(verify, "; ")+".")

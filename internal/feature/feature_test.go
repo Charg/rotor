@@ -227,7 +227,7 @@ func TestTransitionRejects(t *testing.T) {
 }
 
 // TestTransitionFollowsRules drives every (from, to, actor) through Transition: exactly the moves in
-// ticket.Rules succeed.
+// feature.Check (ticket.Rules less ready → done) succeed.
 func TestTransitionFollowsRules(t *testing.T) {
 	r := t.TempDir()
 	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
@@ -236,7 +236,7 @@ func TestTransitionFollowsRules(t *testing.T) {
 			for _, actor := range actors {
 				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
 				f, _, err := feature.Transition(r, feature.Request{Serial: 1, To: to, Actor: actor})
-				want := ticket.Check(from, to, actor) == nil
+				want := feature.Check(from, to, actor) == nil
 				if want != (err == nil) {
 					t.Errorf("%s → %s by %s: allowed=%v err=%v", from, to, actor, want, err)
 					continue

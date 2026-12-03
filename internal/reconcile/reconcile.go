@@ -12,11 +12,13 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Effects carries out actions. Live is the real one; tests use fakes.
+// Effects carries out actions. Live is the real one; tests use fakes. Dispatch, Redispatch and
+// Fail also take a feature, as its ticket.FeatureID.
 type Effects interface {
 	Dispatch(ctx context.Context, id ticket.ID) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
@@ -69,15 +71,25 @@ type Live struct {
 	D *dispatch.Dispatcher
 }
 
-// Dispatch starts a worker on a ready ticket.
+// Dispatch starts a worker on a ready ticket or feature.
 func (l Live) Dispatch(ctx context.Context, id ticket.ID) error {
-	_, err := l.D.Dispatch(ctx, id)
+	var err error
+	if id.IsFeature() {
+		_, err = l.D.DispatchFeature(ctx, id.Feature)
+	} else {
+		_, err = l.D.Dispatch(ctx, id)
+	}
 	return err
 }
 
-// Redispatch replaces a dead worker on the same branch.
+// Redispatch replaces a ticket's or feature's dead worker on the same branch.
 func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error {
-	_, err := l.D.Redispatch(ctx, id, reason)
+	var err error
+	if id.IsFeature() {
+		_, err = l.D.RedispatchFeature(ctx, id.Feature, reason)
+	} else {
+		_, err = l.D.Redispatch(ctx, id, reason)
+	}
 	return err
 }
 
@@ -100,8 +112,14 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	return strings.Join(parts, ", "), err
 }
 
-// Fail moves an in-progress ticket to failed.
+// Fail moves an in-progress ticket or feature to failed.
 func (l Live) Fail(_ context.Context, id ticket.ID, reason string) error {
+	if id.IsFeature() {
+		_, _, err := feature.Transition(l.D.Config.Root, feature.Request{
+			Serial: id.Feature, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
+		})
+		return err
+	}
 	_, _, err := ticket.Transition(l.D.Config.Root, ticket.Request{
 		ID: id, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
 	})
@@ -180,7 +198,7 @@ func (r *Reconciler) now() time.Time {
 // Observe reads the project into a State.
 func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	root := r.Config.Root
-	store, err := ticket.Load(root)
+	store, err := feature.Load(root)
 	if err != nil {
 		return State{}, err
 	}
@@ -197,7 +215,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		wts[i] = filepath.Clean(p)
 	}
 	s := State{
-		Config: r.Config, Tickets: store.Tickets, Worktrees: wts, Redispatches: Redispatches(evs),
+		Config: r.Config, Tickets: store.Tickets.Tickets, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
