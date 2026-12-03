@@ -46,6 +46,8 @@
   to `flake.nix` and drops that line.
 - Renovate groups Go module patches (automerged) and minors (manual); `k8s.io` and `sigs.k8s.io`
   modules move together in one manual group, and the Go toolchain bump is its own manual PR.
+- After changing `go.mod` or `go.sum`, run `just vendor-hash`: the nix package's `vendorHash`
+  goes stale and CI's `nix-build` job fails. (Renovate PRs get it from a workflow.)
 
 ## Template
 
@@ -92,6 +94,11 @@ just test   # go test ./...
   `internal/ticket` transitions; never edit frontmatter ad hoc.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
+- Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
+  answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
+  serial); those paths reject ticket IDs (`id.IsFeature()`).
+- Graders carry `hc.LabelGrades` (the ticket they judge) and `hc.LabelFeature`; workers carry only
+  `hc.LabelFeature`. Find terminals by these labels, not by name.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
@@ -99,6 +106,9 @@ just test   # go test ./...
 - Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a
   missing app, wait for the app to show the terminal, and roll back on failure. Don't call
   `tab.new` and `terminal.run` separately.
+- Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
+  (the board quitting) the caller's context makes every cleanup call fail at once. The
+  `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
 - Type into an agent terminal only with `hc.SendWhenReady`. The core's `terminal.send` `if`
   accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
   `busy` and `gone`: park the text under `.rotor/` (see `answers/`, `feedback/`) and hand it to
@@ -106,6 +116,9 @@ just test   # go test ./...
 - Reconciler steps must be idempotent across restarts. Keep per-feature progress in a record
   under `.rotor/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.
+- Any write under `.rotor/` wakes the reconciler for another pass (`reconcile/run.go`,
+  `relevant`). A record written during a pass must be written only when its content changes, or
+  the board loops; refresh a heartbeat field at most every `reconcile.DefaultResync`.
 - A board key and its `rotor feature` command call the same `internal/action` function.
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
@@ -123,6 +136,20 @@ just test   # go test ./...
 - A feature's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's
   `type` (default `feat`) and `breaking` fields choose the bump; see
   `docs/agents/issue-tracker.md`.
+
+### Testing
+
+- Tests that run the CLI unset `ROTOR_FEATURE`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
+  `just test` with them set.
+- Test git behaviour against a real repository with a bare `origin` (see
+  `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
+- Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
+  `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+
+### Working a feature
+
+- If a ticket needs a change outside its `touches`, keep it minimal and list it under
+  "Outside touches" in `$ROTOR_RESULT`.
 
 ### Issue tracker
 
