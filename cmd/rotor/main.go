@@ -66,6 +66,6 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.PersistentFlags().StringVarP(&a.dir, "dir", "C", ".", "run as if started in this directory")
-	cmd.AddCommand(newTicketCmd(a))
+	cmd.AddCommand(newTicketCmd(a), newDebugCmd(a))
 	return cmd
 }
