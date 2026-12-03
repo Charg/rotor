@@ -1,0 +1,76 @@
+package grade
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// Record is what rotor remembers about a grading round: the grader it started and how far acting on
+// the verdict got, so a step after a restart neither starts a second grader nor repeats an effect.
+// It lives at RecordPath in the main checkout and is removed when the ticket leaves grading.
+type Record struct {
+	// Round is the submission this record is for (see Round). A record for another round is stale.
+	Round    int    `json:"round"`
+	Terminal string `json:"terminal"`
+	Space    string `json:"space,omitempty"`
+	Tab      string `json:"tab,omitempty"`
+	// Turn is the grader's turn when its prompt went in; it has answered once its turn is past it.
+	Turn uint64 `json:"turn"`
+	// Retries is how many more graders were started this round after an unusable verdict.
+	Retries int `json:"retries,omitempty"`
+	// Problem is why the previous grader's verdict was unusable.
+	Problem string `json:"problem,omitempty"`
+	// Done: the verdict was valid and the grader removed. Sent: the feedback reached the worker.
+	Done bool `json:"done,omitempty"`
+	Sent bool `json:"sent,omitempty"`
+}
+
+// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json.
+func RecordPath(root string, id ticket.ID) string {
+	return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+}
+
+// LoadRecord reads id's grading record; a missing one is the zero Record (round 0).
+func LoadRecord(root string, id ticket.ID) (Record, error) {
+	b, err := os.ReadFile(RecordPath(root, id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Record{}, nil
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	var r Record
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Record{}, fmt.Errorf("%s: %w", RecordPath(root, id), err)
+	}
+	return r, nil
+}
+
+func saveRecord(root string, id ticket.ID, r Record) error {
+	path := RecordPath(root, id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func removeRecord(root string, id ticket.ID) error {
+	if err := os.Remove(RecordPath(root, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}

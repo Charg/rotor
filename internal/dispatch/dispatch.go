@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -345,16 +344,11 @@ func (d *Dispatcher) promptData(t *ticket.Ticket, plan Plan) PromptData {
 }
 
 func (d *Dispatcher) workerEnv(id ticket.ID) map[string]string {
-	env := map[string]string{}
-	for _, k := range SessionEnv {
-		env[k] = ""
-	}
-	maps.Copy(env, map[string]string{
+	return AgentEnv(map[string]string{
 		EnvTicket: id.String(),
 		EnvRoot:   d.root(),
 		EnvResult: ticket.ResultPath(d.root(), id),
 	})
-	return env
 }
 
 // space returns the project's space in the app, or "" (with res.Headless set) to run headless:
