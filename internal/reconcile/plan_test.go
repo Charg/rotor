@@ -689,7 +689,7 @@ func TestDecideWaitKinds(t *testing.T) {
 				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
 				return s
 			},
-			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1 (reap it)"},
+			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1; terminal w1 is live (reap it)"},
 		},
 		{
 			name: "backoff",
