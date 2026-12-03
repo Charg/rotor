@@ -12,7 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
@@ -72,7 +72,7 @@ func (m *Model) Render() string {
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.showDetail && m.selected() != nil && rest >= 10 {
+	} else if m.showDetail && (m.selected() != nil || m.selectedFeature() != nil) && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
@@ -135,7 +135,7 @@ func (m *Model) banners(w int) []string {
 		if m.coreErr != nil {
 			msg = firstLine(m.coreErr.Error())
 		}
-		band(stErrBand, "CORE UNAVAILABLE", msg+" · showing tickets from files")
+		band(stErrBand, "CORE UNAVAILABLE", msg+" · showing features from files")
 	}
 	if m.filesErr != nil {
 		band(stErrBand, "FILES", firstLine(m.filesErr.Error()))
@@ -173,10 +173,11 @@ func (m *Model) footer(w int) string {
 	return st.Render(fit(notice, nw)) + "   " + stDim.Render(fit(keys, w-nw-3))
 }
 
+// count is how many cards are in status s.
 func (m *Model) count(s ticket.Status) int {
 	n := 0
-	for _, t := range m.tickets() {
-		if t.Status == s {
+	for _, c := range m.cards() {
+		if c.status() == s {
 			n++
 		}
 	}
@@ -217,30 +218,30 @@ type block struct {
 }
 
 func (m *Model) columnLines(c column, w, h int) []string {
-	head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.tickets)))
+	head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
 	if c.collapsed {
 		return []string{head, stDim.Render("(d to show)")}
 	}
-	if len(c.tickets) == 0 {
+	if len(c.cards) == 0 {
 		return []string{head, stDim.Render("·")}
 	}
 	var blocks []block
-	feature := -1
-	for _, t := range c.tickets {
-		if t.ID.Feature != feature {
-			feature = t.ID.Feature
-			it := item{id: featureRow(feature), status: c.status}
-			blocks = append(blocks, block{lines: []string{m.featureRow(t, it, w, "")}, sel: m.isSel(it)})
+	for _, cd := range c.cards {
+		var lines []string
+		if cd.feature != nil {
+			lines = m.featureCard(cd.feature, w)
+		} else {
+			lines = m.card(cd.ticket, w)
 		}
-		blocks = append(blocks, block{lines: append(m.card(t, w), ""), sel: t.ID == m.sel})
+		blocks = append(blocks, block{lines: append(lines, ""), sel: cd.id() == m.sel})
 	}
 	return append([]string{head}, scroll(blocks, h-1)...)
 }
 
-// card renders a ticket for a column w cells wide.
+// card renders a ticket dispatched on its own for a column w cells wide.
 func (m *Model) card(t *ticket.Ticket, w int) []string {
 	mark := " "
-	title := fmt.Sprintf("%02d %s", t.ID.Number, t.Title)
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
 	if t.ID == m.sel {
 		mark = stCursor.Render("▌")
 		title = stCursor.Render(title)
@@ -349,27 +350,27 @@ func (m *Model) chain(t *ticket.Ticket) []string {
 	return out
 }
 
-// stacked renders the narrow layout: one section per status, one line per ticket.
+// stacked renders the narrow layout: one section per status, one line per card.
 func (m *Model) stacked(w, h int) []string {
 	var blocks []block
 	for _, c := range m.columns() {
-		if len(c.tickets) == 0 {
+		if len(c.cards) == 0 {
 			continue
 		}
-		head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.tickets)))
+		head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}})
 			continue
 		}
 		blocks = append(blocks, block{lines: []string{head}})
-		feature := -1
-		for _, t := range c.tickets {
-			if t.ID.Feature != feature {
-				feature = t.ID.Feature
-				it := item{id: featureRow(feature), status: c.status}
-				blocks = append(blocks, block{lines: []string{m.featureRow(t, it, w, "  ")}, sel: m.isSel(it)})
+		for _, cd := range c.cards {
+			var line string
+			if cd.feature != nil {
+				line = m.featureLine(cd.feature, w)
+			} else {
+				line = m.row(cd.ticket, w)
 			}
-			blocks = append(blocks, block{lines: []string{m.row(t, w)}, sel: t.ID == m.sel})
+			blocks = append(blocks, block{lines: []string{line}, sel: cd.id() == m.sel})
 		}
 	}
 	if len(blocks) == 0 {
@@ -380,18 +381,18 @@ func (m *Model) stacked(w, h int) []string {
 
 func (m *Model) emptyText() string {
 	if m.filter.Value() != "" {
-		return "  no tickets match the filter (esc clears it)"
+		return "  nothing matches the filter (esc clears it)"
 	}
 	if !m.loaded {
-		return "  loading tickets…"
+		return "  loading features…"
 	}
 	return "  no tickets yet: plan a feature with mgmt (/to-spec, /to-tickets)"
 }
 
-// row renders a ticket as one line of the narrow layout.
+// row renders a ticket dispatched on its own as one line of the narrow layout.
 func (m *Model) row(t *ticket.Ticket, w int) string {
 	mark := "  "
-	title := fmt.Sprintf("%02d %s", t.ID.Number, t.Title)
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
 	if t.ID == m.sel {
 		mark = stCursor.Render("▌ ")
 		title = stCursor.Render(title)
@@ -403,58 +404,15 @@ func (m *Model) row(t *ticket.Ticket, w int) string {
 		}
 		meta += stBlocker.Render("blocked by " + b)
 	}
+	return line(mark, title, meta, w)
+}
+
+// line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
+func line(mark, title, meta string, w int) string {
 	room := w - 2
 	mw := min(ansi.StringWidth(meta), room/2)
 	meta = fit(meta, mw)
 	return mark + fit(title, room-mw-1) + " " + meta
-}
-
-// featureRow renders the header row of t's feature in a column w cells wide: its name, status
-// and ticket progress. indent is the room left of the name when the row isn't selected.
-func (m *Model) featureRow(t *ticket.Ticket, it item, w int, indent string) string {
-	status := ""
-	if f := m.files.Features[t.ID.Feature]; f != nil {
-		status = string(f.Status)
-		if f.Kind != "" {
-			status += " (" + f.Kind + ")"
-		}
-	}
-	done, all := m.progress(t.ID.Feature)
-	room := w - len(indent)
-	// The longest form that fits: a narrow column keeps the progress and drops the slug first.
-	serial, count := fmt.Sprintf("%05d", t.ID.Feature), fmt.Sprintf("%d/%d", done, all)
-	var text string
-	for _, form := range []struct {
-		parts []string
-		sep   string
-	}{
-		{[]string{t.FeatureSlug + "-" + serial, status, count + " done"}, " · "},
-		{[]string{serial, status, count}, " "},
-		{[]string{serial, count}, " "},
-	} {
-		text = strings.Join(slices.DeleteFunc(form.parts, func(s string) bool { return s == "" }), form.sep)
-		if ansi.StringWidth(text) <= room {
-			break
-		}
-	}
-	if m.isSel(it) {
-		mark := stCursor.Render("▌") + strings.Repeat(" ", max(len(indent)-1, 0))
-		return mark + fit(stCursor.Render(text), w-ansi.StringWidth(mark))
-	}
-	return indent + fit(stFeature.Render(text), room)
-}
-
-// progress counts feature n's done tickets and all its tickets.
-func (m *Model) progress(n int) (done, all int) {
-	for _, t := range m.tickets() {
-		if t.ID.Feature == n {
-			all++
-			if t.Status == ticket.Done {
-				done++
-			}
-		}
-	}
-	return done, all
 }
 
 // scroll flattens blocks into at most h lines, keeping the selected block in view and marking cut
@@ -498,15 +456,23 @@ func scroll(blocks []block, h int) []string {
 	return out
 }
 
-// detail renders the selected ticket's pane in exactly h lines.
+// detail renders the selected card's pane in exactly h lines.
 func (m *Model) detail(w, h int) []string {
-	t := m.selected()
-	title := ansi.Truncate(fmt.Sprintf("─ %s %s ", t.ID, t.Title), w-1, "… ")
+	var title string
+	var facts, sections []string
+	if f := m.selectedFeature(); f != nil {
+		title = fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
+		facts, sections = m.featureInfo(f)
+	} else {
+		t := m.selected()
+		title = fmt.Sprintf("─ %s %s ", t.ID, t.Title)
+		facts, sections = m.info(t)
+	}
+	title = ansi.Truncate(title, w-1, "… ")
 	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
 	body := h - 1
-	facts, sections := m.info(t)
 	info := slices.Concat(facts, sections)
-	scr := m.screenLines(t)
+	scr := m.screenLines()
 	var lines []string
 	if w >= NarrowWidth {
 		lw := w * 11 / 20
@@ -607,19 +573,7 @@ func (m *Model) info(t *ticket.Ticket) (facts, sections []string) {
 			out = append(out, indent(v.Feedback, 2)...)
 		}
 	}
-	if evs := m.ticketEvents(t, 3); len(evs) > 0 {
-		out = append(out, stBold.Render("events"))
-		for _, e := range evs {
-			line := fmt.Sprintf("  %s ago  %s→%s", age(m.now.Sub(e.TS)), orDash(e.From), orDash(e.To))
-			if e.Actor != "" {
-				line += " " + stDim.Render(e.Actor)
-			}
-			if e.Detail != "" {
-				line += stDim.Render(": " + firstLine(e.Detail))
-			}
-			out = append(out, line)
-		}
-	}
+	out = append(out, m.eventLines(t.ID, 3, false)...)
 	if text := summary(t.Body); len(text) > 0 {
 		out = append(out, stBold.Render("ticket"))
 		for _, l := range text {
@@ -629,20 +583,40 @@ func (m *Model) info(t *ticket.Ticket) (facts, sections []string) {
 	return facts, out
 }
 
-func (m *Model) ticketEvents(t *ticket.Ticket, n int) []events.Event {
-	id := t.ID.String()
-	var out []events.Event
-	for i := len(m.files.Events) - 1; i >= 0 && len(out) < n; i-- {
-		if m.files.Events[i].Ticket == id {
-			out = append(out, m.files.Events[i])
+// eventLines renders id's last n events, newest first, under an "events" heading (none when it has
+// none). For a feature they include its tickets' events, and show which one each is about when
+// named is set.
+func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
+	evs := action.Log(m.files.Events, id)
+	if len(evs) == 0 {
+		return nil
+	}
+	out := []string{stBold.Render("events")}
+	for i := len(evs) - 1; i >= 0 && len(out) <= n; i-- {
+		e := evs[i]
+		line := fmt.Sprintf("  %s ago  ", age(m.now.Sub(e.TS)))
+		if named {
+			who := "feature"
+			if eid, err := ticket.ParseID(e.Ticket); err == nil {
+				who = fmt.Sprintf("%02d", eid.Number)
+			}
+			line += stFeature.Render(fmt.Sprintf("%-7s", who)) + " "
 		}
+		line += fmt.Sprintf("%s→%s", orDash(e.From), orDash(e.To))
+		if e.Actor != "" {
+			line += " " + stDim.Render(e.Actor)
+		}
+		if e.Detail != "" {
+			line += stDim.Render(": " + firstLine(e.Detail))
+		}
+		out = append(out, line)
 	}
 	return out
 }
 
-// screenLines is the worker's last screen lines, or why there are none.
-func (m *Model) screenLines(t *ticket.Ticket) []string {
-	term, ok := m.worker(t)
+// screenLines is the selected worker's last screen lines, or why there are none.
+func (m *Model) screenLines() []string {
+	term, ok := m.selectedWorker()
 	switch {
 	case m.core != coreUp:
 		return []string{stDim.Render("core unavailable")}

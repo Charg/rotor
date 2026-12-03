@@ -7,12 +7,15 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// LocalMerge is what accepting a review ticket locally would do.
+// LocalMerge is what accepting a review ticket, or a feature (its ticket.FeatureID), locally would
+// do.
 type LocalMerge struct {
 	ID     ticket.ID
 	Title  string
@@ -66,12 +69,12 @@ func (e *DirtyError) Error() string {
 	return s + "): commit or stash them, then merge again"
 }
 
-// PrepareLocal checks that the review ticket id can be accepted locally and says how: it must be in
+// PrepareLocal checks that the review ticket id (or feature, for a ticket.FeatureID) can be accepted locally and says how: it must be in
 // review under an effective merge_policy of local, the main checkout must be clean and on the
 // default branch, and the ticket's branch must exist.
 func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, error) {
 	root := cfg.Root
-	t, err := find(root, id)
+	s, err := findSubject(cfg, id)
 	if err != nil {
 		return LocalMerge{}, err
 	}
@@ -81,12 +84,12 @@ func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	}
 	if target.Policy != config.MergeLocal {
 		pr := "its PR"
-		if t.PR != "" {
-			pr = t.PR
+		if s.pr != "" {
+			pr = s.pr
 		}
 		return LocalMerge{}, fmt.Errorf("merge_policy is %s: %s merges through %s, not locally", target.Policy, id, pr)
 	}
-	m := LocalMerge{ID: id, Title: t.Title, Branch: branch(cfg, t), Into: target.Base, Warning: target.FallbackWarning()}
+	m := LocalMerge{ID: id, Title: s.title, Branch: s.branch, Into: target.Base, Warning: target.FallbackWarning()}
 	cur, err := git.CurrentBranch(ctx, root)
 	if errors.Is(err, gitx.ErrDetached) {
 		return m, fmt.Errorf("the main checkout has a detached HEAD: check out %s there first", m.Into)
@@ -165,7 +168,11 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	case !mergeCommit:
 		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
 	default:
-		msg := fmt.Sprintf("Merge %s: %s\n\nrotor ticket %s", m.Branch, m.Title, m.ID)
+		kind := "ticket"
+		if id.IsFeature() {
+			kind = "feature"
+		}
+		msg := fmt.Sprintf("Merge %s: %s\n\nrotor %s %s", m.Branch, m.Title, kind, m.ID)
 		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
 			_, abortErr := git.Run(ctx, root, "merge", "--abort")
 			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)
@@ -178,10 +185,42 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	if !m.Merged {
 		detail += " (" + short(res.Commit) + ")"
 	}
+	if id.IsFeature() {
+		_, res.Event, err = feature.Transition(root, feature.Request{
+			Serial: id.Feature, From: ticket.Review, To: ticket.Done, Actor: ticket.Rotor, Detail: detail,
+		})
+		return res, err
+	}
 	_, res.Event, err = ticket.Transition(root, ticket.Request{
 		ID: id, From: ticket.Review, To: ticket.Done, Actor: ticket.Rotor, Detail: detail,
 	})
 	return res, err
+}
+
+// subject is what a local merge needs to know of the ticket or feature it accepts.
+type subject struct{ title, branch, pr string }
+
+// findSubject loads the review ticket id, or for a ticket.FeatureID the review feature.
+func findSubject(cfg config.Config, id ticket.ID) (subject, error) {
+	if !id.IsFeature() {
+		t, err := find(cfg.Root, id)
+		if err != nil {
+			return subject{}, err
+		}
+		return subject{t.Title, branch(cfg, t), t.PR}, nil
+	}
+	f, err := feature.Find(cfg.Root, id.Feature)
+	if err != nil {
+		return subject{}, err
+	}
+	if f.Status != ticket.Review {
+		return subject{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
+	}
+	b := f.Branch
+	if b == "" {
+		b = dispatch.FeaturePlanFor(cfg, f).Branch
+	}
+	return subject{f.Title(), b, f.PR}, nil
 }
 
 func short(sha string) string {

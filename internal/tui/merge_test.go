@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,5 +120,34 @@ func (b *actionBoard) press(t *testing.T, keys ...string) {
 				cmd = nil
 			}
 		}
+	}
+}
+
+// m on a review feature is action.Merge for the feature: its branch merged locally, the feature
+// done.
+func TestActionMergeFeature(t *testing.T) {
+	b := mergeBoard(t, false)
+	const featureBranch = "rotor/00001-rotor"
+	testutil.Git(t, b.root, "branch", featureBranch)
+	testutil.Git(t, b.root, "checkout", "-q", featureBranch)
+	testutil.Git(t, b.root, "commit", "-q", "--allow-empty", "-m", "feature work")
+	testutil.Git(t, b.root, "checkout", "-q", "main")
+	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: review\n---\n# The feature\n")
+	b.reload(t)
+	b.pickFeature(t, 1)
+	if !slices.Contains(b.actionHints(), "m merge") {
+		t.Errorf("hints %v", b.actionHints())
+	}
+	b.press(t, "m")
+	if b.mode != modeConfirm || !strings.Contains(b.confirm.prompt, "merge 00001: fast-forward main to "+featureBranch) {
+		t.Fatalf("mode %v, prompt %q", b.mode, b.confirm.prompt)
+	}
+	b.press(t, "y")
+	b.wantNotice(t, "00001 → done: fast-forwarded main "+featureBranch, false)
+	if f := b.feature(t); f.Status != ticket.Done {
+		t.Errorf("feature %s", f.Status)
+	}
+	if head, tip := testutil.Git(t, b.root, "rev-parse", "main"), testutil.Git(t, b.root, "rev-parse", featureBranch); head != tip {
+		t.Errorf("main %s, branch %s", head, tip)
 	}
 }

@@ -288,11 +288,13 @@ func findRecipient(root string, id ticket.ID) (recipient, ticket.Status, error) 
 	return ticketRecipient(t), t.Status, nil
 }
 
-// Log returns id's events from evs, oldest first (`rotor ticket log`, board key l).
+// Log returns id's events from evs, oldest first (`rotor ticket log`, board key l). For a
+// feature's ticket.FeatureID it returns the feature's events and its tickets'.
 func Log(evs []events.Event, id ticket.ID) []events.Event {
+	key := id.String()
 	var out []events.Event
 	for _, e := range evs {
-		if e.Ticket == id.String() {
+		if e.Ticket == key || id.IsFeature() && strings.HasPrefix(e.Ticket, key+"/") {
 			out = append(out, e)
 		}
 	}
