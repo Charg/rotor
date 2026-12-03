@@ -16,6 +16,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -91,9 +92,12 @@ func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error
 	return err
 }
 
-// Reap removes a done feature's terminals, tabs, worktree and branch.
+// Reap removes a done feature's terminals, tabs, worktree and branch, and then its PR snapshot.
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	res, err := l.D.Reap(ctx, id.Feature, false)
+	if err == nil {
+		err = review.RemovePRSnapshot(l.D.Config.Root, id)
+	}
 	var parts []string
 	if len(res.Terminals) > 0 {
 		parts = append(parts, "terminals "+strings.Join(res.Terminals, " "))
@@ -136,6 +140,8 @@ type Pass struct {
 	// Waiting are the features held back.
 	Next    []Action
 	Waiting []Wait
+	// RecordErr is a failure to write the decision to RecordPath.
+	RecordErr error
 }
 
 // Default timings.
@@ -171,6 +177,10 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+
+	// last is the last Record written (or read back at the first pass, when loaded is set).
+	last   *Record
+	loaded bool
 }
 
 type failure struct {
@@ -358,6 +368,9 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	}
 	d := Decide(s)
 	p.Next, p.Waiting = d.Actions, d.Waiting
+	var rec Record
+	rec, p.RecordErr = r.record(p)
+	p.Waiting = rec.Waiting
 	return p
 }
 

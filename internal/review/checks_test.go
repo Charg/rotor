@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/feature"
@@ -31,6 +32,8 @@ type checksProject struct {
 	core   *hctest.Fake
 	gh     *fakeGH
 	worker string
+	// now is the watcher's clock; zero means the real one.
+	now time.Time
 }
 
 func newChecksProject(t *testing.T, attempts int) *checksProject {
@@ -65,6 +68,9 @@ func (p *checksProject) checks(out string) {
 func (p *checksProject) watch(t *testing.T) string {
 	t.Helper()
 	w := &review.Watcher{Config: p.cfg, Git: gitx.Git{}, GH: p.gh, Core: p.core}
+	if !p.now.IsZero() {
+		w.Now = func() time.Time { return p.now }
+	}
 	detail, err := w.WatchReview(t.Context(), id1)
 	if err != nil {
 		t.Fatal(err)

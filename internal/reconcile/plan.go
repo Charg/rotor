@@ -78,31 +78,47 @@ func (a Action) String() string {
 	return s
 }
 
-// WaitKind says what holds a feature back.
+// WaitKind is why the reconciler holds a feature back.
 type WaitKind string
 
 // Wait kinds.
 const (
-	// WaitBackoff: the feature's last action failed, and it is retried later.
-	WaitBackoff WaitKind = "backoff"
-	// WaitLeftover: an earlier worker left something behind that a dispatch would trip over.
-	WaitLeftover WaitKind = "leftover"
-	// WaitOverlap: the feature touches the same paths as an active one.
+	// WaitOverlap: the feature's touches overlap an active feature's (Wait.On, Wait.Paths).
 	WaitOverlap WaitKind = "overlap"
-	// WaitMaxWorkers: max_workers features are active already.
+	// WaitMaxWorkers: max_workers features are already active.
 	WaitMaxWorkers WaitKind = "max-workers"
+	// WaitLeftover: an earlier worker left something behind that a dispatch would trip over, and
+	// some of it may hold work (see Leftovers.Unsafe); what can't is reaped instead.
+	WaitLeftover WaitKind = "leftover"
+	// WaitBackoff: the feature's last action failed; it retries at Wait.Until.
+	WaitBackoff WaitKind = "backoff"
 	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
 	WaitPaused WaitKind = "paused"
 )
 
 // Wait is a feature the reconciler would act on but holds back, and why.
 type Wait struct {
-	ID     ticket.ID
-	Kind   WaitKind
-	Reason string
+	ID   ticket.ID `json:"id"`
+	Kind WaitKind  `json:"kind"`
+	// On are the active features it overlaps (WaitOverlap only).
+	On []ticket.ID `json:"on,omitempty"`
+	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
+	Paths []string `json:"paths,omitempty"`
+	// Until is when it retries (WaitBackoff only).
+	Until time.Time `json:"until,omitzero"`
+	// Reason says why, for people.
+	Reason string `json:"reason"`
+	// Since is when the reconciler first saw this wait. Decide leaves it zero; the record a pass
+	// writes (Record) fills it in and keeps it across passes and restarts.
+	Since time.Time `json:"since,omitzero"`
 }
 
 func (w Wait) String() string { return w.ID.String() + " " + w.Reason }
+
+// same reports whether w and o are the same hold: the same feature, kind and blockers.
+func (w Wait) same(o Wait) bool {
+	return w.ID == o.ID && w.Kind == o.Kind && slices.Equal(w.On, o.On)
+}
 
 // State is everything Plan looks at.
 type State struct {
@@ -152,11 +168,12 @@ func Decide(s State) Decision {
 	}
 	act := func(id ticket.ID, k Kind, reason string) {
 		if s.Paused && (k == Dispatch || k == Redispatch) {
-			d.Waiting = append(d.Waiting, Wait{id, WaitPaused, "paused: " + string(k) + " would start a worker"})
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start a worker"})
 			return
 		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
-			d.Waiting = append(d.Waiting, Wait{id, WaitBackoff, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitBackoff, Until: until,
+				Reason: fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
 			return
 		}
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
@@ -187,7 +204,7 @@ func Decide(s State) Decision {
 				continue
 			}
 			if id := ticket.FeatureID(f.Serial); s.Paused && !s.gradersStarted(f) {
-				d.Waiting = append(d.Waiting, Wait{id, WaitPaused, "paused: grade would start a grader"})
+				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
 			} else {
 				act(id, Grade, "")
 			}
@@ -221,19 +238,25 @@ func Decide(s State) Decision {
 		// waits for a person.
 		if left := s.leftovers(u); left.Blocks() {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
-				d.Waiting = append(d.Waiting, Wait{u.id, WaitLeftover, "left over from an earlier worker: " +
+				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: "left over from an earlier worker: " +
 					left.String() + "; " + strings.Join(unsafe, ", ") + " (reap it)"})
 			} else {
 				act(u.id, Reap, "safe leftover: "+left.String())
 			}
 			continue
 		}
-		if o := overlapping(u, active); o != nil {
-			d.Waiting = append(d.Waiting, Wait{u.id, WaitOverlap, "touches overlap " + o.id.String()})
+		if on, paths := overlapping(u, active); len(on) > 0 {
+			ids := make([]string, len(on))
+			for i, o := range on {
+				ids[i] = o.String()
+			}
+			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitOverlap, On: on, Paths: paths,
+				Reason: "touches overlap " + strings.Join(ids, ", ")})
 			continue
 		}
 		if len(active) >= s.Config.MaxWorkers {
-			d.Waiting = append(d.Waiting, Wait{u.id, WaitMaxWorkers, fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
+			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitMaxWorkers,
+				Reason: fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
 		n := len(d.Actions)
@@ -304,17 +327,28 @@ func featureBlockersDone(f *feature.Feature, bySerial map[int]*feature.Feature) 
 	return true
 }
 
-// overlapping returns the first active unit whose touches overlap u's, or nil. No touches declares
-// no paths and overlaps nothing.
-func overlapping(u unit, active []unit) *unit {
-	for i, a := range active {
+// overlapping returns the active units whose touches overlap u's, in order, and u's globs that
+// overlap any of them. No touches declares no paths and overlaps nothing.
+func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
+	for _, a := range active {
+		hit := false
 		for _, g := range u.touches {
 			if slices.ContainsFunc(a.touches, func(h string) bool { return Overlap(g, h) }) {
-				return &active[i]
+				hit = true
+				if !slices.Contains(paths, g) {
+					paths = append(paths, g)
+				}
 			}
 		}
+		if hit && !slices.Contains(on, a.id) {
+			on = append(on, a.id)
+		}
 	}
-	return nil
+	// Keep paths in u's declared order.
+	slices.SortStableFunc(paths, func(a, b string) int {
+		return slices.Index(u.touches, a) - slices.Index(u.touches, b)
+	})
+	return on, paths
 }
 
 // terminals returns u's terminals: those labelled with its feature (its worker and its tickets'

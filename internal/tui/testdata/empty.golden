@@ -27,4 +27,4 @@ READY 0            │IN-PROGRESS 0      │NEEDS-INPUT 0      │GRADING 0     
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
-←→↑↓ move · enter detail · / filter · b drafts · d done · p pause · q quit
+←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · q quit

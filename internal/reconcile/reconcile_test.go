@@ -22,6 +22,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -617,5 +618,22 @@ func TestPassPausedMidPass(t *testing.T) {
 	r.Pass(t.Context())
 	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001", "dispatch 00002"}) {
 		t.Errorf("after resume: calls = %q", got)
+	}
+}
+
+// Reaping a done feature removes its PR snapshot: there is no PR left to show.
+func TestLiveReapRemovesPRSnapshot(t *testing.T) {
+	p := newProject(t, 1)
+	writeFeature(t, p.root, 1, ticket.Done)
+	if _, err := review.SavePRSnapshot(p.root, id(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9", State: "MERGED"},
+		time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fx := p.board().Effects
+	if _, err := fx.Reap(t.Context(), id(1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := review.LoadPRSnapshot(p.root, id(1)); ok || err != nil {
+		t.Fatalf("snapshot left after reap: ok %v, %v", ok, err)
 	}
 }

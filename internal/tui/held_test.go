@@ -1,0 +1,100 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// heldBoard is a read-only board (no reconciler of its own) whose record holds 00002 back: its
+// touches overlap in-progress 00001. 00003 is ready and not held.
+func heldBoard(t *testing.T, checked time.Time) *Model {
+	t.Helper()
+	t1 := tk(t, 1, 1, "tui", "Cards", "ready", "touches: [\"internal/tui/**\"]\n", fmt.Sprintf(body, "01"))
+	t2 := tk(t, 2, 1, "held", "Held display", "ready", "touches: [\"internal/tui/view.go\"]\n", fmt.Sprintf(body, "01"))
+	t3 := tk(t, 3, 1, "free", "Docs", "ready", "touches: [\"docs/**\"]\n", fmt.Sprintf(body, "01"))
+	f := files(t1, t2, t3)
+	f.Features = map[int]*feature.Feature{
+		1: spec(t, 1, "tui", "Board cards", "status: in-progress\n", t1),
+		2: spec(t, 2, "held", "Show held work", "status: ready\n", t2),
+		3: spec(t, 3, "free", "Write docs", "status: ready\n", t3),
+	}
+	for i := 1; i <= 3; i++ {
+		f.Since[ticket.FeatureID(i)] = now.Add(-time.Duration(i) * 10 * time.Minute)
+	}
+	f.Decision = &reconcile.Record{At: checked.Add(-time.Minute), Checked: checked, Waiting: []reconcile.Wait{{
+		ID: ticket.FeatureID(2), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.FeatureID(1)},
+		Paths: []string{"internal/tui/view.go"}, Reason: "touches overlap 00001", Since: now.Add(-5 * time.Minute),
+	}}}
+	m := newModel(hctest.New(), Options{ReadOnly: true})
+	send(t, m, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	return m
+}
+
+func TestGoldenHeld(t *testing.T) {
+	m := heldBoard(t, now.Add(-10*time.Second))
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24})
+	if m.sel != ticket.FeatureID(2) {
+		t.Fatalf("selected %s, want 00002", m.sel)
+	}
+	out := m.Render()
+	checkSize(t, out, 140, 24)
+	golden(t, "held", out)
+	plain := ansi.Strip(out)
+	for _, w := range []string{"READY 2 (1 held)", "⏸ held: touches o", "⏸ held 5m: touches overlap 00001",
+		"00001 in-progress Board cards", "paths internal/tui/view.go"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("lacks %q", w)
+		}
+	}
+	// A ready feature with no wait shows no held line.
+	if card := cardText(m, m.files.Features[3]); strings.Contains(card, "held") {
+		t.Errorf("unheld card:\n%s", card)
+	}
+	// Narrow: the one-line row carries it too.
+	send(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
+	out = m.Render()
+	golden(t, "held_narrow", out)
+	if !strings.Contains(ansi.Strip(out), "⏸ held: touches overlap 00001") {
+		t.Errorf("narrow row lacks the held line:\n%s", ansi.Strip(out))
+	}
+}
+
+func TestHeldStale(t *testing.T) {
+	m := heldBoard(t, now.Add(-3*time.Minute))
+	line := m.heldLine(m.files.Features[2])
+	if !strings.Contains(ansi.Strip(line), "⏸ held: touches overlap 00001 (stale)") {
+		t.Errorf("stale held line %q", ansi.Strip(line))
+	}
+	if line != stDim.Render(ansi.Strip(line)) {
+		t.Errorf("stale held line not dim: %q", line)
+	}
+	fresh := heldBoard(t, now.Add(-10*time.Second))
+	if l := fresh.heldLine(fresh.files.Features[2]); l != stHeld.Render("⏸ held: touches overlap 00001") {
+		t.Errorf("fresh held line %q", l)
+	}
+}
+
+// A board hosting the reconciler uses its own pass when that is newer than the record.
+func TestHeldFromLivePass(t *testing.T) {
+	m := heldBoard(t, now.Add(-time.Hour))
+	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{{
+		ID: ticket.FeatureID(3), Kind: reconcile.WaitMaxWorkers, Reason: "max_workers (1) reached",
+	}}}})
+	if _, ok := m.held(m.files.Features[2]); ok {
+		t.Error("00002 still held: the newer pass doesn't hold it")
+	}
+	if got := ansi.Strip(m.heldLine(m.files.Features[3])); got != "⏸ held: max_workers (1) reached" {
+		t.Errorf("held line %q", got)
+	}
+}

@@ -128,6 +128,9 @@ func newTicketShowCmd(a *app) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(a.stdout, "# %s\n", t.Path)
+			if pr := prText(store.Root, id.Feature, ""); pr != "" {
+				fmt.Fprintf(a.stdout, "# pr: %s\n", pr)
+			}
 			_, err = a.stdout.Write(data)
 			return err
 		},

@@ -1,0 +1,22 @@
+# Board UX
+
+The board explains held work and renders specs with code.
+
+## Solution
+
+1. Structured waits.
+2. Held display, with a long line that has to wrap at the narrower of the two widths.
+
+• one
+• two
+
+ Ticket                          │ What                            │ Blocked by
+─────────────────────────────────┼─────────────────────────────────┼────────────────────────────────
+ 01                              │ Structured waits                │
+ 02                              │ Held display                    │ 01
+
+│ A quote.
+
+func main() {
+    fmt.Println("hi")
+}

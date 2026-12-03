@@ -79,6 +79,9 @@ func (m *Model) reconLines(w int) []string {
 		}
 		done = strings.Join(parts, stDim.Render(" · "))
 	}
+	if p.RecordErr != nil {
+		done += stDim.Render(" · ") + stErrText.Render("record failed: "+firstLine(p.RecordErr.Error()))
+	}
 
 	next := stDim.Render("next: ")
 	var parts []string

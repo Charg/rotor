@@ -541,3 +541,47 @@ func TestConcernResolvedBeforeDeliveryIsDropped(t *testing.T) {
 		t.Errorf("sent %q", got)
 	}
 }
+
+func logStall(t *testing.T, root, id string, at time.Time) {
+	t.Helper()
+	if err := events.Append(root, events.Event{TS: at, Ticket: id, From: string(ticket.Review), To: string(ticket.Review),
+		Actor: "rotor", Detail: escalate.StallPrefix + "PR https://github.com/o/r/pull/7 unchanged"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A stall logged for a review feature escalates once per log entry, and only while that stay in
+// review lasts.
+func TestDetectStalled(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.Review)
+	writeTicket(t, root, "feat-00001", 1, ticket.Ready)
+	logTransition(t, root, "00001", ticket.Grading, ticket.Review, t0)
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v before a stall", names(got))
+	}
+	logStall(t, root, "00001", t0.Add(time.Hour))
+	got := escalate.Detect(load(t, root))
+	if !slices.Equal(names(got), []string{"stalled 00001"}) {
+		t.Fatalf("detected %v", names(got))
+	}
+	if l := got[0].Line(); l != "rotor: stalled 00001 - see rotor feature show 00001" {
+		t.Errorf("line %q", l)
+	}
+	first := got[0].Key
+
+	// Bounced and back in review: the old stall is history.
+	logTransition(t, root, "00001", ticket.Review, ticket.InProgress, t0.Add(2*time.Hour))
+	logTransition(t, root, "00001", ticket.Grading, ticket.Review, t0.Add(3*time.Hour))
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v after a new stay in review", names(got))
+	}
+	logStall(t, root, "00001", t0.Add(4*time.Hour))
+	if got := escalate.Detect(load(t, root)); len(got) != 1 || got[0].Key == first {
+		t.Fatalf("detected %+v, want a new stalled key", got)
+	}
+	writeSpec(t, root, "feat-00001", ticket.InProgress)
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v for a feature out of review", names(got))
+	}
+}
