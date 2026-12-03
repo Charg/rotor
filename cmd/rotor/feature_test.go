@@ -6,8 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // featureProject is project() plus a spec without frontmatter for rotor-00001 and a second feature
@@ -147,5 +150,43 @@ func TestFeatureReady(t *testing.T) {
 	testutil.WriteFile(t, repo, ".scratch/inbox-00003/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	if _, _, err := run(t, "-C", repo, "feature", "ready", "3"); err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Errorf("ready of the inbox: %v", err)
+	}
+}
+
+// show prints the PR's status from the review watcher's snapshot.
+func TestFeatureShowPRStatus(t *testing.T) {
+	repo := featureProject(t)
+	const pr = "https://github.com/o/r/pull/33"
+	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
+		"---\nstatus: review\npr: \""+pr+"\"\n---\n# Next thing\n")
+	if _, err := review.SavePRSnapshot(repo, ticket.FeatureID(2), review.PRSnapshot{
+		URL: pr, State: review.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "-C", repo, "feature", "show", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "pr: " + pr + " · has conflicts"; !strings.Contains(strings.Join(fields(out), "\n"), want) {
+		t.Errorf("missing %q in:\n%s", want, out)
+	}
+	out, _, err = run(t, "-C", repo, "ticket", "show", "2/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "# pr: " + pr + " · has conflicts\n---\n"; !strings.Contains(out, want) {
+		t.Errorf("ticket show lacks %q:\n%s", want, out)
+	}
+	// Without a snapshot, the recorded PR alone.
+	if err := review.RemovePRSnapshot(repo, ticket.FeatureID(2)); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = run(t, "-C", repo, "feature", "show", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, pr+"\n") {
+		t.Errorf("recorded PR missing in:\n%s", out)
 	}
 }

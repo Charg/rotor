@@ -270,3 +270,19 @@ func modTime(t *testing.T, path string) time.Time {
 	}
 	return fi.ModTime()
 }
+
+func TestSnapshotSummary(t *testing.T) {
+	now := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
+	s := review.PRSnapshot{URL: prURL, State: review.StateOpen, Mergeable: "MERGEABLE", CheckedAt: now,
+		Checks: review.PRChecks{Failed: 1, FailedNames: []string{"test"}}}
+	if got := s.Summary(now); got != prURL+" · tests failed: test" {
+		t.Errorf("Summary = %q", got)
+	}
+	if got := s.Summary(now.Add(time.Hour)); got != prURL+" · tests failed: test (stale)" {
+		t.Errorf("stale Summary = %q", got)
+	}
+	s.Bounced = review.StatusTestsFailed
+	if got := s.Summary(now.Add(time.Hour)); got != prURL+" · bounced: tests failed" {
+		t.Errorf("bounced Summary = %q", got)
+	}
+}

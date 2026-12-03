@@ -75,9 +75,26 @@ func (s PRSnapshot) Number() string {
 	return n
 }
 
+// Summary is the snapshot in one line, as `rotor feature show` prints it: the URL and its status
+// ("https://github.com/o/r/pull/33 · tests failed: test"), or why it bounced, marked stale at now
+// if the watcher has stopped reading an open PR.
+func (s PRSnapshot) Summary(now time.Time) string {
+	text := s.URL + " · " + Status(s).Text()
+	if s.Bounced != "" {
+		return s.URL + " · bounced: " + s.Bounced
+	}
+	if s.State == StateOpen && s.Stale(now) {
+		text += " (stale)"
+	}
+	return text
+}
+
+// PRDir is where PR snapshots live, relative to the main checkout.
+const PRDir = ticket.RotorDir + "/pr"
+
 // PRSnapshotPath is <root>/.rotor/pr/<NNNNN>-<NN>.json.
 func PRSnapshotPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "pr", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	return filepath.Join(root, filepath.FromSlash(PRDir), fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
 }
 
 // LoadPRSnapshot reads id's snapshot. ok is false when there is none.
@@ -93,7 +110,7 @@ func LoadPRSnapshot(root string, id ticket.ID) (s PRSnapshot, ok bool, err error
 // LoadPRSnapshots reads every snapshot under root's .rotor/pr, by feature serial. Unreadable ones
 // are skipped: the board shows what it can.
 func LoadPRSnapshots(root string) map[int]PRSnapshot {
-	paths, _ := filepath.Glob(filepath.Join(root, ticket.RotorDir, "pr", "*.json"))
+	paths, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(PRDir), "*.json"))
 	out := map[int]PRSnapshot{}
 	for _, p := range paths {
 		var serial, number int

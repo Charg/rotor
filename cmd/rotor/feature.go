@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -132,6 +134,17 @@ func statusText(f *feature.Feature) string {
 	return s
 }
 
+// prText is feature serial's PR as show prints it: the review watcher's snapshot summary (URL and
+// status), else recorded, the PR recorded on the feature (or ""). A snapshot of another PR than the
+// recorded one is out of date and ignored.
+func prText(root string, serial int, recorded string) string {
+	s, ok, err := review.LoadPRSnapshot(root, ticket.FeatureID(serial))
+	if err != nil || !ok || (recorded != "" && s.URL != recorded) {
+		return recorded
+	}
+	return s.Summary(time.Now())
+}
+
 func newFeatureShowCmd(a *app) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -161,7 +174,7 @@ func newFeatureShowCmd(a *app) *cobra.Command {
 			fmt.Fprintf(w, "spec:\t%s\n", f.Path)
 			for _, kv := range [][2]string{
 				{"blocked by", strings.Join(blockers(f), ",")},
-				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", f.PR},
+				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Root, f.Serial, f.PR)},
 			} {
 				if kv[1] != "" {
 					fmt.Fprintf(w, "%s:\t%s\n", kv[0], kv[1])

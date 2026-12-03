@@ -74,7 +74,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // featureKey handles an action key on feature f's card, calling the same internal/action function
 // as the `rotor feature` command: r readies the feature and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed feature and m accepts a review feature locally.
+// a failed feature, m accepts a review feature locally and o opens its PR in the browser.
 func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 	root, serial, id := m.opts.Root, f.Serial, ticket.FeatureID(f.Serial)
 	switch key {
@@ -125,6 +125,8 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		}))
 	case "m":
 		return m.merge(id, f.Status)
+	case "o":
+		return m.openPR(f)
 	}
 	return nil
 }
@@ -132,14 +134,14 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "m":
+	case "r", "a", "f", "l", "x", "R", "m", "o":
 		return true
 	}
 	return false
 }
 
 // mutates reports whether an action key changes a feature: a read-only board refuses those.
-func mutates(key string) bool { return key != "f" && key != "l" }
+func mutates(key string) bool { return key != "f" && key != "l" && key != "o" }
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
 
@@ -281,6 +283,7 @@ func (m *Model) actionHints() []string {
 		add(feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
 		add(f.Status == ticket.Review, "m merge")
+		add(m.prURL(f) != "", "o open PR")
 	}
 	return out
 }

@@ -35,7 +35,8 @@ func Board(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg}
+	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
+		Opener: action.BrowserOpener{}}
 	loops := []Loop{WatchFiles(cfg.Root)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err
