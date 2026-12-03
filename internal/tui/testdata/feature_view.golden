@@ -9,11 +9,11 @@ rotor rotor  1 draft (b)                                                        
                                                      │
                                                      │# 02
                                                      │
-                                                     │**What to build:** the thing, end to end.
+                                                     │What to build: the thing, end to end.
                                                      │
                                                      │## Acceptance criteria
-                                                     │- [ ] it works
                                                      │
+                                                     │[ ] it works
                                                      │
                                                      │
                                                      │

@@ -13,11 +13,11 @@ criteria needs_revision (1/2 met)
 
 # 02
 
-**What to build:** the thing, end to end.
+What to build: the thing, end to end.
 
 ## Acceptance criteria
-- [ ] it works
 
+[ ] it works
 
 
 

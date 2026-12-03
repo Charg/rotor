@@ -240,7 +240,7 @@ func (m *Model) specLines(f *feature.Feature, w int) []string {
 	if qa := m.qaLines(f.Body, w); len(qa) > 0 {
 		lines = append(append(lines, ""), qa...)
 	}
-	lines = append(append(lines, ""), m.bodyLines(f.Path, f.Body, w)...)
+	lines = append(append(lines, ""), m.bodyLines(f.Body, w)...)
 	return wrapLines(lines, w)
 }
 
@@ -286,12 +286,12 @@ func (m *Model) ticketLines(f *feature.Feature, t *ticket.Ticket, w int) []strin
 	if ev := m.eventLines(t.ID, 5, false); len(ev) > 0 {
 		lines = append(append(lines, ""), ev...)
 	}
-	lines = append(append(lines, ""), m.bodyLines(t.Path, t.Body, w)...)
+	lines = append(append(lines, ""), m.bodyLines(t.Body, w)...)
 	return wrapLines(lines, w)
 }
 
-// qaLines is the last question and answer recorded in body, in full.
-func (m *Model) qaLines(body []byte, _ int) []string {
+// qaLines is the last question and answer recorded in body, in full, as markdown.
+func (m *Model) qaLines(body []byte, w int) []string {
 	var out []string
 	for _, sec := range []string{feature.QuestionHeading, feature.AnswerHeading} {
 		text := section(body, sec)
@@ -299,16 +299,16 @@ func (m *Model) qaLines(body []byte, _ int) []string {
 			continue
 		}
 		out = append(out, stBold.Render(strings.ToLower(sec)))
-		for l := range strings.SplitSeq(text, "\n") {
+		for _, l := range m.md.render([]byte(text), w-2, m.light) {
 			out = append(out, "  "+l)
 		}
 	}
 	return out
 }
 
-// bodyLines is a spec's or ticket's body as plain text.
-func (m *Model) bodyLines(_ string, body []byte, _ int) []string {
-	return strings.Split(strings.TrimSpace(string(body)), "\n")
+// bodyLines is a spec's or ticket's body rendered as markdown.
+func (m *Model) bodyLines(body []byte, w int) []string {
+	return m.md.render(body, w, m.light)
 }
 
 // wrapLines wraps each line to w cells.

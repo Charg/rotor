@@ -139,6 +139,10 @@ type Model struct {
 	viewIdx int
 	vp      viewport.Model
 
+	// md renders markdown for the feature view; light is set on a light terminal background.
+	md    markdown
+	light bool
+
 	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
 	target    ticket.ID
@@ -177,8 +181,9 @@ func New(opts Options) *Model {
 	return m
 }
 
-// Init starts the clock.
-func (m *Model) Init() tea.Cmd { return tick() }
+// Init starts the clock and asks the terminal for its background colour, which picks the
+// markdown theme (dark until it answers).
+func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), tea.RequestBackgroundColor) }
 
 func tick() tea.Cmd {
 	return tea.Tick(TickInterval, func(t time.Time) tea.Msg { return tickMsg(t) })
@@ -208,6 +213,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ReconcileMsg:
 		p := msg.Pass
 		m.recon = &p
+	case tea.BackgroundColorMsg:
+		m.light = !msg.IsDark()
 	case NoticeMsg:
 		m.notice, m.noticeErr = msg.Text, msg.Err != nil
 		if msg.Err != nil {
