@@ -1,6 +1,7 @@
 package dispatch_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,78 @@ func TestRedispatchHandsOverWaitingAnswer(t *testing.T) {
 	}
 	if waiting, _ := ticket.PendingAnswer(e.root, id04); waiting != "" {
 		t.Errorf("answer still waiting: %q", waiting)
+	}
+}
+
+// Revision feedback that never reached a dead worker goes, verbatim, into the next worker's first
+// prompt, once: a later redispatch (or a board restart, which rereads .rotor/) doesn't repeat it.
+func TestRedispatchHandsOverLostFeedback(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	feedback := "rotor: revision attempt 1/3.\n\n  TestIt fails:\n\twant 2, got 3\n"
+	e.must(ticket.SaveFeedback(e.root, id04, feedback))
+	e.must(ticket.SaveAnswer(e.root, id04, "Use flock."))
+
+	second, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := e.core.Sent(second.Terminal)
+	want := "\n\n" + dispatch.LostFeedbackNote + "\n\n" + feedback + "\n\n" + dispatch.WaitingAnswerNote + "\n\nUse flock."
+	if len(sent) != 1 || !strings.HasSuffix(sent[0], want) {
+		t.Fatalf("first prompt = %q, want suffix %q", sent, want)
+	}
+	if saved, _ := ticket.PendingFeedback(e.root, id04); saved != "" {
+		t.Errorf("feedback still saved: %q", saved)
+	}
+
+	// The second worker dies too: its successor doesn't get the feedback again.
+	e.must(e.core.Finish(second.Terminal, 1))
+	third, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.core.Sent(third.Terminal); len(sent) != 1 || strings.Contains(sent[0], dispatch.LostFeedbackNote) {
+		t.Errorf("third prompt = %q", sent)
+	}
+}
+
+// A redispatch that fails keeps the feedback for the next try.
+func TestRedispatchFailureKeepsLostFeedback(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveFeedback(e.root, id04, "Fix it."))
+	e.core.Fail("terminal.send", errors.New("boom"))
+	if _, err := e.d.Redispatch(t.Context(), id04, ""); err == nil {
+		t.Fatal("want error")
+	}
+	if saved, _ := ticket.PendingFeedback(e.root, id04); saved != "Fix it." {
+		t.Errorf("feedback = %q", saved)
+	}
+}
+
+// A fresh dispatch (a failed ticket reset to ready) starts over: stale feedback is dropped, not
+// handed to a later redispatch.
+func TestDispatchDropsStaleFeedback(t *testing.T) {
+	e := newEnv(t)
+	e.must(ticket.SaveFeedback(e.root, id04, "From an earlier run."))
+	res, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.core.Sent(res.Terminal); len(sent) != 1 || strings.Contains(sent[0], "From an earlier run.") {
+		t.Errorf("first prompt = %q", sent)
+	}
+	if saved, _ := ticket.PendingFeedback(e.root, id04); saved != "" {
+		t.Errorf("feedback still saved: %q", saved)
 	}
 }
 

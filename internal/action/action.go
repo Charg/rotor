@@ -123,7 +123,7 @@ func RelayMessage(id ticket.ID, answer string) string {
 	return fmt.Sprintf("rotor: your question on ticket %s was answered (it is also under ## Answer in the ticket):\n\n%s\n\nThe ticket is in progress again: carry on.", id, answer)
 }
 
-// deliver sends answer to t's worker if it is idle. It returns "" once sent, else why not.
+// deliver sends answer to t's worker if it is ready for input (idle or done). It returns "" once sent, else why not.
 func deliver(ctx context.Context, core hc.API, t *ticket.Ticket, answer string) string {
 	switch {
 	case t.Worker == "":
@@ -131,26 +131,16 @@ func deliver(ctx context.Context, core hc.API, t *ticket.Ticket, answer string) 
 	case core == nil:
 		return "herdr-core is not reachable"
 	}
-	p := hc.SendParams{Terminal: t.Worker, Text: RelayMessage(t.ID, answer), If: hc.StatusIdle}
-	_, err := core.Send(ctx, p)
-	if hc.IsKind(err, hc.KindStatusMismatch) {
-		// "done" is idle that nobody has looked at yet, but `if` matches the word exactly: check it
-		// and send without the condition. The core still refuses a blocked program.
-		if term, gerr := core.Get(ctx, t.Worker); gerr == nil && term.Live() && term.Status != nil && term.Status.State == hc.StatusDone {
-			p.If = ""
-			_, err = core.Send(ctx, p)
-		}
-	}
+	r, err := hc.SendWhenReady(ctx, core, hc.SendParams{Terminal: t.Worker, Text: RelayMessage(t.ID, answer)})
 	switch {
-	case err == nil:
-		return ""
-	case hc.IsKind(err, hc.KindNotFound), hc.IsKind(err, hc.KindFinished):
-		return "worker " + t.Worker + " is gone"
-	case hc.IsKind(err, hc.KindStatusMismatch), hc.IsKind(err, hc.KindBlocked):
-		return "worker " + t.Worker + " is busy"
-	default:
+	case err != nil:
 		return "relay failed: " + err.Error()
+	case r.Outcome == hc.SendGone:
+		return "worker " + t.Worker + " is gone"
+	case r.Outcome == hc.SendBusy:
+		return "worker " + t.Worker + " is busy"
 	}
+	return ""
 }
 
 // Delivery is one waiting answer DeliverAnswers handed over or dropped. Err is set when it was

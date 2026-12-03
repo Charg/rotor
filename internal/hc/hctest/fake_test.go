@@ -55,6 +55,9 @@ func TestFakeLifecycle(t *testing.T) {
 	if _, err := f.Send(ctx, hc.SendParams{Terminal: "t2", Text: "go", If: "working"}); !hc.IsKind(err, hc.KindStatusMismatch) {
 		t.Fatalf("send if-mismatch err = %v", err)
 	}
+	if _, err := f.Send(ctx, hc.SendParams{Terminal: "t2", Text: "go", If: "done"}); !hc.IsKind(err, hc.KindInvalidParams) {
+		t.Fatalf("send if done err = %v", err)
+	}
 	if _, err := f.Send(ctx, hc.SendParams{Terminal: "t2", Text: "go", If: "idle"}); err != nil {
 		t.Fatal(err)
 	}
