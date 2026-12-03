@@ -59,6 +59,28 @@ func TestRedispatch(t *testing.T) {
 	}
 }
 
+func TestRedispatchHandsOverWaitingAnswer(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveAnswer(e.root, id04, "Use flock."))
+
+	res, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := e.core.Sent(res.Terminal)
+	if len(sent) != 1 || !strings.HasSuffix(sent[0], dispatch.WaitingAnswerNote+"\n\nUse flock.") {
+		t.Errorf("first prompt = %q", sent)
+	}
+	if waiting, _ := ticket.PendingAnswer(e.root, id04); waiting != "" {
+		t.Errorf("answer still waiting: %q", waiting)
+	}
+}
+
 func TestRedispatchWorktreeGone(t *testing.T) {
 	e := newEnv(t)
 	first, err := e.d.Dispatch(t.Context(), id04)

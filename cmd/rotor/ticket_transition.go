@@ -8,6 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -17,7 +19,7 @@ const envTicket = "ROTOR_TICKET"
 func addTransitionCmds(parent *cobra.Command, a *app) {
 	parent.AddCommand(
 		newTicketReadyCmd(a), newTicketFailCmd(a), newTicketRetryCmd(a), newTicketAnswerCmd(a),
-		newTicketAskCmd(a), newTicketSubmitCmd(a),
+		newTicketAskCmd(a), newTicketSubmitCmd(a), newTicketLogCmd(a), newTicketFocusCmd(a),
 	)
 }
 
@@ -35,8 +37,9 @@ func caller() (ticket.Actor, *ticket.ID, error) {
 	return ticket.Worker, &id, nil
 }
 
-// transition moves id from one status ("" for any) to another as the caller, refusing a worker that targets another ticket.
-func (a *app) transition(cmd *cobra.Command, id ticket.ID, from, to ticket.Status, detail string, edit func(*ticket.Ticket) error) error {
+// act runs a human action on id as the caller, refusing a worker that targets another ticket, and
+// prints the transition it made.
+func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor ticket.Actor) (events.Event, error)) error {
 	actor, scope, err := caller()
 	if err != nil {
 		return err
@@ -48,12 +51,21 @@ func (a *app) transition(cmd *cobra.Command, id ticket.ID, from, to ticket.Statu
 	if err != nil {
 		return err
 	}
-	_, ev, err := ticket.Transition(root, ticket.Request{ID: id, From: from, To: to, Actor: actor, Detail: detail, Edit: edit})
+	ev, err := do(root, actor)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "%s: %s → %s\n", ev.Ticket, ev.From, ev.To)
 	return nil
+}
+
+// transition moves id from one status ("" for any) to another as the caller: the worker-only
+// commands, which have no board key.
+func (a *app) transition(cmd *cobra.Command, id ticket.ID, from, to ticket.Status, detail string, edit func(*ticket.Ticket) error) error {
+	return a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
+		_, ev, err := ticket.Transition(root, ticket.Request{ID: id, From: from, To: to, Actor: actor, Detail: detail, Edit: edit})
+		return ev, err
+	})
 }
 
 func idArg(args []string) (ticket.ID, error) { return ticket.ParseID(args[0]) }
@@ -68,7 +80,9 @@ func newTicketReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.transition(cmd, id, ticket.Draft, ticket.Ready, "", nil)
+			return a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
+				return action.Ready(root, actor, id)
+			})
 		},
 	}
 }
@@ -84,7 +98,9 @@ func newTicketFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.transition(cmd, id, "", ticket.Failed, reason, nil)
+			return a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
+				return action.Fail(root, actor, id, reason)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the ticket failed (recorded in the event log)")
@@ -101,7 +117,9 @@ func newTicketRetryCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.transition(cmd, id, ticket.Failed, ticket.Ready, "retry", nil)
+			return a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
+				return action.Retry(root, actor, id)
+			})
 		},
 	}
 }
@@ -109,18 +127,39 @@ func newTicketRetryCmd(a *app) *cobra.Command {
 func newTicketAnswerCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "answer <id> <answer>",
-		Short: "Answer a worker's question and resume the ticket",
-		Args:  cobra.ExactArgs(2),
+		Short: "Answer a worker's question, resume the ticket and relay the answer to the worker",
+		Long: `Answer a worker's question: record the answer in the ticket, move it back to in-progress and
+send the answer to the worker. If the worker is busy or gone, the answer waits and the board's
+reconciler delivers it (or hands it to the worker that replaces a dead one).`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := idArg(args)
 			if err != nil {
 				return err
 			}
-			text, err := nonEmpty("answer", args[1])
+			text, err := action.AnswerText(args[1])
 			if err != nil {
 				return err
 			}
-			return a.transition(cmd, id, ticket.NeedsInput, ticket.InProgress, text, appendSection("Answer", text))
+			var res action.AnswerResult
+			err = a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
+				if actor != ticket.Human {
+					// Refuse before talking to the core; Answer would refuse too.
+					return events.Event{}, ticket.Check(ticket.NeedsInput, ticket.InProgress, actor)
+				}
+				core, err := newCore(cmd.Context())
+				if err != nil {
+					fmt.Fprintln(a.stderr, "warning:", err)
+					core = nil
+				}
+				res, err = action.Answer(cmd.Context(), root, core, actor, id, text)
+				return res.Event, err
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, "  "+res.String())
+			return nil
 		},
 	}
 }

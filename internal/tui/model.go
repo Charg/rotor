@@ -11,7 +11,8 @@
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
-// Action keys go in handleKey, gated on ReadOnly.
+// Action keys (actions.go) run the same internal/action functions as the `rotor ticket` commands;
+// the ones that change a ticket are refused on a ReadOnly board.
 package tui
 
 import (
@@ -21,9 +22,11 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -72,6 +75,10 @@ type Options struct {
 	API hc.API
 	// CoreErr is shown when API is nil.
 	CoreErr error
+	// App is the desktop app the focus key shows workers in; nil means headless.
+	App app.App
+	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
+	Attach func(addr string) tea.Cmd
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -117,6 +124,14 @@ type Model struct {
 	noticeErr bool
 
 	recon *reconcile.Pass
+
+	// mode is the open form, if any, and target the ticket it is about.
+	mode      mode
+	target    ticket.ID
+	answer    textarea.Model
+	answerErr string
+	confirm   confirmation
+	logOff    int
 }
 
 type screen struct {
@@ -139,6 +154,7 @@ func New(opts Options) *Model {
 		reading:    map[string]bool{},
 		showDetail: true,
 		filter:     ti,
+		answer:     newAnswerForm(),
 	}
 	if opts.API == nil {
 		m.core, m.coreErr = coreDown, opts.CoreErr
@@ -159,6 +175,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.filter.SetWidth(max(msg.Width-4, 10))
+		m.sizeAnswer()
 	case FilesMsg:
 		if msg.Err != nil {
 			m.filesErr = msg.Err
@@ -187,8 +204,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			read = m.readScreen(t.Address)
 		}
 		return m, tea.Batch(tick(), read)
+	case attachMsg:
+		return m, m.attach(msg.addr)
 	case tea.KeyPressMsg:
+		if m.mode != modeBoard {
+			if msg.String() == "ctrl+c" {
+				return m, tea.Quit
+			}
+			return m.modalKey(msg)
+		}
 		return m.handleKey(msg)
+	default:
+		if m.mode == modeAnswer {
+			var cmd tea.Cmd
+			m.answer, cmd = m.answer.Update(msg)
+			return m, cmd
+		}
 	}
 	return m, nil
 }
@@ -236,6 +267,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.fixSelection()
 		return m, m.readSelected()
 	}
+	if cmd, ok := m.actionKey(key); ok {
+		return m, cmd
+	}
 	before := m.sel
 	switch key {
 	case "q", "ctrl+c":
@@ -250,9 +284,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.moveRow(1)
 	case "k", "up":
 		m.moveRow(-1)
-	case "l", "right":
+	case "right":
 		m.moveCol(1)
-	case "h", "left":
+	case "left":
 		m.moveCol(-1)
 	case "enter", "tab":
 		m.showDetail = !m.showDetail

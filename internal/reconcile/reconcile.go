@@ -37,6 +37,16 @@ type ReviewWatcher interface {
 	WatchReview(ctx context.Context, id ticket.ID) (string, error)
 }
 
+// AnswerRelay hands over answers that waited because their worker was busy or gone (ticket 08).
+// A pass runs it after its actions and reports each answer it delivered or dropped, as an outcome
+// of kind DeliverAnswer; it logs them itself.
+type AnswerRelay interface {
+	DeliverAnswers(ctx context.Context) []Outcome
+}
+
+// DeliverAnswer is the kind of an AnswerRelay outcome.
+const DeliverAnswer Kind = "deliver-answer"
+
 // Worktrees lists a repository's worktrees (gitx.Git does).
 type Worktrees interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
@@ -121,6 +131,8 @@ type Reconciler struct {
 	// Grader and Reviews are the grade and review hooks; nil leaves those steps out.
 	Grader  Grader
 	Reviews ReviewWatcher
+	// Answers delivers waiting answers; nil leaves that step out.
+	Answers AnswerRelay
 
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -204,6 +216,9 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		}
 		err := r.execute(ctx, a)
 		p.Done = append(p.Done, Outcome{Action: a, Err: err})
+	}
+	if r.Answers != nil && ctx.Err() == nil {
+		p.Done = append(p.Done, r.Answers.DeliverAnswers(ctx)...)
 	}
 	if s, err = r.Observe(ctx); err != nil {
 		p.Err = err

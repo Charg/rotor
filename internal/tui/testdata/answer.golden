@@ -1,0 +1,36 @@
+rotor rotor  1 draft (b)                                                                                       core: connected (2 terminals)
+READY 0            │IN-PROGRESS 1      │NEEDS-INPUT 1      │GRADING 0          │REVIEW 1           │DONE 0             │FAILED 1
+·                  │rotor-00001        │rotor-00001        │·                  │rotor-00001        │(d to show)        │rotor-00001
+                   │ 02 working        │▌04 asking         │                   │ 06 in review      │                   │ 05 broken
+                   │ idle · 0s         │▌idle · 0s         │                   │ 0s                │                   │ 0s · try 3
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+                   │                   │                   │                   │                   │                   │
+─ answer 00001/04 asking ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+question
+  Which lock should the board take?
+  flock or a pid file?
+│ Use flock.
+│ Take it before reading.
+│
+│
+│
+│
+ctrl+s send · enter new line · esc cancel

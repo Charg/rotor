@@ -13,4 +13,4 @@ ticket                                                                       │
                                                                              │
 reconciler last pass 15:04:02 (3s ago): reap 00001/05 · dispatch 00001/03 failed: boom
 next: redispatch 00001/01 (worker t1 is gone) · waiting 00001/02 max_workers (1) reached
-hjkl move · enter detail · / filter · b drafts · d done · q quit
+l log · x fail · ←→↑↓ move · enter detail · / filter · b drafts · d done · q quit

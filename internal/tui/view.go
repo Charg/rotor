@@ -67,7 +67,10 @@ func (m *Model) Render() string {
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
-	if m.showDetail && m.selected() != nil && rest >= 10 {
+	if pane := m.modalPane(w, rest-1); pane != nil {
+		detail = pane
+		rest -= len(detail)
+	} else if m.showDetail && m.selected() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
@@ -147,15 +150,25 @@ func (m *Model) banners(w int) []string {
 }
 
 func (m *Model) footer(w int) string {
-	keys := "hjkl move · enter detail · / filter · b drafts · d done · q quit"
-	if m.notice == "" {
-		return stDim.Render(fit(keys, w))
+	keys := m.modalKeys()
+	if keys == "" {
+		// The selected ticket's actions first: they matter most on a narrow screen.
+		keys = strings.Join(slices.Concat(m.actionHints(),
+			[]string{"←→↑↓ move", "enter detail", "/ filter", "b drafts", "d done", "q quit"}), " · ")
 	}
-	st := stDim
-	if m.noticeErr {
+	notice, st := m.notice, stDim
+	switch {
+	case m.mode == modeConfirm:
+		notice, st = m.confirm.prompt, stWarnBand
+	case m.noticeErr:
 		st = stErrText
 	}
-	return st.Render(fit(m.notice, w-ansi.StringWidth(keys)-3)) + "   " + stDim.Render(keys)
+	if notice == "" {
+		return stDim.Render(fit(keys, w))
+	}
+	// The notice gets what the keys leave, but at least half the line.
+	nw := max(w-ansi.StringWidth(keys)-3, w/2)
+	return st.Render(fit(notice, nw)) + "   " + stDim.Render(fit(keys, w-nw-3))
 }
 
 func (m *Model) count(s ticket.Status) int {

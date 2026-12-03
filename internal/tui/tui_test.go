@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -61,7 +62,7 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 		return
 	}
 	switch msg := msg.(type) {
-	case screenMsg:
+	case screenMsg, NoticeMsg, attachMsg:
 		_, next := m.Update(msg)
 		settle(t, m, next)
 	case tea.BatchMsg:
@@ -87,6 +88,16 @@ func key(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "down":
 		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "ctrl+s":
+		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	case "ctrl+c":
+		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	}
 	r := []rune(s)[0]
 	return tea.KeyPressMsg{Code: r, Text: s}
@@ -233,7 +244,7 @@ func TestGoldenMixed(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
 	// Select 03, the working ticket, so the detail pane reads its screen.
-	send(t, m, key("l"))
+	send(t, m, key("right"))
 	if m.sel.String() != "00001/03" {
 		t.Fatalf("selected %s, want 00001/03", m.sel)
 	}
@@ -244,7 +255,7 @@ func TestGoldenMixed(t *testing.T) {
 
 func TestGoldenNarrow(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, key("l"))
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, key("right"))
 	out := m.Render()
 	checkSize(t, out, 80, 30)
 	golden(t, "narrow", out)
@@ -349,18 +360,20 @@ func TestNavigationAndToggles(t *testing.T) {
 		{"j", "00001/08"},      // down the column
 		{"j", "00001/03"},      // runs on into in-progress
 		{"jj", "00002/01"},     // across features
-		{"l", "00001/04"},      // needs-input
-		{"lll", "00001/10"},    // grading, review, failed (done is collapsed)
-		{"l", "00001/10"},      // stops at the last column
+		{">", "00001/04"},      // needs-input
+		{">>>", "00001/10"},    // grading, review, failed (done is collapsed)
+		{">", "00001/10"},      // stops at the last column
 		{"d", "00001/10"},      // expanding done keeps the cursor
-		{"h", "00001/01"},      // done is visitable now, same row
+		{"<", "00001/01"},      // done is visitable now, same row
 		{"b", "00001/01"},      // drafts shown
-		{"hhhhhh", "00001/11"}, // draft is the first column
+		{"<<<<<<", "00001/11"}, // draft is the first column
 		{"b", "00001/07"},      // hiding drafts moves the cursor to the first ticket
 	}
+	// > and < stand for the right and left arrows.
+	arrows := map[rune]string{'>': "right", '<': "left"}
 	for _, s := range steps {
 		for _, k := range s.keys {
-			send(t, m, key(string(k)))
+			send(t, m, key(cmp.Or(arrows[k], string(k))))
 		}
 		if m.sel.String() != s.want {
 			t.Fatalf("after %q: selected %s, want %s", s.keys, m.sel, s.want)

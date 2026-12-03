@@ -164,6 +164,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (Result, error)
 	return d.start(ctx, id, "")
 }
 
+// WaitingAnswerNote introduces, in a redispatched worker's first prompt, an answer its dead
+// predecessor never received.
+const WaitingAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket):"
+
 // RedispatchDetail starts the event-log detail of every redispatch, so the reconciler can count
 // them.
 const RedispatchDetail = "redispatch"
@@ -248,6 +252,16 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	if err != nil {
 		return res, err
 	}
+	// An answer the dead worker never got goes to the new one.
+	var waiting string
+	if redispatch != "" {
+		if waiting, err = ticket.PendingAnswer(root, id); err != nil {
+			return res, err
+		}
+		if waiting != "" {
+			prompt += "\n\n" + WaitingAnswerNote + "\n\n" + waiting
+		}
+	}
 
 	step = "space"
 	space, err := d.space(ctx, &res)
@@ -304,6 +318,9 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	if redispatch != "" {
 		_, _, err = ticket.Update(root, id, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+term.Address, edit)
+		if err == nil && waiting != "" {
+			err = ticket.ClearAnswer(root, id)
+		}
 		return res, err
 	}
 	_, _, err = ticket.Transition(root, ticket.Request{
