@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
+// Stand-in for app.LoadState (ticket 05): delete once it lands.
 // appStateFile records the project's space in the desktop app, under the main checkout. rotor init
 // writes it.
 const appStateFile = ticket.RotorDir + "/app.json"
