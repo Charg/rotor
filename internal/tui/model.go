@@ -135,6 +135,8 @@ type Model struct {
 	noticeErr bool
 
 	recon *reconcile.Pass
+	// running is the action the reconciler is executing, if any.
+	running *reconcile.Action
 
 	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
@@ -203,6 +205,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ReconcileMsg:
 		p := msg.Pass
 		m.recon = &p
+	case ProgressMsg:
+		m.running = nil
+		if msg.Running {
+			a := msg.Action
+			m.running = &a
+		}
 	case NoticeMsg:
 		m.notice, m.noticeErr = msg.Text, msg.Err != nil
 		if msg.Err != nil {
@@ -287,7 +295,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	before := m.sel
 	switch key {
-	case "q", "ctrl+c":
+	case "q":
+		if m.running != nil {
+			// Quitting cancels the action: it rolls back, but the work it started is lost.
+			m.ask(actionName(*m.running)+" is in progress; quit anyway?", tea.Quit)
+			return m, nil
+		}
+		return m, tea.Quit
+	case "ctrl+c":
 		return m, tea.Quit
 	case "/":
 		m.filtering = true

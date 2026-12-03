@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -39,6 +40,8 @@ type Files struct {
 	Since map[ticket.ID]time.Time
 	// Escalations are the escalations waiting for mgmt, oldest first.
 	Escalations []escalate.Pending
+	// Paused is who paused rotor and when (internal/pause), nil when it isn't paused.
+	Paused *pause.State
 	// Err is a failure to read the event log, verdicts or escalation queue. The tickets are still usable.
 	Err error
 }
@@ -68,6 +71,11 @@ func LoadFiles(root string) (Files, error) {
 		errs = append(errs, err)
 	}
 	if f.Escalations, err = escalate.ReadPending(root); err != nil {
+		errs = append(errs, err)
+	}
+	if s, ok, err := pause.Read(root); ok {
+		f.Paused = &s
+	} else if err != nil {
 		errs = append(errs, err)
 	}
 	for _, t := range store.Tickets {

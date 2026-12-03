@@ -54,6 +54,8 @@ func newAnswerForm() textarea.Model {
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	switch key {
 	case "r", "a", "f", "l", "x", "R", "m", "D":
+	case "p":
+		return m.togglePause(), true
 	default:
 		return nil, false
 	}

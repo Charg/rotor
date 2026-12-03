@@ -131,6 +131,9 @@ func (m *Model) banners(w int) []string {
 	if m.opts.ReadOnly {
 		band(stWarnBand, "READ-ONLY", "another board or rotor command holds "+lock.Board+"; this one only watches")
 	}
+	if m.files.Paused != nil {
+		band(stWarnBand, "PAUSED", m.pausedBand())
+	}
 	if m.core == coreDown {
 		msg := "herdr-core is not reachable"
 		if m.coreErr != nil {
@@ -157,7 +160,7 @@ func (m *Model) footer(w int) string {
 	if keys == "" {
 		// The selected ticket's actions first: they matter most on a narrow screen.
 		keys = strings.Join(slices.Concat(m.actionHints(),
-			[]string{"←→↑↓ move", "enter detail", "/ filter", "b drafts", "d done", "q quit"}), " · ")
+			[]string{"←→↑↓ move", "enter detail", "/ filter", "b drafts", "d done"}, m.boardHints(), []string{"q quit"}), " · ")
 	}
 	notice, st := m.notice, stDim
 	switch {

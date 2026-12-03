@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -157,6 +158,10 @@ type Reconciler struct {
 	// Escalations tells mgmt about failures and finished features; nil leaves that step out.
 	Escalations EscalationRelay
 
+	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
+	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
+	Progress func(a Action, running bool)
+
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 	// Resync is how often a pass runs with no event to prompt it (default DefaultResync).
@@ -210,7 +215,11 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Git = gitFacts(ctx, r.Git, r.Config, s)
-	s.Graded = graded(root, store.Features, evs)
+	s.Graded, s.GraderStarted = graded(root, store.Features, evs)
+	_, s.Paused, err = pause.Read(root)
+	if err != nil && !s.Paused {
+		return State{}, err
+	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
@@ -282,10 +291,11 @@ func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git G
 	return s.leftovers(u), nil
 }
 
-// graded finds the tickets of grading features whose verdict this round is collected. A record
-// that can't be read counts as not graded: the grading step then reports it.
-func graded(root string, features []*feature.Feature, evs []events.Event) map[ticket.ID]bool {
-	out := map[ticket.ID]bool{}
+// graded finds the tickets of grading features whose verdict this round is collected, and those
+// that have had a grader this round. A record that can't be read counts as neither: the grading
+// step then reports it.
+func graded(root string, features []*feature.Feature, evs []events.Event) (done, started map[ticket.ID]bool) {
+	done, started = map[ticket.ID]bool{}, map[ticket.ID]bool{}
 	for _, f := range features {
 		if f.Status != ticket.Grading {
 			continue
@@ -293,11 +303,14 @@ func graded(root string, features []*feature.Feature, evs []events.Event) map[ti
 		round := grade.RoundOf(evs, ticket.FeatureID(f.Serial))
 		for _, t := range f.Tickets {
 			if ok, _ := grade.Graded(root, t.ID, round); ok {
-				out[t.ID] = true
+				done[t.ID] = true
+			}
+			if rec, err := grade.LoadRecord(root, t.ID); err == nil && rec.Terminal != "" && rec.Round == round {
+				started[t.ID] = true
 			}
 		}
 	}
-	return out
+	return done, started
 }
 
 // Pass runs one pass: observe, plan, act, and observe again to report what's next.
@@ -317,7 +330,20 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		if ctx.Err() != nil {
 			break
 		}
+		// A pause that lands mid-pass holds back what this pass planned unpaused and hasn't
+		// started yet, if it can start an agent; the next pass plans what a pause allows.
+		if !s.Paused && a.Kind.mayStartAgent() {
+			if _, paused, _ := pause.Read(r.Config.Root); paused {
+				continue
+			}
+		}
+		if r.Progress != nil {
+			r.Progress(a, true)
+		}
 		err := r.execute(ctx, a)
+		if r.Progress != nil {
+			r.Progress(a, false)
+		}
 		p.Done = append(p.Done, Outcome{Action: a, Err: err})
 	}
 	if r.Answers != nil && ctx.Err() == nil {

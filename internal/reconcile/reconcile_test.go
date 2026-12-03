@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
@@ -561,5 +562,60 @@ func TestUnsafeLeftoversWait(t *testing.T) {
 	}
 	if _, err := os.Stat(plan.Worktree); err != nil {
 		t.Errorf("worktree: %v", err)
+	}
+}
+
+// pauseOnDispatch pauses rotor as its first dispatch runs: a pause landing mid-pass.
+type pauseOnDispatch struct {
+	*fakeEffects
+	root   string
+	paused bool
+}
+
+func (p *pauseOnDispatch) Dispatch(ctx context.Context, id ticket.ID) error {
+	if !p.paused {
+		p.paused = true
+		if _, err := action.Pause(p.root, "chris", time.Now()); err != nil {
+			return err
+		}
+	}
+	return p.fakeEffects.Dispatch(ctx, id)
+}
+
+// A dispatch already running when the pause lands finishes; the pass starts no more. Progress
+// hears of each action as it starts and ends.
+func TestPassPausedMidPass(t *testing.T) {
+	root := t.TempDir()
+	writeFeature(t, root, 1, ticket.Ready)
+	writeFeature(t, root, 2, ticket.Ready)
+	fx := &fakeEffects{}
+	var progress []string
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &pauseOnDispatch{fakeEffects: fx, root: root},
+		Git: worktrees{root}, Progress: func(a reconcile.Action, running bool) {
+			progress = append(progress, fmt.Sprintf("%s %v", a, running))
+		}}
+	p := r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001"}) {
+		t.Errorf("calls = %q", got)
+	}
+	if want := []string{"dispatch 00001 true", "dispatch 00001 false"}; !slices.Equal(progress, want) {
+		t.Errorf("progress = %q, want %q", progress, want)
+	}
+	// The pass after it sees the pause: both features wait as paused.
+	var waits []string
+	for _, w := range p.Waiting {
+		waits = append(waits, string(w.Kind)+" "+w.ID.String())
+	}
+	if want := []string{"paused 00001", "paused 00002"}; !slices.Equal(waits, want) {
+		t.Errorf("waiting = %q, want %q", waits, want)
+	}
+
+	if _, err := action.Resume(root, "chris", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fx.calls = nil
+	r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001", "dispatch 00002"}) {
+		t.Errorf("after resume: calls = %q", got)
 	}
 }

@@ -602,3 +602,46 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 		})
 	}
 }
+
+// While paused, Decide starts no agent: dispatch, redispatch and a grading step that would start a
+// grader wait as paused. Everything that keeps running work moving goes on.
+func TestDecidePaused(t *testing.T) {
+	s := fstate(5,
+		ft(t, 1, ticket.Ready, ""),
+		ft(t, 2, ticket.InProgress, `worker: "w2"`),
+		ft(t, 3, ticket.Done, ""),
+		ft(t, 4, ticket.Review, ""),
+		ft(t, 5, ticket.Grading, "", ftk(t, 5, 1, ticket.Done)),
+		ft(t, 6, ticket.Grading, "", ftk(t, 6, 1, ticket.Done)),
+		ft(t, 7, ticket.Ready, ""),
+	)
+	s.Paused, s.Grading, s.Reviewing = true, true, true
+	s.Config.WorktreeRoot, s.Worktrees = "/repo-wt", []string{"/repo-wt/00003"}
+	s.Terminals = []hc.Terminal{featureWorker("w2", 2, false), featureGrader("g6", 6, 1, "idle"), featureWorker("w7", 7, false)}
+	s.GraderStarted = map[ticket.ID]bool{{Feature: 6, Number: 1}: true}
+
+	d := Decide(s)
+	if got, want := render(d.Actions), []string{"reap 00003", "watch-review 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {
+		t.Errorf("actions = %q, want %q", got, want)
+	}
+	var paused []string
+	for _, w := range d.Waiting {
+		if w.Kind == WaitPaused {
+			paused = append(paused, w.String())
+		}
+	}
+	want := []string{
+		"00005 paused: grade would start a grader",
+		"00002 paused: redispatch would start a worker",
+		"00001 paused: dispatch would start a worker",
+	}
+	if !slices.Equal(paused, want) {
+		t.Errorf("paused waits = %q, want %q", paused, want)
+	}
+
+	// Unpaused, the same state starts them.
+	s.Paused = false
+	if got := render(Plan(s)); !slices.Contains(got, "dispatch 00001") || !slices.Contains(got, "redispatch 00002") || !slices.Contains(got, "grade 00005") {
+		t.Errorf("unpaused actions = %q", got)
+	}
+}

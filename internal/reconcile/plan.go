@@ -60,6 +60,16 @@ type Action struct {
 	Reason string
 }
 
+// mayStartAgent reports whether an action of kind k can start an agent, which a pause holds back.
+// A grading step starts graders only when a ticket has had none this round; Decide tells.
+func (k Kind) mayStartAgent() bool {
+	switch k {
+	case Dispatch, Redispatch, Grade:
+		return true
+	}
+	return false
+}
+
 func (a Action) String() string {
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Reason != "" {
@@ -81,6 +91,8 @@ const (
 	WaitOverlap WaitKind = "overlap"
 	// WaitMaxWorkers: max_workers features are active already.
 	WaitMaxWorkers WaitKind = "max-workers"
+	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
+	WaitPaused WaitKind = "paused"
 )
 
 // Wait is a feature the reconciler would act on but holds back, and why.
@@ -111,6 +123,10 @@ type State struct {
 	Redispatches map[ticket.ID]int
 	// Graded are the tickets of grading features whose verdict this round is already collected.
 	Graded map[ticket.ID]bool
+	// GraderStarted are the tickets of grading features that have had a grader this round.
+	GraderStarted map[ticket.ID]bool
+	// Paused is set while rotor is paused: Decide then starts no agent.
+	Paused bool
 	// Backoff holds features whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -135,6 +151,10 @@ func Decide(s State) Decision {
 		return d
 	}
 	act := func(id ticket.ID, k Kind, reason string) {
+		if s.Paused && (k == Dispatch || k == Redispatch) {
+			d.Waiting = append(d.Waiting, Wait{id, WaitPaused, "paused: " + string(k) + " would start a worker"})
+			return
+		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
 			d.Waiting = append(d.Waiting, Wait{id, WaitBackoff, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
 			return
@@ -163,8 +183,13 @@ func Decide(s State) Decision {
 	// done with this round.
 	if s.Grading {
 		for _, f := range s.features() {
-			if f.Status == ticket.Grading && !s.gradersBusy(f) {
-				act(ticket.FeatureID(f.Serial), Grade, "")
+			if f.Status != ticket.Grading || s.gradersBusy(f) {
+				continue
+			}
+			if id := ticket.FeatureID(f.Serial); s.Paused && !s.gradersStarted(f) {
+				d.Waiting = append(d.Waiting, Wait{id, WaitPaused, "paused: grade would start a grader"})
+			} else {
+				act(id, Grade, "")
 			}
 		}
 	}
@@ -409,6 +434,17 @@ func (s State) gradersBusy(f *feature.Feature) bool {
 		}
 	}
 	return busy
+}
+
+// gradersStarted reports whether every ticket of f has had a grader this round, so a grading step
+// only collects verdicts (or, for an unusable one, retries its grader once).
+func (s State) gradersStarted(f *feature.Feature) bool {
+	for _, t := range f.Tickets {
+		if !s.Graded[t.ID] && !s.GraderStarted[t.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 // deadWorker says how u's worker died, or "" if one is alive.
