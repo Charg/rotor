@@ -41,7 +41,7 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 	worktree, branch := or(t.Worktree, plan.Worktree), or(t.Branch, plan.Branch)
 
 	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		LabelProject: d.Config.Project, LabelTicket: id.String(),
+		hc.LabelProject: d.Config.Project, hc.LabelTicket: id.String(),
 	}})
 	if err != nil {
 		return ReapResult{}, err

@@ -82,7 +82,7 @@ func TestOpenTerminalTab(t *testing.T) {
 		t.Errorf("env not passed: %+v", runs[len(runs)-1])
 	}
 
-	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := a.Layout().Tab(tab.ID); ok {
@@ -92,7 +92,7 @@ func TestOpenTerminalTab(t *testing.T) {
 		t.Errorf("terminal still in the core: %v", err)
 	}
 	// Closing again is fine.
-	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab); err != nil {
 		t.Errorf("second close: %v", err)
 	}
 }
@@ -113,7 +113,7 @@ func TestOpenTerminalTabHeadless(t *testing.T) {
 			if tab.ID != "" || term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
 				t.Errorf("headless open = %+v, %+v", term, tab)
 			}
-			if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, ""); err != nil {
+			if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, app.Tab{}); err != nil {
 				t.Fatal(err)
 			}
 			if n := len(all(t, core)); n != 0 {

@@ -90,7 +90,7 @@ func (e *env) mutations() []string {
 
 func (e *env) role(t *testing.T, role string) hc.Terminal {
 	t.Helper()
-	ts, err := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{setup.LabelProject: "home", setup.LabelRole: role}})
+	ts, err := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "home", hc.LabelRole: role}})
 	if err != nil || len(ts) != 1 {
 		t.Fatalf("%s terminals = %+v, %v; want one", role, ts, err)
 	}
@@ -121,7 +121,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	for _, tb := range space.Tabs {
 		tabs[tb.Name] = tb.ID
 	}
-	for role, argv := range map[string][]string{setup.RoleMgmt: {"claude"}, setup.RoleBoard: {board}} {
+	for role, argv := range map[string][]string{hc.RoleMgmt: {"claude"}, hc.RoleBoard: {board}} {
 		term := e.role(t, role)
 		if !slices.Equal(term.Argv, argv) || term.Cwd != e.root || term.Name != "home-"+role {
 			t.Errorf("%s terminal = %+v", role, term)
@@ -157,7 +157,7 @@ func TestInitHeadless(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.root, app.StateFile)); !os.IsNotExist(err) {
 		t.Errorf("headless init wrote %s: %v", app.StateFile, err)
 	}
-	for _, role := range []string{setup.RoleMgmt, setup.RoleBoard} {
+	for _, role := range []string{hc.RoleMgmt, hc.RoleBoard} {
 		if term := e.role(t, role); term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
 			t.Errorf("%s labels = %v, want no app labels", role, term.Labels)
 		}
@@ -177,7 +177,7 @@ func TestInitRecreatesClosedSpace(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
 	old, _ := app.LoadState(e.root)
-	mgmt, brd := e.role(t, setup.RoleMgmt), e.role(t, setup.RoleBoard)
+	mgmt, brd := e.role(t, hc.RoleMgmt), e.role(t, hc.RoleBoard)
 	space, _ := e.app.Layout().Space(old.SpaceID)
 	for _, tb := range space.Tabs {
 		if err := e.app.CloseTab(t.Context(), tb.ID); err != nil {
@@ -193,17 +193,17 @@ func TestInitRecreatesClosedSpace(t *testing.T) {
 	}
 	// The running terminals move into the new space; the only runs are the app's placeholders.
 	for _, p := range e.core.CallsTo("terminal.run")[runs:] {
-		if p.(hc.RunParams).Labels[setup.LabelRole] != "" {
+		if p.(hc.RunParams).Labels[hc.LabelRole] != "" {
 			t.Errorf("started a new rotor terminal: %+v", p)
 		}
 	}
 	for _, want := range []hc.Terminal{mgmt, brd} {
-		got := e.role(t, want.Labels[setup.LabelRole])
+		got := e.role(t, want.Labels[hc.LabelRole])
 		if got.Address != want.Address || got.Label(app.LabelSpace) != st.SpaceID {
-			t.Errorf("%s = %s in space %s, want %s in %s", want.Labels[setup.LabelRole], got.Address, got.Label(app.LabelSpace), want.Address, st.SpaceID)
+			t.Errorf("%s = %s in space %s, want %s in %s", want.Labels[hc.LabelRole], got.Address, got.Label(app.LabelSpace), want.Address, st.SpaceID)
 		}
-		if _, tb, ok := e.app.Layout().Tab(got.Label(app.LabelTab)); !ok || tb.Name != want.Labels[setup.LabelRole] {
-			t.Errorf("%s tab = %+v, %v", want.Labels[setup.LabelRole], tb, ok)
+		if _, tb, ok := e.app.Layout().Tab(got.Label(app.LabelTab)); !ok || tb.Name != want.Labels[hc.LabelRole] {
+			t.Errorf("%s tab = %+v, %v", want.Labels[hc.LabelRole], tb, ok)
 		}
 	}
 }
@@ -211,12 +211,12 @@ func TestInitRecreatesClosedSpace(t *testing.T) {
 func TestInitRestartsExitedTerminal(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
-	brd := e.role(t, setup.RoleBoard)
+	brd := e.role(t, hc.RoleBoard)
 	if err := e.core.Finish(brd.Address, 0); err != nil {
 		t.Fatal(err)
 	}
 	e.init(t)
-	got := e.role(t, setup.RoleBoard)
+	got := e.role(t, hc.RoleBoard)
 	if got.Address == brd.Address || got.Label(app.LabelTab) == "" {
 		t.Errorf("board = %+v, want a new terminal in a tab (old %s)", got, brd.Address)
 	}
@@ -235,12 +235,12 @@ func TestInitHeadlessRemovesExited(t *testing.T) {
 	e := newEnv(t)
 	e.app.SetUnavailable(true)
 	e.init(t)
-	brd := e.role(t, setup.RoleBoard)
+	brd := e.role(t, hc.RoleBoard)
 	if err := e.core.Finish(brd.Address, 0); err != nil {
 		t.Fatal(err)
 	}
 	e.init(t)
-	if got := e.role(t, setup.RoleBoard); got.Address == brd.Address {
+	if got := e.role(t, hc.RoleBoard); got.Address == brd.Address {
 		t.Errorf("board not restarted: %+v", got)
 	}
 	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 2 {
@@ -263,7 +263,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 		t.Errorf(".gitignore = %q", got)
 	}
 	// The config's project names the terminals.
-	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{setup.LabelProject: "other"}})
+	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "other"}})
 	if len(ts) != 2 {
 		t.Errorf("terminals for project other = %+v", ts)
 	}
@@ -272,7 +272,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 func TestInitRunFailure(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
-	brd := e.role(t, setup.RoleBoard)
+	brd := e.role(t, hc.RoleBoard)
 	if _, err := e.core.Kill(t.Context(), brd.Address); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestInitRunFailure(t *testing.T) {
 		t.Fatalf("init = %v, want spawn_failed", err)
 	}
 	// The tab made for the board is closed again.
-	if tabs := e.app.Layout().Spaces[0].Tabs; len(tabs) != 1 || tabs[0].Name != setup.RoleMgmt {
+	if tabs := e.app.Layout().Spaces[0].Tabs; len(tabs) != 1 || tabs[0].Name != hc.RoleMgmt {
 		t.Errorf("tabs = %+v, want only mgmt", tabs)
 	}
 }

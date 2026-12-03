@@ -25,14 +25,6 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Labels rotor puts on its terminals.
-const (
-	LabelProject = "rotor.project"
-	LabelRole    = "rotor.role"
-	LabelTicket  = "rotor.ticket"
-	RoleWorker   = "worker"
-)
-
 // Worker environment.
 const (
 	EnvTicket = "ROTOR_TICKET"
@@ -233,7 +225,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 
 	step = "run"
 	labels := map[string]string{
-		LabelProject: d.Config.Project, LabelRole: RoleWorker, LabelTicket: id.String(),
+		hc.LabelProject: d.Config.Project, hc.LabelRole: hc.RoleWorker, hc.LabelTicket: id.String(),
 	}
 	if res.TabID != "" {
 		labels[app.LabelSpace], labels[app.LabelTab] = res.Space, res.TabID
@@ -335,12 +327,13 @@ func (d *Dispatcher) openTab(ctx context.Context, res *Result, u *undo) (string,
 		res.Headless = "no app"
 		return "", nil
 	}
-	space, err := spaceID(d.root())
+	st, err := app.LoadState(d.root())
 	if err != nil {
 		return "", err
 	}
+	space := st.SpaceID
 	if space == "" {
-		res.Headless = "no space recorded in " + appStateFile + " (run rotor init)"
+		res.Headless = "no space recorded in " + app.StateFile + " (run rotor init)"
 		return "", nil
 	}
 	layout, err := d.App.List(ctx)

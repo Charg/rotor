@@ -49,7 +49,7 @@ func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName s
 	}
 	if err := dropTerminal(ctx, core, cr.Terminal); err != nil {
 		err = fmt.Errorf("remove the tab's shell: %w", err)
-		if cerr := CloseTerminalTab(ctx, a, core, t.Address, cr.Tab); cerr != nil {
+		if cerr := CloseTerminalTab(ctx, a, core, t.Address, Tab{ID: cr.Tab}); cerr != nil {
 			err = errors.Join(err, cerr)
 		}
 		return hc.Terminal{}, Tab{}, err
@@ -57,13 +57,13 @@ func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName s
 	return t, Tab{ID: cr.Tab, Name: tabName, Terminals: []Pane{{Terminal: t.Address, Pane: cr.Pane}}}, nil
 }
 
-// CloseTerminalTab undoes OpenTerminalTab: it ends and removes terminal, then closes tabID unless
-// it is "". A terminal or tab that is already gone, or an unavailable app, is not an error. The tab
-// is closed even if the terminal can't be removed.
-func CloseTerminalTab(ctx context.Context, a App, core hc.API, terminal, tabID string) error {
+// CloseTerminalTab undoes OpenTerminalTab: it ends and removes terminal, then closes tab unless it
+// is the zero Tab. A terminal or tab that is already gone, or an unavailable app, is not an error.
+// The tab is closed even if the terminal can't be removed.
+func CloseTerminalTab(ctx context.Context, a App, core hc.API, terminal string, tab Tab) error {
 	errs := []error{dropTerminal(ctx, core, terminal)}
-	if tabID != "" && a != nil {
-		errs = append(errs, closeIfOpen(ctx, a, tabID))
+	if tab.ID != "" && a != nil {
+		errs = append(errs, closeIfOpen(ctx, a, tab.ID))
 	}
 	return errors.Join(errs...)
 }

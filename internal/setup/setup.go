@@ -20,18 +20,6 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Labels rotor puts on its terminals.
-const (
-	LabelProject = "rotor.project"
-	LabelRole    = "rotor.role"
-)
-
-// Roles of the project terminals init keeps running, one tab each.
-const (
-	RoleMgmt  = "mgmt"
-	RoleBoard = "board"
-)
-
 // Ignored are the .gitignore entries init adds: rotor's runtime state and the ticket tracker.
 var Ignored = []string{ticket.RotorDir + "/", ticket.ScratchDir + "/"}
 
@@ -70,14 +58,14 @@ func (in *Init) Run(ctx context.Context) error {
 	for _, r := range []struct {
 		role string
 		argv []string
-	}{{RoleMgmt, cfg.Mgmt.Command}, {RoleBoard, in.Board}} {
+	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}} {
 		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}
 	}
 	if ws.first != "" {
 		// The new space's own first tab, now that the role tabs hold the space.
-		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, ws.first)
+		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, app.Tab{ID: ws.first})
 	}
 	return nil
 }
@@ -213,7 +201,7 @@ func (w window) inSpace(t hc.Terminal) bool {
 // terminal makes sure role's terminal is running and, with the app, shown in its own tab. Exited
 // ones are removed, with their tabs, and replaced.
 func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, argv []string) error {
-	labels := map[string]string{LabelProject: cfg.Project, LabelRole: role}
+	labels := map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: role}
 	ts, err := hc.ListByLabels(ctx, in.Core, labels, true)
 	if err != nil {
 		return err
@@ -239,9 +227,9 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 	}
 
 	for _, x := range exited {
-		tab := ""
+		var tab app.Tab
 		if w.inSpace(x) {
-			tab = x.Label(app.LabelTab)
+			tab.ID = x.Label(app.LabelTab)
 		}
 		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, tab); err != nil {
 			return err
@@ -267,9 +255,9 @@ func (in *Init) move(ctx context.Context, w window, role string, t hc.Terminal) 
 		return err
 	}
 	if _, err := in.Core.Label(ctx, t.Address, map[string]string{app.LabelSpace: w.space, app.LabelTab: cr.Tab}); err != nil {
-		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, cr.Tab))
+		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, app.Tab{ID: cr.Tab}))
 	}
 	in.say("%s: running as %s, moved into tab %s", role, t.Address, cr.Tab)
 	// The tab's shell gives way to the moved terminal.
-	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, "")
+	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, app.Tab{})
 }

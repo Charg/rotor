@@ -48,7 +48,7 @@ func Run(ctx context.Context, m *Model, loops ...Loop) error {
 // replaces the board's view.
 func WatchCore(api hc.API, project string) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
-		s := api.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{LabelProject: project}})
+		s := api.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: project}})
 		for ev := range s.Events() {
 			if ev.Kind != hc.EventHeartbeat {
 				send(CoreMsg{Event: ev})
