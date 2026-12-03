@@ -2,7 +2,9 @@
 //
 // With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the ticket's branch,
 // opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
-// auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed.
+// auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed,
+// and while it is open, required checks that fail even after one rerun send the ticket back to its
+// worker (in-progress), counted against max_attempts.
 // With merge_policy local, or pr/auto in a repository with no remote, the ticket waits in review
 // until a person accepts it, and MergeLocal merges its branch into the default branch in the main
 // checkout. The reconciler reaps done tickets afterwards.

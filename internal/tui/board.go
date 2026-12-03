@@ -50,7 +50,7 @@ func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconci
 	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}, GH: doctor.GHCLI{}}
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
-		Reviews:     &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}},
+		Reviews:     &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
 		Answers:     answerRelay{root: cfg.Root, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Root: cfg.Root, Project: cfg.Project, Core: core}}}
 }

@@ -35,6 +35,7 @@ var Rules = []Rule{
 	{Grading, InProgress, []Actor{Rotor}},
 	{Grading, Review, []Actor{Rotor}},
 	{Review, Done, []Actor{Rotor}},
+	{Review, InProgress, []Actor{Rotor}}, // the PR's required checks failed twice
 	// Any queued or active ticket can be failed; failed tickets go back to ready.
 	{Ready, Failed, []Actor{Human, Rotor}},
 	{InProgress, Failed, []Actor{Human, Rotor}},

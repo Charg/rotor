@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -32,6 +33,9 @@ type Watcher struct {
 	Config config.Config
 	Git    gitx.Git
 	GH     GH
+	// Core reaches the worker when the PR's checks fail. Nil means no core: the message waits for
+	// the next worker.
+	Core hc.API
 }
 
 // WatchReview takes the next review step for a review ticket and describes it for the event log
@@ -41,7 +45,9 @@ type Watcher struct {
 //     ticket waits for a person to accept it (board key m, `rotor ticket merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
-//   - pr/auto with a PR: merged → done, closed without merging → failed, open → nothing.
+//   - pr/auto with a PR: merged → done, closed without merging → failed, open → its required
+//     checks: a failure is rerun once per head commit, and a second failure sends the ticket back to
+//     in-progress with the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
 	root := w.Config.Root
 	t, err := find(root, id)
@@ -172,9 +178,9 @@ func (w *Watcher) enableAuto(ctx context.Context, url, base string) string {
 	return "auto-merge enabled"
 }
 
-// poll moves t on when its PR is merged or closed.
+// poll moves t on when its PR is merged or closed, and watches its checks while it is open.
 func (w *Watcher) poll(ctx context.Context, t *ticket.Ticket) (string, error) {
-	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state")
+	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state,headRefOid")
 	if err != nil {
 		return "", fmt.Errorf("check PR %s: %w", t.PR, err)
 	}
@@ -189,7 +195,7 @@ func (w *Watcher) poll(ctx context.Context, t *ticket.Ticket) (string, error) {
 	case StateClosed:
 		req.To, req.Detail = ticket.Failed, "PR closed without merging: "+t.PR
 	case StateOpen:
-		return "", nil
+		return w.checkPR(ctx, t, p.HeadRefOid)
 	default:
 		return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
 	}
