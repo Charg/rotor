@@ -423,6 +423,18 @@ func TestFeatureDoneDerived(t *testing.T) {
 	if d := escalate.Detect(s, evs); len(d) != 1 || !strings.HasSuffix(d[0].Key, " "+t0.Format(time.RFC3339Nano)) {
 		t.Errorf("detected %+v, want keyed by the last ticket done", d)
 	}
+
+	// A new ticket, done later: a second escalation. Only features with frontmatter changed key
+	// under the feature-done rule, so only they skip one already delivered under another key.
+	e.status(t, addr, hc.StatusIdle)
+	writeTicket(t, e.root, "feat-00001", 3, ticket.Ready)
+	e.run(t)
+	writeTicket(t, e.root, "feat-00001", 3, ticket.Done)
+	logTransition(t, e.root, "00001/03", ticket.Ready, ticket.Done, t0.Add(time.Hour))
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 2 || got[1] != got[0] {
+		t.Errorf("sent %q, want the escalation again after ticket 3", got)
+	}
 }
 
 // A feature that escalated under the old rule (when its tickets were all done) isn't escalated again

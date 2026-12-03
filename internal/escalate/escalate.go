@@ -65,9 +65,13 @@ type Escalation struct {
 	// Subject is a feature serial (00003) for failed and stalled, a feature directory (rotor-00001) for
 	// feature-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
-	// since is, for feature-done, when the feature last left done before this escalation's done
-	// (zero if it never did): a feature-done for the same subject delivered with a key at or after
-	// it covers this one (see Relay.Run).
+	// rekeyed is set on a feature-done for a feature with frontmatter, whose key moved from its
+	// last ticket done to its own done: one already delivered for it under another key may cover
+	// this one (see Relay.Run). A derived feature's key never moved, so it is never set there.
+	rekeyed bool
+	// since is, for a rekeyed feature-done, when the feature last left done before this
+	// escalation's done (zero if it never did): a feature-done for the same subject delivered with
+	// a key at or after it covers this one.
 	since time.Time
 }
 
@@ -158,7 +162,7 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 		if !f.Derived {
 			if f.Status == ticket.Done {
 				at := last[f.ID()+" "+string(ticket.Done)]
-				e := Escalation{Key: key(FeatureDone, dir, at), Event: FeatureDone, Subject: dir, since: since[f.ID()]}
+				e := Escalation{Key: key(FeatureDone, dir, at), Event: FeatureDone, Subject: dir, rekeyed: true, since: since[f.ID()]}
 				out = append(out, found{e, at})
 			}
 			continue

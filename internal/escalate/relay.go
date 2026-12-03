@@ -43,9 +43,9 @@ func (r *Relay) now() time.Time {
 // Run does one round:
 //
 //  1. queue every escalation Detect finds whose key the queue has never seen, except a
-//     feature-done already delivered under another key since the feature last left done: one
-//     delivered under the old rule (keyed by the feature's last ticket done, when its tickets
-//     were all done) isn't repeated when the feature reaches done;
+//     feature-done of a feature with frontmatter already delivered under another key since the
+//     feature last left done: one delivered under the old rule (keyed by the feature's last
+//     ticket done, when its tickets were all done) isn't repeated when the feature reaches done;
 //  2. drop pending escalations Detect no longer finds (the feature was retried, or grew, or the
 //     concern was resolved);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
@@ -155,11 +155,12 @@ func (r *Relay) mgmt(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// deliveredSince reports whether a feature-done for e's subject was delivered, under any key, for
-// a transition at or after the feature last left done before e's done. Keys carry their transition's
-// time from the event log (see key), so this doesn't depend on the queue's clock.
+// deliveredSince reports whether e is a feature-done of a feature with frontmatter (rekeyed) and
+// one for its subject was delivered, under any key, for a transition at or after the feature last
+// left done before e's done. Keys carry their transition's time from the event log (see key), so
+// this doesn't depend on the queue's clock.
 func deliveredSince(recs []Record, e Escalation) bool {
-	if e.Event != FeatureDone {
+	if e.Event != FeatureDone || !e.rekeyed {
 		return false
 	}
 	for _, r := range recs {
