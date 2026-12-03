@@ -345,6 +345,17 @@ func TestDispatchFailureUndoes(t *testing.T) {
 				}
 			})
 		}, "never came up idle (last booting)", true},
+		{"deadline lands right before a status read", func(_ *testing.T, e *env) {
+			// The boot timeout passes between a poll and the next read: the read fails with the
+			// bare deadline, and the error still says what the worker was last seen doing.
+			e.d.BootTimeout = 50 * time.Millisecond
+			e.d.Core = &lateGet{API: e.core}
+			e.onWorkerRun(func(term hc.Terminal) {
+				if tab := term.Label(app.LabelTab); tab != "" {
+					e.must(e.app.AddTerminal(tab, term.Address))
+				}
+			})
+		}, "never came up idle (last booting)", true},
 		{"trust keys fail", func(_ *testing.T, e *env) { e.core.Fail("terminal.keys", boom) }, "folder-trust prompt: boom", false},
 		{"send refused", func(_ *testing.T, e *env) {
 			e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
@@ -527,4 +538,18 @@ func TestDispatchSendsToDoneWorker(t *testing.T) {
 	if sent := e.core.Sent(res.Terminal); len(sent) != 1 {
 		t.Errorf("sent = %q", sent)
 	}
+}
+
+// lateGet is a core whose terminal reads after the first wait until ctx is done, as a read does
+// when the deadline lands just before it.
+type lateGet struct {
+	hc.API
+	gets int
+}
+
+func (l *lateGet) Get(ctx context.Context, target string) (hc.Terminal, error) {
+	if l.gets++; l.gets > 1 {
+		<-ctx.Done()
+	}
+	return l.API.Get(ctx, target)
 }

@@ -227,12 +227,18 @@ func (d *Dispatcher) boot(ctx context.Context, addr string) error {
 	ctx, cancel := context.WithTimeout(ctx, or(d.BootTimeout, DefaultBootTimeout))
 	defer cancel()
 	trusted := false
+	var last *hc.LiveState // the state the last read saw; nil before the first
 	for {
 		t, err := d.Core.Get(ctx, addr)
 		if err != nil {
+			// The deadline can land between a poll and this read: say what the worker was doing.
+			if last != nil && ctx.Err() != nil {
+				return fmt.Errorf("worker never came up idle (last %s): %w", *last, err)
+			}
 			return err
 		}
 		st := t.LiveState()
+		last = &st
 		switch st.Phase {
 		case hc.PhaseIdle:
 			return nil
