@@ -1,0 +1,44 @@
+rotor rotor  1 draft (b)                                                                                                           core: connected (5 terminals)
+READY 2               │IN-PROGRESS 3         │NEEDS-INPUT 1         │GRADING 1             │REVIEW 1              │DONE 2                │FAILED 1
+rotor-00001           │rotor-00001           │rotor-00001           │rotor-00001           │rotor-00001           │(d to show)           │rotor-00001
+ 07 Reconciler        │▌03 herdr client      │ 04 Dispatch and reap │ 06 Grading           │ 09 Escalations       │                      │ 10 Init
+ 49m                  │▌working · 21m · try 1│ blocked (question): …│ grader working · 42m…│ 1h                   │                      │ 1h · try 3
+ blocked by 06 08     │                      │                      │                      │                      │                      │
+                      │ 05 Board TUI with a …│                      │                      │                      │                      │
+ 08 Action keys       │ exited 1 (exited) · …│                      │                      │                      │                      │
+ 56m                  │ blocked by 03        │                      │                      │                      │                      │
+ blocked by 07        │                      │                      │                      │                      │                      │
+                      │docs-00002            │                      │                      │                      │                      │
+                      │ 01 Write the README  │                      │                      │                      │                      │
+                      │ booting · 1h         │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+─ 00001/03 herdr client ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+in-progress · 21m · try 1/3 · rotor                                                     │screen
+worker t1 rotor-00001-03 · working                                                      │building
+branch feat/hc                                                                          │  go test ./...
+events                                                                                  │ok  internal/tui
+  10m ago  grading→in-progress rotor: needs_revision: add tests                         │
+  20m ago  in-progress→grading worker                                                   │
+  50m ago  ready→in-progress rotor                                                      │
+ticket                                                                                  │
+  **What to build:** the thing, end to end.                                             │
+                                                                                        │
+                                                                                        │
+                                                                                        │
+                                                                                        │
+                                                                                        │
+                                                                                        │
+hjkl move · enter detail · / filter · b drafts · d done · q quit

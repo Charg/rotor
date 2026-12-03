@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/ticket"
+	"github.com/Charg/rotor/internal/tui"
 )
 
 func main() {
@@ -62,6 +63,18 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		Short:         "Ticket board and dispatcher for coding agents running in herdr",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Args:          cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			cfg, err := config.Load(root)
+			if err != nil {
+				return err
+			}
+			return tui.Board(cmd.Context(), cfg)
+		},
 	}
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
