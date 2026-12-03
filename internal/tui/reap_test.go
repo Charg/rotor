@@ -6,12 +6,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -102,10 +104,17 @@ func TestActionReapLeftover(t *testing.T) {
 		t.Fatal("cancelled reap removed something")
 	}
 
+	// An earlier run's PR snapshot goes with the rest, as rotor reap and the reconciler's reap do.
+	if _, err := review.SavePRSnapshot(b.root, ticket.FeatureID(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	b.keys(t, "D", "y")
 	b.wantNotice(t, "00001: removed terminals "+w+"; tabs "+tab, false)
 	if b.terminalExists(t, w) || b.tabOpen(tab) {
 		t.Errorf("terminal %s or tab %s still there", w, tab)
+	}
+	if _, ok, err := review.LoadPRSnapshot(b.root, ticket.FeatureID(1)); ok || err != nil {
+		t.Errorf("PR snapshot left after reap: ok %v, %v", ok, err)
 	}
 	if f := b.feature(t); f.Status != ticket.Ready {
 		t.Errorf("reap moved the feature to %s", f.Status)
@@ -172,12 +181,12 @@ func dispatchWorktree(b *actionBoard, t *testing.T) string {
 	return b.opts.Config.WorktreeDir() + "/" + f.ID()
 }
 
-// D changes things: a read-only board refuses it, and never hints it.
+// D changes things: a read-only board refuses it, and strikes its hint through.
 func TestActionReapReadOnly(t *testing.T) {
 	b, w, _ := reapBoard(t, Options{ReadOnly: true}, "ready", true)
 	send(t, b.Model, leftoverPass())
-	if slices.Contains(b.actionHints(), "D reap") {
-		t.Errorf("read-only board hints D reap: %v", b.actionHints())
+	if foot := b.footer(200, 0); !strings.Contains(foot, stStruck.Render("D reap")) {
+		t.Errorf("read-only board: D reap not struck through in %q", foot)
 	}
 	b.keys(t, "D")
 	if b.mode != modeBoard {

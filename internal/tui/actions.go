@@ -140,7 +140,7 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "m", "o":
+	case "r", "a", "f", "l", "x", "R", "m", "o", "D":
 		return true
 	}
 	return false
