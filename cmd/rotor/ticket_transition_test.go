@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/testutil"
 )
 
@@ -45,6 +47,8 @@ func TestTicketTransitionCommands(t *testing.T) {
 		wantOut  string
 		wantErr  string
 		wantFile []string // substrings of the ticket file afterwards
+		// wantEvents is how many events a command logs (default 1).
+		wantEvents int
 	}{
 		{name: "ready", args: []string{"ready", "00001/01"}, file: "01-draft",
 			wantOut: "00001/01: draft → ready", wantFile: []string{"status: ready"}},
@@ -52,8 +56,9 @@ func TestTicketTransitionCommands(t *testing.T) {
 			wantOut: "00001/02: in-progress → failed", wantFile: []string{"status: failed"}},
 		{name: "retry resets attempts", args: []string{"retry", "1/4"}, file: "04-failed",
 			wantOut: "00001/04: failed → ready", wantFile: []string{"status: ready", "attempts: 0"}},
-		{name: "answer", args: []string{"answer", "00001/03", "Use flock."}, file: "03-asking",
-			wantOut: "00001/03: needs-input → in-progress", wantFile: []string{"status: in-progress", "Body.\n\n## Answer\n\nUse flock.\n"}},
+		{name: "answer", args: []string{"answer", "00001/03", "Use flock."}, file: "03-asking", wantEvents: 2,
+			wantOut:  "00001/03: needs-input → in-progress\n  answer saved for the worker (the ticket has no worker); the reconciler delivers it",
+			wantFile: []string{"status: in-progress", "Body.\n\n## Answer\n\nUse flock.\n"}},
 		{name: "ask", worker: "00001/02", args: []string{"ask", "Which lock?"}, file: "02-working",
 			wantOut: "00001/02: in-progress → needs-input", wantFile: []string{"status: needs-input", "## Question\n\nWhich lock?\n"}},
 		{name: "ask with own id", worker: "00001/02", args: []string{"ask", "00001/02", "Which lock?"}, file: "02-working",
@@ -98,6 +103,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, wt := stateProject(t)
+			noCore(t)
 			t.Setenv(envTicket, tt.worker)
 			if tt.result {
 				testutil.WriteFile(t, repo, ".rotor/results/00001-02.md", "done\n")
@@ -133,7 +139,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 					t.Errorf("ticket missing %q:\n%s", s, after)
 				}
 			}
-			if len(evs) != 1 {
+			if len(evs) != max(tt.wantEvents, 1) {
 				t.Fatalf("events = %v", evs)
 			}
 			if _, err := os.Stat(filepath.Join(wt, ".rotor")); !os.IsNotExist(err) {
@@ -141,6 +147,14 @@ func TestTicketTransitionCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noCore makes the commands see no core, so tests never reach a real one.
+func noCore(t *testing.T) {
+	t.Helper()
+	old := newCore
+	newCore = func(context.Context) (hc.API, error) { return nil, hc.ErrNoCore }
+	t.Cleanup(func() { newCore = old })
 }
 
 func TestTicketEventFields(t *testing.T) {

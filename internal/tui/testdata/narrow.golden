@@ -27,4 +27,4 @@ ok  internal/tui
 events
   10m ago  grading→in-progress rotor: needs_revision: add tests
   20m ago  in-progress→grading worker
-hjkl move · enter detail · / filter · b drafts · d done · q quit
+f focus · l log · x fail · ←→↑↓ move · enter detail · / filter · b drafts · d d…

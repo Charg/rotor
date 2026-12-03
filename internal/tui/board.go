@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
@@ -21,7 +22,7 @@ func Board(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held}
+	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}}
 	loops := []Loop{WatchFiles(cfg.Root)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err
@@ -38,8 +39,23 @@ func Board(ctx context.Context, cfg config.Config) error {
 }
 
 // NewReconciler returns the reconciler a board hosts: real dispatch and reap through the core and
-// app, with the grade and review hooks left out until they exist.
+// app and delivery of waiting answers, with the grade and review hooks left out until they exist.
 func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconciler {
 	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}}
-	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d}}
+	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
+		Answers: answerRelay{root: cfg.Root, core: core}}
+}
+
+// answerRelay is the reconciler's answer hook: action.DeliverAnswers.
+type answerRelay struct {
+	root string
+	core hc.API
+}
+
+func (r answerRelay) DeliverAnswers(ctx context.Context) []reconcile.Outcome {
+	var out []reconcile.Outcome
+	for _, d := range action.DeliverAnswers(ctx, r.root, r.core) {
+		out = append(out, reconcile.Outcome{Kind: reconcile.DeliverAnswer, ID: d.ID, Reason: d.Detail, Err: d.Err})
+	}
+	return out
 }
