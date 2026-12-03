@@ -1,0 +1,208 @@
+// Package feature parses, edits and stores rotor features: the .scratch/<slug>-<NNNNN>/ directories
+// whose spec.md carries the feature's state in YAML frontmatter. Features use the ticket statuses
+// and state machine (ticket.Rules).
+package feature
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// SpecFile is the feature's spec, relative to its directory.
+const SpecFile = "spec.md"
+
+// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
+const KindInbox = "inbox"
+
+// Kinds lists the valid values of kind; "" is an ordinary feature.
+var Kinds = []string{"", KindInbox}
+
+var serialRe = regexp.MustCompile(`^\d{1,5}$`)
+
+// ParseSerial parses a feature serial such as "00003" or "3".
+func ParseSerial(s string) (int, error) {
+	if !serialRe.MatchString(s) {
+		return 0, fmt.Errorf("invalid feature serial %q: want <NNNNN>", s)
+	}
+	n, _ := strconv.Atoi(s)
+	return n, nil
+}
+
+// FormatSerial formats a feature serial as five digits.
+func FormatSerial(n int) string { return fmt.Sprintf("%05d", n) }
+
+// Feature is one feature directory: the state in its spec's frontmatter and its tickets. Edits go
+// through the setters, which keep the frontmatter's order, styles and comments; the body is never
+// touched.
+type Feature struct {
+	Serial int
+	Slug   string
+	Dir    string
+	Path   string // the spec
+
+	Status    ticket.Status
+	BlockedBy []int
+	Attempts  int
+	Worker    string
+	Branch    string
+	Worktree  string
+	PR        string
+	Kind      string
+
+	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
+	Derived bool
+	// Body is the spec after the frontmatter, or all of it when there is none.
+	Body []byte
+	// Tickets are the feature's tickets, sorted by number.
+	Tickets []*ticket.Ticket
+
+	fm    *ticket.Frontmatter
+	raw   []byte
+	dirty bool
+}
+
+type fields struct {
+	Status    string   `yaml:"status"`
+	BlockedBy []string `yaml:"blocked_by"`
+	Attempts  int      `yaml:"attempts"`
+	Worker    string   `yaml:"worker"`
+	Branch    string   `yaml:"branch"`
+	Worktree  string   `yaml:"worktree"`
+	PR        string   `yaml:"pr"`
+	Kind      string   `yaml:"kind"`
+}
+
+// ID returns the feature's serial as five digits.
+func (f *Feature) ID() string { return FormatSerial(f.Serial) }
+
+// Title returns the spec's first "# " heading, or the slug.
+func (f *Feature) Title() string {
+	if m := titleRe.FindSubmatch(f.Body); m != nil {
+		return string(m[1])
+	}
+	return f.Slug
+}
+
+var titleRe = regexp.MustCompile(`(?m)^# +(.+?)\s*$`)
+
+// DoneTickets counts the feature's done tickets.
+func (f *Feature) DoneTickets() int {
+	n := 0
+	for _, t := range f.Tickets {
+		if t.Status == ticket.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// DeriveStatus is the status of a feature with no frontmatter: done when it has tickets and every
+// one is done, else draft.
+func DeriveStatus(tickets []*ticket.Ticket) ticket.Status {
+	if len(tickets) == 0 {
+		return ticket.Draft
+	}
+	for _, t := range tickets {
+		if t.Status != ticket.Done {
+			return ticket.Draft
+		}
+	}
+	return ticket.Done
+}
+
+// Parse parses spec data for the feature serial/slug at dir. tickets are the feature's tickets,
+// used to derive the status of a spec with no frontmatter.
+func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ticket) (*Feature, error) {
+	f := &Feature{Serial: serial, Slug: slug, Dir: dir, Path: path, Tickets: tickets, raw: data}
+	if !ticket.HasFrontmatter(data) {
+		f.Derived = true
+		f.Body = data
+		f.fm = ticket.NewFrontmatter()
+		f.SetStatus(DeriveStatus(tickets))
+		return f, nil
+	}
+	fm, body, err := ticket.ParseFrontmatter(data)
+	if err != nil {
+		return nil, err
+	}
+	var v fields
+	if err := fm.Decode(&v); err != nil {
+		return nil, err
+	}
+	f.fm, f.Body = fm, body
+	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
+	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
+	if v.Status == "" {
+		// Frontmatter without a status: derive it, as for a spec with none.
+		f.SetStatus(DeriveStatus(tickets))
+		f.Derived = true
+	}
+	if !f.Status.Valid() {
+		return nil, fmt.Errorf("frontmatter: status %q: want one of %v", v.Status, ticket.Statuses)
+	}
+	if !slices.Contains(Kinds, f.Kind) {
+		return nil, fmt.Errorf("frontmatter: kind %q: want %q or none", f.Kind, KindInbox)
+	}
+	for _, ref := range v.BlockedBy {
+		n, err := ParseSerial(ref)
+		if err != nil {
+			return nil, fmt.Errorf("frontmatter: blocked_by: %w", err)
+		}
+		f.BlockedBy = append(f.BlockedBy, n)
+	}
+	return f, nil
+}
+
+// Marshal returns the spec file's bytes. An unedited spec with frontmatter marshals to its
+// original bytes; a derived one gains frontmatter, with the body unchanged.
+func (f *Feature) Marshal() ([]byte, error) {
+	if !f.dirty {
+		return f.raw, nil
+	}
+	return f.fm.Render(f.Body)
+}
+
+// SetStatus sets the status field.
+func (f *Feature) SetStatus(s ticket.Status) {
+	f.Status = s
+	f.fm.SetPlain("status", string(s))
+	f.dirty = true
+}
+
+// SetBlockedBy sets the blocked_by field.
+func (f *Feature) SetBlockedBy(serials []int) {
+	f.BlockedBy = serials
+	refs := make([]string, len(serials))
+	for i, n := range serials {
+		refs[i] = FormatSerial(n)
+	}
+	f.fm.SetStrings("blocked_by", refs)
+	f.dirty = true
+}
+
+// SetAttempts sets the attempts field.
+func (f *Feature) SetAttempts(n int) { f.Attempts = n; f.fm.SetInt("attempts", n); f.dirty = true }
+
+// SetWorker sets the worker field.
+func (f *Feature) SetWorker(s string) { f.Worker = s; f.setString("worker", s) }
+
+// SetBranch sets the branch field.
+func (f *Feature) SetBranch(s string) { f.Branch = s; f.setString("branch", s) }
+
+// SetWorktree sets the worktree field.
+func (f *Feature) SetWorktree(s string) { f.Worktree = s; f.setString("worktree", s) }
+
+// SetPR sets the pr field.
+func (f *Feature) SetPR(s string) { f.PR = s; f.setString("pr", s) }
+
+// SetKind sets the kind field.
+func (f *Feature) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
+
+func (f *Feature) setString(key, value string) {
+	f.fm.SetString(key, value)
+	f.dirty = true
+}
