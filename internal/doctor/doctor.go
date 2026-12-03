@@ -353,7 +353,7 @@ func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config
 		r.Level, r.Detail = Pass, cfg.MergePolicy
 		return r
 	}
-	fix := `add a ruleset requiring status checks on ` + branch + `, or set merge_policy = "pr"`
+	fix := AutoMergeFix(branch)
 	if !authed || branch == "" {
 		r.Level, r.Detail, r.Fix = Fail, "auto: can't check "+branch+"'s required status checks", fix
 		return r
@@ -365,6 +365,11 @@ func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config
 	}
 	r.Level, r.Detail = Pass, "auto, "+branch+" requires "+strings.Join(checks, ", ")
 	return r
+}
+
+// AutoMergeFix is how to make merge_policy auto safe on branch, or stop using it.
+func AutoMergeFix(branch string) string {
+	return `add a ruleset requiring status checks on ` + branch + `, or set merge_policy = "pr"`
 }
 
 // AutoMergeSafe is the auto-merge safety check: it returns branch's required status checks, or an
