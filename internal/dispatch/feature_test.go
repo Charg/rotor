@@ -10,45 +10,13 @@ import (
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-var feat1 = ticket.FeatureID(1)
-
-// newFeatureEnv is newEnv with feature 00001 ready: ticket 01 done, 02 ready (blocked by 04), 04
-// ready.
-func newFeatureEnv(t *testing.T, frontmatter ...string) *env {
-	t.Helper()
-	e := newEnv(t)
-	writeTicket(t, e.root, "02-wire-up.md", "Wire up", "ready", `"04"`)
-	testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md",
-		"---\nstatus: ready\n"+strings.Join(frontmatter, "\n")+"\n---\n# rotor-00001 - The feature\n")
-	return e
-}
-
-func (e *env) feature(t *testing.T) *feature.Feature {
-	t.Helper()
-	f, err := feature.Find(e.root, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
-func (e *env) lastSend(t *testing.T) string {
-	t.Helper()
-	sends := e.core.CallsTo("terminal.send")
-	if len(sends) == 0 {
-		t.Fatal("no prompt sent")
-	}
-	return sends[len(sends)-1].(hc.SendParams).Text
-}
-
 func TestDispatchFeature(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +42,7 @@ func TestDispatchFeature(t *testing.T) {
 
 	run := e.runCall(t)
 	if run.Labels[hc.LabelFeature] != "00001" || run.Labels[hc.LabelRole] != hc.RoleWorker ||
-		run.Labels[hc.LabelProject] != "proj" || run.Labels[hc.LabelTicket] != "" {
+		run.Labels[hc.LabelProject] != "proj" {
 		t.Errorf("labels = %v", run.Labels)
 	}
 	for k, want := range map[string]string{
@@ -144,7 +112,7 @@ func TestDispatchFeature(t *testing.T) {
 }
 
 func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	first, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +135,15 @@ func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
 	if _, err := e.core.Get(t.Context(), first.Terminal); !hc.IsKind(err, hc.KindNotFound) {
 		t.Errorf("dead worker still there: %v", err)
 	}
-	if rec, err := dispatch.LoadRecord(e.root, feat1); err != nil || rec.Terminal != res.Terminal {
-		t.Errorf("record = %+v, %v; want %s", rec, err, res.Terminal)
+	// The dead worker's tab is closed; the new one has a tab of its own.
+	if _, _, ok := e.app.Layout().Tab(first.TabID); ok {
+		t.Errorf("dead worker's tab %s still open", first.TabID)
+	}
+	if _, _, ok := e.app.Layout().Tab(res.TabID); !ok {
+		t.Errorf("new tab %s not open", res.TabID)
+	}
+	if rec, err := dispatch.LoadRecord(e.root, feat1); err != nil || rec.Terminal != res.Terminal || rec.Tab != res.TabID {
+		t.Errorf("record = %+v, %v; want %s in %s", rec, err, res.Terminal, res.TabID)
 	}
 
 	prompt := e.lastSend(t)
@@ -224,7 +199,7 @@ func TestDispatchFeatureRefuses(t *testing.T) {
 		}, "reap 00001 first"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := newFeatureEnv(t)
+			e := newEnv(t)
 			tc.setup(t, e)
 			_, err := e.d.DispatchFeature(t.Context(), 1)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

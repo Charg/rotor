@@ -40,11 +40,6 @@ func Lock(root string) (unlock func(), err error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// ResultPath returns where the worker writes its result for id: <root>/.rotor/results/<NNNNN>-<NN>.md.
-func ResultPath(root string, id ID) string {
-	return filepath.Join(root, RotorDir, "results", fmt.Sprintf("%05d-%02d.md", id.Feature, id.Number))
-}
-
 // Find reads the single ticket with id under root, straight from disk.
 func Find(root string, id ID) (*Ticket, error) {
 	pattern := filepath.Join(root, ScratchDir, fmt.Sprintf("*-%05d", id.Feature), "issues",

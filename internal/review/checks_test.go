@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
@@ -24,7 +25,7 @@ const (
 	laterFail = "2026-12-01T10:20:00Z"
 )
 
-// checksProject is a review ticket with an open PR, worked by a live, idle worker in a fake core.
+// checksProject is a review feature with an open PR, worked by a live, idle worker in a fake core.
 type checksProject struct {
 	cfg    config.Config
 	core   *hctest.Fake
@@ -182,7 +183,7 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 		"rotor: revision attempt 2/3.",
 		"test",
 		"build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)",
-		"rotor ticket submit",
+		"rotor feature submit",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
@@ -279,17 +280,15 @@ func TestChecksBounceEachRound(t *testing.T) {
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
 	// The worker resubmits without changing the head; grading sends it back to review.
-	for _, step := range []struct{ from, to ticket.Status }{
-		{ticket.InProgress, ticket.Grading}, {ticket.Grading, ticket.Review},
-	} {
-		actor := ticket.Rotor
-		if step.to == ticket.Grading {
-			actor = ticket.Worker
-		}
-		if _, _, err := ticket.Transition(p.cfg.Root, ticket.Request{ID: id1, To: step.to, Actor: actor, Edit: func(tk *ticket.Ticket) error {
-			tk.SetPR(prURL)
-			return nil
-		}}); err != nil {
+	for _, step := range []struct {
+		to    ticket.Status
+		actor ticket.Actor
+	}{{ticket.Grading, ticket.Worker}, {ticket.Review, ticket.Rotor}} {
+		if _, _, err := feature.Transition(p.cfg.Root, feature.Request{Serial: id1.Feature, To: step.to, Actor: step.actor,
+			Edit: func(f *feature.Feature) error {
+				f.SetPR(prURL)
+				return nil
+			}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -4,8 +4,8 @@ package hc
 const (
 	LabelProject = "rotor.project" // the project's name from rotor.toml
 	LabelRole    = "rotor.role"    // one of the Role* values
-	LabelTicket  = "rotor.ticket"  // NNNNN/NN, on workers and graders
-	LabelFeature = "rotor.feature" // NNNNN, on a feature's worker
+	LabelFeature = "rotor.feature" // NNNNN, on a feature's worker and its graders
+	LabelGrades  = "rotor.grades"  // NNNNN/NN, on a grader: the ticket it grades
 )
 
 // Values of LabelRole.

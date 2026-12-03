@@ -9,6 +9,7 @@ import (
 	herdrapp "github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 func newDoctorCmd(a *app) *cobra.Command {
@@ -16,9 +17,17 @@ func newDoctorCmd(a *app) *cobra.Command {
 		Use:   "doctor",
 		Short: "Check that rotor can run here",
 		Long: "Check the herdr core and app, git, gh and rotor.toml. Each check prints ok, warn or FAIL\n" +
-			"with a fix; the exit status is non-zero if any check fails. Changes nothing.",
+			"with a fix; the exit status is non-zero if any check fails. Changes nothing.\n" +
+			"Refuses to run while any ticket is still in the per-ticket lifecycle rotor no longer runs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// Outside a repository there are no tickets: the git check reports that.
+			if root, err := a.root(cmd.Context()); err == nil {
+				err := ticket.CheckLegacyAt(root)
+				if _, ok := errors.AsType[*ticket.LegacyError](err); ok {
+					return err
+				}
+			}
 			d := &doctor.Doctor{
 				Dir:      a.dir,
 				Git:      a.git,

@@ -64,8 +64,14 @@
 ## Project
 
 Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
-TUI plus a CLI that runs a project's tickets through agents in herdr terminals and git worktrees. Design:
-`.scratch/rotor-00001/spec.md`.
+TUI plus a CLI that runs a project's features through agents in herdr terminals and git worktrees.
+Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for features.
+
+A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
+lifecycle (`feature.Rules`). Its tickets are a checklist with status `draft`, `ready` or `done`
+(`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
+trailer. The concern inbox is a standing `kind: inbox` feature that is never dispatched. No code
+path dispatches, grades or reviews a single ticket.
 
 ### How to verify
 
@@ -82,7 +88,8 @@ just test   # go test ./...
   CLI starts a core when none is running, rotor must not.
 - Talk to the desktop app through `internal/app` (the `herdr-app` CLI). The app is optional:
   treat `app.ErrUnavailable` as headless, not as a failure.
-- Ticket state changes only through `internal/ticket` transitions; never edit frontmatter ad hoc.
+- Feature state changes only through `internal/feature` transitions and ticket state only through
+  `internal/ticket` transitions; never edit frontmatter ad hoc.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
@@ -96,10 +103,10 @@ just test   # go test ./...
   accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
   `busy` and `gone`: park the text under `.rotor/` (see `answers/`, `feedback/`) and hand it to
   the next worker's first prompt.
-- Reconciler steps must be idempotent across restarts. Keep per-ticket progress in a record
+- Reconciler steps must be idempotent across restarts. Keep per-feature progress in a record
   under `.rotor/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.
-- A board key and its `rotor ticket` command call the same `internal/action` function.
+- A board key and its `rotor feature` command call the same `internal/action` function.
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).

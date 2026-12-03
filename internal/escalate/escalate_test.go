@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/testutil"
@@ -25,6 +26,12 @@ func writeTicket(t *testing.T, root, feature string, n int, status ticket.Status
 		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n---\n\n# T%d\n", n, status, n))
 }
 
+// writeSpec writes the spec of feature (a directory such as feat-00001) with status.
+func writeSpec(t *testing.T, root, feature string, status ticket.Status) {
+	t.Helper()
+	testutil.WriteFile(t, root, ".scratch/"+feature+"/spec.md", fmt.Sprintf("---\nstatus: %s\n---\n\n# %s\n", status, feature))
+}
+
 func logTransition(t *testing.T, root, id string, from, to ticket.Status, at time.Time) {
 	t.Helper()
 	if err := events.Append(root, events.Event{TS: at, Ticket: id, From: string(from), To: string(to), Actor: "rotor"}); err != nil {
@@ -32,9 +39,9 @@ func logTransition(t *testing.T, root, id string, from, to ticket.Status, at tim
 	}
 }
 
-func load(t *testing.T, root string) (*ticket.Store, []events.Event) {
+func load(t *testing.T, root string) (*feature.Store, []events.Event) {
 	t.Helper()
-	s, err := ticket.Load(root)
+	s, err := feature.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,22 +62,25 @@ func names(es []escalate.Escalation) []string {
 
 func TestDetect(t *testing.T) {
 	root := t.TempDir()
-	// feat-00001: one failed, one done; feat-00002: all done; feat-00003: all done but a broken file.
-	writeTicket(t, root, "feat-00001", 1, ticket.Failed)
+	// feat-00001: failed, though its tickets are done; feat-00002: all done; feat-00003: all done
+	// but a broken file; feat-00004: in progress.
+	writeSpec(t, root, "feat-00001", ticket.Failed)
+	writeTicket(t, root, "feat-00001", 1, ticket.Done)
 	writeTicket(t, root, "feat-00001", 2, ticket.Done)
 	writeTicket(t, root, "docs-00002", 1, ticket.Done)
 	writeTicket(t, root, "docs-00002", 2, ticket.Done)
 	writeTicket(t, root, "misc-00003", 1, ticket.Done)
 	testutil.WriteFile(t, root, ".scratch/misc-00003/issues/02-broken.md", "no frontmatter")
-	logTransition(t, root, "00001/01", ticket.InProgress, ticket.Failed, t0)
-	logTransition(t, root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
-	logTransition(t, root, "00001/01", ticket.InProgress, ticket.Failed, t0.Add(2*time.Minute))
-	logTransition(t, root, "00002/01", ticket.Review, ticket.Done, t0.Add(time.Minute))
-	logTransition(t, root, "00002/02", ticket.Review, ticket.Done, t0.Add(3*time.Minute))
+	writeSpec(t, root, "more-00004", ticket.InProgress)
+	writeTicket(t, root, "more-00004", 1, ticket.Ready)
+	logTransition(t, root, "00001", ticket.InProgress, ticket.Failed, t0)
+	logTransition(t, root, "00001", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	logTransition(t, root, "00001", ticket.InProgress, ticket.Failed, t0.Add(2*time.Minute))
+	logTransition(t, root, "00002/01", ticket.Ready, ticket.Done, t0.Add(time.Minute))
+	logTransition(t, root, "00002/02", ticket.Ready, ticket.Done, t0.Add(3*time.Minute))
 
-	store, evs := load(t, root)
-	got := escalate.Detect(store, evs, 0)
-	if want := []string{"failed 00001/01", "feature-done docs-00002"}; !slices.Equal(names(got), want) {
+	got := escalate.Detect(load(t, root))
+	if want := []string{"failed 00001", "feature-done docs-00002"}; !slices.Equal(names(got), want) {
 		t.Fatalf("detected %v, want %v", names(got), want)
 	}
 	// Keyed by the last failure and the last done, so a re-failure after a retry is a new one.
@@ -80,7 +90,7 @@ func TestDetect(t *testing.T) {
 	if !strings.Contains(got[1].Key, t0.Add(3*time.Minute).Format(time.RFC3339Nano)) {
 		t.Errorf("feature key %q isn't the last done", got[1].Key)
 	}
-	if l := got[0].Line(); l != "rotor: failed 00001/01 - see rotor ticket show 00001/01" {
+	if l := got[0].Line(); l != "rotor: failed 00001 - see rotor feature show 00001" {
 		t.Errorf("line %q", l)
 	}
 	if l := got[1].Line(); !strings.HasPrefix(l, "rotor: feature-done docs-00002 - see ") || strings.Contains(l, "\n") {
@@ -119,11 +129,13 @@ func (e *env) status(t *testing.T, addr, state string) {
 	}
 }
 
-// fail fails ticket n of feat-00001 at time at.
+// fail fails feature feat-0000<n> at time at.
 func (e *env) fail(t *testing.T, n int, at time.Time) {
 	t.Helper()
-	writeTicket(t, e.root, "feat-00001", n, ticket.Failed)
-	logTransition(t, e.root, fmt.Sprintf("00001/%02d", n), ticket.InProgress, ticket.Failed, at)
+	dir := fmt.Sprintf("feat-%05d", n)
+	writeSpec(t, e.root, dir, ticket.Failed)
+	writeTicket(t, e.root, dir, 1, ticket.Ready)
+	logTransition(t, e.root, feature.FormatSerial(n), ticket.InProgress, ticket.Failed, at)
 }
 
 func (e *env) run(t *testing.T) []escalate.Result {
@@ -159,15 +171,15 @@ func TestDeliverWhenIdle(t *testing.T) {
 	if len(res) != 1 || res[0].State != escalate.Delivered {
 		t.Fatalf("results %+v", res)
 	}
-	if got := e.core.Sent(addr); !slices.Equal(got, []string{"rotor: failed 00001/01 - see rotor ticket show 00001/01"}) {
+	if got := e.core.Sent(addr); !slices.Equal(got, []string{"rotor: failed 00001 - see rotor feature show 00001"}) {
 		t.Errorf("sent %q", got)
 	}
 	if p := e.pending(t); len(p) != 0 {
 		t.Errorf("still pending %v", p)
 	}
-	// Logged on the ticket.
+	// Logged on the feature.
 	_, evs := load(t, e.root)
-	if last := evs[len(evs)-1]; last.Ticket != "00001/01" || !strings.Contains(last.Detail, "delivered") {
+	if last := evs[len(evs)-1]; last.Ticket != "00001" || !strings.Contains(last.Detail, "delivered") {
 		t.Errorf("last event %+v", last)
 	}
 	// Never through a raw condition the core rejects.
@@ -189,7 +201,7 @@ func TestDeliverWhenWorkingGoesIdle(t *testing.T) {
 	if got := e.core.Sent(addr); len(got) != 0 {
 		t.Fatalf("typed into a working mgmt: %q", got)
 	}
-	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001"}) {
 		t.Fatalf("pending %v", p)
 	}
 
@@ -226,7 +238,7 @@ func TestQueueWhileMgmtMissing(t *testing.T) {
 	if res := e.run(t); len(res) != 0 {
 		t.Errorf("results with no mgmt %+v", res)
 	}
-	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001"}) {
 		t.Fatalf("pending %v", p)
 	}
 	if len(e.core.CallsTo("terminal.send")) != 0 {
@@ -249,7 +261,7 @@ func TestQueueWhenMgmtGoneMidSend(t *testing.T) {
 	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindNotFound, "gone"))
 	e.fail(t, 1, t0)
 	e.run(t)
-	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001/01"}) {
+	if p := e.pending(t); !slices.Equal(p, []string{"failed 00001"}) {
 		t.Errorf("pending %v", p)
 	}
 }
@@ -272,7 +284,7 @@ func TestExactlyOnceAcrossRestarts(t *testing.T) {
 	}
 
 	// Retried and failed again: a new failure, escalated once more.
-	logTransition(t, e.root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	logTransition(t, e.root, "00001", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
 	e.fail(t, 1, t0.Add(2*time.Minute))
 	e.run(t)
 	e.run(t)
@@ -310,11 +322,11 @@ func TestOnePerRoundOldestFirst(t *testing.T) {
 	e.fail(t, 1, t0)
 
 	e.run(t)
-	if got := e.core.Sent(addr); len(got) != 1 || !strings.Contains(got[0], "00001/01") {
+	if got := e.core.Sent(addr); len(got) != 1 || !strings.Contains(got[0], "failed 00001 ") {
 		t.Fatalf("first round sent %q", got)
 	}
 	e.run(t)
-	if got := e.core.Sent(addr); len(got) != 2 || !strings.Contains(got[1], "00001/02") {
+	if got := e.core.Sent(addr); len(got) != 2 || !strings.Contains(got[1], "failed 00002 ") {
 		t.Errorf("second round sent %q", got)
 	}
 }
@@ -326,8 +338,8 @@ func TestDropWhenNoLongerApplies(t *testing.T) {
 	e.run(t)
 
 	// The human retried it before mgmt was free.
-	writeTicket(t, e.root, "feat-00001", 1, ticket.Ready)
-	logTransition(t, e.root, "00001/01", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	writeSpec(t, e.root, "feat-00001", ticket.Ready)
+	logTransition(t, e.root, "00001", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
 	e.status(t, addr, hc.StatusIdle)
 	res := e.run(t)
 	if len(res) != 1 || res[0].State != escalate.Dropped {
@@ -345,14 +357,14 @@ func TestFeatureDone(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
-	writeTicket(t, e.root, "feat-00001", 2, ticket.Review)
+	writeTicket(t, e.root, "feat-00001", 2, ticket.Ready)
 	e.run(t)
 	if got := e.core.Sent(addr); len(got) != 0 {
 		t.Fatalf("sent before the feature is done: %q", got)
 	}
 
 	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
-	logTransition(t, e.root, "00001/02", ticket.Review, ticket.Done, t0)
+	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
 	e.run(t)
 	e.run(t)
 	got := e.core.Sent(addr)

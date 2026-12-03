@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -18,7 +19,8 @@ import (
 // that feature's worker.
 const EnvFeature = "ROTOR_FEATURE"
 
-// FeaturePrompt is the built-in feature worker prompt template.
+// FeaturePrompt is the built-in feature worker prompt template. [worker].prompt in rotor.toml names a
+// file, relative to the main checkout, that replaces it.
 //
 //go:embed feature-prompt.md
 var FeaturePrompt string
@@ -59,22 +61,39 @@ type FeaturePromptData struct {
 	Tickets, Done []PromptTicket
 }
 
-// RenderFeaturePrompt renders the feature worker prompt.
-func RenderFeaturePrompt(data FeaturePromptData) (string, error) {
-	tmpl, err := template.New("feature-prompt.md").Option("missingkey=error").Parse(FeaturePrompt)
+// RenderFeaturePrompt renders the feature worker prompt: the template file at override (relative to
+// root) when set, else FeaturePrompt.
+func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string, error) {
+	return RenderTemplate("worker prompt", "feature-prompt.md", FeaturePrompt, root, override, data)
+}
+
+// RenderTemplate renders a prompt template with data: the file at override (relative to root) when
+// set, else text, the built-in template called name. what names the prompt in errors.
+func RenderTemplate(what, name, text, root, override string, data any) (string, error) {
+	if override != "" {
+		path := override
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", what, err)
+		}
+		text, name = string(b), path
+	}
+	tmpl, err := template.New(name).Option("missingkey=error").Parse(text)
 	if err != nil {
-		return "", fmt.Errorf("feature prompt: %w", err)
+		return "", fmt.Errorf("%s: %w", what, err)
 	}
 	var b strings.Builder
 	if err := tmpl.Execute(&b, data); err != nil {
-		return "", fmt.Errorf("feature prompt: %w", err)
+		return "", fmt.Errorf("%s: %w", what, err)
 	}
 	return strings.TrimSpace(b.String()), nil
 }
 
-// FeatureWorkerSettings returns the settings for feature serial's worker on branch in worktree:
-// those of a ticket's worker, except that it checks off the feature's tickets and asks about or
-// submits the feature instead of a ticket.
+// FeatureWorkerSettings returns the settings for feature serial's worker on branch in worktree
+// (workerSettings): it may check off the feature's tickets and ask about or submit the feature.
 func FeatureWorkerSettings(serial int, branch, worktree string, verify []string) Settings {
 	id := feature.FormatSerial(serial)
 	return workerSettings(branch, worktree, verify, fmt.Sprintf(
@@ -89,8 +108,10 @@ func (d *Dispatcher) DispatchFeature(ctx context.Context, serial int) (Result, e
 }
 
 // RedispatchFeature starts a new worker on an in-progress feature whose worker died, on the same
-// branch and worktree, with the tickets already done listed in its prompt. Like Redispatch it logs
-// an event whose detail starts with RedispatchDetail and leaves the feature in progress.
+// branch and worktree, with the tickets already done listed in its prompt. It removes the dead
+// worker's terminals and tabs, keeps the worktree (re-adding it on the branch if it was removed),
+// logs an event whose detail starts with RedispatchDetail and leaves the feature in progress; a
+// failure undoes the new worker and leaves the feature as it was.
 func (d *Dispatcher) RedispatchFeature(ctx context.Context, serial int, reason string) (Result, error) {
 	return d.startFeature(ctx, serial, or(reason, "worker died"))
 }
@@ -143,7 +164,7 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
 	}()
 
-	prompt, err := RenderFeaturePrompt(d.featurePromptData(f, plan, redispatch != ""))
+	prompt, err := RenderFeaturePrompt(root, d.Config.Worker.Prompt, d.featurePromptData(f, plan, redispatch != ""))
 	if err != nil {
 		return res, err
 	}

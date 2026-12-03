@@ -1,14 +1,14 @@
-rotor rotor  2 drafts (b)                                                                                                          core: connected (5 terminals)
-READY 1               │IN-PROGRESS 2         │NEEDS-INPUT 1         │GRADING 1             │REVIEW 2              │DONE 1                │FAILED 1
+rotor rotor  1 draft (b)                                                                                                           core: connected (4 terminals)
+READY 1               │IN-PROGRESS 1         │NEEDS-INPUT 1         │GRADING 1             │REVIEW 1              │DONE 1                │FAILED 1
  00008 Waits on the b…│▌00001 Board shows fe…│ 00003 Ask the human  │ 00004 Grade per tick…│ 00005 One PR per fea…│(d to show)           │ 00007 Gave up
  1h                   │▌working · 11m · try 1│ blocked (question): …│ graders 1 working 1 …│ 55m                  │                      │ 1h · try 3
  blocked by 00001     │▌ ✓ 01 Feature record │  ✓ 01 Record questio…│  ✓ 01 Combine verdic…│  ✓ 01 PR body        │                      │  ✓ 01 Tried
   ○ 01 Later          │▌ ✓ 02 Ready a feature│  ○ 02 Relay answers  │  ○ 02 Parallel grade…│  ○ 02 Reap           │                      │  ○ 02 Failed
   ✓ 02 Earlier        │▌ ○ 03 Feature cards  │                      │                      │                      │                      │
-                      │▌ ○ 04 Feature keys   │                      │                      │ 00009/02 Waiting rev…│                      │
-                      │                      │                      │                      │ 2h                   │                      │
-                      │ 00009/01 Working alo…│                      │                      │                      │                      │
-                      │ working · 2h         │                      │                      │                      │                      │
+                      │▌ ○ 04 Feature keys   │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
+                      │                      │                      │                      │                      │                      │
                       │                      │                      │                      │                      │                      │
                       │                      │                      │                      │                      │                      │
                       │                      │                      │                      │                      │                      │

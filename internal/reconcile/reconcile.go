@@ -18,31 +18,30 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Effects carries out actions. Live is the real one; tests use fakes. Every action also takes a
-// feature, as its ticket.FeatureID.
+// Effects carries out actions. Live is the real one; tests use fakes. Every action takes a feature,
+// as its ticket.FeatureID.
 type Effects interface {
 	Dispatch(ctx context.Context, id ticket.ID) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
-	// Reap removes what a done ticket or feature left behind and describes it ("" if nothing was
-	// there).
+	// Reap removes what a done feature left behind and describes it ("" if nothing was there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
 	Fail(ctx context.Context, id ticket.ID, reason string) error
 }
 
-// Grader takes the next grading step on a grading ticket or feature (grade.Grader): start graders,
+// Grader takes the next grading step on a grading feature (grade.Grader): start graders,
 // or act on their verdicts. It returns a detail for the event log, or "" when it did nothing worth logging.
 type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// ReviewWatcher takes the next merge-policy step on a review ticket or feature (review.Watcher):
+// ReviewWatcher takes the next merge-policy step on a review feature (review.Watcher):
 // opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
 // accepted. It returns a detail for the event log, or "" when nothing changed.
 type ReviewWatcher interface {
 	WatchReview(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// AnswerRelay hands over answers that waited because their worker was busy or gone (ticket 08).
+// AnswerRelay hands over answers that waited because their worker was busy or gone.
 // A pass runs it after its actions and reports each answer it delivered or dropped, as an outcome
 // of kind DeliverAnswer; it logs them itself.
 type AnswerRelay interface {
@@ -52,9 +51,9 @@ type AnswerRelay interface {
 // DeliverAnswer is the kind of an AnswerRelay outcome.
 const DeliverAnswer Kind = "deliver-answer"
 
-// EscalationRelay queues escalations to mgmt and delivers waiting ones (ticket 11). A pass runs it
-// after the answers and reports what it delivered or dropped, as outcomes of kind Escalate; it logs
-// them itself. Because it derives escalations from the ticket files and event log, it sees every
+// EscalationRelay queues escalations to mgmt and delivers waiting ones. A pass runs it after the
+// answers and reports what it delivered or dropped, as outcomes of kind Escalate; it logs them
+// itself. Because it derives escalations from the feature files and event log, it sees every
 // failure, whichever code path made it.
 type EscalationRelay interface {
 	Escalate(ctx context.Context) []Outcome
@@ -68,36 +67,26 @@ type Worktrees interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
 }
 
-// Live carries out actions with a Dispatcher and ticket transitions.
+// Live carries out actions with a Dispatcher and feature transitions.
 type Live struct {
 	D *dispatch.Dispatcher
 }
 
-// Dispatch starts a worker on a ready ticket or feature.
+// Dispatch starts a worker on a ready feature.
 func (l Live) Dispatch(ctx context.Context, id ticket.ID) error {
-	var err error
-	if id.IsFeature() {
-		_, err = l.D.DispatchFeature(ctx, id.Feature)
-	} else {
-		_, err = l.D.Dispatch(ctx, id)
-	}
+	_, err := l.D.DispatchFeature(ctx, id.Feature)
 	return err
 }
 
-// Redispatch replaces a ticket's or feature's dead worker on the same branch.
+// Redispatch replaces a feature's dead worker on the same branch.
 func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error {
-	var err error
-	if id.IsFeature() {
-		_, err = l.D.RedispatchFeature(ctx, id.Feature, reason)
-	} else {
-		_, err = l.D.Redispatch(ctx, id, reason)
-	}
+	_, err := l.D.RedispatchFeature(ctx, id.Feature, reason)
 	return err
 }
 
-// Reap removes a done ticket's or feature's terminals, tabs, worktree and branch.
+// Reap removes a done feature's terminals, tabs, worktree and branch.
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
-	res, err := l.D.Reap(ctx, id, false)
+	res, err := l.D.Reap(ctx, id.Feature, false)
 	var parts []string
 	if len(res.Terminals) > 0 {
 		parts = append(parts, "terminals "+strings.Join(res.Terminals, " "))
@@ -114,16 +103,10 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	return strings.Join(parts, ", "), err
 }
 
-// Fail moves an in-progress ticket or feature to failed.
+// Fail moves an in-progress feature to failed.
 func (l Live) Fail(_ context.Context, id ticket.ID, reason string) error {
-	if id.IsFeature() {
-		_, _, err := feature.Transition(l.D.Config.Root, feature.Request{
-			Serial: id.Feature, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
-		})
-		return err
-	}
-	_, _, err := ticket.Transition(l.D.Config.Root, ticket.Request{
-		ID: id, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
+	_, _, err := feature.Transition(l.D.Config.Root, feature.Request{
+		Serial: id.Feature, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
 	})
 	return err
 }
@@ -143,7 +126,7 @@ type Pass struct {
 	// Done are the actions the pass took.
 	Done []Outcome
 	// Next are the actions the state after the pass still calls for: what the next pass will do.
-	// Waiting are the tickets held back.
+	// Waiting are the features held back.
 	Next    []Action
 	Waiting []Wait
 }
@@ -217,7 +200,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		wts[i] = filepath.Clean(p)
 	}
 	s := State{
-		Config: r.Config, Tickets: store.Tickets.Tickets, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
+		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Graded = graded(root, store.Features, evs)
@@ -286,7 +269,7 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 }
 
 // execute carries out one action and logs it to the event log with actor rotor. Transitions log
-// themselves; other actions are logged here, and a failure is logged and backs the ticket off.
+// themselves; other actions are logged here, and a failure is logged and backs the feature off.
 func (r *Reconciler) execute(ctx context.Context, a Action) error {
 	var detail string
 	var err error

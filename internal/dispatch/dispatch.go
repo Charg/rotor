@@ -1,24 +1,21 @@
-// Package dispatch starts a worker on a ticket and reaps it again.
+// Package dispatch starts a worker on a feature and reaps it again.
 //
-// Under merge_policy auto, a fresh Dispatch first refuses when the default branch has no required
-// status checks (doctor.AutoMergeSafe). Dispatch cuts a branch and worktree, writes the worker's
-// Claude Code settings, opens a tab in the project's app space (when there is an app), starts the
-// worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first prompt and
-// moves the ticket to in-progress. Any failure undoes the steps before it and leaves the ticket
-// ready. Reap removes the terminal, tab, worktree and local branch.
+// Under merge_policy auto, a fresh DispatchFeature first refuses when the default branch has no
+// required status checks (doctor.AutoMergeSafe). DispatchFeature cuts a branch and worktree, writes
+// the worker's Claude Code settings, opens a tab in the project's app space (when there is an app),
+// starts the worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first
+// prompt and moves the feature to in-progress. Any failure undoes the steps before it and leaves
+// the feature ready. Reap removes the terminals, tabs, worktree and local branch.
 package dispatch
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
@@ -26,9 +23,8 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Worker environment.
+// Worker environment, besides EnvFeature.
 const (
-	EnvTicket = "ROTOR_TICKET"
 	EnvRoot   = "ROTOR_ROOT"
 	EnvResult = "ROTOR_RESULT"
 )
@@ -57,7 +53,7 @@ const (
 	DefaultBootTimeout = 3 * time.Minute
 )
 
-// Dispatcher dispatches and reaps a project's tickets.
+// Dispatcher dispatches and reaps a project's features.
 type Dispatcher struct {
 	// Config is the project's config; Config.Root is the main checkout.
 	Config config.Config
@@ -80,25 +76,14 @@ type Dispatcher struct {
 	ShowTimeout time.Duration
 }
 
-// Plan is where a ticket's worker lives. It is derived from the ticket and config alone.
+// Plan is where a feature's worker lives. It is derived from the feature and config alone (see
+// FeaturePlanFor).
 type Plan struct {
-	ID       ticket.ID
-	Name     string // core terminal name: <project>-NNNNN-NN
-	Branch   string // rotor/NNNNN-NN-<slug>
-	Worktree string // <worktree_root>/NNNNN-NN
-	Tab      string // app tab name: t-NN
-}
-
-// PlanFor returns where t's worker lives under cfg.
-func PlanFor(cfg config.Config, t *ticket.Ticket) Plan {
-	key := fmt.Sprintf("%05d-%02d", t.ID.Feature, t.ID.Number)
-	return Plan{
-		ID:       t.ID,
-		Name:     cfg.Project + "-" + key,
-		Branch:   "rotor/" + key + "-" + t.Slug,
-		Worktree: filepath.Join(cfg.WorktreeDir(), key),
-		Tab:      fmt.Sprintf("t-%02d", t.ID.Number),
-	}
+	ID       ticket.ID // the feature's ticket.FeatureID
+	Name     string    // core terminal name: <project>-NNNNN
+	Branch   string    // rotor/NNNNN-<slug>
+	Worktree string    // <worktree_root>/NNNNN
+	Tab      string    // app tab name: f-NNNNN
 }
 
 // Result describes a dispatched worker.
@@ -164,15 +149,6 @@ func (u *undo) run(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Dispatch starts a worker on a ready ticket whose blockers are all done.
-func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (Result, error) {
-	return d.start(ctx, id, "")
-}
-
-// WaitingAnswerNote introduces, in a redispatched worker's first prompt, an answer its dead
-// predecessor never received.
-const WaitingAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket):"
-
 // WaitingFeatureAnswerNote introduces, in a redispatched feature worker's first prompt, an answer
 // its dead predecessor never received.
 const WaitingFeatureAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket it asked on, or in the spec):"
@@ -184,163 +160,6 @@ const LostFeedbackNote = "The worker before you was sent back for revision and d
 // RedispatchDetail starts the event-log detail of every redispatch, so the reconciler can count
 // them.
 const RedispatchDetail = "redispatch"
-
-// Redispatch starts a new worker on an in-progress ticket whose worker died (its terminal finished
-// or is gone), on the same branch. It removes the dead worker's terminals and tabs, keeps the
-// worktree (re-adding it on the branch if it was removed), and records the new worker on the
-// ticket with an event whose detail starts with RedispatchDetail and gives reason. The ticket
-// stays in-progress; a failure undoes the new worker and leaves the ticket as it was.
-func (d *Dispatcher) Redispatch(ctx context.Context, id ticket.ID, reason string) (Result, error) {
-	return d.start(ctx, id, or(reason, "worker died"))
-}
-
-// start is Dispatch, or Redispatch when redispatch (its reason) is set.
-func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string) (res Result, err error) {
-	root := d.root()
-	t, err := ticket.Find(root, id)
-	if err != nil {
-		return Result{}, err
-	}
-	if inbox, err := concern.IsInbox(root, id.Feature); err != nil {
-		return Result{}, err
-	} else if inbox {
-		return Result{}, fmt.Errorf("ticket %s is a concern in the inbox: it is never dispatched", id)
-	}
-	want := ticket.Ready
-	if redispatch != "" {
-		want = ticket.InProgress
-	}
-	if t.Status != want {
-		return Result{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, want)
-	}
-	plan := PlanFor(d.Config, t)
-	if redispatch == "" {
-		if err := blockersDone(root, t); err != nil {
-			return Result{}, err
-		}
-		if err := d.autoMergeSafe(ctx); err != nil {
-			return Result{}, err
-		}
-	} else {
-		plan.Branch, plan.Worktree = or(t.Branch, plan.Branch), or(t.Worktree, plan.Worktree)
-		// Before clearWorkers removes the terminals that tell whether an earlier start got its
-		// carried-over texts out.
-		if err := d.settleCarryover(ctx, id, t.Worker); err != nil {
-			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
-		}
-		if err := d.clearWorkers(ctx, id, t.Worker); err != nil {
-			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
-		}
-	}
-	res.Plan = plan
-
-	var u undo
-	step := "check"
-	defer func() {
-		if err == nil {
-			return
-		}
-		// Undo with a context of its own: ctx may be what was cancelled.
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
-	}()
-
-	step = "prompt"
-	prompt, err := RenderPrompt(root, d.Config.Worker.Prompt, d.promptData(t, plan))
-	if err != nil {
-		return res, err
-	}
-	// Revision feedback and an answer the dead worker never got go to the new one.
-	var feedback, waiting string
-	if redispatch != "" {
-		if feedback, err = ticket.PendingFeedback(root, id); err != nil {
-			return res, err
-		}
-		if feedback != "" {
-			prompt += "\n\n" + LostFeedbackNote + "\n\n" + feedback
-		}
-		if waiting, err = ticket.PendingAnswer(root, id); err != nil {
-			return res, err
-		}
-		if waiting != "" {
-			prompt += "\n\n" + WaitingAnswerNote + "\n\n" + waiting
-		}
-	}
-
-	err = d.launch(ctx, launch{
-		reuse:    redispatch != "",
-		settings: WorkerSettings(id, plan.Branch, plan.Worktree, d.Config.Verify),
-		prompt:   prompt,
-		env:      d.workerEnv(id),
-		// Record where the texts are going before they go, so a restart after the send doesn't
-		// send them twice (settleCarryover). A failed start closes the worker, so the texts wait
-		// again.
-		beforeSend: func(addr string) error {
-			for _, carried := range []struct{ path, text string }{
-				{ticket.FeedbackPath(root, id), feedback}, {ticket.AnswerPath(root, id), waiting},
-			} {
-				if carried.text == "" {
-					continue
-				}
-				if err := ticket.MarkSending(carried.path, addr); err != nil {
-					return err
-				}
-				u.push(func(context.Context) error { return ticket.UnmarkSending(carried.path) })
-			}
-			return nil
-		},
-	}, &res, &u, &step)
-	if err != nil {
-		return res, err
-	}
-	step = "transition"
-	edit := func(t *ticket.Ticket) error {
-		t.SetWorker(res.Terminal)
-		t.SetBranch(plan.Branch)
-		t.SetWorktree(plan.Worktree)
-		return nil
-	}
-	if redispatch != "" {
-		_, _, err = ticket.Update(root, id, ticket.InProgress, ticket.Rotor,
-			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
-		if err == nil && feedback != "" {
-			err = ticket.ClearFeedback(root, id)
-		}
-		if err == nil && waiting != "" {
-			err = ticket.ClearAnswer(root, id)
-		}
-		return res, err
-	}
-	_, _, err = ticket.Transition(root, ticket.Request{
-		ID: id, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: "worker " + res.Terminal,
-		Edit: edit,
-	})
-	if err == nil {
-		// Feedback left from an earlier run of a ticket reset to ready is stale: this worker starts
-		// over, and a later redispatch mustn't hand it on.
-		err = ticket.ClearFeedback(root, id)
-	}
-	return res, err
-}
-
-// blockersDone fails unless every ticket blocking t is done.
-func blockersDone(root string, t *ticket.Ticket) error {
-	var open []string
-	for _, b := range t.BlockedBy {
-		bt, err := ticket.Find(root, b)
-		if err != nil {
-			return fmt.Errorf("blocker %s: %w", b, err)
-		}
-		if bt.Status != ticket.Done {
-			open = append(open, fmt.Sprintf("%s is %s", b, bt.Status))
-		}
-	}
-	if len(open) > 0 {
-		return fmt.Errorf("ticket %s is blocked: %v", t.ID, open)
-	}
-	return nil
-}
 
 // autoMergeSafe refuses a fresh dispatch under merge_policy auto when the default branch has no
 // required status checks (doctor.AutoMergeSafe): the worker's PR would merge the moment it opened.
@@ -368,26 +187,6 @@ func (d *Dispatcher) autoMergeSafe(ctx context.Context) error {
 		return fmt.Errorf("merge_policy auto: %w; fix: %s", err, doctor.AutoMergeFix(base))
 	}
 	return nil
-}
-
-func (d *Dispatcher) promptData(t *ticket.Ticket, plan Plan) PromptData {
-	data := PromptData{
-		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path, Branch: plan.Branch, Worktree: plan.Worktree,
-		Root: d.root(), Result: ticket.ResultPath(d.root(), t.ID), Verify: d.Config.Verify, Project: d.Config.Project,
-	}
-	spec := filepath.Join(filepath.Dir(filepath.Dir(t.Path)), "spec.md")
-	if _, err := os.Stat(spec); err == nil {
-		data.SpecPath = spec
-	}
-	return data
-}
-
-func (d *Dispatcher) workerEnv(id ticket.ID) map[string]string {
-	return AgentEnv(map[string]string{
-		EnvTicket: id.String(),
-		EnvRoot:   d.root(),
-		EnvResult: ticket.ResultPath(d.root(), id),
-	})
 }
 
 // space returns the project's space in the app, or "" (with res.Headless set) to run headless:

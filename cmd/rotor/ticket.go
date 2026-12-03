@@ -14,11 +14,19 @@ import (
 func newTicketCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ticket",
-		Short: "Inspect and move tickets",
+		Short: "Inspect tickets, the items of a feature's checklist",
 	}
-	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a), newTicketMergeCmd(a))
+	group(cmd)
+	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a))
 	addTransitionCmds(cmd, a)
 	return cmd
+}
+
+// group makes cmd a command group that fails on an unknown subcommand, such as one an older rotor
+// had (rotor ticket submit), instead of printing its help and exiting 0.
+func group(cmd *cobra.Command) {
+	cmd.Args = cobra.NoArgs
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
 }
 
 // ticketJSON is the stable machine-readable form of a ticket.
@@ -30,11 +38,6 @@ type ticketJSON struct {
 	Status    ticket.Status `json:"status"`
 	BlockedBy []ticket.ID   `json:"blocked_by"`
 	Touches   []string      `json:"touches"`
-	Attempts  int           `json:"attempts"`
-	Worker    string        `json:"worker"`
-	Branch    string        `json:"branch"`
-	Worktree  string        `json:"worktree"`
-	PR        string        `json:"pr"`
 	Path      string        `json:"path"`
 	// RaisedBy and RaisedBranch are set on a concern.
 	RaisedBy     string `json:"raised_by,omitempty"`
@@ -44,8 +47,7 @@ type ticketJSON struct {
 func toJSON(t *ticket.Ticket) ticketJSON {
 	return ticketJSON{
 		ID: t.ID, Feature: t.FeatureSlug, Slug: t.Slug, Title: t.Title, Status: t.Status,
-		BlockedBy: nonNil(t.BlockedBy), Touches: nonNil(t.Touches), Attempts: t.Attempts,
-		Worker: t.Worker, Branch: t.Branch, Worktree: t.Worktree, PR: t.PR, Path: t.Path,
+		BlockedBy: nonNil(t.BlockedBy), Touches: nonNil(t.Touches), Path: t.Path,
 		RaisedBy: t.RaisedBy, RaisedBranch: t.RaisedBranch,
 	}
 }

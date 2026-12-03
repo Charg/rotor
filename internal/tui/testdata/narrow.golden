@@ -1,19 +1,19 @@
-rotor rotor  2 drafts (b)                          core: connected (5 terminals)
+rotor rotor  1 draft (b)                           core: connected (4 terminals)
 READY 1
   00008 Waits on the board                      1/2 done · 1h · blocked by 00001
-IN-PROGRESS 2
+IN-PROGRESS 1
 ▌ 00001 Board shows features                    2/4 done · working · 11m · try 1
-  00009/01 Working alone                                            working · 2h
 NEEDS-INPUT 1
   00003 Ask the human                    1/2 done · blocked (question): which c…
 GRADING 1
   00004 Grade per ticket                 1/2 done · graders 1 working 1 idle · …
-REVIEW 2
+REVIEW 1
   00005 One PR per feature                                        1/2 done · 55m
-  00009/02 Waiting review                                                     2h
 DONE 1  (d to show)
 FAILED 1
   00007 Gave up                                            1/2 done · 1h · try 3
+
+
 
 
 ─ 00001 Board shows features ───────────────────────────────────────────────────

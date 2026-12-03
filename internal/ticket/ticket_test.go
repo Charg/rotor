@@ -1,6 +1,7 @@
 package ticket_test
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func parse(t *testing.T, data string) *ticket.Ticket {
 
 func TestParse(t *testing.T) {
 	tk := parse(t, sample)
-	if tk.Title != "Dispatch and reap" || tk.Status != ticket.Ready || tk.Attempts != 0 {
+	if tk.Title != "Dispatch and reap" || tk.Status != ticket.Ready {
 		t.Fatalf("unexpected fields: %+v", tk)
 	}
 	want := []ticket.ID{{Feature: 1, Number: 2}, {Feature: 3, Number: 1}}
@@ -84,21 +85,15 @@ func TestRoundTripRealTickets(t *testing.T) {
 
 func TestSettersKeepCommentsStyleAndBody(t *testing.T) {
 	tk := parse(t, sample)
-	tk.SetStatus(ticket.InProgress)
-	tk.SetAttempts(2)
-	tk.SetWorker("rotor-00001-04")
-	tk.SetPR("https://example.invalid/pr/1") // new key
+	tk.SetStatus(ticket.Done)
 	out, err := tk.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := string(out)
 	for _, want := range []string{
-		"status: in-progress # see state machine\n",
-		"attempts: 2\n",
-		`worker: "rotor-00001-04"` + "\n",
+		"status: done # see state machine\n",
 		`blocked_by: ["02", "00003/01"]` + "\n",
-		`pr: "https://example.invalid/pr/1"` + "\n",
 		"---\n\n# 04 - Dispatch and reap",
 	} {
 		if !strings.Contains(got, want) {
@@ -108,13 +103,73 @@ func TestSettersKeepCommentsStyleAndBody(t *testing.T) {
 	if !strings.HasSuffix(got, string(tk.Body)) {
 		t.Errorf("body changed:\n%s", got)
 	}
-
 	again, err := ticket.Parse(id04, "rotor", "dispatch-reap", tk.Path, out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Status != ticket.InProgress || again.Attempts != 2 || again.Worker != "rotor-00001-04" || again.PR == "" {
+	if again.Status != ticket.Done {
 		t.Fatalf("re-parse lost edits: %+v", again)
+	}
+}
+
+func TestLegacyFieldsDroppedOnSave(t *testing.T) {
+	data := strings.Replace(sample, "branch: \"\"\n", "branch: \"rotor/x\"\nworktree: /w\npr: \"https://example.invalid/pr/1\"\n", 1)
+	tk := parse(t, data)
+	tk.SetStatus(ticket.Done)
+	out, err := tk.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"attempts:", "worker:", "branch:", "worktree:", "pr:"} {
+		if strings.Contains(string(out), "\n"+key) {
+			t.Errorf("saved ticket still has %s:\n%s", key, out)
+		}
+	}
+	if !strings.Contains(string(out), "touches:") {
+		t.Errorf("saved ticket lost touches:\n%s", out)
+	}
+}
+
+func TestLegacyStatuses(t *testing.T) {
+	tk := parse(t, strings.Replace(sample, "status: ready ", "status: failed ", 1))
+	if tk.Status != ticket.Ready || tk.Legacy() {
+		t.Fatalf("failed ticket loaded as %s (legacy %v), want ready", tk.Status, tk.Legacy())
+	}
+	out, _ := tk.Marshal()
+	if !strings.Contains(string(out), "status: ready") {
+		t.Fatalf("failed ticket not saved as ready:\n%s", out)
+	}
+	for _, st := range ticket.LegacyStatuses {
+		tk := parse(t, strings.Replace(sample, "status: ready ", "status: "+string(st)+" ", 1))
+		if tk.Status != st || !tk.Legacy() {
+			t.Errorf("%s ticket loaded as %s (legacy %v)", st, tk.Status, tk.Legacy())
+		}
+	}
+	if parse(t, sample).Legacy() {
+		t.Error("ready ticket reported legacy")
+	}
+}
+
+func TestCheckLegacy(t *testing.T) {
+	root := t.TempDir()
+	tkt := func(status string) string { return "---\ntitle: T\nstatus: " + status + "\n---\n" }
+	testutil.WriteFile(t, root, ".scratch/a-00001/issues/01-x.md", tkt("done"))
+	testutil.WriteFile(t, root, ".scratch/a-00001/issues/02-y.md", tkt("ready"))
+	testutil.WriteFile(t, root, ".scratch/a-00001/issues/03-z.md", tkt("failed"))
+	if err := ticket.CheckLegacyAt(root); err != nil {
+		t.Fatalf("CheckLegacyAt = %v, want nil", err)
+	}
+	testutil.WriteFile(t, root, ".scratch/a-00001/issues/04-w.md", tkt("in-progress"))
+	testutil.WriteFile(t, root, ".scratch/b-00002/issues/01-v.md", tkt("review"))
+	err := ticket.CheckLegacyAt(root)
+	var le *ticket.LegacyError
+	if !errors.As(err, &le) || len(le.Tickets) != 2 {
+		t.Fatalf("CheckLegacyAt = %v, want a LegacyError naming two tickets", err)
+	}
+	for _, want := range []string{"00001/04 (in-progress)", "00002/01 (review)", "no longer runs"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q missing %q", err, want)
+		}
 	}
 }
 
@@ -127,7 +182,7 @@ func TestParseErrors(t *testing.T) {
 		"bad blocker":      {"---\nstatus: ready\nblocked_by: [\"x1\"]\n---\n", "blocked_by"},
 		"invalid yaml":     {"---\nstatus: [\n---\n", "frontmatter"},
 		"missing status":   {"---\ntitle: x\n---\n", `status ""`},
-		"wrong field type": {"---\nstatus: ready\nattempts: lots\n---\n", "frontmatter"},
+		"wrong field type": {"---\nstatus: ready\ntouches: lots\n---\n", "frontmatter"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := ticket.Parse(id04, "rotor", "s", "p", []byte(tc.data))

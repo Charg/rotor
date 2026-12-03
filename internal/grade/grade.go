@@ -1,16 +1,17 @@
-// Package grade runs a grader on a submitted ticket and acts on its verdict. A submitted feature
-// gets one grader per ticket and acts on their combined verdict (see gradeFeature, Combine).
+// Package grade grades a submitted feature: one grader per ticket, run at once in the feature's
+// worktree, and acts on their combined verdict (see gradeFeature, Combine).
 //
-// Grading takes several reconciler passes, so Grade is one idempotent step. The first step of a
-// round (one submission) starts a grader in a temporary g-<NN> tab of the ticket's worktree and
-// records it in .rotor/graders/<NNNNN>-<NN>.json. A later step, once the grader has finished its
-// turn, exited or gone, reads .rotor/verdicts/<NNNNN>-<NN>.json, removes the grader's terminal and
-// tab, and moves the ticket: satisfied → review, needs_revision → in-progress with the feedback sent
-// to the worker (bounded by max_attempts), failed → failed. A missing or invalid verdict gets one
-// more grader, then fails the ticket.
+// Grading takes several reconciler passes, so Grade is one idempotent step. A step starts the
+// graders the round lacks, each in a temporary tab and recorded in
+// .rotor/graders/<NNNNN>-<NN>.json; once a grader has finished its turn, exited or gone, a later
+// step reads its .rotor/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
+// invalid verdict gets one more grader, then counts as failed. Once every ticket has a verdict, the
+// feature moves: satisfied → review, needs_revision → in-progress with the feedback sent to the
+// worker (bounded by max_attempts), failed → failed.
 //
-// The round is the number of in-progress → grading moves in the event log, so a record left by an
-// earlier round (or a board killed mid-step) is recognised as stale and never acted on twice.
+// The round is the number of in-progress → grading moves of the feature in the event log, so a
+// record left by an earlier round (or a board killed mid-step) is recognised as stale and never
+// acted on twice.
 package grade
 
 import (
@@ -24,7 +25,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
@@ -42,54 +42,6 @@ const (
 	// who raised a concern; it gives the grader no other rights.
 	EnvGrading = "ROTOR_GRADING"
 )
-
-// DefaultPrompt is the built-in grader prompt template. [grader].prompt in rotor.toml names a file,
-// relative to the main checkout, that replaces it.
-//
-//go:embed grader-prompt.md
-var DefaultPrompt string
-
-// PromptData is what a grader prompt template can use.
-type PromptData struct {
-	ID         string // 00001/04
-	Title      string
-	TicketPath string // absolute, in the main checkout
-	SpecPath   string // the feature's spec.md, or ""
-	Branch     string
-	Worktree   string
-	Base       string // what the branch is diffed against
-	Result     string // the worker's result notes
-	Verdict    string // where the grader writes its verdict
-	Verify     []string
-	// Problem is why the previous grader's verdict was unusable, on a retry; else "".
-	Problem string
-}
-
-// RenderPrompt renders the grader prompt: the template file at override (relative to root) when
-// set, else DefaultPrompt.
-func RenderPrompt(root, override string, data PromptData) (string, error) {
-	text, name := DefaultPrompt, "grader-prompt.md"
-	if override != "" {
-		path := override
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return "", fmt.Errorf("grader prompt: %w", err)
-		}
-		text, name = string(b), path
-	}
-	tmpl, err := template.New(name).Option("missingkey=error").Parse(text)
-	if err != nil {
-		return "", fmt.Errorf("grader prompt: %w", err)
-	}
-	var b strings.Builder
-	if err := tmpl.Execute(&b, data); err != nil {
-		return "", fmt.Errorf("grader prompt: %w", err)
-	}
-	return strings.TrimSpace(b.String()), nil
-}
 
 // cleanupTimeout bounds undoing a grader that failed to start.
 const cleanupTimeout = time.Minute
@@ -115,69 +67,14 @@ type Grader struct {
 
 func (g *Grader) root() string { return g.D.Config.Root }
 
-// Grade takes the next grading step for a grading ticket, or a grading feature given as its
-// ticket.FeatureID (see gradeFeature), and describes it for the event log ("" when
-// there was nothing to do yet, or the step was a transition, which logs itself).
+// Grade takes the next grading step for a grading feature, given as its ticket.FeatureID (see
+// gradeFeature), and describes it for the event log ("" when there was nothing to do yet, or the
+// step was a transition, which logs itself).
 func (g *Grader) Grade(ctx context.Context, id ticket.ID) (string, error) {
-	if id.IsFeature() {
-		return g.gradeFeature(ctx, id.Feature)
+	if !id.IsFeature() {
+		return "", fmt.Errorf("%s is a ticket: rotor grades features", id)
 	}
-	root := g.root()
-	t, err := ticket.Find(root, id)
-	if err != nil {
-		return "", err
-	}
-	if t.Status != ticket.Grading {
-		return "", fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Grading)
-	}
-	round, err := Round(root, id)
-	if err != nil {
-		return "", err
-	}
-	rec, err := LoadRecord(root, id)
-	if err != nil {
-		return "", err
-	}
-	if rec.Terminal == "" || rec.Round != round {
-		addr, err := g.start(ctx, t, Record{Round: round})
-		if err != nil {
-			return "", err
-		}
-		return "grader " + addr, nil
-	}
-
-	// A grader was started this round. Wait for it to finish its turn.
-	term, err := g.D.Core.Get(ctx, rec.Terminal)
-	switch {
-	case hc.IsKind(err, hc.KindNotFound):
-	case err != nil:
-		return "", err
-	case Busy(term):
-		return "", nil
-	case term.Live() && term.LiveState().Phase == hc.PhaseIdle && term.Turn <= rec.Turn && !rec.Done:
-		// Idle, but not since the prompt went in: a stale idle.
-		return "", nil
-	}
-
-	v, verr := ReadVerdict(root, id)
-	if verr != nil && rec.Done {
-		return "", fmt.Errorf("verdict changed after it was accepted: %w", verr)
-	}
-	if verr != nil {
-		problem := describe(verr)
-		if err := g.clear(ctx, t.ID, rec); err != nil {
-			return "", err
-		}
-		if rec.Retries == 0 {
-			addr, err := g.start(ctx, t, Record{Round: round, Retries: 1, Problem: problem})
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("%s; retrying with grader %s", problem, addr), nil
-		}
-		return "", g.finish(t, ticket.Failed, "grader gave no usable verdict twice: "+problem, nil)
-	}
-	return g.apply(ctx, t, rec, v)
+	return g.gradeFeature(ctx, id.Feature)
 }
 
 // describe turns a verdict read error into a reason.
@@ -188,65 +85,8 @@ func describe(err error) string {
 	return "invalid verdict: " + err.Error()
 }
 
-// apply acts on a valid verdict: removes the grader and moves the ticket.
-func (g *Grader) apply(ctx context.Context, t *ticket.Ticket, rec Record, v Verdict) (string, error) {
-	root := g.root()
-	if !rec.Done {
-		if err := g.clear(ctx, t.ID, rec); err != nil {
-			return "", err
-		}
-		rec.Done = true
-		if err := saveRecord(root, t.ID, rec); err != nil {
-			return "", err
-		}
-	}
-	met := fmt.Sprintf("%d/%d criteria met", v.Met(), len(v.Criteria))
-	switch v.Verdict {
-	case Satisfied:
-		return "", g.finish(t, ticket.Review, "satisfied ("+met+")", nil)
-	case Failed:
-		return "", g.finish(t, ticket.Failed, "grader: failed ("+met+"): "+firstLine(v.Feedback), nil)
-	}
-	limit := g.D.Config.MaxAttempts
-	if t.Attempts >= limit {
-		return "", g.finish(t, ticket.Failed,
-			fmt.Sprintf("needs revision after %d attempts (max_attempts %d): %s", t.Attempts, limit, firstLine(v.Feedback)), nil)
-	}
-	n := t.Attempts + 1
-	detail := fmt.Sprintf("needs revision (%s), attempt %d/%d", met, n, limit)
-	if !rec.Sent {
-		text := Feedback(n, limit, v.Feedback)
-		sent, err := g.sendFeedback(ctx, t.Worker, text)
-		if err != nil {
-			return "", err
-		}
-		if !sent {
-			// The reconciler replaces the worker; its successor gets the feedback in its first prompt.
-			if err := ticket.SaveFeedback(root, t.ID, text); err != nil {
-				return "", err
-			}
-			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
-		}
-		rec.Sent = true
-		if err := saveRecord(root, t.ID, rec); err != nil {
-			return "", err
-		}
-	}
-	return "", g.finish(t, ticket.InProgress, detail, func(tk *ticket.Ticket) error {
-		tk.SetAttempts(n)
-		return nil
-	})
-}
-
-// Feedback is the message a worker gets with a needs_revision verdict: a line naming the attempt,
-// then the grader's feedback verbatim.
-func Feedback(attempt, limit int, feedback string) string {
-	return fmt.Sprintf("rotor: revision attempt %d/%d. The grader's feedback follows; address it, commit, "+
-		"update $ROTOR_RESULT and run `rotor ticket submit` again.\n\n%s", attempt, limit, feedback)
-}
-
 // sendFeedback sends worker its feedback. It reports false when the worker is gone (finished or
-// removed) or there is none: the ticket or feature then goes back to in-progress anyway and the
+// removed) or there is none: the feature then goes back to in-progress anyway and the
 // reconciler replaces the worker. A busy worker is an error, so the next pass tries again.
 func (g *Grader) sendFeedback(ctx context.Context, worker, text string) (bool, error) {
 	if worker == "" {
@@ -262,43 +102,8 @@ func (g *Grader) sendFeedback(ctx context.Context, worker, text string) (bool, e
 	return r.Outcome == hc.SendDelivered, nil
 }
 
-// finish moves the ticket out of grading and forgets the round's record.
-func (g *Grader) finish(t *ticket.Ticket, to ticket.Status, detail string, edit func(*ticket.Ticket) error) error {
-	root := g.root()
-	if _, _, err := ticket.Transition(root, ticket.Request{
-		ID: t.ID, From: ticket.Grading, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
-	}); err != nil {
-		return err
-	}
-	return removeRecord(root, t.ID)
-}
-
-// start renders the grader prompt for ticket t and launches its grader (see launch).
-func (g *Grader) start(ctx context.Context, t *ticket.Ticket, rec Record) (string, error) {
-	root := g.root()
-	plan := dispatch.PlanFor(g.D.Config, t)
-	worktree, branch := or(t.Worktree, plan.Worktree), or(t.Branch, plan.Branch)
-	base, err := g.base(ctx)
-	if err != nil {
-		return "", err
-	}
-	data := PromptData{
-		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path, Branch: branch, Worktree: worktree, Base: base,
-		Result: ticket.ResultPath(root, t.ID), Verdict: VerdictPath(root, t.ID), Verify: g.D.Config.Verify,
-		Problem: rec.Problem,
-	}
-	if spec := filepath.Join(filepath.Dir(filepath.Dir(t.Path)), "spec.md"); fileExists(spec) {
-		data.SpecPath = spec
-	}
-	prompt, err := RenderPrompt(root, g.D.Config.Grader.Prompt, data)
-	if err != nil {
-		return "", err
-	}
-	return g.launch(ctx, job{id: t.ID, tab: fmt.Sprintf("g-%02d", t.ID.Number), worktree: worktree, prompt: prompt}, rec)
-}
-
 // job is one grader to launch: for ticket id, in a tab named tab, in worktree, with prompt. labels
-// are added to the grader's own (project, role, ticket).
+// are added to the grader's own (project, role, and the ticket it grades).
 type job struct {
 	id       ticket.ID
 	tab      string
@@ -329,7 +134,7 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 		return "", err
 	}
 	labels := map[string]string{
-		hc.LabelProject: g.D.Config.Project, hc.LabelRole: hc.RoleGrader, hc.LabelTicket: j.id.String(),
+		hc.LabelProject: g.D.Config.Project, hc.LabelRole: hc.RoleGrader, hc.LabelGrades: j.id.String(),
 	}
 	maps.Copy(labels, j.labels)
 	term, tab, err := app.OpenTerminalTab(ctx, g.D.App, g.D.Core, space, j.tab, hc.RunParams{
@@ -372,7 +177,7 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 // their tabs.
 func (g *Grader) clear(ctx context.Context, id ticket.ID, rec Record) error {
 	terms, err := g.D.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		hc.LabelProject: g.D.Config.Project, hc.LabelRole: hc.RoleGrader, hc.LabelTicket: id.String(),
+		hc.LabelProject: g.D.Config.Project, hc.LabelRole: hc.RoleGrader, hc.LabelGrades: id.String(),
 	}})
 	if err != nil {
 		return err
@@ -401,7 +206,7 @@ func (g *Grader) clear(ctx context.Context, id ticket.ID, rec Record) error {
 	return errors.Join(errs...)
 }
 
-// base is what the ticket's branch is diffed against: the Dispatcher's Base, else the branch the
+// base is what the feature's branch is diffed against: the Dispatcher's Base, else the branch the
 // main checkout has out.
 func (g *Grader) base(ctx context.Context) (string, error) {
 	if g.D.Base != "" {
@@ -414,7 +219,8 @@ func (g *Grader) base(ctx context.Context) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// Round is the number of times id has gone in-progress → grading: which submission a grader judges.
+// Round is the number of times feature id (its ticket.FeatureID) has gone in-progress → grading:
+// which submission its graders judge.
 func Round(root string, id ticket.ID) (int, error) {
 	evs, err := events.Read(root)
 	if err != nil {
@@ -444,11 +250,6 @@ func Graded(root string, id ticket.ID, round int) (bool, error) {
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 func or(v, def string) string {

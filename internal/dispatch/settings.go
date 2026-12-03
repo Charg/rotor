@@ -32,17 +32,12 @@ type AutoMode struct {
 	HardDeny []string `json:"hard_deny"`
 }
 
-// WorkerSettings returns the settings for a worker on branch in worktree: auto mode, allowed to
-// commit and push its own branch, manage its own PR, run the verify commands, ask or submit its
-// own ticket and raise concerns; never to push elsewhere or force-push.
-func WorkerSettings(id ticket.ID, branch, worktree string, verify []string) Settings {
-	return workerSettings(branch, worktree, verify, fmt.Sprintf("rotor ticket ask and rotor ticket submit for ticket %s.", id))
-}
-
 // ConcernRule allows an agent to raise concerns into the inbox.
 const ConcernRule = `rotor concern "<title>" (with --body-file, --ticket or --touches) to raise a concern into the project's inbox.`
 
-// workerSettings are a worker's settings, with rotor the rule for the rotor commands it may run.
+// workerSettings are the settings for a worker on branch in worktree: auto mode, allowed to commit
+// and push its own branch, manage its own PR, run the verify commands, the rotor commands rotor
+// describes and rotor concern; never to push elsewhere or force-push.
 func workerSettings(branch, worktree string, verify []string, rotor string) Settings {
 	allow := []string{
 		"$defaults",

@@ -31,8 +31,8 @@ func newConcernCmd(a *app) *cobra.Command {
 		Short: "Raise a concern outside your scope into the project's inbox, and carry on",
 		Long: `Raise something worth doing outside the scope of your work (a bug, debt, a missing piece) as a
 draft ticket in the project's concern inbox, and carry on with your work. rotor creates the inbox
-feature on first use, records who raised the concern from $ROTOR_FEATURE, $ROTOR_TICKET or
-$ROTOR_GRADING (never from arguments) with their branch, and tells mgmt. The inbox is never readied
+feature on first use, records who raised the concern from $ROTOR_FEATURE or $ROTOR_GRADING
+(never from arguments) with their branch, and tells mgmt. The inbox is never readied
 or dispatched: mgmt groups concerns into features with a person and resolves them.
 
 Use rotor feature ask instead when you can't continue without a decision.`,
@@ -82,18 +82,11 @@ func readBody(stdin io.Reader, path string) (string, error) {
 }
 
 // raiser returns a concern request filled in with who is raising it, taken from the environment:
-// a feature's worker ($ROTOR_FEATURE, plus --ticket within that feature), a ticket's worker
-// ($ROTOR_TICKET) or a grader ($ROTOR_GRADING), each with its branch from the record in root. A
-// worker or grader may repeat its own ticket with --ticket but not name another. Anyone else is a
-// person, who may name any feature or ticket.
+// a feature's worker ($ROTOR_FEATURE, plus --ticket within that feature) or a grader
+// ($ROTOR_GRADING), each with its feature's branch from the record in root. A grader may repeat
+// its own ticket with --ticket but not name another. Anyone else is a person, who may name any
+// feature or ticket.
 func raiser(root, on string) (concern.Request, error) {
-	if v := os.Getenv(envTicket); v != "" {
-		id, err := ticket.ParseID(v)
-		if err != nil {
-			return concern.Request{}, fmt.Errorf("$%s: %w", envTicket, err)
-		}
-		return ownTicket(root, id, on, ticket.Worker)
-	}
 	serial, err := featureScope()
 	if err != nil {
 		return concern.Request{}, err
@@ -121,7 +114,7 @@ func raiser(root, on string) (concern.Request, error) {
 		if err != nil {
 			return concern.Request{}, fmt.Errorf("$%s: %w", envGrading, err)
 		}
-		return ownTicket(root, id, on, graderActor)
+		return graded(root, id, on)
 	}
 	req := concern.Request{Actor: ticket.Human}
 	if on != "" {
@@ -136,9 +129,9 @@ func raiser(root, on string) (concern.Request, error) {
 	return req, nil
 }
 
-// ownTicket is the request of an agent scoped to ticket id: raised by id, on the ticket's branch
-// (or its feature's, for a feature's ticket). on may only repeat id.
-func ownTicket(root string, id ticket.ID, on string, actor ticket.Actor) (concern.Request, error) {
+// graded is the request of the grader of ticket id: raised by id, on its feature's branch. on may
+// only repeat id.
+func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 	if on != "" {
 		n, err := featureTicket(id.Feature, on)
 		if err != nil {
@@ -146,20 +139,17 @@ func ownTicket(root string, id ticket.ID, on string, actor ticket.Actor) (concer
 		}
 		if n != id.Number {
 			return concern.Request{}, fmt.Errorf("%s for %s may not raise a concern for ticket %s",
-				actor, id, ticket.ID{Feature: id.Feature, Number: n})
+				graderActor, id, ticket.ID{Feature: id.Feature, Number: n})
 		}
 	}
-	t, err := ticket.Find(root, id)
+	if _, err := ticket.Find(root, id); err != nil {
+		return concern.Request{}, err
+	}
+	f, err := feature.Find(root, id.Feature)
 	if err != nil {
 		return concern.Request{}, err
 	}
-	branch := t.Branch
-	if branch == "" {
-		if f, err := feature.Find(root, id.Feature); err == nil {
-			branch = f.Branch
-		}
-	}
-	return concern.Request{RaisedBy: id.String(), Branch: branch, Actor: actor}, nil
+	return concern.Request{RaisedBy: id.String(), Branch: f.Branch, Actor: graderActor}, nil
 }
 
 // inbox loads the project's concern inbox, or nil when nothing has been raised.
@@ -216,7 +206,7 @@ func newConcernResolveCmd(a *app) *cobra.Command {
 		Short: "Mark a concern done, noting where it went (a person or mgmt only)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			actor, _, err := caller()
+			actor, err := caller()
 			if err != nil {
 				return err
 			}

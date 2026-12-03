@@ -3,18 +3,18 @@ rotor rotor                                                                     
  CORE UNAVAILABLE  herdr-core is not running: no socket · showing features from files
  TICKETS  1 file skipped: .scratch/rotor-00001/issues/02-bad.md: missing frontmatter
 READY 1         │IN-PROGRESS 0   │NEEDS-INPUT 0   │GRADING 0       │REVIEW 0        │DONE 0          │FAILED 0
-▌00001/01 Ticke…│·               │·               │·               │·               │(d to show)     │·
+▌00001 Feature …│·               │·               │·               │·               │(d to show)     │·
 ▌7m             │                │                │                │                │                │
+▌ ○ 01 Ticket m…│                │                │                │                │                │
                 │                │                │                │                │                │
                 │                │                │                │                │                │
                 │                │                │                │                │                │
                 │                │                │                │                │                │
-                │                │                │                │                │                │
-─ 00001/01 Ticket model ────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 7m · try 0/3 · rotor                                      │screen
+─ 00001 Feature model ──────────────────────────────────────────────────────────────────────────────────────────────────
+ready · 7m · try 0/3 · 0/1 tickets done                           │screen
 worker: none                                                      │core unavailable
-ticket                                                            │
-  **What to build:** the thing, end to end.                       │
+tickets                                                           │
+  ○ 01 Ticket model                                               │
                                                                   │
                                                                   │
 l log · ←→↑↓ move · enter detail · / filter · b drafts · d done · q quit

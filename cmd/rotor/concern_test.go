@@ -35,7 +35,7 @@ func TestConcernRaisedByComesFromTheEnvironment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			for _, k := range []string{envTicket, envFeature, envGrading} {
+			for _, k := range []string{envFeature, envGrading} {
 				t.Setenv(k, tc.env[k])
 			}
 			out, _, err := run(t, append([]string{"-C", wt, "concern", "Flaky lock test"}, tc.args...)...)
@@ -70,7 +70,7 @@ func TestConcernRefuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			for _, k := range []string{envTicket, envFeature, envGrading} {
+			for _, k := range []string{envFeature, envGrading} {
 				t.Setenv(k, tc.env[k])
 			}
 			_, _, err := run(t, append([]string{"-C", wt, "concern"}, tc.args...)...)
@@ -86,7 +86,7 @@ func TestConcernRefuses(t *testing.T) {
 
 func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 	repo, wt := workProject(t)
-	for _, k := range []string{envTicket, envGrading} {
+	for _, k := range []string{envGrading} {
 		t.Setenv(k, "")
 	}
 	t.Setenv(envFeature, "00001")

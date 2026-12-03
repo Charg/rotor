@@ -20,7 +20,7 @@ import (
 // ActionTimeout bounds one action key's work (a transition, a relay, a focus).
 const ActionTimeout = 15 * time.Second
 
-// FailReason is the event-log reason of a ticket failed from the board.
+// FailReason is the event-log reason of a feature failed from the board.
 const FailReason = "failed from the board"
 
 // mode is what the keyboard is driving: the board, or an open form.
@@ -50,7 +50,7 @@ func newAnswerForm() textarea.Model {
 	return ta
 }
 
-// actionKey handles a ticket action key on the board. ok is false for other keys.
+// actionKey handles an action key on the selected feature's card. ok is false for other keys.
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	switch key {
 	case "r", "a", "f", "l", "x", "R", "m":
@@ -61,57 +61,16 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 		return nil, true
 	}
-	if f := m.selectedFeature(); f != nil {
-		return m.featureKey(key, f), true
+	f := m.selectedFeature()
+	if c := m.selectedConcern(); c != nil {
+		m.fail(fmt.Errorf("%s: %s is a concern: resolve it with rotor concern resolve", key, c.ID))
+		return nil, true
 	}
-	t := m.selected()
-	if t == nil {
+	if f == nil {
 		m.fail(fmt.Errorf("%s: nothing selected", key))
 		return nil, true
 	}
-	root, id := m.opts.Root, t.ID
-	switch key {
-	case "r":
-		return m.run("ready", func(context.Context) (string, error) {
-			return transitionText(action.Ready(root, ticket.Human, id))
-		}), true
-	case "a":
-		if t.Status != ticket.NeedsInput {
-			m.fail(fmt.Errorf("answer: %s is %s, not %s", id, t.Status, ticket.NeedsInput))
-			return nil, true
-		}
-		m.mode, m.target, m.answerErr = modeAnswer, id, ""
-		m.answer.Reset()
-		m.sizeAnswer()
-		return m.answer.Focus(), true
-	case "f":
-		addr := t.Worker
-		if term, ok := m.worker(t); ok {
-			addr = term.Address
-		}
-		return m.focus(t.ID, addr), true
-	case "l":
-		m.mode, m.target, m.logOff = modeLog, id, 0
-	case "x":
-		if err := ticket.Check(t.Status, ticket.Failed, ticket.Human); err != nil {
-			m.fail(fmt.Errorf("fail %s: %w", id, err))
-			return nil, true
-		}
-		m.ask(fmt.Sprintf("fail %s (%s)?", id, t.Status), m.run("fail", func(context.Context) (string, error) {
-			return transitionText(action.Fail(root, ticket.Human, id, FailReason))
-		}))
-	case "R":
-		if t.Status != ticket.Failed {
-			m.fail(fmt.Errorf("retry: %s is %s, not %s", id, t.Status, ticket.Failed))
-			return nil, true
-		}
-		m.ask(fmt.Sprintf("retry %s (back to ready, attempts reset)?", id), m.run("retry", func(context.Context) (string, error) {
-			return transitionText(action.Retry(root, ticket.Human, id))
-		}))
-	case "m":
-		return m.merge(t.ID, t.Status), true
-	}
-	return nil, true
+	return m.featureKey(key, f), true
 }
 
 // featureKey handles an action key on feature f's card, calling the same internal/action function
@@ -172,8 +131,7 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 	return nil
 }
 
-// mutates reports whether an action key changes a feature or ticket: a read-only board refuses
-// those.
+// mutates reports whether an action key changes a feature: a read-only board refuses those.
 func mutates(key string) bool { return key != "f" && key != "l" }
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
@@ -281,13 +239,7 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.answer.Blur()
 			root, id, api := m.opts.Root, m.target, m.opts.API
 			return m, m.run("answer", func(ctx context.Context) (string, error) {
-				var res action.AnswerResult
-				var err error
-				if id.IsFeature() {
-					res, err = action.AnswerFeature(ctx, root, api, ticket.Human, id.Feature, text)
-				} else {
-					res, err = action.Answer(ctx, root, api, ticket.Human, id, text)
-				}
+				res, err := action.AnswerFeature(ctx, root, api, ticket.Human, id.Feature, text)
 				if err != nil {
 					return "", err
 				}
@@ -321,25 +273,7 @@ func (m *Model) actionHints() []string {
 		add(rw && feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(rw && f.Status == ticket.Failed, "R retry")
 		add(rw && f.Status == ticket.Review, "m merge")
-		return out
 	}
-	t := m.selected()
-	if t == nil {
-		return nil
-	}
-	if m.concern(t) {
-		// A concern is resolved with rotor concern resolve; it has no worker and is never readied.
-		add(true, "l log")
-		return out
-	}
-	_, hasWorker := m.worker(t)
-	add(rw && t.Status == ticket.Draft, "r ready")
-	add(rw && t.Status == ticket.NeedsInput, "a answer")
-	add(hasWorker || t.Worker != "", "f focus")
-	add(true, "l log")
-	add(rw && ticket.Check(t.Status, ticket.Failed, ticket.Human) == nil, "x fail")
-	add(rw && t.Status == ticket.Failed, "R retry")
-	add(rw && t.Status == ticket.Review, "m merge")
 	return out
 }
 
@@ -349,20 +283,9 @@ func (m *Model) modalPane(w, maxH int) []string {
 	if (m.mode != modeAnswer && m.mode != modeLog) || maxH < 2 {
 		return nil
 	}
-	t := m.target
-	title := t.String()
-	var tk *ticket.Ticket
-	var ft *feature.Feature
-	switch {
-	case t.IsFeature():
-		ft = m.files.Features[t.Feature]
-	case m.files.Store != nil:
-		tk = m.files.Store.Get(t)
-	}
-	switch {
-	case tk != nil:
-		title += " " + tk.Title
-	case ft != nil:
+	title := m.target.String()
+	ft := m.files.Features[m.target.Feature]
+	if ft != nil {
 		title += " " + ft.Title()
 	}
 	var body []string
@@ -370,10 +293,7 @@ func (m *Model) modalPane(w, maxH int) []string {
 	case modeAnswer:
 		title = "answer " + title
 		q := ""
-		switch {
-		case tk != nil:
-			q = section(tk.Body, "Question")
-		case ft != nil:
+		if ft != nil {
 			var on *ticket.Ticket
 			if q, on = ft.Question(); on != nil {
 				title += " · asked on " + on.ID.String()

@@ -42,8 +42,8 @@ func (r *Relay) now() time.Time {
 // Run does one round:
 //
 //  1. queue every escalation Detect finds whose key the queue has never seen;
-//  2. drop pending escalations Detect no longer finds (the ticket was retried, the feature grew,
-//     the concern was resolved);
+//  2. drop pending escalations Detect no longer finds (the feature was retried, or grew, or the
+//     concern was resolved);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
 //     delivered.
 //
@@ -55,15 +55,9 @@ func (r *Relay) now() time.Time {
 // the two, the escalation is sent again on restart: at least once, never lost; normal restarts
 // deliver exactly once.
 func (r *Relay) Run(ctx context.Context) []Result {
-	features, err := feature.Load(r.Root)
+	store, err := feature.Load(r.Root)
 	if err != nil {
 		return []Result{{Err: err}}
-	}
-	inbox := 0
-	for _, f := range features.Features {
-		if f.Kind == feature.KindInbox {
-			inbox = f.Serial
-		}
 	}
 	evs, err := events.Read(r.Root)
 	if err != nil {
@@ -78,7 +72,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 		known[rec.Key] = true
 	}
 	current := map[string]bool{}
-	for _, e := range Detect(features.Tickets, evs, inbox) {
+	for _, e := range Detect(store, evs) {
 		current[e.Key] = true
 		if known[e.Key] {
 			continue

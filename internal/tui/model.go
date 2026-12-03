@@ -19,6 +19,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -78,7 +79,7 @@ type Options struct {
 	API hc.API
 	// CoreErr is shown when API is nil.
 	CoreErr error
-	// Config is the project's config: the merge key accepts review tickets by its merge_policy.
+	// Config is the project's config: the merge key accepts review features by its merge_policy.
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
@@ -117,7 +118,7 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
-	// sel is the selected card: a ticket, or a feature (its ticket.FeatureID).
+	// sel is the selected card: a feature (its ticket.FeatureID).
 	sel        ticket.ID
 	showDetail bool
 	showDrafts bool
@@ -131,7 +132,7 @@ type Model struct {
 
 	recon *reconcile.Pass
 
-	// mode is the open form, if any, and target the ticket it is about.
+	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
 	target    ticket.ID
 	answer    textarea.Model
@@ -145,7 +146,7 @@ type screen struct {
 	err  error
 }
 
-// New returns a board with no tickets loaded yet.
+// New returns a board with no features loaded yet.
 func New(opts Options) *Model {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -311,12 +312,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// column is one status column as currently shown, or the concern inbox.
+// column is one status column as currently shown: the features in that status. The inbox
+// column holds the open concerns instead.
 type column struct {
 	status    ticket.Status
-	inbox     bool // the concern inbox's column: open concerns, whatever their status
-	cards     []card
+	cards     []*feature.Feature
 	collapsed bool
+	inbox     bool
+	concerns  []*ticket.Ticket
 }
 
 // title is the column's heading.
@@ -327,63 +330,60 @@ func (c column) title() string {
 	return strings.ToUpper(string(c.status))
 }
 
-// card is one thing on the board: a feature, placed by its status, a ticket still dispatched on
-// its own (its feature is draft, or its spec failed to load), placed by the ticket's status, or an
-// open concern, in the inbox column.
-type card struct {
-	feature *feature.Feature // a feature card
-	ticket  *ticket.Ticket   // a legacy ticket card or a concern
-	concern bool             // ticket is an open concern
-}
+// size is how many cards the column holds.
+func (c column) size() int { return len(c.cards) + len(c.concerns) }
 
-// id is the card's selection key: the feature's ticket.FeatureID, or the ticket's ID.
-func (c card) id() ticket.ID {
-	if c.feature != nil {
-		return ticket.FeatureID(c.feature.Serial)
+// ids are the selection keys of the column's cards, in order.
+func (c column) ids() []ticket.ID {
+	var out []ticket.ID
+	for _, f := range c.cards {
+		out = append(out, cardID(f))
 	}
-	return c.ticket.ID
-}
-
-func (c card) status() ticket.Status {
-	if c.feature != nil {
-		return c.feature.Status
+	for _, t := range c.concerns {
+		out = append(out, t.ID)
 	}
-	return c.ticket.Status
-}
-
-// cards returns every card on the board, by feature, each feature's card before its tickets'. The
-// inbox has no card of its own: its open concerns are cards.
-func (m *Model) cards() []card {
-	var out []card
-	for _, f := range m.files.Features {
-		if f.Kind != feature.KindInbox {
-			out = append(out, card{feature: f})
-		}
-	}
-	for _, t := range m.tickets() {
-		switch {
-		case m.concern(t):
-			out = append(out, card{ticket: t, concern: true})
-		case m.legacy(t):
-			out = append(out, card{ticket: t})
-		}
-	}
-	slices.SortFunc(out, func(a, b card) int {
-		ia, ib := a.id(), b.id()
-		return cmp.Or(cmp.Compare(ia.Feature, ib.Feature), cmp.Compare(ia.Number, ib.Number))
-	})
 	return out
 }
 
-// legacy reports whether t shows as a card of its own: it is dispatched one by one (its feature is
-// draft) and is past draft and not done, or its feature's spec failed to load. Other tickets are
-// their feature card's checklist.
-func (m *Model) legacy(t *ticket.Ticket) bool {
-	f := m.files.Features[t.ID.Feature]
-	if f == nil {
-		return true
+// cardID is a feature card's selection key: the feature's ticket.FeatureID.
+func cardID(f *feature.Feature) ticket.ID { return ticket.FeatureID(f.Serial) }
+
+// cards returns every feature card on the board, by serial. The concern inbox has no card of its
+// own: its open concerns are the inbox column's cards.
+func (m *Model) cards() []*feature.Feature {
+	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Features)),
+		func(f *feature.Feature) bool { return f.Kind == feature.KindInbox })
+	slices.SortFunc(out, func(a, b *feature.Feature) int { return cmp.Compare(a.Serial, b.Serial) })
+	return out
+}
+
+// columns returns the board's columns after the draft and done toggles and the filter.
+func (m *Model) columns() []column {
+	cards := m.cards()
+	var out []column
+	for _, s := range ticket.Statuses {
+		if s == ticket.Draft && !m.showDrafts {
+			continue
+		}
+		c := column{status: s, collapsed: s == ticket.Done && !m.showDone}
+		for _, f := range cards {
+			if f.Status == s && m.matches(f) {
+				c.cards = append(c.cards, f)
+			}
+		}
+		out = append(out, c)
 	}
-	return f.Kind != feature.KindInbox && f.Status == ticket.Draft && t.Status != ticket.Draft && t.Status != ticket.Done
+	inbox := m.inbox()
+	if inbox == nil {
+		return out
+	}
+	c := column{inbox: true}
+	for _, t := range inbox.Tickets {
+		if t.Status != ticket.Done && m.matchesConcern(t) {
+			c.concerns = append(c.concerns, t)
+		}
+	}
+	return append(out, c)
 }
 
 // inbox returns the concern inbox, or nil.
@@ -396,63 +396,45 @@ func (m *Model) inbox() *feature.Feature {
 	return nil
 }
 
-// concern reports whether t is an open concern: a ticket of the inbox that is not resolved.
-func (m *Model) concern(t *ticket.Ticket) bool {
-	f := m.files.Features[t.ID.Feature]
-	return f != nil && f.Kind == feature.KindInbox && t.Status != ticket.Done
-}
-
-// columns returns the board's columns after the draft and done toggles and the filter.
-func (m *Model) columns() []column {
-	cards := m.cards()
-	var out []column
-	for _, s := range ticket.Statuses {
-		if s == ticket.Draft && !m.showDrafts {
-			continue
-		}
-		c := column{status: s, collapsed: s == ticket.Done && !m.showDone}
-		for _, cd := range cards {
-			if !cd.concern && cd.status() == s && m.matches(cd) {
-				c.cards = append(c.cards, cd)
-			}
-		}
-		out = append(out, c)
-	}
-	if m.inbox() == nil {
-		return out
-	}
-	c := column{inbox: true}
-	for _, cd := range cards {
-		if cd.concern && m.matches(cd) {
-			c.cards = append(c.cards, cd)
-		}
-	}
-	return append(out, c)
-}
-
-func (m *Model) tickets() []*ticket.Ticket {
-	if m.files.Store == nil {
-		return nil
-	}
-	return m.files.Store.Tickets
-}
-
-// matches reports whether a card passes the filter: a feature on its id, title, slug or status or
-// any of its tickets' titles; a ticket on its id, title, slugs or status.
-func (m *Model) matches(c card) bool {
+// matchesConcern reports whether a concern passes the filter, on its id, title or raised_by.
+func (m *Model) matchesConcern(t *ticket.Ticket) bool {
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
 	}
-	var fields []string
-	if f := c.feature; f != nil {
-		fields = []string{f.ID(), f.Title(), f.Slug, string(f.Status)}
-		for _, t := range f.Tickets {
-			fields = append(fields, t.Title)
+	for _, s := range []string{t.ID.String(), t.Title, t.RaisedBy} {
+		if strings.Contains(strings.ToLower(s), q) {
+			return true
 		}
-	} else {
-		t := c.ticket
-		fields = []string{t.ID.String(), t.Title, t.FeatureSlug, t.Slug, string(t.Status), t.RaisedBy}
+	}
+	return false
+}
+
+// selectedConcern returns the open concern whose card is under the cursor.
+func (m *Model) selectedConcern() *ticket.Ticket {
+	if m.sel.IsFeature() {
+		return nil
+	}
+	for _, c := range m.columns() {
+		for _, t := range c.concerns {
+			if t.ID == m.sel {
+				return t
+			}
+		}
+	}
+	return nil
+}
+
+// matches reports whether a feature passes the filter, on its id, title, slug or status or any of
+// its tickets' titles.
+func (m *Model) matches(f *feature.Feature) bool {
+	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
+	if q == "" {
+		return true
+	}
+	fields := []string{f.ID(), f.Title(), f.Slug, string(f.Status)}
+	for _, t := range f.Tickets {
+		fields = append(fields, t.Title)
 	}
 	for _, s := range fields {
 		if strings.Contains(strings.ToLower(s), q) {
@@ -466,14 +448,10 @@ func (m *Model) matches(c card) bool {
 func (m *Model) selectable() [][]ticket.ID {
 	var out [][]ticket.ID
 	for _, c := range m.columns() {
-		if c.collapsed || len(c.cards) == 0 {
+		if c.collapsed || c.size() == 0 {
 			continue
 		}
-		col := make([]ticket.ID, len(c.cards))
-		for i, cd := range c.cards {
-			col[i] = cd.id()
-		}
-		out = append(out, col)
+		out = append(out, c.ids())
 	}
 	return out
 }
@@ -541,22 +519,10 @@ func (m *Model) selectedFeature() *feature.Feature {
 		return nil
 	}
 	f := m.files.Features[m.sel.Feature]
-	if f == nil || !m.matches(card{feature: f}) {
+	if f == nil || !m.matches(f) {
 		return nil
 	}
 	return f
-}
-
-// selected returns the ticket whose card is under the cursor.
-func (m *Model) selected() *ticket.Ticket {
-	if m.files.Store == nil || m.sel.IsFeature() {
-		return nil
-	}
-	t := m.files.Store.Get(m.sel)
-	if t == nil || (!m.legacy(t) && !m.concern(t)) || !m.matches(card{ticket: t}) {
-		return nil
-	}
-	return t
 }
 
 // selectedWorker returns the worker terminal of the selected card.
@@ -564,29 +530,11 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 	if f := m.selectedFeature(); f != nil {
 		return m.featureWorker(f)
 	}
-	if t := m.selected(); t != nil {
-		return m.worker(t)
-	}
 	return hc.Terminal{}, false
 }
 
-// worker finds t's worker terminal: one labelled with its ticket that isn't a grader, else the
-// terminal at t.Worker. Among several it prefers t.Worker, then a live one, then the newest.
-func (m *Model) worker(t *ticket.Ticket) (hc.Terminal, bool) {
-	id := t.ID.String()
-	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Label(hc.LabelTicket) == id && !isGrader(term)
-	}, t.Worker)
-}
-
-// grader finds t's grader terminal, if one is running or finished but not yet removed.
-func (m *Model) grader(t *ticket.Ticket) (hc.Terminal, bool) {
-	id := t.ID.String()
-	return m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelTicket) == id && isGrader(term) }, "")
-}
-
 // featureWorker finds f's worker terminal: one labelled with the feature that isn't a grader, else
-// the terminal at f.Worker, preferring them as worker does.
+// the terminal at f.Worker. Among several it prefers f.Worker, then a live one, then the newest.
 func (m *Model) featureWorker(f *feature.Feature) (hc.Terminal, bool) {
 	id := f.ID()
 	return m.terminalFor(func(term hc.Terminal) bool {
@@ -594,11 +542,13 @@ func (m *Model) featureWorker(f *feature.Feature) (hc.Terminal, bool) {
 	}, f.Worker)
 }
 
-// featureGraders returns the graders of f's tickets, by ticket.
+// featureGraders returns the graders of f's tickets, by ticket: for each, one running or finished
+// but not yet removed.
 func (m *Model) featureGraders(f *feature.Feature) []hc.Terminal {
 	var out []hc.Terminal
 	for _, t := range f.Tickets {
-		if g, ok := m.grader(t); ok {
+		id := t.ID.String()
+		if g, ok := m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelGrades) == id && isGrader(term) }, ""); ok {
 			out = append(out, g)
 		}
 	}

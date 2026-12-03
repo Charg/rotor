@@ -18,31 +18,12 @@ type move struct {
 	actor    ticket.Actor
 }
 
-// allowed is the spec's transition table, written out per actor.
+// allowed is a ticket's transition table, written out per actor. Features have their own (see
+// package feature).
 var allowed = []move{
 	{ticket.Draft, ticket.Ready, ticket.Human},
-	{ticket.Ready, ticket.InProgress, ticket.Rotor},
-	{ticket.InProgress, ticket.NeedsInput, ticket.Worker},
-	{ticket.NeedsInput, ticket.InProgress, ticket.Human},
-	{ticket.InProgress, ticket.Grading, ticket.Worker},
-	{ticket.Grading, ticket.InProgress, ticket.Rotor},
-	{ticket.Grading, ticket.Review, ticket.Rotor},
-	{ticket.Grading, ticket.Failed, ticket.Rotor},
-	{ticket.Review, ticket.Done, ticket.Rotor},
 	{ticket.Ready, ticket.Done, ticket.Worker}, // a feature's worker checks off a ticket
 	{ticket.Done, ticket.Ready, ticket.Rotor},  // a feature's graders reopen a ticket for revision
-	{ticket.Ready, ticket.Failed, ticket.Human},
-	{ticket.Ready, ticket.Failed, ticket.Rotor},
-	{ticket.InProgress, ticket.Failed, ticket.Human},
-	{ticket.InProgress, ticket.Failed, ticket.Rotor},
-	{ticket.NeedsInput, ticket.Failed, ticket.Human},
-	{ticket.NeedsInput, ticket.Failed, ticket.Rotor},
-	{ticket.Grading, ticket.Failed, ticket.Human},
-	{ticket.Review, ticket.Failed, ticket.Human},
-	{ticket.Review, ticket.Failed, ticket.Rotor},
-	{ticket.Review, ticket.InProgress, ticket.Rotor},
-	{ticket.Failed, ticket.Ready, ticket.Human},
-	{ticket.Failed, ticket.Ready, ticket.Rotor},
 }
 
 // TestCheckMatchesTable checks every (from, to, actor) combination: exactly the moves in allowed
@@ -54,6 +35,7 @@ func TestCheckMatchesTable(t *testing.T) {
 	}
 	for _, from := range ticket.Statuses {
 		for _, to := range ticket.Statuses {
+			// Every status, not only TicketStatuses: the feature statuses are never a ticket's.
 			for _, actor := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor} {
 				err := ticket.Check(from, to, actor)
 				m := move{from, to, actor}
@@ -69,35 +51,28 @@ func TestCheckMatchesTable(t *testing.T) {
 	}
 }
 
-const ticketTmpl = "---\ntitle: T%d\nstatus: %s # state\nattempts: %d\nworker: \"\"\n---\n\n# Ticket\n\nBody.\n"
+const ticketTmpl = "---\ntitle: T%d\nstatus: %s # state\n---\n\n# Ticket\n\nBody.\n"
 
-// writeTicket writes ticket 00001/<n> with status and attempts under root.
-func writeTicket(t *testing.T, root string, n int, status ticket.Status, attempts int) string {
+// writeTicket writes ticket 00001/<n> with status under root.
+func writeTicket(t *testing.T, root string, n int, status ticket.Status) string {
 	t.Helper()
 	return testutil.WriteFile(t, root, fmt.Sprintf(".scratch/rotor-00001/issues/%02d-t.md", n),
-		fmt.Sprintf(ticketTmpl, n, status, attempts))
+		fmt.Sprintf(ticketTmpl, n, status))
 }
 
 func TestTransitionEveryAllowedMove(t *testing.T) {
 	for _, m := range allowed {
 		t.Run(fmt.Sprintf("%s-%s-%s", m.from, m.to, m.actor), func(t *testing.T) {
 			root := t.TempDir()
-			path := writeTicket(t, root, 1, m.from, 2)
+			path := writeTicket(t, root, 1, m.from)
 			id := ticket.ID{Feature: 1, Number: 1}
-			tk, ev, err := ticket.Transition(root, ticket.Request{ID: id, To: m.to, Actor: m.actor, Detail: "why"})
+			_, ev, err := ticket.Transition(root, ticket.Request{ID: id, To: m.to, Actor: m.actor, Detail: "why"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			data, _ := os.ReadFile(path)
 			if !strings.Contains(string(data), "status: "+string(m.to)+" # state\n") {
 				t.Errorf("file status not updated:\n%s", data)
-			}
-			wantAttempts := 2
-			if m.from == ticket.Failed && m.to == ticket.Ready {
-				wantAttempts = 0
-			}
-			if tk.Attempts != wantAttempts || !strings.Contains(string(data), fmt.Sprintf("attempts: %d\n", wantAttempts)) {
-				t.Errorf("attempts = %d, want %d:\n%s", tk.Attempts, wantAttempts, data)
 			}
 			evs, err := events.Read(root)
 			if err != nil {
@@ -124,20 +99,17 @@ func TestTransitionRejected(t *testing.T) {
 		actor    ticket.Actor
 		wantErr  string
 	}{
-		{ticket.Draft, ticket.InProgress, ticket.Rotor, "ticket 00001/01: cannot move from draft to in-progress"},
+		{ticket.Draft, ticket.Done, ticket.Worker, "ticket 00001/01: cannot move from draft to done"},
 		{ticket.Draft, ticket.Ready, ticket.Worker, "draft → ready is for human, not worker"},
-		{ticket.Ready, ticket.InProgress, ticket.Human, "ready → in-progress is for rotor, not human"},
-		{ticket.InProgress, ticket.Grading, ticket.Human, "is for worker, not human"},
-		{ticket.InProgress, ticket.Failed, ticket.Worker, "is for human or rotor, not worker"},
-		{ticket.Grading, ticket.Done, ticket.Rotor, "cannot move from grading to done"},
-		{ticket.Done, ticket.Failed, ticket.Human, "cannot move from done to failed"},
-		{ticket.Failed, ticket.InProgress, ticket.Rotor, "cannot move from failed to in-progress"},
+		{ticket.Ready, ticket.Done, ticket.Human, "ready → done is for worker, not human"},
+		{ticket.Ready, ticket.InProgress, ticket.Rotor, "cannot move from ready to in-progress"},
+		{ticket.Ready, ticket.Failed, ticket.Human, "cannot move from ready to failed"},
 		{ticket.Ready, ticket.Ready, ticket.Human, "cannot move from ready to ready"},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%s-%s-%s", tt.from, tt.to, tt.actor), func(t *testing.T) {
 			root := t.TempDir()
-			path := writeTicket(t, root, 1, tt.from, 1)
+			path := writeTicket(t, root, 1, tt.from)
 			before, _ := os.ReadFile(path)
 			_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: 1}, To: tt.to, Actor: tt.actor})
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -156,10 +128,10 @@ func TestTransitionRejected(t *testing.T) {
 
 func TestTransitionEditAndAbort(t *testing.T) {
 	root := t.TempDir()
-	path := writeTicket(t, root, 1, ticket.InProgress, 0)
+	path := writeTicket(t, root, 1, ticket.Ready)
 	id := ticket.ID{Feature: 1, Number: 1}
 
-	_, _, err := ticket.Transition(root, ticket.Request{ID: id, To: ticket.NeedsInput, Actor: ticket.Worker,
+	_, _, err := ticket.Transition(root, ticket.Request{ID: id, To: ticket.Done, Actor: ticket.Worker,
 		Edit: func(*ticket.Ticket) error { return errors.New("boom") }})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
@@ -168,7 +140,7 @@ func TestTransitionEditAndAbort(t *testing.T) {
 		t.Fatalf("aborted transition logged %v", evs)
 	}
 
-	_, _, err = ticket.Transition(root, ticket.Request{ID: id, To: ticket.NeedsInput, Actor: ticket.Worker,
+	_, _, err = ticket.Transition(root, ticket.Request{ID: id, To: ticket.Done, Actor: ticket.Worker,
 		Edit: func(tk *ticket.Ticket) error { tk.AppendSection("Question", "Which way?"); return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -181,9 +153,9 @@ func TestTransitionEditAndAbort(t *testing.T) {
 
 func TestTransitionFromMismatch(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.Draft, 0)
-	_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: 1}, From: ticket.Failed, To: ticket.Ready, Actor: ticket.Human})
-	if err == nil || err.Error() != "ticket 00001/01 is draft, not failed" {
+	writeTicket(t, root, 1, ticket.Draft)
+	_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: 1}, From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor})
+	if err == nil || err.Error() != "ticket 00001/01 is draft, not done" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -201,7 +173,7 @@ func TestTransitionConcurrent(t *testing.T) {
 	const n = 40
 	root := t.TempDir()
 	for i := 1; i <= n; i++ {
-		writeTicket(t, root, i, ticket.Draft, 0)
+		writeTicket(t, root, i, ticket.Draft)
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, n)
@@ -243,41 +215,5 @@ func TestTransitionConcurrent(t *testing.T) {
 	}
 	if len(seen) != n {
 		t.Errorf("events cover %d tickets, want %d", len(seen), n)
-	}
-}
-
-func TestUpdate(t *testing.T) {
-	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.InProgress, 1)
-	id := ticket.ID{Feature: 1, Number: 1}
-
-	if _, _, err := ticket.Update(root, id, ticket.Ready, ticket.Rotor, "x", nil); err == nil ||
-		!strings.Contains(err.Error(), "is in-progress, not ready") {
-		t.Fatalf("wrong from: err = %v", err)
-	}
-	if _, _, err := ticket.Update(root, id, ticket.InProgress, ticket.Rotor, "x",
-		func(*ticket.Ticket) error { return errors.New("boom") }); err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Fatalf("aborted edit: err = %v", err)
-	}
-	if evs, _ := events.Read(root); len(evs) != 0 {
-		t.Fatalf("refused updates logged %v", evs)
-	}
-
-	tk, ev, err := ticket.Update(root, id, ticket.InProgress, ticket.Rotor, "redispatch",
-		func(tk *ticket.Ticket) error { tk.SetWorker("t9"); return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tk.Status != ticket.InProgress || tk.Worker != "t9" {
-		t.Errorf("ticket = %s worker %q", tk.Status, tk.Worker)
-	}
-	got, err := ticket.Find(root, id)
-	if err != nil || got.Worker != "t9" || got.Attempts != 1 {
-		t.Fatalf("on disk: %+v, %v", got, err)
-	}
-	evs, _ := events.Read(root)
-	if len(evs) != 1 || evs[0].From != "in-progress" || evs[0].To != "in-progress" || evs[0].Actor != "rotor" ||
-		evs[0].Detail != "redispatch" || !evs[0].TS.Equal(ev.TS) {
-		t.Errorf("events = %+v", evs)
 	}
 }

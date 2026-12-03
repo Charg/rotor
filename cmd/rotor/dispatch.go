@@ -10,8 +10,10 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Seams for tests: the core and app dispatch and reap talk to.
@@ -29,6 +31,15 @@ var (
 	}
 	newApp = func() herdrapp.App { return &herdrapp.CLI{} }
 )
+
+// featureArg parses a feature serial argument, <NNNNN>, as its ticket.FeatureID.
+func featureArg(args []string) (ticket.ID, error) {
+	serial, err := feature.ParseSerial(args[0])
+	if err != nil {
+		return ticket.ID{}, err
+	}
+	return ticket.FeatureID(serial), nil
+}
 
 // dispatcher builds a Dispatcher for the main checkout. It first takes the board lock, so a
 // command can't race a running board's reconciler, and fails with lock.ErrHeld if another process
@@ -56,11 +67,11 @@ func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release f
 
 func newDispatchCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:   "dispatch <id>",
-		Short: "Start a worker on a ready ticket: worktree, terminal in a new tab, first prompt",
+		Use:   "dispatch <NNNNN>",
+		Short: "Start a worker on a ready feature: worktree, terminal in a new tab, first prompt",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := idArg(args)
+			id, err := featureArg(args)
 			if err != nil {
 				return err
 			}
@@ -69,7 +80,7 @@ func newDispatchCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			res, err := d.Dispatch(cmd.Context(), id)
+			res, err := d.DispatchFeature(cmd.Context(), id.Feature)
 			if err != nil {
 				return fmt.Errorf("dispatch %s: %w", id, err)
 			}

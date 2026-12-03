@@ -10,25 +10,12 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 var now = time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
-
-// tk is ticket 00001/<n> in status with optional extra frontmatter lines.
-func tk(t *testing.T, n int, status ticket.Status, extra ...string) *ticket.Ticket {
-	t.Helper()
-	data := fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\nbody\n", n, status, strings.Join(extra, "\n"))
-	path := fmt.Sprintf("/repo/.scratch/f-00001/issues/%02d-t%d.md", n, n)
-	tt, err := ticket.Parse(ticket.ID{Feature: 1, Number: n}, "f", fmt.Sprintf("t%d", n), path, []byte(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tt
-}
-
-func id(n int) ticket.ID { return ticket.ID{Feature: 1, Number: n} }
 
 func cfg(maxWorkers int) config.Config {
 	c := config.Default("/repo")
@@ -36,10 +23,59 @@ func cfg(maxWorkers int) config.Config {
 	return c
 }
 
-// worker is a terminal labelled as ticket n's worker.
-func worker(addr string, n int, live bool) hc.Terminal {
+func fid(serial int) ticket.ID { return ticket.FeatureID(serial) }
+
+// ftk is ticket <serial>/<n> in status with optional extra frontmatter lines.
+func ftk(t *testing.T, serial, n int, status ticket.Status, extra ...string) *ticket.Ticket {
+	t.Helper()
+	data := fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\nbody\n", n, status, strings.Join(extra, "\n"))
+	path := fmt.Sprintf("/repo/.scratch/f-%05d/issues/%02d-t%d.md", serial, n, n)
+	tt, err := ticket.Parse(ticket.ID{Feature: serial, Number: n}, "f", fmt.Sprintf("t%d", n), path, []byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tt
+}
+
+// ft is feature <serial> with spec frontmatter (no frontmatter at all when status is "") and its
+// tickets.
+func ft(t *testing.T, serial int, status ticket.Status, frontmatter string, tickets ...*ticket.Ticket) *feature.Feature {
+	t.Helper()
+	data := "# F\n"
+	if status != "" {
+		data = fmt.Sprintf("---\nstatus: %s\n%s\n---\n# F\n", status, frontmatter)
+	}
+	f, err := feature.Parse(serial, "f", "/repo/.scratch/f", "/repo/.scratch/f/spec.md", []byte(data), tickets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// touching is feature serial in status with one done ticket that touches the given globs (a
+// comma-separated YAML list body, "" for none).
+func touching(t *testing.T, serial int, status ticket.Status, frontmatter, touches string) *feature.Feature {
+	t.Helper()
+	return ft(t, serial, status, frontmatter, ftk(t, serial, 1, ticket.Done, "touches: ["+touches+"]"))
+}
+
+// fstate is a State with features fs.
+func fstate(maxWorkers int, fs ...*feature.Feature) State {
+	return State{Config: cfg(maxWorkers), Features: fs, Now: now}
+}
+
+// alive adds a live, unlabelled terminal at each of addrs, the recorded workers' addresses.
+func alive(s State, addrs ...string) State {
+	for _, a := range addrs {
+		s.Terminals = append(s.Terminals, hc.Terminal{Address: a, State: hc.StateLive})
+	}
+	return s
+}
+
+// featureWorker is a terminal labelled as feature serial's worker.
+func featureWorker(addr string, serial int, live bool) hc.Terminal {
 	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
-		"rotor.project": "proj", "rotor.role": "worker", "rotor.ticket": id(n).String(),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: feature.FormatSerial(serial),
 	}}
 	if !live {
 		code := 1
@@ -48,320 +84,301 @@ func worker(addr string, n int, live bool) hc.Terminal {
 	return term
 }
 
-func grader(addr string, n int) hc.Terminal {
-	term := worker(addr, n, true)
-	term.Labels["rotor.role"] = "grader"
+// featureGrader is a terminal labelled as the grader of ticket n of feature serial.
+func featureGrader(addr string, serial, n int, phase string) hc.Terminal {
+	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: feature.FormatSerial(serial),
+		hc.LabelGrades: ticket.ID{Feature: serial, Number: n}.String(),
+	}}
+	switch phase {
+	case "working":
+		term.Status = &hc.Status{State: hc.StatusWorking}
+	case "blocked":
+		term.Status = &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission}
+	case "idle":
+		term.Status = &hc.Status{State: hc.StatusIdle}
+	case "exited":
+		code := 0
+		term.State, term.ExitCode, term.Reason = hc.StateFinished, &code, "exited"
+	}
 	return term
 }
 
-func acts(as ...string) []string { return as }
-
-// render shows actions as "kind NN" for compact comparison.
-func render(as []Action) []string {
-	out := []string{}
-	for _, a := range as {
-		out = append(out, fmt.Sprintf("%s %02d", a.Kind, a.ID.Number))
-	}
-	return out
-}
-
 func TestPlan(t *testing.T) {
+	ready := func(t *testing.T, serial int, frontmatter string, touches string) *feature.Feature {
+		return ft(t, serial, ticket.Ready, frontmatter,
+			ftk(t, serial, 1, ticket.Done, "touches: ["+touches+"]"),
+			ftk(t, serial, 2, ticket.Ready, `blocked_by: ["01"]`),
+		)
+	}
 	tests := []struct {
 		name  string
 		state func(t *testing.T) State
-		want  []string
-		// wait lists "NN substring" for tickets Decide must hold back.
-		wait []string
+		want  []string // "kind <id>"
+		wait  []string // "<id> reason substring"
 	}{
-		{
-			name: "nothing to do",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Draft), tk(t, 2, ticket.Failed)}}
-			},
-			want: acts(),
-		},
 		{
 			name: "core unavailable: no actions at all",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Ready)}, CoreErr: errors.New("down")}
+				s := fstate(3, ready(t, 1, "", ""))
+				s.CoreErr = errors.New("down")
+				return s
 			},
-			want: acts(),
+		},
+		{
+			name: "a ready feature dispatches as a whole; its tickets don't dispatch one by one",
+			state: func(t *testing.T) State {
+				return fstate(3, ready(t, 1, "", ""))
+			},
+			want: []string{"dispatch 00001"},
+		},
+		{
+			name: "the inbox and draft, needs-input, failed or done features are not dispatched",
+			state: func(t *testing.T) State {
+				return fstate(3,
+					ft(t, 1, ticket.Ready, "kind: inbox", ftk(t, 1, 1, ticket.Draft)),
+					ft(t, 2, ticket.Draft, ""),
+					ft(t, 3, ticket.Done, ""),
+					ft(t, 4, ticket.Failed, ""),
+					ft(t, 5, ticket.NeedsInput, ""),
+				)
+			},
+		},
+		{
+			name: "ready tickets of a feature that is not ready are never dispatched",
+			state: func(t *testing.T) State {
+				return fstate(5,
+					ft(t, 1, ticket.Draft, "", ftk(t, 1, 1, ticket.Ready), ftk(t, 1, 2, ticket.Draft)),
+					ft(t, 2, "", "", ftk(t, 2, 1, ticket.Done), ftk(t, 2, 2, ticket.Ready, `blocked_by: ["01"]`)),
+					ft(t, 3, ticket.Failed, "", ftk(t, 3, 1, ticket.Ready)),
+				)
+			},
+		},
+		{
+			name: "ready features dispatch in the order they arrive (sorted by serial)",
+			state: func(t *testing.T) State {
+				return fstate(3, ready(t, 3, "", ""), ready(t, 1, "", ""), ready(t, 2, "", ""))
+			},
+			want: []string{"dispatch 00003", "dispatch 00001", "dispatch 00002"},
 		},
 
-		// Blocker ordering.
+		// Blockers.
 		{
-			name: "ready tickets dispatch oldest number first",
+			name: "blocked features wait until every blocking feature is done",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 3, ticket.Ready), tk(t, 1, ticket.Ready), tk(t, 2, ticket.Ready)}}
+				return fstate(5,
+					ft(t, 1, ticket.Done, ""),
+					ft(t, 2, ticket.Review, `worker: "w2"`),
+					ready(t, 3, `blocked_by: ["00001"]`, ""),
+					ready(t, 4, `blocked_by: ["00001", "00002"]`, ""),
+					ready(t, 5, `blocked_by: ["00009"]`, ""), // missing
+				)
 			},
-			want: acts("dispatch 03", "dispatch 01", "dispatch 02"), // Tickets arrive sorted from ticket.Load
-		},
-		{
-			name: "waits until every blocker is done",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Done), tk(t, 2, ticket.Review),
-					tk(t, 3, ticket.Ready, `blocked_by: ["01"]`),
-					tk(t, 4, ticket.Ready, `blocked_by: ["01", "02"]`),
-					tk(t, 5, ticket.Ready, `blocked_by: ["09"]`),       // missing blocker
-					tk(t, 6, ticket.Ready, `blocked_by: ["00002/01"]`), // other feature, missing
-				}}
-			},
-			want: acts("dispatch 03"),
-		},
-		{
-			name: "blocker in another feature that is done",
-			state: func(t *testing.T) State {
-				other, err := ticket.Parse(ticket.ID{Feature: 2, Number: 1}, "g", "x", "/x", []byte("---\nstatus: done\n---\n"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Ready, `blocked_by: ["00002/01"]`), other}}
-			},
-			want: acts("dispatch 01"),
-		},
-		{
-			name: "draft and failed tickets are never dispatched",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Draft), tk(t, 2, ticket.Failed), tk(t, 3, ticket.NeedsInput)}}
-			},
-			want: acts(),
+			want: []string{"dispatch 00003"},
 		},
 
 		// Concurrency cap.
 		{
-			name: "max_workers caps dispatch",
+			name: "max_workers caps dispatch, and each dispatch takes a slot",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(2), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Ready), tk(t, 2, ticket.Ready), tk(t, 3, ticket.Ready)}}
+				return fstate(2, ready(t, 1, "", ""), ready(t, 2, "", ""), ready(t, 3, "", ""))
 			},
-			want: acts("dispatch 01", "dispatch 02"),
-			wait: []string{"03 max_workers (2) reached"},
+			want: []string{"dispatch 00001", "dispatch 00002"},
+			wait: []string{"00003 max_workers (2) reached"},
 		},
 		{
 			name: "every active status counts against the cap",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(4), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.InProgress, `worker: "t1"`), tk(t, 2, ticket.NeedsInput),
-					tk(t, 3, ticket.Grading), tk(t, 4, ticket.Review), tk(t, 5, ticket.Ready),
-				}, Terminals: []hc.Terminal{worker("t1", 1, true)}}
+				return alive(fstate(4,
+					ft(t, 1, ticket.InProgress, `worker: "w1"`),
+					ft(t, 2, ticket.NeedsInput, `worker: "w2"`),
+					ft(t, 3, ticket.Grading, `worker: "w3"`),
+					ft(t, 4, ticket.Review, `worker: "w4"`),
+					ready(t, 5, "", ""),
+				), "w1")
 			},
-			want: acts(),
-			wait: []string{"05 max_workers (4) reached"},
+			wait: []string{"00005 max_workers (4) reached"},
 		},
 		{
-			name: "done and failed tickets free their slot",
+			name: "done and failed features free their slot",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(1), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Done), tk(t, 2, ticket.Failed), tk(t, 3, ticket.Ready)}}
+				return fstate(1, ft(t, 1, ticket.Done, ""), ft(t, 2, ticket.Failed, ""), ready(t, 3, "", ""))
 			},
-			want: acts("dispatch 03"),
+			want: []string{"dispatch 00003"},
 		},
 
 		// Touches overlap.
 		{
-			name: "touches overlapping an active ticket wait",
+			name: "a feature whose tickets' touches overlap an active feature waits",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(5), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.InProgress, `worker: "t1"`, `touches: ["internal/tui/**"]`),
-					tk(t, 2, ticket.Ready, `touches: ["internal/tui/view.go"]`),
-					tk(t, 3, ticket.Ready, `touches: ["internal/**/*_test.go"]`), // glob vs glob
-					tk(t, 4, ticket.Ready, `touches: ["internal/dispatch/**", "cmd/rotor/*.go"]`),
-				}, Terminals: []hc.Terminal{worker("t1", 1, true)}}
+				return alive(fstate(5,
+					ft(t, 1, ticket.InProgress, `worker: "w1"`, ftk(t, 1, 1, ticket.Ready, `touches: ["internal/tui/**"]`)),
+					ready(t, 2, "", `"b", "internal/tui/view.go"`),
+					ready(t, 3, "", `"internal/**/*_test.go"`), // glob vs glob
+					ready(t, 4, "", `"internal/dispatch/**", "cmd/rotor/*.go"`),
+				), "w1")
 			},
-			want: acts("dispatch 04"),
-			wait: []string{"02 touches overlap 00001/01", "03 touches overlap 00001/01"},
+			want: []string{"dispatch 00004"},
+			wait: []string{"00002 touches overlap 00001", "00003 touches overlap 00001"},
 		},
 		{
-			name: "tickets dispatched in the same pass count as active",
+			name: "features dispatched in the same pass count as active",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(5), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Ready, `touches: ["cmd/rotor/*.go"]`),
-					tk(t, 2, ticket.Ready, `touches: ["cmd/*/main.go"]`),
-					tk(t, 3, ticket.Ready, `touches: ["docs/**"]`),
-				}}
+				return fstate(5,
+					ready(t, 1, "", `"cmd/rotor/*.go"`),
+					ready(t, 2, "", `"cmd/*/main.go"`),
+					ready(t, 3, "", `"docs/**"`),
+				)
 			},
-			want: acts("dispatch 01", "dispatch 03"),
-			wait: []string{"02 touches overlap 00001/01"},
+			want: []string{"dispatch 00001", "dispatch 00003"},
+			wait: []string{"00002 touches overlap 00001"},
 		},
 		{
 			name: "no touches declares nothing and overlaps nothing",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(5), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.InProgress, `worker: "t1"`, `touches: ["**"]`), tk(t, 2, ticket.Ready),
-				}, Terminals: []hc.Terminal{worker("t1", 1, true)}}
+				return alive(fstate(5,
+					touching(t, 1, ticket.InProgress, `worker: "w1"`, `"**"`),
+					ready(t, 2, "", ""),
+				), "w1")
 			},
-			want: acts("dispatch 02"),
+			want: []string{"dispatch 00002"},
 		},
 		{
-			name: "a done ticket's touches don't block",
+			name: "a done feature's touches don't block",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(5), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Done, `touches: ["**"]`), tk(t, 2, ticket.Ready, `touches: ["a"]`),
-				}}
+				return fstate(5, touching(t, 1, ticket.Done, "", `"**"`), ready(t, 2, "", `"a"`))
 			},
-			want: acts("dispatch 02"),
+			want: []string{"dispatch 00002"},
+		},
+
+		// Leftovers.
+		{
+			name: "restart mid-dispatch: a ready feature whose worker already started waits, no second worker",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""), ready(t, 2, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				s.Worktrees = []string{"/repo-wt/00002"}
+				return s
+			},
+			wait: []string{"00001 left over from an earlier worker: terminal w1", "00002 left over from an earlier worker: worktree"},
 		},
 
 		// Dead workers.
 		{
-			name: "live worker: nothing to do",
+			name: "an in-progress feature with a live worker: nothing to do",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t1"`)},
-					Terminals: []hc.Terminal{worker("t1", 1, true)}}
+				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w1"`))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				return s
 			},
-			want: acts(),
 		},
 		{
-			name: "finished worker is redispatched",
+			name: "a dead feature worker is redispatched once, then the feature fails",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t1"`)},
-					Terminals: []hc.Terminal{worker("t1", 1, false)}}
+				s := fstate(3,
+					ft(t, 1, ticket.InProgress, `worker: "w1"`),
+					ft(t, 2, ticket.InProgress, `worker: "w2"`),
+					ft(t, 3, ticket.InProgress, ""),
+				)
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Redispatches = map[ticket.ID]int{fid(2): 1}
+				return s
 			},
-			want: acts("redispatch 01"),
-		},
-		{
-			name: "gone worker is redispatched",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t1"`)}}
-			},
-			want: acts("redispatch 01"),
-		},
-		{
-			name: "dead worker after a redispatch fails the ticket",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t2"`)},
-					Terminals: []hc.Terminal{worker("t2", 1, false)}, Redispatches: map[ticket.ID]int{id(1): 1}}
-			},
-			want: acts("fail 01"),
+			want: []string{"redispatch 00001", "fail 00002", "redispatch 00003"},
 		},
 		{
 			name: "a live replacement next to the dead worker is alive",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t2"`)},
-					Terminals: []hc.Terminal{worker("t1", 1, false), worker("t2", 1, true)}}
+				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w2"`))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false), featureWorker("w2", 1, true)}
+				return s
 			},
-			want: acts(),
 		},
 		{
 			name: "only in-progress workers are watched",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.NeedsInput, `worker: "t1"`), tk(t, 2, ticket.Review, `worker: "t2"`),
-				}}
+				return fstate(3, ft(t, 1, ticket.NeedsInput, `worker: "w1"`), ft(t, 2, ticket.Review, `worker: "w2"`))
 			},
-			want: acts(),
 		},
 		{
 			name: "a grader is not the worker",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t1"`)},
-					Terminals: []hc.Terminal{grader("g1", 1)}}
+				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w1"`, ftk(t, 1, 1, ticket.Done)))
+				s.Terminals = []hc.Terminal{featureGrader("g1", 1, 1, "working")}
+				return s
 			},
-			want: acts("redispatch 01"),
+			want: []string{"redispatch 00001"},
 		},
 		{
 			name: "dead worker redispatch doesn't take a new slot",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(1), Tickets: []*ticket.Ticket{tk(t, 1, ticket.InProgress, `worker: "t1"`), tk(t, 2, ticket.Ready)}}
+				return fstate(1, ft(t, 1, ticket.InProgress, `worker: "w1"`), ready(t, 2, "", ""))
 			},
-			want: acts("redispatch 01"),
-			wait: []string{"02 max_workers (1) reached"},
-		},
-
-		// Reap.
-		{
-			name: "done ticket with terminal or worktree is reaped",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Done, `worker: "t1"`), tk(t, 2, ticket.Done), tk(t, 3, ticket.Done),
-				}, Terminals: []hc.Terminal{worker("t1", 1, false)}, Worktrees: []string{"/repo", "/proj-wt/00001-02"}}
-			},
-			want: acts("reap 01", "reap 02"),
-		},
-		{
-			name: "a ready ticket with leftovers waits for a reap",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Ready), tk(t, 2, ticket.Ready)},
-					Terminals: []hc.Terminal{worker("t1", 1, true)}, Worktrees: []string{"/proj-wt/00001-02"}}
-			},
-			want: acts(),
-			wait: []string{"01 left over from an earlier worker: terminal t1", "02 left over from an earlier worker: worktree"},
+			want: []string{"redispatch 00001"},
+			wait: []string{"00002 max_workers (1) reached"},
 		},
 
 		// Hooks.
 		{
 			name: "grade and review hooks absent: not planned",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Tickets: []*ticket.Ticket{tk(t, 1, ticket.Grading), tk(t, 2, ticket.Review)}}
+				return alive(fstate(3, ft(t, 1, ticket.Grading, `worker: "w1"`), ft(t, 2, ticket.Review, `worker: "w2"`)), "w1", "w2")
 			},
-			want: acts(),
-		},
-		{
-			name: "grade tickets with no grader running; watch reviews",
-			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Grading: true, Reviewing: true, Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Grading), tk(t, 2, ticket.Grading), tk(t, 3, ticket.Review),
-				}, Terminals: []hc.Terminal{grader("g2", 2)}}
-			},
-			want: acts("watch-review 03", "grade 01"),
-		},
-		{
-			name: "a grader working or blocked is busy; one idle or exited is left to the grade hook",
-			state: func(t *testing.T) State {
-				working, blocked, idle, exited := grader("g1", 1), grader("g2", 2), grader("g3", 3), grader("g4", 4)
-				working.Status = &hc.Status{State: hc.StatusWorking}
-				blocked.Status = &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission}
-				idle.Status = &hc.Status{State: hc.StatusIdle}
-				exited.State = hc.StateFinished
-				return State{Config: cfg(3), Grading: true, Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Grading), tk(t, 2, ticket.Grading), tk(t, 3, ticket.Grading), tk(t, 4, ticket.Grading),
-				}, Terminals: []hc.Terminal{working, blocked, idle, exited}}
-			},
-			want: acts("grade 03", "grade 04"),
 		},
 		{
 			name: "local merge policy: review watched too (it announces the wait for a local merge)",
 			state: func(t *testing.T) State {
-				c := cfg(3)
-				c.MergePolicy = config.MergeLocal
-				return State{Config: c, Reviewing: true, Tickets: []*ticket.Ticket{tk(t, 1, ticket.Review)}}
+				s := fstate(3, ft(t, 1, ticket.Review, ""))
+				s.Config.MergePolicy = config.MergeLocal
+				s.Reviewing = true
+				return s
 			},
-			want: acts("watch-review 01"),
+			want: []string{"watch-review 00001"},
 		},
 
 		// Order and backoff.
 		{
 			name: "pass order: reap, review, grade, dead workers, dispatch",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(9), Grading: true, Reviewing: true, Tickets: []*ticket.Ticket{
-					tk(t, 1, ticket.Ready), tk(t, 2, ticket.InProgress), tk(t, 3, ticket.Grading),
-					tk(t, 4, ticket.Review), tk(t, 5, ticket.Done, `worker: "t5"`),
-				}, Terminals: []hc.Terminal{worker("t5", 5, false)}}
+				s := fstate(9,
+					ready(t, 1, "", ""),
+					ft(t, 2, ticket.InProgress, ""),
+					ft(t, 3, ticket.Grading, ""),
+					ft(t, 4, ticket.Review, ""),
+					ft(t, 5, ticket.Done, `worker: "w5"`),
+				)
+				s.Grading, s.Reviewing = true, true
+				s.Terminals = []hc.Terminal{featureWorker("w5", 5, false)}
+				return s
 			},
-			want: acts("reap 05", "watch-review 04", "grade 03", "redispatch 02", "dispatch 01"),
+			want: []string{"reap 00005", "watch-review 00004", "grade 00003", "redispatch 00002", "dispatch 00001"},
 		},
 		{
 			name: "a failed action backs off until its time",
 			state: func(t *testing.T) State {
-				return State{Config: cfg(3), Now: now, Tickets: []*ticket.Ticket{tk(t, 1, ticket.Ready), tk(t, 2, ticket.Ready), tk(t, 3, ticket.Ready)},
-					Backoff: map[ticket.ID]time.Time{id(1): now.Add(time.Minute), id(2): now.Add(-time.Second)}}
+				s := fstate(3, ready(t, 1, "", ""), ready(t, 2, "", ""), ready(t, 3, "", ""))
+				s.Backoff = map[ticket.ID]time.Time{fid(1): now.Add(time.Minute), fid(2): now.Add(-time.Second)}
+				return s
 			},
-			want: acts("dispatch 02", "dispatch 03"),
-			wait: []string{"01 dispatch failed; retrying at 15:05:05"},
+			want: []string{"dispatch 00002", "dispatch 00003"},
+			wait: []string{"00001 dispatch failed; retrying at 15:05:05"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := tt.state(t)
+			s.Config.WorktreeRoot = "/repo-wt"
 			d := Decide(s)
-			if got := render(d.Actions); !slices.Equal(got, tt.want) {
-				t.Errorf("actions = %q, want %q", got, tt.want)
+			got := render(d.Actions)
+			if want := append([]string{}, tt.want...); !slices.Equal(got, want) {
+				t.Errorf("actions = %q, want %q", got, want)
 			}
-			if got := render(Plan(s)); !slices.Equal(got, tt.want) {
-				t.Errorf("Plan = %q, Decide = %q", got, tt.want)
+			if plan := render(Plan(s)); !slices.Equal(plan, got) {
+				t.Errorf("Plan = %q, Decide = %q", plan, got)
 			}
 			var waits []string
 			for _, w := range d.Waiting {
-				waits = append(waits, fmt.Sprintf("%02d %s", w.ID.Number, w.Reason))
+				waits = append(waits, w.String())
 			}
 			for _, w := range tt.wait {
 				if !slices.ContainsFunc(waits, func(got string) bool { return strings.Contains(got, w) }) {
@@ -375,16 +392,28 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+// render shows actions as "kind <id>" for compact comparison.
+func render(as []Action) []string {
+	out := []string{}
+	for _, a := range as {
+		out = append(out, fmt.Sprintf("%s %s", a.Kind, a.ID))
+	}
+	return out
+}
+
 func TestPlanReasons(t *testing.T) {
-	s := State{Config: cfg(3), Tickets: []*ticket.Ticket{
-		tk(t, 1, ticket.InProgress, `worker: "t1"`), tk(t, 2, ticket.InProgress, `worker: "t2"`),
-		tk(t, 3, ticket.InProgress),
-	}, Terminals: []hc.Terminal{worker("t2", 2, false)}, Redispatches: map[ticket.ID]int{id(2): 1}}
+	s := fstate(3,
+		ft(t, 1, ticket.InProgress, `worker: "w1"`),
+		ft(t, 2, ticket.InProgress, `worker: "w2"`),
+		ft(t, 3, ticket.InProgress, ""),
+	)
+	s.Terminals = []hc.Terminal{featureWorker("w2", 2, false)}
+	s.Redispatches = map[ticket.ID]int{fid(2): 1}
 	got := Plan(s)
 	want := []Action{
-		{Redispatch, id(1), "worker t1 is gone"},
-		{Fail, id(2), "worker t2 exited 1 (exited) after 1 redispatch"},
-		{Redispatch, id(3), "no worker"},
+		{Redispatch, fid(1), "worker w1 is gone"},
+		{Fail, fid(2), "worker w2 exited 1 (exited) after 1 redispatch"},
+		{Redispatch, fid(3), "no worker"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Plan = %v\nwant %v", got, want)
@@ -392,25 +421,132 @@ func TestPlanReasons(t *testing.T) {
 }
 
 func TestRedispatches(t *testing.T) {
-	ev := func(n int, from, to ticket.Status, actor ticket.Actor, detail string) events.Event {
-		return events.Event{Ticket: id(n).String(), From: string(from), To: string(to), Actor: string(actor), Detail: detail}
+	ev := func(id, from, to string, actor ticket.Actor, detail string) events.Event {
+		return events.Event{Ticket: id, From: from, To: to, Actor: string(actor), Detail: detail}
 	}
-	in, ready, failed := ticket.InProgress, ticket.Ready, ticket.Failed
-	evs := []events.Event{
-		ev(1, ready, in, ticket.Rotor, "worker t1"),
-		ev(1, in, in, ticket.Rotor, "redispatch: worker t1 is gone; worker t2"),
-		ev(2, ready, in, ticket.Rotor, "worker t3"),
-		ev(2, in, in, ticket.Rotor, "redispatch: x; worker t4"),
-		ev(2, in, failed, ticket.Rotor, "died again"),
-		ev(2, failed, ready, ticket.Human, ""),
-		ev(2, ready, in, ticket.Rotor, "worker t5"), // retried: starts over
-		ev(3, in, in, ticket.Human, "redispatch"),   // only rotor's count
-		ev(3, ready, in, ticket.Rotor, "worker t6"),
-		ev(3, in, in, ticket.Rotor, "something else"),
-		{Ticket: "garbage", From: "in-progress", To: "in-progress", Actor: "rotor", Detail: "redispatch"},
+	rotor, human := ticket.Rotor, ticket.Human
+	got := Redispatches([]events.Event{
+		ev("00003", "ready", "in-progress", rotor, "worker w1"),
+		ev("00003", "in-progress", "in-progress", rotor, "redispatch: worker w1 is gone; worker w2"),
+		ev("00004", "ready", "in-progress", rotor, "worker w3"),
+		ev("00004", "in-progress", "in-progress", rotor, "redispatch: x; worker w4"),
+		ev("00004", "in-progress", "failed", rotor, "died"),
+		ev("00004", "failed", "ready", human, ""),
+		ev("00004", "ready", "in-progress", rotor, "worker w5"),        // retried: starts over
+		ev("00005", "in-progress", "in-progress", human, "redispatch"), // only rotor's count
+		ev("00005", "ready", "in-progress", rotor, "worker w6"),
+		ev("00005", "in-progress", "in-progress", rotor, "something else"),
+		ev("00006/01", "in-progress", "in-progress", rotor, "redispatch: x"), // a ticket, not a feature
+		ev("garbage", "in-progress", "in-progress", rotor, "redispatch"),
+	})
+	if len(got) != 1 || got[fid(3)] != 1 {
+		t.Errorf("Redispatches = %v, want only 00003: 1", got)
 	}
-	got := Redispatches(evs)
-	if len(got) != 1 || got[id(1)] != 1 {
-		t.Errorf("Redispatches = %v, want only 00001/01: 1", got)
+}
+
+func TestPlanFeatureGradeReviewReap(t *testing.T) {
+	grading := func(t *testing.T) *feature.Feature {
+		return ft(t, 1, ticket.Grading, `worker: "w1"`,
+			ftk(t, 1, 1, ticket.Done), ftk(t, 1, 2, ticket.Done), ftk(t, 1, 3, ticket.Done))
+	}
+	tests := []struct {
+		name  string
+		state func(t *testing.T) State
+		want  []string
+	}{
+		{
+			name: "a submitted feature with no graders yet: grade it",
+			state: func(t *testing.T) State {
+				return alive(fstate(3, grading(t)), "w1")
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "every ticket's grader working or blocked: nothing to do",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"),
+					featureGrader("g2", 1, 2, "blocked"), featureGrader("g3", 1, 3, "working"))
+				return s
+			},
+		},
+		{
+			name: "graders working or graded this round: nothing to do",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g2", 1, 2, "working"))
+				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 3}: true}
+				return s
+			},
+		},
+		{
+			name: "one grader idle, the others working: collect its verdict",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "idle"),
+					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working"))
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a ticket with no grader and none graded (restart mid-start): start the missing one",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"), featureGrader("g2", 1, 2, "working"))
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "every ticket graded (an earlier step stopped short of acting): grade it",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 2}: true, {Feature: 1, Number: 3}: true}
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a feature's graders are not a done ticket's leftovers, nor a dead worker's replacement",
+			state: func(t *testing.T) State {
+				s := fstate(3, grading(t))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true), featureGrader("g1", 1, 1, "exited"),
+					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working")}
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "a feature in review is watched",
+			state: func(t *testing.T) State {
+				return alive(fstate(3, ft(t, 1, ticket.Review, `worker: "w1"`, ftk(t, 1, 1, ticket.Done))), "w1")
+			},
+			want: []string{"watch-review 00001"},
+		},
+		{
+			name: "a done feature with its worker or worktree left is reaped; a clean one is not",
+			state: func(t *testing.T) State {
+				s := fstate(3,
+					ft(t, 1, ticket.Done, `worker: "w1"`, ftk(t, 1, 1, ticket.Done)),
+					ft(t, 2, ticket.Done, `worktree: "/repo-wt/00002"`, ftk(t, 2, 1, ticket.Done)),
+					ft(t, 3, ticket.Done, "", ftk(t, 3, 1, ticket.Done)),
+				)
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Worktrees = []string{"/repo-wt/00002"}
+				return s
+			},
+			want: []string{"reap 00001", "reap 00002"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.state(t)
+			s.Config.WorktreeRoot = "/repo-wt"
+			s.Grading, s.Reviewing = true, true
+			if got := render(Plan(s)); !slices.Equal(got, append([]string{}, tt.want...)) {
+				t.Errorf("actions = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

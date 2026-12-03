@@ -48,7 +48,7 @@ func newFeatureProject(t *testing.T, maxAttempts int) *fproject {
 	root := testutil.GitRepo(t)
 	cfg := config.Default(root)
 	cfg.Project, cfg.MaxAttempts = "proj", maxAttempts
-	cfg.Grader.Command = []string{"grader-agent"}
+	cfg.Grader.Command = []string{"grader-agent", "--flag"}
 	cfg.Verify = []string{"just test"}
 	p := &fproject{root: root, cfg: cfg, core: hctest.New(), app: apptest.New(), commits: map[int]string{}}
 
@@ -178,7 +178,7 @@ func (p *fproject) graders(t *testing.T) map[int]hc.Terminal {
 	}
 	out := map[int]hc.Terminal{}
 	for _, term := range terms {
-		id, err := ticket.ParseID(term.Label(hc.LabelTicket))
+		id, err := ticket.ParseID(term.Label(hc.LabelGrades))
 		if err != nil {
 			t.Fatalf("grader %s ticket label: %v", term.Address, err)
 		}
@@ -196,11 +196,20 @@ func (p *fproject) runs() map[int]int {
 	for _, c := range p.core.CallsTo("terminal.run") {
 		rp := c.(hc.RunParams)
 		if rp.Labels[hc.LabelRole] == hc.RoleGrader {
-			id, _ := ticket.ParseID(rp.Labels[hc.LabelTicket])
+			id, _ := ticket.ParseID(rp.Labels[hc.LabelGrades])
 			out[id.Number]++
 		}
 	}
 	return out
+}
+
+// graderRuns counts graders started.
+func (p *fproject) graderRuns() int {
+	n := 0
+	for _, v := range p.runs() {
+		n += v
+	}
+	return n
 }
 
 // answer plays ticket n's running grader: it writes verdict ("" writes nothing) and goes idle.

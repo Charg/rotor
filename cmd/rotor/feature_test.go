@@ -99,7 +99,6 @@ func TestFeatureShow(t *testing.T) {
 }
 
 func TestFeatureFail(t *testing.T) {
-	t.Setenv(envTicket, "")
 	repo := featureProject(t)
 	// A derived draft feature can't be failed: draft → failed is in no rule.
 	if _, _, err := run(t, "-C", repo, "feature", "fail", "1"); err == nil {
@@ -113,8 +112,8 @@ func TestFeatureFail(t *testing.T) {
 	if err != nil || out != "00002: ready → failed\n" {
 		t.Fatalf("fail = %q, %v", out, err)
 	}
-	// A worker may not fail a feature.
-	t.Setenv(envTicket, "00002/01")
+	// A worker may not fail a feature, not even its own.
+	t.Setenv(envFeature, "00002")
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
 	if _, _, err := run(t, "-C", repo, "feature", "fail", "2"); err == nil {
 		t.Fatal("worker fail accepted")
@@ -122,7 +121,6 @@ func TestFeatureFail(t *testing.T) {
 }
 
 func TestFeatureReady(t *testing.T) {
-	t.Setenv(envTicket, "")
 	repo := featureProject(t)
 	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
 	out, _, err := run(t, "-C", repo, "feature", "ready", "1")

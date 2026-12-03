@@ -2,25 +2,47 @@
 
 Ticket board and dispatcher for coding agents running in [herdr](https://herdr.dev). One Go binary:
 a Bubble Tea board plus a CLI that cuts worktrees, starts workers in herdr terminals, grades their
-output, and moves tickets from ready to done.
+output, and moves features from ready to done.
 
-Status: usable, early. rotor runs its own tickets; expect rough edges.
+Status: usable, early. rotor runs its own features; expect rough edges.
+
+## How work is organised
+
+- A **feature** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
+  `draft → ready → in-progress ⇄ needs-input → grading → review → done` (or `failed`). rotor gives a
+  ready feature one worktree, one branch and one worker agent.
+- Its **tickets** (`issues/<NN>-<slug>.md`) are the feature's checklist, with status `draft`,
+  `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
+  trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
+  feature. One grader per ticket judges it, then the feature goes to review as one PR.
+- The **concern inbox** is a standing feature marked `kind: inbox`. It collects the things agents
+  notice outside their feature as `draft` tickets. It is never readied or dispatched. The mgmt agent
+  and the human group its tickets into real features.
 
 ## Usage
 
 ```sh
-rotor init                         # Set up this repository for rotor
-rotor doctor                       # Check that rotor can run here
-rotor                              # Ticket board and dispatcher for coding agents running in herdr
-rotor ticket ls                    # List tickets
-rotor ticket show <id>             # Print one ticket
-rotor ticket log <id>              # Print a ticket's event log
-rotor ticket ready <id>            # Mark a draft ticket ready for dispatch
-rotor ticket answer <id> <answer>  # Answer a worker's question, resume the ticket and relay the answer to the worker
-rotor ticket retry <id>            # Send a failed ticket back to ready, resetting its attempts
-rotor ticket fail <id>             # Mark a ticket failed
-rotor ticket merge <id>            # Accept a review ticket: merge its branch into the default branch in the main checkout (merge_policy local)
+rotor init                          # Set up this repository for rotor
+rotor doctor                        # Check that rotor can run here
+rotor                               # Ticket board and dispatcher for coding agents running in herdr
+rotor feature ls                    # List features
+rotor feature show <NNNNN>          # Print one feature and its tickets
+rotor feature log <NNNNN>           # Print a feature's event log, its tickets' included
+rotor feature ready <NNNNN>         # Mark a draft or failed feature, and every draft ticket in it, ready for dispatch
+rotor feature answer <NNNNN> <a>    # Answer a feature worker's question and relay the answer to the worker
+rotor feature fail <NNNNN>          # Mark a feature failed
+rotor feature merge <NNNNN>         # Accept a review feature: merge its branch into the default branch (merge_policy local)
+rotor feature focus <NNNNN>         # Show a feature's worker in the herdr app
+rotor ticket ls                     # List tickets
+rotor ticket show <id>              # Print one ticket
+rotor ticket log <id>               # Print a ticket's event log
+rotor ticket ready <id>             # Mark one draft ticket ready
 ```
+
+Older rotor releases ran each ticket through its own lifecycle. Tickets left in `in-progress`,
+`needs-input`, `grading` or `review` by such a release stop the board and `rotor doctor` from
+starting until they are finished with that release or set to `ready` or `done` by hand. Old
+`failed` tickets load as `ready`.
 
 ## Development
 
