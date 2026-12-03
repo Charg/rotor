@@ -64,7 +64,8 @@ type Dispatcher struct {
 	// GH runs gh for the merge_policy auto safety check a fresh dispatch makes. It may be nil
 	// unless the policy is auto.
 	GH doctor.GH
-	// Base is what a new branch starts from (default HEAD of the main checkout).
+	// Base is what a new branch starts from. Empty means the remote's default branch, fetched first,
+	// or HEAD of the main checkout when there is no remote or the fetch fails.
 	Base string
 
 	// Poll is how often the worker's state is checked while it boots (default DefaultPoll).

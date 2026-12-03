@@ -225,3 +225,10 @@ func (g Git) Unmerged(ctx context.Context, dir, branch string) (int, error) {
 	}
 	return strconv.Atoi(out)
 }
+
+// Fetch updates remote's branch into refs/remotes/<remote>/<branch>, leaving the main checkout as it
+// is.
+func (g Git) Fetch(ctx context.Context, dir, remote, branch string) error {
+	_, err := g.Run(ctx, dir, "fetch", "--quiet", remote, "+refs/heads/"+branch+":refs/remotes/"+remote+"/"+branch)
+	return err
+}
