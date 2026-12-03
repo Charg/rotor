@@ -26,16 +26,6 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Labels rotor puts on the terminals it starts.
-const (
-	LabelProject = "rotor.project"
-	LabelRole    = "rotor.role"
-	LabelTicket  = "rotor.ticket"
-)
-
-// RoleGrader is the rotor.role of a grader terminal.
-const RoleGrader = "grader"
-
 // FilesMsg carries a fresh read of the board's files. Err is set when the tickets couldn't be
 // listed at all; the board then keeps what it had.
 type FilesMsg struct {
@@ -407,19 +397,19 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 // worker finds t's worker terminal: one labelled with its ticket that isn't a grader, else the
 // terminal at t.Worker. Among several it prefers t.Worker, then a live one, then the newest.
 func (m *Model) worker(t *ticket.Ticket) (hc.Terminal, bool) {
-	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(LabelRole) != RoleGrader }, true)
+	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(hc.LabelRole) != hc.RoleGrader }, true)
 }
 
 // grader finds t's grader terminal, if one is running or finished but not yet removed.
 func (m *Model) grader(t *ticket.Ticket) (hc.Terminal, bool) {
-	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(LabelRole) == RoleGrader }, false)
+	return m.terminalFor(t, func(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }, false)
 }
 
 func (m *Model) terminalFor(t *ticket.Ticket, keep func(hc.Terminal) bool, byAddress bool) (hc.Terminal, bool) {
 	var cands []hc.Terminal
 	id := t.ID.String()
 	for _, term := range m.mirror.Terminals {
-		if term.Label(LabelTicket) == id && keep(term) {
+		if term.Label(hc.LabelTicket) == id && keep(term) {
 			cands = append(cands, term)
 		}
 	}
