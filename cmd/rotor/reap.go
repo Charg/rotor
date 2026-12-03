@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Charg/rotor/internal/review"
 )
 
 func newReapCmd(a *app) *cobra.Command {
@@ -26,6 +28,9 @@ func newReapCmd(a *app) *cobra.Command {
 			}
 			defer release()
 			res, err := d.Reap(cmd.Context(), id.Feature, force)
+			if err == nil {
+				err = review.RemovePRSnapshot(d.Config.Root, id)
+			}
 			var removed []string
 			if len(res.Terminals) > 0 {
 				removed = append(removed, "terminals "+strings.Join(res.Terminals, ", "))

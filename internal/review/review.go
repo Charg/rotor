@@ -80,6 +80,8 @@ type subject struct {
 	Worker   string
 	Attempts int
 	Feature  *feature.Feature
+	// snap is the PR snapshot this pass is filling in (poll), or nil.
+	snap *PRSnapshot
 }
 
 // mergeCmd is the command that accepts the subject locally.

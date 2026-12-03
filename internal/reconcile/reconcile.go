@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -84,9 +85,12 @@ func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error
 	return err
 }
 
-// Reap removes a done feature's terminals, tabs, worktree and branch.
+// Reap removes a done feature's terminals, tabs, worktree and branch, and then its PR snapshot.
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	res, err := l.D.Reap(ctx, id.Feature, false)
+	if err == nil {
+		err = review.RemovePRSnapshot(l.D.Config.Root, id)
+	}
 	var parts []string
 	if len(res.Terminals) > 0 {
 		parts = append(parts, "terminals "+strings.Join(res.Terminals, " "))
