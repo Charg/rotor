@@ -26,6 +26,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/app"
@@ -132,6 +133,21 @@ type Model struct {
 
 	recon *reconcile.Pass
 
+	// viewing is the feature the feature view shows (its serial), 0 on the board; viewIdx is the
+	// entry selected in it: 0 the spec, i the i-th ticket. vp scrolls the selected entry.
+	viewing int
+	viewIdx int
+	vp      viewport.Model
+
+	// md renders markdown for the feature view; light is set on a light terminal background.
+	md    markdown
+	light bool
+
+	// hits are what the last Render drew where, for the mouse; mouseOff releases the mouse so
+	// the terminal can select text.
+	hits     []hit
+	mouseOff bool
+
 	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
 	target    ticket.ID
@@ -162,6 +178,7 @@ func New(opts Options) *Model {
 		showDetail: true,
 		filter:     ti,
 		answer:     newAnswerForm(),
+		vp:         viewport.New(),
 	}
 	if opts.API == nil {
 		m.core, m.coreErr = coreDown, opts.CoreErr
@@ -169,8 +186,9 @@ func New(opts Options) *Model {
 	return m
 }
 
-// Init starts the clock.
-func (m *Model) Init() tea.Cmd { return tick() }
+// Init starts the clock and asks the terminal for its background colour, which picks the
+// markdown theme (dark until it answers).
+func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), tea.RequestBackgroundColor) }
 
 func tick() tea.Cmd {
 	return tea.Tick(TickInterval, func(t time.Time) tea.Msg { return tickMsg(t) })
@@ -190,6 +208,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.files, m.loaded, m.filesErr = msg.Files, true, nil
 		m.fixSelection()
+		m.fixView()
 		return m, m.readSelected()
 	case CoreMsg:
 		return m, m.applyCore(msg.Event)
@@ -199,6 +218,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ReconcileMsg:
 		p := msg.Pass
 		m.recon = &p
+	case tea.BackgroundColorMsg:
+		m.light = !msg.IsDark()
+	case tea.MouseClickMsg:
+		return m.click(msg)
+	case tea.MouseWheelMsg:
+		return m.wheel(msg)
 	case NoticeMsg:
 		m.notice, m.noticeErr = msg.Text, msg.Err != nil
 		if msg.Err != nil {
@@ -276,6 +301,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.fixSelection()
 		return m, m.readSelected()
 	}
+	if m.viewing != 0 {
+		if cmd, ok := m.viewKey(key); ok {
+			return m, cmd
+		}
+	}
 	if cmd, ok := m.actionKey(key); ok {
 		return m, cmd
 	}
@@ -297,8 +327,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.moveCol(1)
 	case "left":
 		m.moveCol(-1)
-	case "enter", "tab":
+	case "enter":
+		m.openView()
+	case "tab":
 		m.showDetail = !m.showDetail
+	case "M":
+		m.mouseOff = !m.mouseOff
 	case "b":
 		m.showDrafts = !m.showDrafts
 		m.fixSelection()
@@ -306,7 +340,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.showDone = !m.showDone
 		m.fixSelection()
 	}
-	if m.sel != before || key == "enter" || key == "tab" {
+	if m.sel != before || key == "tab" {
 		return m, m.readSelected()
 	}
 	return m, nil

@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -61,7 +62,8 @@ func WatchCore(api hc.API, project string) Loop {
 const FileDebounce = 100 * time.Millisecond
 
 // WatchFiles sends a FilesMsg at once and again after every change to the ticket files under
-// root/.scratch, the event log, the escalation queue or the verdicts in root/.rotor.
+// root/.scratch, the event log, the escalation queue, the verdicts or the reconciler's decision in
+// root/.rotor.
 func WatchFiles(root string) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
 		w, err := fsnotify.NewWatcher()
@@ -112,14 +114,15 @@ func WatchFiles(root string) Loop {
 }
 
 // watchDirs adds every directory the board reads to w: the root (to see .scratch and .rotor
-// appear), .scratch, each feature and its issues, .rotor and its verdicts. Adding is idempotent,
-// so it runs again whenever something is created.
+// appear), .scratch, each feature and its issues, .rotor, its verdicts and the reconciler's record.
+// Adding is idempotent, so it runs again whenever something is created.
 func watchDirs(w *fsnotify.Watcher, root string) {
 	dirs := []string{
 		root,
 		filepath.Join(root, ticket.ScratchDir),
 		filepath.Join(root, ticket.RotorDir),
 		filepath.Join(root, VerdictDir),
+		filepath.Join(root, reconcile.RecordDir),
 	}
 	features, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
 	for _, f := range features {
@@ -144,7 +147,7 @@ func relevant(root, name string) bool {
 		return true
 	case ticket.RotorDir:
 		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||
-			parts[1] == path.Base(VerdictDir)
+			parts[1] == path.Base(VerdictDir) || parts[1] == path.Base(reconcile.RecordDir)
 	}
 	return false
 }

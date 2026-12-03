@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -39,7 +40,11 @@ type Files struct {
 	Since map[ticket.ID]time.Time
 	// Escalations are the escalations waiting for mgmt, oldest first.
 	Escalations []escalate.Pending
-	// Err is a failure to read the event log, verdicts or escalation queue. The tickets are still usable.
+	// Decision is the reconciler's last decision (reconcile.Record), whichever board hosts it; nil
+	// when there is none.
+	Decision *reconcile.Record
+	// Err is a failure to read the event log, verdicts, escalation queue or reconciler decision.
+	// The tickets are still usable.
 	Err error
 }
 
@@ -68,6 +73,9 @@ func LoadFiles(root string) (Files, error) {
 		errs = append(errs, err)
 	}
 	if f.Escalations, err = escalate.ReadPending(root); err != nil {
+		errs = append(errs, err)
+	}
+	if f.Decision, err = reconcile.LoadRecord(root); err != nil {
 		errs = append(errs, err)
 	}
 	for _, t := range store.Tickets {

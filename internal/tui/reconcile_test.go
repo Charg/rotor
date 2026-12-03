@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -60,5 +61,38 @@ func TestReadOnlyBoardShowsNoReconciler(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 16}, FilesMsg{Files: files()})
 	if out := ansi.Strip(m.Render()); strings.Contains(out, "reconciler") {
 		t.Errorf("read-only board shows a reconciler:\n%s", out)
+	}
+}
+
+// Every board reads the reconciler's last decision from its record, whether or not it hosts the
+// reconciler; a corrupt record is a warning, not a failure.
+func TestLoadFilesDecision(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "ready")
+	f, err := LoadFiles(root)
+	if err != nil || f.Err != nil || f.Decision != nil {
+		t.Fatalf("no record: decision %+v, %v / %v", f.Decision, err, f.Err)
+	}
+	testutil.WriteFile(t, root, ".rotor/reconcile/last.json", `{
+  "at": "2026-01-02T15:00:00Z",
+  "checked": "2026-01-02T15:01:00Z",
+  "waiting": [{"id": "00002", "kind": "overlap", "on": ["00001"], "paths": ["internal/tui/**"],
+    "reason": "touches overlap 00001", "since": "2026-01-02T14:50:00Z"}],
+  "next": ["dispatch 00003"]
+}`)
+	f, err = LoadFiles(root)
+	if err != nil || f.Err != nil {
+		t.Fatalf("LoadFiles: %v / %v", err, f.Err)
+	}
+	w, ok := f.Decision.Wait(ticket.FeatureID(2))
+	if !ok || w.Kind != reconcile.WaitOverlap || len(w.On) != 1 || w.On[0] != ticket.FeatureID(1) ||
+		w.Paths[0] != "internal/tui/**" || w.Since.IsZero() || f.Decision.Next[0] != "dispatch 00003" {
+		t.Errorf("decision = %+v", f.Decision)
+	}
+
+	testutil.WriteFile(t, root, ".rotor/reconcile/last.json", "{oops")
+	f, err = LoadFiles(root)
+	if err != nil || f.Err == nil || f.Decision != nil || f.Store.Get(ticket.ID{Feature: 1, Number: 1}) == nil {
+		t.Errorf("corrupt record: decision %+v, %v / %v", f.Decision, err, f.Err)
 	}
 }

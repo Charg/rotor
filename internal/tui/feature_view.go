@@ -2,10 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -24,22 +28,61 @@ func featureTitle(f *feature.Feature) string {
 // featureCard renders a feature for a column w cells wide: its title, its one-line state, its
 // unfinished blockers and its tickets as a checklist.
 func (m *Model) featureCard(f *feature.Feature, w int) []string {
+	lines, _ := m.featureCardHits(f, w)
+	return lines
+}
+
+// featureCardHits is featureCard with each line's hits: the card, each blocker and held id, and
+// each checklist row.
+func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
+	id := ticket.FeatureID(f.Serial)
 	mark, title := " ", featureTitle(f)
-	if ticket.FeatureID(f.Serial) == m.sel {
+	if id == m.sel {
 		mark = stCursor.Render("▌")
 		title = stCursor.Render(title)
 	}
+	card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: id}}}
 	lines := []string{mark + fit(title, w-1)}
+	hits := [][]hit{card}
+	// refs is the card with a hit on each id, the ids starting at cell x0 one space apart.
+	refs := func(x0 int, ids []ticket.ID) []hit {
+		out := slices.Clone(card)
+		for _, r := range ids {
+			x1 := min(x0+ansi.StringWidth(r.String()), w)
+			if x0 < x1 {
+				out = append(out, hit{x0: x0, x1: x1, t: target{kind: hitRef, id: r}})
+			}
+			x0 = x1 + 1
+		}
+		return out
+	}
+	if h := m.heldLine(f); h != "" {
+		lines = append(lines, mark+fit(h, w-1))
+		var on []ticket.ID
+		if wt, _ := m.held(f); wt.Kind == reconcile.WaitOverlap {
+			on = wt.On
+		}
+		hits = append(hits, refs(1+ansi.StringWidth("⏸ held: touches overlap "), on))
+	}
 	if s := m.featureStatus(f); s != "" {
 		lines = append(lines, mark+fit(s, w-1))
+		hits = append(hits, card)
 	}
 	if b := m.featureBlockers(f); b != "" {
 		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
+		var ids []ticket.ID
+		for s := range strings.FieldsSeq(b) {
+			if n, err := feature.ParseSerial(s); err == nil {
+				ids = append(ids, ticket.FeatureID(n))
+			}
+		}
+		hits = append(hits, refs(1+ansi.StringWidth("blocked by "), ids))
 	}
-	for _, t := range f.Tickets {
+	for i, t := range f.Tickets {
 		lines = append(lines, mark+fit(" "+checkItem(t), w-1))
+		hits = append(hits, []hit{{x0: 0, x1: w, t: target{kind: hitCheck, id: id, idx: i + 1}}})
 	}
-	return lines
+	return lines, hits
 }
 
 // checkItem renders one ticket of a feature's checklist: done or to do, its number and title.
@@ -65,6 +108,9 @@ func (m *Model) featureLine(f *feature.Feature, w int) string {
 	}
 	if b := m.featureBlockers(f); b != "" {
 		meta += sep + stBlocker.Render("blocked by "+b)
+	}
+	if h := m.heldLine(f); h != "" {
+		meta += sep + h
 	}
 	return line(mark, title, meta, w)
 }
@@ -180,6 +226,8 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 			}
 		}
 	}
+
+	facts = append(facts, m.heldInfo(f)...)
 
 	sections = m.featureQA(f)
 	sections = append(sections, stBold.Render("tickets"))

@@ -52,9 +52,7 @@ func newAnswerForm() textarea.Model {
 
 // actionKey handles an action key on the selected feature's card. ok is false for other keys.
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
-	switch key {
-	case "r", "a", "f", "l", "x", "R", "m":
-	default:
+	if !isActionKey(key) {
 		return nil, false
 	}
 	if m.opts.ReadOnly && mutates(key) {
@@ -129,6 +127,15 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		return m.merge(id, f.Status)
 	}
 	return nil
+}
+
+// isActionKey reports whether key is one of the action keys on a card.
+func isActionKey(key string) bool {
+	switch key {
+	case "r", "a", "f", "l", "x", "R", "m":
+		return true
+	}
+	return false
 }
 
 // mutates reports whether an action key changes a feature: a read-only board refuses those.
@@ -255,9 +262,10 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// actionHints are the action keys that apply to the selected card, for the footer.
+// actionHints are the action keys that apply to the selected card, for the footer. A read-only
+// board shows the mutating ones too, and refuses them, so the board looks the same from either
+// side of the lock.
 func (m *Model) actionHints() []string {
-	rw := !m.opts.ReadOnly
 	var out []string
 	add := func(ok bool, hint string) {
 		if ok {
@@ -266,13 +274,13 @@ func (m *Model) actionHints() []string {
 	}
 	if f := m.selectedFeature(); f != nil {
 		_, hasWorker := m.featureWorker(f)
-		add(rw && f.Kind != feature.KindInbox && f.Status == ticket.Draft, "r ready")
-		add(rw && f.Status == ticket.NeedsInput, "a answer")
+		add(f.Kind != feature.KindInbox && f.Status == ticket.Draft, "r ready")
+		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
 		add(true, "l log")
-		add(rw && feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
-		add(rw && f.Status == ticket.Failed, "R retry")
-		add(rw && f.Status == ticket.Review, "m merge")
+		add(feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
+		add(f.Status == ticket.Failed, "R retry")
+		add(f.Status == ticket.Review, "m merge")
 	}
 	return out
 }

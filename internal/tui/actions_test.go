@@ -159,7 +159,8 @@ func TestActionReadyFeatureReadOnly(t *testing.T) {
 	b := newActionBoard(t, Options{ReadOnly: true})
 	b.keys(t, "b")
 	b.pickFeature(t, 1)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log"}) {
+	// The hints are the same as on a writable board; using one is refused.
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("read-only hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -443,9 +444,11 @@ func TestActionFeatureReadOnly(t *testing.T) {
 		if f := b.feature(t); string(f.Status) != status {
 			t.Errorf("feature moved to %s on a read-only board", f.Status)
 		}
+		// Mutating hints show struck through.
+		foot := b.footer(200, 0)
 		for _, h := range b.actionHints() {
-			if h != "f focus" && h != "l log" {
-				t.Errorf("%s: read-only hint %q", status, h)
+			if mutates(h[:1]) && !strings.Contains(foot, stStruck.Render(h)) {
+				t.Errorf("%s: read-only hint %q not struck through in %q", status, h, foot)
 			}
 		}
 		// Looking is fine.
@@ -453,5 +456,35 @@ func TestActionFeatureReadOnly(t *testing.T) {
 		if got := b.app.Focused(); !slices.Equal(got, []string{w}) {
 			t.Errorf("%s: focused %v on a read-only board", status, got)
 		}
+	}
+}
+
+// In the feature view, r on a draft ticket readies just that ticket; on a read-only board it is
+// refused like the board's key.
+func TestActionViewReadiesTicket(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	b.showDrafts, b.showDone = true, true
+	b.fixSelection()
+	if b.sel != ticket.FeatureID(1) {
+		t.Fatalf("selected %s", b.sel)
+	}
+	b.keys(t, "enter", "j")
+	if hints := strings.Join(b.viewHints(), " · "); !strings.Contains(hints, "r ready 01") {
+		t.Errorf("hints %q", hints)
+	}
+	b.keys(t, "r")
+	if got := b.status(t, 1); got != ticket.Ready {
+		t.Fatalf("ticket 01 is %s, want ready (notice %q)", got, b.notice)
+	}
+	if got := b.status(t, 2); got != ticket.Ready {
+		t.Errorf("ticket 02 is %s", got)
+	}
+
+	ro := newActionBoard(t, Options{ReadOnly: true})
+	ro.showDrafts = true
+	ro.fixSelection()
+	ro.keys(t, "enter", "j", "r")
+	if !ro.noticeErr || !strings.Contains(ro.notice, "read-only") || ro.status(t, 1) != ticket.Draft {
+		t.Errorf("read-only: notice %q, ticket %s", ro.notice, ro.status(t, 1))
 	}
 }
