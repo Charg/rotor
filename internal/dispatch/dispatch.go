@@ -206,6 +206,11 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		}
 	} else {
 		plan.Branch, plan.Worktree = or(t.Branch, plan.Branch), or(t.Worktree, plan.Worktree)
+		// Before clearWorkers removes the terminals that tell whether an earlier start got its
+		// carried-over texts out.
+		if err := d.settleCarryover(ctx, t); err != nil {
+			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
+		}
 		if err := d.clearWorkers(ctx, t); err != nil {
 			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
 		}
@@ -314,6 +319,19 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	}
 
 	step = "send"
+	// Record where the texts are going before they go, so a restart after the send doesn't send
+	// them twice (settleCarryover). A failed start closes the worker, so the texts wait again.
+	for _, carried := range []struct{ path, text string }{
+		{ticket.FeedbackPath(root, id), feedback}, {ticket.AnswerPath(root, id), waiting},
+	} {
+		if carried.text == "" {
+			continue
+		}
+		if err := ticket.MarkSending(carried.path, term.Address); err != nil {
+			return res, err
+		}
+		u.push(func(context.Context) error { return ticket.UnmarkSending(carried.path) })
+	}
 	sent, err := hc.SendWhenReady(ctx, d.Core, hc.SendParams{Terminal: term.Address, Text: prompt})
 	if err != nil {
 		return res, err

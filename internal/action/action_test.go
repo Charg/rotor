@@ -350,3 +350,131 @@ func TestFocus(t *testing.T) {
 		t.Errorf("attach %v", cmd.Args)
 	}
 }
+
+// crash runs fn and recovers the panic a test hook throws to stop rotor mid-step. It fails t unless
+// fn panicked.
+func crash(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("no crash")
+		}
+	}()
+	fn()
+}
+
+func crashAfterSend(core *hctest.Fake) {
+	core.After("terminal.send", func(hctest.Call) { panic("rotor dies") })
+}
+
+func assertNotWaiting(t *testing.T, root string, id ticket.ID) {
+	t.Helper()
+	if p := pending(t, root, id); p != "" {
+		t.Errorf("answer still waiting: %q", p)
+	}
+	if to, _ := ticket.SendingTo(ticket.AnswerPath(root, id)); to != "" {
+		t.Errorf("answer still marked for %s", to)
+	}
+}
+
+// Rotor dies after Answer relayed an answer (with an earlier one that was waiting) and before it
+// cleared the waiting one: the reconciler's next pass doesn't send it again.
+func TestAnswerCrashAfterSendRelaysOnce(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := project(t, addr)
+	unlock, _ := ticket.Lock(root)
+	_ = ticket.SaveAnswer(root, asking, "First.")
+	unlock()
+
+	crashAfterSend(core)
+	crash(t, func() { _, _ = Answer(ctx, root, core, ticket.Human, asking, "Second.") })
+	core.After("terminal.send", nil)
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("restart: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "First.\n\nSecond.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, asking)
+}
+
+// Rotor dies after the reconciler relayed a waiting answer and before it cleared it: the next pass
+// (after a restart) doesn't send it again.
+func TestDeliverAnswersCrashAfterSendRelaysOnce(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusWorking)
+	root := project(t, addr)
+	if _, err := Answer(ctx, root, core, ticket.Human, asking, "First."); err != nil {
+		t.Fatal(err)
+	}
+	if to, _ := ticket.SendingTo(ticket.AnswerPath(root, asking)); to != "" {
+		t.Errorf("busy relay left a mark for %s", to)
+	}
+	_ = core.SetStatus(addr, &hc.Status{State: hc.StatusIdle})
+
+	crashAfterSend(core)
+	crash(t, func() { DeliverAnswers(ctx, root, core) })
+	core.After("terminal.send", nil)
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("restart: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "First.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, asking)
+	if got := DeliverAnswers(ctx, root, core); len(got) != 0 {
+		t.Errorf("third pass: %+v", got)
+	}
+}
+
+// A waiting answer marked for a terminal that never came up (rotor died between marking and
+// sending to a worker since replaced) goes to the ticket's worker.
+func TestDeliverAnswersResendsToUnbootedMark(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := project(t, addr)
+	unlock, _ := ticket.Lock(root)
+	_ = ticket.SaveAnswer(root, working, "Use flock.")
+	_ = ticket.MarkSending(ticket.AnswerPath(root, working), "t99")
+	unlock()
+
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer relayed to worker "+addr {
+		t.Errorf("%+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 1 || !strings.Contains(sent[0], "Use flock.") {
+		t.Errorf("sent %q", sent)
+	}
+	assertNotWaiting(t, root, working)
+}
+
+// A relay that fails other than busy or gone may have gone in: the answer is not sent again.
+func TestAnswerUnsureRelayNotRepeated(t *testing.T) {
+	ctx := t.Context()
+	core := hctest.New()
+	addr := worker(t, core, hc.StatusIdle)
+	root := project(t, addr)
+	core.Fail("terminal.send", errors.New("connection reset"))
+	res, err := Answer(ctx, root, core, ticket.Human, asking, "Use flock.")
+	if err != nil || res.Delivered || !res.Unsure ||
+		res.String() != "answer may not have reached worker t1 (relay failed: connection reset); it is in the ticket and is not sent again" {
+		t.Fatalf("%+v (%s), %v", res, res, err)
+	}
+	core.Fail("terminal.send", nil)
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Detail != "answer already relayed to worker "+addr {
+		t.Errorf("next pass: %+v", got)
+	}
+	if sent := core.Sent(addr); len(sent) != 0 {
+		t.Errorf("sent again: %q", sent)
+	}
+	assertNotWaiting(t, root, asking)
+}
