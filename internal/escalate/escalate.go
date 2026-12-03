@@ -1,5 +1,6 @@
 // Package escalate tells the mgmt agent about events that need judgment: a feature that failed,
-// a feature whose tickets are all done, and a concern an agent raised into the inbox. Each escalation is a single line typed into the
+// a feature whose tickets are all done, a feature whose PR has stalled in review, and a concern an
+// agent raised into the inbox. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
 // waits in <main>/.rotor/escalations.jsonl.
 //
@@ -44,7 +45,15 @@ const (
 	// Concern: an agent raised a concern into the inbox. mgmt deduplicates it, groups it into a
 	// feature with the human and resolves it with where it went.
 	Concern Event = "concern"
+	// Stalled: a review feature's open PR sat unchanged for stall_after. mgmt works out why it
+	// isn't landing and proposes a fix to the human.
+	Stalled Event = "stalled"
 )
+
+// StallPrefix starts the event-log detail the review watcher writes (a review → review update) when
+// a feature's PR has stalled. Detect turns the last one since the feature went to review into a
+// stalled escalation.
+const StallPrefix = "stalled: "
 
 // Escalation is one message for mgmt.
 type Escalation struct {
@@ -52,7 +61,7 @@ type Escalation struct {
 	// time of the transition that caused it (see Detect).
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
-	// Subject is a feature serial (00003) for failed, a feature directory (rotor-00001) for
+	// Subject is a feature serial (00003) for failed and stalled, a feature directory (rotor-00001) for
 	// feature-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
 }
@@ -84,14 +93,23 @@ func key(ev Event, subject string, at time.Time) string {
 //   - failed, for each failed feature, keyed by its last transition into failed;
 //   - feature-done, for each other feature whose tickets all parsed and are all done, keyed by the last
 //     of their transitions into done. A ticket added later and done again makes a new key;
-//   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log.
+//   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log;
+//   - stalled, for each review feature with a stall logged since it went to review, keyed by the
+//     last such log entry.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
 func Detect(store *feature.Store, evs []events.Event) []Escalation {
-	last := map[string]time.Time{} // "<ticket or feature> <to>" -> last transition time
+	last := map[string]time.Time{}    // "<ticket or feature> <to>" -> last transition time
+	stalled := map[string]time.Time{} // feature -> last stall logged in its current stay in review
 	for _, e := range evs {
 		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) || (e.From == "" && e.To == string(ticket.Draft)) {
 			last[e.Ticket+" "+e.To] = e.TS
+		}
+		switch {
+		case e.From == string(ticket.Review) && e.To == string(ticket.Review) && strings.HasPrefix(e.Detail, StallPrefix):
+			stalled[e.Ticket] = e.TS
+		case e.To == string(ticket.Review):
+			delete(stalled, e.Ticket)
 		}
 	}
 	type found struct {
@@ -115,6 +133,9 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 			at := last[f.ID()+" "+string(ticket.Failed)]
 			out = append(out, found{Escalation{key(Failed, f.ID(), at), Failed, f.ID()}, at})
 			continue // its failure is what mgmt needs to hear, not that its tickets are checked off
+		}
+		if at, ok := stalled[f.ID()]; ok && f.Status == ticket.Review {
+			out = append(out, found{Escalation{key(Stalled, f.ID(), at), Stalled, f.ID()}, at})
 		}
 		dir := filepath.Base(f.Dir)
 		if len(f.Tickets) == 0 || slices.ContainsFunc(store.Problems, func(p ticket.Problem) bool {

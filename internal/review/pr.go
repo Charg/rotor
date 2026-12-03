@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
@@ -37,6 +38,8 @@ type Watcher struct {
 	// Core reaches the worker when the PR's checks fail. Nil means no core: the message waits for
 	// the next worker.
 	Core hc.API
+	// Now is the clock for stall timing (default time.Now).
+	Now func() time.Time
 }
 
 // WatchReview takes the next review step for a review feature and describes it for the event log
@@ -46,9 +49,11 @@ type Watcher struct {
 //     feature waits for a person to accept it (board key m, `rotor feature merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
-//   - pr/auto with a PR: merged → done, closed without merging → failed, open → its required
-//     checks: a failure is rerun once per head commit, and a second failure sends the feature back to
-//     in-progress with the failing checks and their log tail for the worker (see checkPR).
+//   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a
+//     conflict with the base sends the feature back to its worker (a PR round, capped by
+//     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
+//     are rerun once per head commit, a second failure sending the feature back to in-progress with
+//     the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
 	t, err := find(w.Config, id)
 	if err != nil {
@@ -64,7 +69,7 @@ func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error)
 	case t.PR == "":
 		return "", w.open(ctx, t, target)
 	}
-	return w.poll(ctx, t)
+	return w.poll(ctx, t, target)
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to review.
@@ -92,11 +97,15 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 	return msg, nil
 }
 
-// pr is one entry of `gh pr list --json url,state,headRefOid`.
+// pr is one entry of `gh pr list --json url,state,headRefOid`, or what poll reads with
+// `gh pr view`, which adds its mergeability and review decision.
 type pr struct {
-	URL        string `json:"url"`
-	State      string `json:"state"`
-	HeadRefOid string `json:"headRefOid"`
+	URL              string `json:"url"`
+	State            string `json:"state"`
+	HeadRefOid       string `json:"headRefOid"`
+	Mergeable        string `json:"mergeable"`
+	MergeStateStatus string `json:"mergeStateStatus"`
+	ReviewDecision   string `json:"reviewDecision"`
 }
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
@@ -175,9 +184,9 @@ func (w *Watcher) enableAuto(ctx context.Context, url, base string) string {
 	return "auto-merge enabled"
 }
 
-// poll moves t on when its PR is merged or closed, and watches its checks while it is open.
-func (w *Watcher) poll(ctx context.Context, t subject) (string, error) {
-	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state,headRefOid")
+// poll moves t on when its PR is merged or closed, and watches it while it is open (watchOpen).
+func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, error) {
+	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", "state,headRefOid,mergeable,mergeStateStatus,reviewDecision")
 	if err != nil {
 		return "", fmt.Errorf("check PR %s: %w", t.PR, err)
 	}
@@ -193,7 +202,7 @@ func (w *Watcher) poll(ctx context.Context, t subject) (string, error) {
 		_, err := t.move(w.Config.Root, ticket.Failed, "PR closed without merging: "+t.PR, change{})
 		return "", err
 	case StateOpen:
-		return w.checkPR(ctx, t, p.HeadRefOid)
+		return w.watchOpen(ctx, t, target, p)
 	}
 	return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
 }

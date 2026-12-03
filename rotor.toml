@@ -9,6 +9,13 @@ max_workers = 2
 # Tries per feature before it fails.
 # max_attempts = 3
 
+# Times an open PR goes back to its worker for a conflict or requested changes before the feature
+# fails. Failing checks count against max_attempts instead.
+# max_pr_rounds = 3
+
+# How long an open PR may sit with the same head and merge state before mgmt hears it has stalled.
+# stall_after = "6h"
+
 # What happens to a submitted feature's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human

@@ -3,6 +3,7 @@ package gitx_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Charg/rotor/internal/gitx"
@@ -150,5 +151,33 @@ func TestChangesAndIsAncestor(t *testing.T) {
 	}
 	if _, err := g.IsAncestor(ctx, repo, "nope", "HEAD"); err == nil {
 		t.Fatal("IsAncestor of an unknown ref: want error")
+	}
+}
+
+func TestConflicts(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	g := gitx.Git{}
+	ctx := t.Context()
+	commit := func(file, body string) {
+		testutil.WriteFile(t, repo, file, body)
+		testutil.Git(t, repo, "add", file)
+		testutil.Git(t, repo, "commit", "-q", "-m", file)
+	}
+	commit("a.txt", "a\n")
+	testutil.Git(t, repo, "branch", "side")
+	commit("a.txt", "main\n")
+	commit("b.txt", "main\n")
+	testutil.Git(t, repo, "checkout", "-q", "side")
+	commit("c.txt", "side\n")
+	if c, err := g.Conflicts(ctx, repo, "side", "main"); err != nil || len(c) != 0 {
+		t.Fatalf("Conflicts of a clean merge = %v, %v", c, err)
+	}
+	commit("a.txt", "side\n")
+	commit("b.txt", "side\n")
+	if c, err := g.Conflicts(ctx, repo, "side", "main"); err != nil || !slices.Equal(c, []string{"a.txt", "b.txt"}) {
+		t.Fatalf("Conflicts = %v, %v; want a.txt b.txt", c, err)
+	}
+	if _, err := g.Conflicts(ctx, repo, "side", "nope"); err == nil {
+		t.Fatal("Conflicts with an unknown ref: want error")
 	}
 }
