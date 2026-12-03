@@ -192,8 +192,8 @@ func TestDispatch(t *testing.T) {
 		plan.Worktree != filepath.Join(filepath.Dir(e.root), "proj-wt", "00001-04") {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if res.Terminal == "" {
-		t.Fatalf("result = %+v", res)
+	if res.Terminal == "" || res.Space != e.space || res.TabID == "" || res.Headless != "" {
+		t.Fatalf("result = %+v, want a worker in a tab of space %s", res, e.space)
 	}
 	rec, err := dispatch.LoadRecord(e.root, id04)
 	if err != nil || rec != (dispatch.Record{Terminal: res.Terminal, Space: res.Space, Tab: res.TabID}) {
@@ -223,7 +223,10 @@ func TestDispatch(t *testing.T) {
 	if !slices.Equal(run.Argv, wantArgv) || run.Cwd != plan.Worktree || run.Name != plan.Name {
 		t.Errorf("run = %+v", run)
 	}
-	for k, want := range map[string]string{"rotor.project": "proj", "rotor.role": "worker", "rotor.ticket": "00001/04"} {
+	for k, want := range map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelTicket: "00001/04",
+		app.LabelSpace: e.space, app.LabelTab: res.TabID,
+	} {
 		if run.Labels[k] != want {
 			t.Errorf("label %s = %q, want %q (labels %v)", k, run.Labels[k], want, run.Labels)
 		}
