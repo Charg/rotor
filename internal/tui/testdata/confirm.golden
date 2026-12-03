@@ -1,36 +1,36 @@
-rotor rotor  1 draft (b)                                                                                       core: connected (2 terminals)
-READY 0            │IN-PROGRESS 1      │NEEDS-INPUT 1      │GRADING 0          │REVIEW 1           │DONE 0             │FAILED 1
-·                  │▌00001/02 working  │ 00001/04 asking   │·                  │ 00001/06 in review│(d to show)        │ 00001/05 broken
-                   │▌idle · 0s         │ idle · 0s         │                   │ 0s                │                   │ 0s · try 3
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-─ 00001/02 working ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-in-progress · 0s · try 0/3 · rotor                                           │screen
-worker t1 · idle                                                             │
-ticket                                                                       │
-  Body.                                                                      │
+rotor rotor                                                                                                    core: connected (2 terminals)
+DRAFT 0         │READY 0         │IN-PROGRESS 1   │NEEDS-INPUT 0   │GRADING 0       │REVIEW 0        │DONE 0          │FAILED 0
+·               │·               │▌00001 The feat…│·               │·               │·               │·               │·
+                │                │▌booting · 0s ·…│                │                │                │                │
+                │                │▌ ○ 01 draft one│                │                │                │                │
+                │                │▌ ○ 02 ready two│                │                │                │                │
+                │                │▌ ✓ 03 done thr…│                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+                │                │                │                │                │                │                │
+─ 00001 The feature ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+in-progress · 0s · try 2/3 · 1/3 tickets done                                │screen
+worker t2 · booting                                                          │
+tickets                                                                      │
+  ○ 01 draft one                                                             │
+  ○ 02 ready two                                                             │
+  ✓ 03 done three                                                            │
                                                                              │
                                                                              │
                                                                              │
                                                                              │
                                                                              │
                                                                              │
-                                                                             │
-                                                                             │
-fail 00001/02 (in-progress)?                                                                               y confirm · any other key cancels
+fail feature 00001 (in-progress)?                                                                          y confirm · any other key cancels

@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
@@ -75,9 +77,15 @@ func TestTicketLsJSON(t *testing.T) {
 	if b, _ := second["blocked_by"].([]any); len(b) != 1 || b[0] != "00001/01" {
 		t.Errorf("second blocked_by = %v", second["blocked_by"])
 	}
-	for _, key := range []string{"slug", "title", "touches", "attempts", "worker", "branch", "worktree", "pr", "path"} {
+	for _, key := range []string{"slug", "title", "touches", "path"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("missing key %q", key)
+		}
+	}
+	// A ticket's run is its feature's: rotor feature ls --json has it.
+	for _, key := range []string{"attempts", "worker", "branch", "worktree", "pr"} {
+		if _, ok := first[key]; ok {
+			t.Errorf("ticket JSON has %q", key)
 		}
 	}
 }
@@ -124,5 +132,22 @@ func TestOutsideRepo(t *testing.T) {
 	_, _, err := run(t, "-C", t.TempDir(), "ticket", "ls")
 	if err == nil || !strings.Contains(err.Error(), "not inside a git repository") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// rotor doctor refuses to run, naming them, while tickets are still in the per-ticket lifecycle.
+func TestDoctorRefusesLegacyTickets(t *testing.T) {
+	repo, _ := project(t)
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-working.md",
+		"---\ntitle: Working\nstatus: in-progress\nworker: t3\nattempts: 1\n---\nbody\n")
+	out, _, err := run(t, "-C", repo, "doctor")
+	if _, ok := errors.AsType[*ticket.LegacyError](err); !ok {
+		t.Fatalf("doctor = %v, want a *ticket.LegacyError", err)
+	}
+	if !strings.Contains(err.Error(), "1 ticket still in the per-ticket lifecycle") || !strings.Contains(err.Error(), "00001/03 (in-progress)") {
+		t.Errorf("err = %v", err)
+	}
+	if out != "" {
+		t.Errorf("doctor ran its checks anyway:\n%s", out)
 	}
 }

@@ -19,8 +19,9 @@ func newFeatureCmd(a *app) *cobra.Command {
 		Use:   "feature",
 		Short: "Inspect and move features",
 	}
+	group(cmd)
 	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a), newFeatureMergeCmd(a),
-		newFeatureAskCmd(a), newFeatureAnswerCmd(a))
+		newFeatureAskCmd(a), newFeatureAnswerCmd(a), newFeatureLogCmd(a), newFeatureFocusCmd(a))
 	return cmd
 }
 
@@ -199,7 +200,7 @@ func newFeatureReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			actor, _, err := caller()
+			actor, err := caller()
 			if err != nil {
 				return err
 			}
@@ -228,7 +229,7 @@ func newFeatureFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			actor, _, err := caller()
+			actor, err := caller()
 			if err != nil {
 				return err
 			}
@@ -353,13 +354,13 @@ hands it to the worker that replaces a dead one).`,
 			if err != nil {
 				return err
 			}
-			actor, _, err := caller()
+			actor, err := caller()
 			if err != nil {
 				return err
 			}
 			if actor != ticket.Human {
 				// Refuse before talking to the core; AnswerFeature would refuse too.
-				return ticket.Check(ticket.NeedsInput, ticket.InProgress, actor)
+				return feature.Check(ticket.NeedsInput, ticket.InProgress, actor)
 			}
 			root, err := a.root(cmd.Context())
 			if err != nil {

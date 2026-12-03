@@ -1,10 +1,10 @@
-// Package escalate tells the mgmt agent about events that need judgment: a ticket that failed,
+// Package escalate tells the mgmt agent about events that need judgment: a feature that failed,
 // and a feature whose tickets are all done. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
 // waits in <main>/.rotor/escalations.jsonl.
 //
-// What to escalate is derived from the ticket files and the event log (Detect), so it doesn't
-// matter which code path failed a ticket. Each escalation has a key built from the event that
+// What to escalate is derived from the feature and ticket files and the event log (Detect), so it
+// doesn't matter which code path failed a feature. Each escalation has a key built from the event that
 // caused it; the queue file records every key ever queued and how it ended, so a board that
 // restarts neither repeats nor loses one.
 package escalate
@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -35,7 +36,7 @@ type Event string
 
 // Escalation events.
 const (
-	// Failed: a ticket went to failed. mgmt writes a handoff summary in the ticket's ## Comments.
+	// Failed: a feature went to failed. mgmt writes a handoff summary in the feature's spec.
 	Failed Event = "failed"
 	// FeatureDone: every ticket in a feature is done. mgmt reads the feature's results and proposes
 	// an AGENTS.md diff to the human.
@@ -48,14 +49,14 @@ type Escalation struct {
 	// time of the transition that caused it (see Detect).
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
-	// Subject is a ticket ID (00001/04) for failed, a feature directory (rotor-00001) for
+	// Subject is a feature serial (00003) for failed, a feature directory (rotor-00001) for
 	// feature-done.
 	Subject string `json:"subject"`
 }
 
 // Line is the message mgmt is sent.
 func (e Escalation) Line() string {
-	see := "rotor ticket show " + e.Subject
+	see := "rotor feature show " + e.Subject
 	if e.Event == FeatureDone {
 		see = "rotor ticket ls, .scratch/" + e.Subject + "/ and " + ticket.RotorDir + "/results/"
 	}
@@ -65,22 +66,22 @@ func (e Escalation) Line() string {
 func (e Escalation) String() string { return string(e.Event) + " " + e.Subject }
 
 // key builds an escalation's key. at is the time of the event-log transition that caused it, as
-// written to the log, so it reads back the same after any restart; it tells a ticket that fails,
+// written to the log, so it reads back the same after any restart; it tells a feature that fails,
 // is retried and fails again apart from the first failure. A zero at (no transition in the log,
-// e.g. a hand-edited ticket) still gives one stable key.
+// e.g. a hand-edited spec) still gives one stable key.
 func key(ev Event, subject string, at time.Time) string {
 	return string(ev) + " " + subject + " " + at.UTC().Format(time.RFC3339Nano)
 }
 
 // Detect returns the escalations the project's current state calls for, oldest first:
 //
-//   - failed, for each failed ticket, keyed by its last transition into failed;
-//   - feature-done, for each feature whose tickets all parsed and are all done, keyed by the last
+//   - failed, for each failed feature, keyed by its last transition into failed;
+//   - feature-done, for each other feature whose tickets all parsed and are all done, keyed by the last
 //     of their transitions into done. A ticket added later and done again makes a new key.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
-func Detect(store *ticket.Store, evs []events.Event) []Escalation {
-	last := map[string]time.Time{} // "<ticket> <to>" -> last transition time
+func Detect(store *feature.Store, evs []events.Event) []Escalation {
+	last := map[string]time.Time{} // "<ticket or feature> <to>" -> last transition time
 	for _, e := range evs {
 		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) {
 			last[e.Ticket+" "+e.To] = e.TS
@@ -91,40 +92,35 @@ func Detect(store *ticket.Store, evs []events.Event) []Escalation {
 		at time.Time
 	}
 	var out []found
-	features := map[string]time.Time{}
-	var order []string
-	notDone := map[string]bool{}
-	for _, t := range store.Tickets {
-		if t.Status == ticket.Failed {
-			at := last[t.ID.String()+" "+string(ticket.Failed)]
-			s := t.ID.String()
-			out = append(out, found{Escalation{key(Failed, s, at), Failed, s}, at})
-		}
-		f := FeatureDir(t)
-		if _, seen := features[f]; !seen {
-			order = append(order, f)
-			features[f] = time.Time{}
-		}
-		if t.Status != ticket.Done {
-			notDone[f] = true
+	for _, f := range store.Features {
+		if f.Kind == feature.KindInbox {
 			continue
 		}
-		if at := last[t.ID.String()+" "+string(ticket.Done)]; at.After(features[f]) {
-			features[f] = at
+		if f.Status == ticket.Failed {
+			at := last[f.ID()+" "+string(ticket.Failed)]
+			out = append(out, found{Escalation{key(Failed, f.ID(), at), Failed, f.ID()}, at})
+			continue // its failure is what mgmt needs to hear, not that its tickets are checked off
 		}
-	}
-	for _, p := range store.Problems {
-		// A ticket that didn't parse may not be done.
-		for _, f := range order {
-			if strings.Contains(filepath.ToSlash(p.Path), "/"+ticket.ScratchDir+"/"+f+"/") {
-				notDone[f] = true
+		dir := filepath.Base(f.Dir)
+		if len(f.Tickets) == 0 || slices.ContainsFunc(store.Problems, func(p ticket.Problem) bool {
+			// A ticket that didn't parse may not be done.
+			return strings.Contains(filepath.ToSlash(p.Path), "/"+ticket.ScratchDir+"/"+dir+"/")
+		}) {
+			continue
+		}
+		var at time.Time
+		done := true
+		for _, t := range f.Tickets {
+			if t.Status != ticket.Done {
+				done = false
+				break
+			}
+			if ts := last[t.ID.String()+" "+string(ticket.Done)]; ts.After(at) {
+				at = ts
 			}
 		}
-	}
-	for _, f := range order {
-		if !notDone[f] {
-			at := features[f]
-			out = append(out, found{Escalation{key(FeatureDone, f, at), FeatureDone, f}, at})
+		if done {
+			out = append(out, found{Escalation{key(FeatureDone, dir, at), FeatureDone, dir}, at})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.at.Compare(b.at) })
@@ -135,11 +131,6 @@ func Detect(store *ticket.Store, evs []events.Event) []Escalation {
 	return res
 }
 
-// FeatureDir is the directory under .scratch that holds t's feature, e.g. rotor-00001.
-func FeatureDir(t *ticket.Ticket) string {
-	return fmt.Sprintf("%s-%05d", t.FeatureSlug, t.ID.Feature)
-}
-
 // State is where a queued escalation stands.
 type State string
 
@@ -147,8 +138,8 @@ type State string
 const (
 	Queued    State = "queued"
 	Delivered State = "delivered"
-	// Dropped: the state that caused it went away before mgmt was free (the ticket was retried, or
-	// the feature got a new ticket).
+	// Dropped: the state that caused it went away before mgmt was free (the feature was retried,
+	// or got a new ticket).
 	Dropped State = "dropped"
 )
 

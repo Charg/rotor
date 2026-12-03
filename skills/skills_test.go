@@ -28,10 +28,11 @@ func TestMgmtSkill(t *testing.T) {
 	}
 	body := string(parts[2])
 	for _, want := range []string{
-		"Never change ticket state except through `rotor ticket` commands",
-		"## `rotor: failed <id>`", "## `rotor: feature-done <feature>`", "## Comments", "AGENTS.md",
-		"rotor ticket ls", "rotor ticket show", "rotor ticket log", "rotor ticket answer", "rotor ticket ready",
-		"rotor ticket retry", "rotor ticket fail", "rotor ticket merge", "rotor doctor",
+		"Never change feature or ticket state except through `rotor feature` and `rotor ticket`",
+		"## `rotor: failed <NNNNN>`", "## `rotor: feature-done <feature>`", "## Comments", "AGENTS.md",
+		"rotor feature ls", "rotor feature show", "rotor feature log", "rotor feature answer", "rotor feature ready",
+		"rotor feature fail", "rotor feature merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
+		"Rotor-Ticket", "kind: inbox",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -41,7 +42,7 @@ func TestMgmtSkill(t *testing.T) {
 
 // The skill's headings match the lines the relay sends.
 func TestMgmtSkillMatchesLines(t *testing.T) {
-	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<id>"}, {Event: escalate.FeatureDone, Subject: "<feature>"}} {
+	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.FeatureDone, Subject: "<feature>"}} {
 		head, _, _ := strings.Cut(e.Line(), " - ")
 		if !bytes.Contains(skills.Mgmt, []byte("## `"+head+"`")) {
 			t.Errorf("SKILL.md has no section for %q", head)

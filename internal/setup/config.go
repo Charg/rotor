@@ -13,19 +13,19 @@ const configTemplate = `# rotor configuration. Commented settings show their def
 # Names this project's terminals and labels: a lowercase letter, then up to 22 of a-z 0-9 - _.
 project = %q
 
-# Tickets worked at once.
+# Features worked at once.
 # max_workers = 3
 
-# Tries per ticket before it fails.
+# Tries per feature before it fails.
 # max_attempts = 3
 
-# What happens to a submitted ticket's branch:
+# What happens to a submitted feature's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human
 #   "local" no remote: a human accepts the branch on the board and rotor merges it locally
 # merge_policy = "pr"
 
-# Where ticket worktrees go, relative to this file. {project} is replaced by the project name.
+# Where feature worktrees go, relative to this file. {project} is replaced by the project name.
 # worktree_root = "../{project}-wt"
 
 # Commands workers and graders run to check their work.
@@ -33,13 +33,13 @@ project = %q
 
 # Each agent's command is a program and its arguments, run as given (no shell).
 
-# Works one ticket in its own worktree.
+# Works one feature, ticket by ticket, in its own worktree.
 [worker]
 # command = ["claude"]
 # Overrides the built-in worker prompt template.
 # prompt = ".rotor/worker-prompt.md"
 
-# Checks a submitted ticket against its acceptance criteria. Best a different agent or model.
+# Checks each ticket of a submitted feature against its acceptance criteria. Best a different agent or model.
 [grader]
 # command = ["codex"]
 

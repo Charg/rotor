@@ -28,7 +28,7 @@ func watcher(cfg config.Config, gh *fakeGH) *review.Watcher {
 func TestWatchReviewOpensPR(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Review)
 	bare := withRemote(t, cfg.Root)
-	testutil.WriteFile(t, cfg.Root, ".rotor/results/00001-01.md", "## Summary\nDid the thing.\n")
+	testutil.WriteFile(t, cfg.Root, ".rotor/results/00001.md", "## Summary\nDid the thing.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd:     {out: "[]"},
 		"pr create": {out: "Creating pull request\n" + prURL + "\n"},
@@ -55,7 +55,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 	if flag("--head") != branch || flag("--base") != "main" || flag("--title") != "Do the thing" {
 		t.Fatalf("gh pr create %v", create)
 	}
-	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor ticket 00001/01") {
+	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor feature 00001: Do the thing") {
 		t.Fatalf("body %q", body)
 	}
 	if gh.called("pr merge") != nil {
@@ -63,7 +63,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 	}
 	tk := status(t, cfg.Root)
 	if tk.PR != prURL || tk.Status != ticket.Review {
-		t.Fatalf("ticket pr %q status %s", tk.PR, tk.Status)
+		t.Fatalf("feature pr %q status %s", tk.PR, tk.Status)
 	}
 	if ev := lastEvent(t, cfg.Root); ev.Detail != "review: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
 		t.Fatalf("event %+v", ev)
@@ -84,7 +84,7 @@ func TestWatchReviewAdoptsOpenPR(t *testing.T) {
 		t.Fatal("opened a second PR")
 	}
 	if tk := status(t, cfg.Root); tk.PR != prURL {
-		t.Fatalf("ticket pr %q, want the open one", tk.PR)
+		t.Fatalf("feature pr %q, want the open one", tk.PR)
 	}
 	if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, "adopted") {
 		t.Fatalf("event %+v", ev)
@@ -102,7 +102,7 @@ func TestWatchReviewIgnoresClosedPR(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tk := status(t, cfg.Root); tk.PR != prURL {
-		t.Fatalf("ticket pr %q, want a new PR", tk.PR)
+		t.Fatalf("feature pr %q, want a new PR", tk.PR)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 				t.Fatalf("event %q, want %q", ev.Detail, tc.detail)
 			}
 			if tk := status(t, cfg.Root); tk.PR != prURL {
-				t.Fatalf("ticket pr %q", tk.PR)
+				t.Fatalf("feature pr %q", tk.PR)
 			}
 		})
 	}
@@ -199,7 +199,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor ticket merge 00001/01") {
+			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor feature merge 00001") {
 				t.Fatalf("detail %q", detail)
 			}
 			if fallback := strings.Contains(detail, "falling back to local"); fallback != (policy != config.MergeLocal) {
@@ -226,13 +226,31 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 	}
 }
 
-func TestBodyWithoutResult(t *testing.T) {
+func TestWatchReviewBodyWithoutResult(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Review)
-	body, err := review.Body(cfg.Root, status(t, cfg.Root))
-	if err != nil {
+	withRemote(t, cfg.Root)
+	gh := &fakeGH{replies: map[string]ghReply{listCmd: {out: "[]"}, "pr create": {out: prURL + "\n"}}}
+	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "no result notes") || !strings.Contains(body, "Do the thing") {
+	create := gh.called("pr create")
+	i := slices.Index(create, "--body")
+	if i < 0 || i+1 >= len(create) {
+		t.Fatalf("gh pr create without --body: %v", create)
+	}
+	if body := create[i+1]; !strings.Contains(body, "no result notes") || !strings.Contains(body, "Do the thing") {
 		t.Fatalf("body %q", body)
+	}
+}
+
+func TestWatchReviewRejectsTicket(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review)
+	gh := &fakeGH{}
+	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Feature: 1, Number: 1})
+	if err == nil || !strings.Contains(err.Error(), "00001/01 is a ticket") {
+		t.Fatalf("WatchReview = %v, want a ticket refusal", err)
+	}
+	if len(gh.calls) != 0 {
+		t.Fatalf("ran gh for a ticket: %v", gh.calls)
 	}
 }

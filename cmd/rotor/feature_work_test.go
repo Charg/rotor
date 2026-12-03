@@ -39,8 +39,7 @@ func TestTicketDoneCommand(t *testing.T) {
 		{"another feature's ticket", []string{"done", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
 		{"bad number", []string{"done", "x"}, "invalid ticket number"},
 		{"another feature's ticket by another command", []string{"ready", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
-		{"fail own ticket", []string{"fail", "00001/02"}, "ready → failed is for human or rotor, not worker"},
-		{"submit a ticket", []string{"submit"}, "worker-only command: $ROTOR_TICKET is not set"},
+		{"ready own ticket", []string{"ready", "00001/02"}, "ticket 00001/02 is ready, not draft"},
 	} {
 		if _, _, err := run(t, append([]string{"-C", wt, "ticket"}, tc.args...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)

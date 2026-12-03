@@ -26,7 +26,7 @@ const (
 	StateMerged = "MERGED"
 )
 
-// AwaitingLocal starts the event-log notice that a review ticket waits for a person to accept it.
+// AwaitingLocal starts the event-log notice that a review feature waits for a person to accept it.
 const AwaitingLocal = "awaiting local merge"
 
 // Watcher is the reconciler's review hook (reconcile.ReviewWatcher).
@@ -39,15 +39,15 @@ type Watcher struct {
 	Core hc.API
 }
 
-// WatchReview takes the next review step for a review ticket and describes it for the event log
-// ("" when nothing changed, or the step was a transition or ticket update, which log themselves).
+// WatchReview takes the next review step for a review feature and describes it for the event log
+// ("" when nothing changed, or the step was a transition or feature update, which log themselves).
 //
 //   - local (configured, or pr/auto with no remote): once per stay in review, a notice that the
-//     ticket waits for a person to accept it (board key m, `rotor ticket merge`).
+//     feature waits for a person to accept it (board key m, `rotor feature merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → its required
-//     checks: a failure is rerun once per head commit, and a second failure sends the ticket back to
+//     checks: a failure is rerun once per head commit, and a second failure sends the feature back to
 //     in-progress with the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
 	t, err := find(w.Config, id)
@@ -100,7 +100,7 @@ type pr struct {
 }
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
-// the ticket or feature. Every step is safe to repeat: until the PR is recorded, the next pass does
+// the feature. Every step is safe to repeat: until the PR is recorded, the next pass does
 // it again and adopts the PR it opened.
 func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	root := w.Config.Root
@@ -198,11 +198,8 @@ func (w *Watcher) poll(ctx context.Context, t subject) (string, error) {
 	return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
 }
 
-// body is t's PR body: Body for a ticket, FeatureBody for a feature.
+// body is t's PR body (FeatureBody).
 func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
-	if t.Feature == nil {
-		return Body(w.Config.Root, t.Ticket)
-	}
 	root := w.Config.Root
 	result, err := os.ReadFile(feature.ResultPath(root, t.ID.Feature))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -245,19 +242,6 @@ func FeatureBody(result string, f *feature.Feature, commits map[int][]string) st
 		b.WriteString("\n")
 	}
 	return b.String()
-}
-
-// Body is a ticket's PR body: the worker's result notes, then a line naming the ticket.
-func Body(root string, t *ticket.Ticket) (string, error) {
-	b, err := os.ReadFile(ticket.ResultPath(root, t.ID))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	result := strings.TrimSpace(string(b))
-	if result == "" {
-		result = "(the worker left no result notes)"
-	}
-	return result + "\n\n---\nrotor ticket " + t.ID.String() + ": " + t.Title + "\n", nil
 }
 
 // lastURL returns the last line of out that is a URL: gh pr create prints the new PR's.

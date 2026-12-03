@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
@@ -23,21 +24,34 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func id(n int) ticket.ID { return ticket.ID{Feature: 1, Number: n} }
+func id(serial int) ticket.ID { return ticket.FeatureID(serial) }
 
-func writeTicket(t *testing.T, root string, n int, status ticket.Status, extra ...string) {
+// writeFeature writes feature serial's spec in status with optional extra frontmatter lines.
+func writeFeature(t *testing.T, root string, serial int, status ticket.Status, extra ...string) {
 	t.Helper()
-	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/feat-00001/issues/%02d-t%d.md", n, n),
+	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/spec.md", serial, serial),
+		fmt.Sprintf("---\nstatus: %s\n%s\n---\n\n# F%d\n", status, strings.Join(extra, "\n"), serial))
+}
+
+// writeTicket writes ticket n of feature serial in status with optional extra frontmatter lines.
+func writeTicket(t *testing.T, root string, serial, n int, status ticket.Status, extra ...string) {
+	t.Helper()
+	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/issues/%02d-t%d.md", serial, serial, n, n),
 		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\n\n# T%d\n", n, status, strings.Join(extra, "\n"), n))
 }
 
-func status(t *testing.T, root string, n int) ticket.Status {
+func status(t *testing.T, root string, serial int) ticket.Status {
 	t.Helper()
-	tk, err := ticket.Find(root, id(n))
+	f, err := feature.Find(root, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tk.Status
+	return f.Status
+}
+
+// worktreeOf is where feature serial's worker's worktree goes under cfg.
+func worktreeOf(cfg config.Config, serial int) string {
+	return dispatch.FeaturePlanFor(cfg, &feature.Feature{Serial: serial}).Worktree
 }
 
 // fakeEffects records actions and fails those in fail.
@@ -121,14 +135,14 @@ func detailsOf(t *testing.T, root string) []string {
 
 func TestPassLogsAndBacksOff(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.Done)
-	writeTicket(t, root, 2, ticket.Ready)
-	writeTicket(t, root, 3, ticket.Ready)
+	writeFeature(t, root, 1, ticket.Done)
+	writeFeature(t, root, 2, ticket.Ready)
+	writeFeature(t, root, 3, ticket.Ready)
 	clock := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
-	fx := &fakeEffects{reap: "worktree 00001-01", fail: map[string]error{"dispatch 00001/02": errors.New("boom")}}
+	fx := &fakeEffects{reap: "worktree 00001", fail: map[string]error{"dispatch 00002": errors.New("boom")}}
 	r := &reconcile.Reconciler{
 		Config: newConfig(root, 3), Core: hctest.New(), Effects: fx,
-		Git: worktrees{root, dispatch.PlanFor(newConfig(root, 3), &ticket.Ticket{ID: id(1)}).Worktree},
+		Git: worktrees{root, worktreeOf(newConfig(root, 3), 1)},
 		Now: func() time.Time { return clock },
 	}
 
@@ -136,18 +150,18 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 	if p.Err != nil {
 		t.Fatal(p.Err)
 	}
-	if got := fx.Calls(); !slices.Equal(got, []string{"reap 00001/01", "dispatch 00001/02", "dispatch 00001/03"}) {
+	if got := fx.Calls(); !slices.Equal(got, []string{"reap 00001", "dispatch 00002", "dispatch 00003"}) {
 		t.Fatalf("calls = %q", got)
 	}
 	if len(p.Done) != 3 || p.Done[1].Err == nil || p.Done[0].Err != nil || p.Done[2].Err != nil {
 		t.Errorf("done = %+v", p.Done)
 	}
 	// The reap and the failure are logged; a successful dispatch logs its own transition.
-	want := []string{"00001/01 reap: worktree 00001-01", "00001/02 dispatch failed: boom"}
+	want := []string{"00001 reap: worktree 00001", "00002 dispatch failed: boom"}
 	if got := detailsOf(t, root); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
-	// The failed ticket waits out its backoff (the fake effects changed nothing, so the reap and
+	// The failed feature waits out its backoff (the fake effects changed nothing, so the reap and
 	// other dispatch come up again).
 	if !slices.ContainsFunc(p.Waiting, func(w reconcile.Wait) bool {
 		return w.ID == id(2) && strings.Contains(w.Reason, "retrying at 15:00:30")
@@ -157,13 +171,13 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 
 	fx.calls = nil
 	r.Pass(t.Context())
-	if got := fx.Calls(); slices.Contains(got, "dispatch 00001/02") {
+	if got := fx.Calls(); slices.Contains(got, "dispatch 00002") {
 		t.Errorf("retried during backoff: %q", got)
 	}
 	clock = clock.Add(31 * time.Second)
 	fx.calls = nil
 	r.Pass(t.Context())
-	if got := fx.Calls(); !slices.Contains(got, "dispatch 00001/02") {
+	if got := fx.Calls(); !slices.Contains(got, "dispatch 00002") {
 		t.Errorf("not retried after backoff: %q", got)
 	}
 	// Second failure: the backoff doubles.
@@ -176,8 +190,8 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 
 func TestPassHooks(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.Grading)
-	writeTicket(t, root, 2, ticket.Review)
+	writeFeature(t, root, 1, ticket.Grading)
+	writeFeature(t, root, 2, ticket.Review)
 	fx := &fakeEffects{}
 	grade, review := &hook{detail: "grader g1"}, &hook{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root},
@@ -187,14 +201,14 @@ func TestPassHooks(t *testing.T) {
 		t.Errorf("grade %v review %v", grade.calls, review.calls)
 	}
 	// Only a hook that did something is logged.
-	if got := detailsOf(t, root); !slices.Equal(got, []string{"00001/01 grade: grader g1"}) {
+	if got := detailsOf(t, root); !slices.Equal(got, []string{"00001 grade: grader g1"}) {
 		t.Errorf("events = %q", got)
 	}
 }
 
 func TestPassCoreDown(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.Ready)
+	writeFeature(t, root, 1, ticket.Ready)
 	core := hctest.New()
 	core.Fail("terminal.list", errors.New("connection refused"))
 	fx := &fakeEffects{}
@@ -205,7 +219,7 @@ func TestPassCoreDown(t *testing.T) {
 	}
 }
 
-// project is a repository with tickets, a fake core and app wired like herdr, and well-behaved
+// project is a repository with features, a fake core and app wired like herdr, and well-behaved
 // workers: each one asks to trust its folder and goes idle once trusted.
 type project struct {
 	root string
@@ -277,13 +291,13 @@ func (p *project) workerRuns() int {
 	return n
 }
 
-func (p *project) worker(t *testing.T, n int) string {
+func (p *project) worker(t *testing.T, serial int) string {
 	t.Helper()
-	tk, err := ticket.Find(p.root, id(n))
+	f, err := feature.Find(p.root, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tk.Worker
+	return f.Worker
 }
 
 func done(p reconcile.Pass) []string {
@@ -316,20 +330,23 @@ func (c *cancelAfter) Dispatch(ctx context.Context, id ticket.ID) error {
 
 func TestRestartTakesNoDuplicateActions(t *testing.T) {
 	p := newProject(t, 2)
-	writeTicket(t, p.root, 1, ticket.Ready, `touches: ["a/**"]`)
-	writeTicket(t, p.root, 2, ticket.Ready, `touches: ["b/**"]`)
-	writeTicket(t, p.root, 3, ticket.Ready, `blocked_by: ["01"]`)
+	writeFeature(t, p.root, 1, ticket.Ready)
+	writeTicket(t, p.root, 1, 1, ticket.Ready, `touches: ["a/**"]`)
+	writeFeature(t, p.root, 2, ticket.Ready)
+	writeTicket(t, p.root, 2, 1, ticket.Ready, `touches: ["b/**"]`)
+	writeFeature(t, p.root, 3, ticket.Ready, `blocked_by: ["00001"]`)
+	writeTicket(t, p.root, 3, 1, ticket.Ready)
 
 	// Board 1 is killed after its first dispatch, mid-pass.
 	ctx, cancel := context.WithCancel(t.Context())
 	b1 := p.board()
 	b1.Effects = &cancelAfter{Effects: b1.Effects, n: 1, cancel: cancel}
-	if got := done(b1.Pass(ctx)); !slices.Equal(got, []string{"dispatch 00001/01"}) {
+	if got := done(b1.Pass(ctx)); !slices.Equal(got, []string{"dispatch 00001"}) {
 		t.Fatalf("board 1 did %q", got)
 	}
 
-	// Board 2 picks up where it stopped: only ticket 02 is left to dispatch.
-	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00001/02"}) {
+	// Board 2 picks up where it stopped: only feature 00002 is left to dispatch.
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00002"}) {
 		t.Fatalf("board 2 did %q", got)
 	}
 	// Board 3 has nothing to do, and plans nothing.
@@ -341,12 +358,12 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Fatalf("worker runs = %d, want 2", p.workerRuns())
 	}
 
-	// Ticket 01's worker dies: one board redispatches it, and a restart doesn't do it again.
+	// Feature 00001's worker dies: one board redispatches it, and a restart doesn't do it again.
 	first := p.worker(t, 1)
 	if err := p.core.Finish(first, 1); err != nil {
 		t.Fatal(err)
 	}
-	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"redispatch 00001/01"}) {
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"redispatch 00001"}) {
 		t.Fatalf("after death: %q", got)
 	}
 	second := p.worker(t, 1)
@@ -362,11 +379,11 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 	if err := p.core.Finish(second, 1); err != nil {
 		t.Fatal(err)
 	}
-	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"fail 00001/01"}) {
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"fail 00001"}) {
 		t.Fatalf("second death: %q", got)
 	}
 	if s := status(t, p.root, 1); s != ticket.Failed {
-		t.Errorf("ticket 01 is %s", s)
+		t.Errorf("feature 00001 is %s", s)
 	}
 	if got := done(p.board().Pass(t.Context())); len(got) != 0 {
 		t.Fatalf("restart after fail did %q", got)
@@ -375,15 +392,15 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Errorf("worker runs = %d, want 3", p.workerRuns())
 	}
 
-	// Every ticket moved exactly once per step in the log.
+	// Every feature moved exactly once per step in the log.
 	evs, _ := events.Read(p.root)
 	var moves []string
 	for _, e := range evs {
 		moves = append(moves, fmt.Sprintf("%s %s>%s", e.Ticket, e.From, e.To))
 	}
 	want := []string{
-		"00001/01 ready>in-progress", "00001/02 ready>in-progress",
-		"00001/01 in-progress>in-progress", "00001/01 in-progress>failed",
+		"00001 ready>in-progress", "00002 ready>in-progress",
+		"00001 in-progress>in-progress", "00001 in-progress>failed",
 	}
 	if !slices.Equal(moves, want) {
 		t.Errorf("event log = %q\nwant %q", moves, want)
@@ -392,7 +409,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 
 func TestRunPassesOnChanges(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, 1, ticket.Draft)
+	writeFeature(t, root, 1, ticket.Draft)
 	fx := &fakeEffects{}
 	core := hctest.New()
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: core, Effects: fx, Git: worktrees{root},
@@ -419,14 +436,14 @@ func TestRunPassesOnChanges(t *testing.T) {
 	if p := next("start"); len(p.Done) != 0 {
 		t.Fatalf("first pass did %v", p.Done)
 	}
-	// A ticket file changing triggers a pass.
-	writeTicket(t, root, 1, ticket.Ready)
+	// A spec file changing triggers a pass.
+	writeFeature(t, root, 1, ticket.Ready)
 	deadline := time.After(5 * time.Second)
-	for !slices.Contains(fx.Calls(), "dispatch 00001/01") {
+	for !slices.Contains(fx.Calls(), "dispatch 00001") {
 		select {
 		case <-passes:
 		case <-deadline:
-			t.Fatal("ticket made ready, but no pass dispatched it")
+			t.Fatal("feature made ready, but no pass dispatched it")
 		}
 	}
 	// A core event triggers a pass too.
@@ -441,19 +458,20 @@ func TestRunPassesOnChanges(t *testing.T) {
 
 func TestPassDispatchesFeatures(t *testing.T) {
 	root := t.TempDir()
-	// Feature 00001 has no frontmatter: its ready ticket goes one by one. Feature 00002 is ready as a
-	// whole; feature 00003's dead worker is replaced, and its failure to start is logged under it.
-	writeTicket(t, root, 1, ticket.Ready)
-	testutil.WriteFile(t, root, ".scratch/two-00002/spec.md", "---\nstatus: ready\n---\n# Two\n")
-	testutil.WriteFile(t, root, ".scratch/two-00002/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
-	testutil.WriteFile(t, root, ".scratch/three-00003/spec.md", "---\nstatus: in-progress\nworker: \"w3\"\n---\n# Three\n")
+	// Feature 00001 is a draft: its ready ticket is not dispatched on its own. Feature 00002 is ready
+	// as a whole; feature 00003's dead worker is replaced, and its failure to start is logged under it.
+	writeFeature(t, root, 1, ticket.Draft)
+	writeTicket(t, root, 1, 1, ticket.Ready)
+	writeFeature(t, root, 2, ticket.Ready)
+	writeTicket(t, root, 2, 1, ticket.Ready)
+	writeFeature(t, root, 3, ticket.InProgress, `worker: "w3"`)
 	fx := &fakeEffects{fail: map[string]error{"redispatch 00003": errors.New("boom")}}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root}}
 
 	if p := r.Pass(t.Context()); p.Err != nil {
 		t.Fatal(p.Err)
 	}
-	if got := fx.Calls(); !slices.Equal(got, []string{"redispatch 00003", "dispatch 00001/01", "dispatch 00002"}) {
+	if got := fx.Calls(); !slices.Equal(got, []string{"redispatch 00003", "dispatch 00002"}) {
 		t.Errorf("calls = %q", got)
 	}
 	if got := detailsOf(t, root); !slices.Equal(got, []string{"00003 redispatch failed: boom"}) {

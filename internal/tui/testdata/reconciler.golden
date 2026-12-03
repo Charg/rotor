@@ -1,16 +1,16 @@
 rotor rotor                                                                                                    core: connected (0 terminals)
 READY 1            │IN-PROGRESS 1      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 0             │FAILED 0
-▌00001/02 State ma…│ 00001/01 Ticket m…│·                  │·                  │·                  │(d to show)        │·
+▌00002 State machi…│ 00001 Ticket model│·                  │·                  │·                  │(d to show)        │·
 ▌14m               │ no worker · 7m    │                   │                   │                   │                   │
+▌ ○ 01 Transitions │  ○ 01 Ticket model│                   │                   │                   │                   │
                    │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-─ 00001/02 State machine ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 14m · try 0/3 · rotor                                                │screen
+─ 00002 State machine ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ready · 14m · try 0/3 · 0/1 tickets done                                     │screen
 worker: none                                                                 │no worker terminal
-ticket                                                                       │
-  **What to build:** the thing, end to end.                                  │
+tickets                                                                      │
+  ○ 01 Transitions                                                           │
                                                                              │
                                                                              │
-reconciler last pass 15:04:02 (3s ago): reap 00001/05 · dispatch 00001/03 failed: boom
-next: redispatch 00001/01 (worker t1 is gone) · waiting 00001/02 max_workers (1) reached
+reconciler last pass 15:04:02 (3s ago): reap 00005 · dispatch 00003 failed: boom
+next: redispatch 00001 (worker t1 is gone) · waiting 00002 max_workers (1) reached
 l log · x fail · ←→↑↓ move · enter detail · / filter · b drafts · d done · q quit

@@ -13,7 +13,7 @@ import (
 
 // Record is what rotor remembers about a grading round: the grader it started and how far acting on
 // the verdict got, so a step after a restart neither starts a second grader nor repeats an effect.
-// It lives at RecordPath in the main checkout and is removed when the ticket leaves grading.
+// It lives at RecordPath in the main checkout and is removed when the feature leaves grading.
 type Record struct {
 	// Round is the submission this record is for (see Round). A record for another round is stale.
 	Round    int    `json:"round"`
@@ -34,8 +34,8 @@ type Record struct {
 	Unusable string `json:"unusable,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a ticket, <NNNNN>.json for a feature
-// (ticket.FeatureID).
+// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a feature's ticket, <NNNNN>.json for the
+// feature itself (ticket.FeatureID).
 func RecordPath(root string, id ticket.ID) string {
 	name := fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number)
 	if id.IsFeature() {

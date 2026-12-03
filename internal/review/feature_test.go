@@ -178,7 +178,7 @@ func TestWatchReviewFeatureChecksBounce(t *testing.T) {
 	}
 }
 
-// Under merge_policy local a feature waits for a person, then merges like a ticket.
+// Under merge_policy local a feature waits for a person, then merges.
 func TestFeatureMergeLocal(t *testing.T) {
 	cfg, commits := featureProject(t, config.MergeLocal, ticket.Review)
 	gh := &fakeGH{}

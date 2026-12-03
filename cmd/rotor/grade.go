@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -18,14 +19,15 @@ var gradePoll = 2 * time.Second
 func newGradeCmd(a *app) *cobra.Command {
 	var wait bool
 	cmd := &cobra.Command{
-		Use:   "grade <id>",
-		Short: "Take the next grading step on a submitted ticket",
-		Long: "Take the next grading step on a ticket in grading: start a grader in a g-<NN> tab of its worktree,\n" +
-			"or, once the grader is done, act on its verdict (" + grade.VerdictDir + "/<NNNNN>-<NN>.json).\n" +
-			"The board's reconciler does this by itself; --wait keeps stepping until the ticket leaves grading.",
+		Use:   "grade <NNNNN>",
+		Short: "Take the next grading step on a submitted feature",
+		Long: "Take the next grading step on a feature in grading: start a grader per ticket, each in a tab of the\n" +
+			"feature's worktree, collect the verdicts of those that finished (" + grade.VerdictDir + "/<NNNNN>-<NN>.json),\n" +
+			"and once every ticket has one act on the combined verdict.\n" +
+			"The board's reconciler does this by itself; --wait keeps stepping until the feature leaves grading.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := idArg(args)
+			id, err := featureArg(args)
 			if err != nil {
 				return err
 			}
@@ -48,12 +50,12 @@ func newGradeCmd(a *app) *cobra.Command {
 						return err
 					}
 				}
-				t, err := ticket.Find(d.Config.Root, id)
+				f, err := feature.Find(d.Config.Root, id.Feature)
 				if err != nil {
 					return err
 				}
-				if t.Status != ticket.Grading {
-					fmt.Fprintf(a.stdout, "%s: grading → %s\n", id, t.Status)
+				if f.Status != ticket.Grading {
+					fmt.Fprintf(a.stdout, "%s: grading → %s\n", id, f.Status)
 					return nil
 				}
 				if !wait {
@@ -68,7 +70,7 @@ func newGradeCmd(a *app) *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().BoolVar(&wait, "wait", false, "keep stepping until the ticket leaves grading")
+	cmd.Flags().BoolVar(&wait, "wait", false, "keep stepping until the feature leaves grading")
 	return cmd
 }
 

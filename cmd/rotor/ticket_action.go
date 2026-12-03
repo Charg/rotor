@@ -10,6 +10,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -48,13 +49,13 @@ func newTicketLogCmd(a *app) *cobra.Command {
 	}
 }
 
-func newTicketFocusCmd(a *app) *cobra.Command {
+func newFeatureLogCmd(a *app) *cobra.Command {
 	return &cobra.Command{
-		Use:   "focus <id>",
-		Short: "Show a ticket's worker in the herdr app, or attach to it here when there is no app",
+		Use:   "log <NNNNN>",
+		Short: "Print a feature's event log, its tickets' included",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := idArg(args)
+			serial, err := feature.ParseSerial(args[0])
 			if err != nil {
 				return err
 			}
@@ -62,11 +63,40 @@ func newTicketFocusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			t, err := ticket.Find(root, id)
+			if _, err := feature.Find(root, serial); err != nil {
+				return err
+			}
+			evs, err := events.Read(root)
 			if err != nil {
 				return err
 			}
-			headless, err := action.Focus(cmd.Context(), newApp(), t.Worker)
+			for _, e := range action.Log(evs, ticket.FeatureID(serial)) {
+				fmt.Fprintln(a.stdout, e.TS.Local().Format(time.DateTime)+"  "+e.Ticket+"  "+action.FormatEvent(e))
+			}
+			return nil
+		},
+	}
+}
+
+func newFeatureFocusCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "focus <NNNNN>",
+		Short: "Show a feature's worker in the herdr app, or attach to it here when there is no app",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := feature.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			f, err := feature.Find(root, serial)
+			if err != nil {
+				return err
+			}
+			headless, err := action.Focus(cmd.Context(), newApp(), f.Worker)
 			if err != nil || !headless {
 				return err
 			}
@@ -74,7 +104,7 @@ func newTicketFocusCmd(a *app) *cobra.Command {
 			if _, err := newCore(cmd.Context()); err != nil {
 				return err
 			}
-			return runAttach(action.AttachCommand(t.Worker))
+			return runAttach(action.AttachCommand(f.Worker))
 		},
 	}
 }

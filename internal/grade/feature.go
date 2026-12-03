@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
-	"text/template"
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
@@ -13,7 +12,8 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// FeaturePrompt is the built-in prompt of a grader judging one ticket of a feature.
+// FeaturePrompt is the built-in prompt of a grader judging one ticket of a feature. [grader].prompt
+// in rotor.toml names a file, relative to the main checkout, that replaces it.
 //
 //go:embed feature-grader-prompt.md
 var FeaturePrompt string
@@ -38,17 +38,10 @@ type FeaturePromptData struct {
 	Problem string
 }
 
-// RenderFeaturePrompt renders the feature grader prompt.
-func RenderFeaturePrompt(data FeaturePromptData) (string, error) {
-	tmpl, err := template.New("feature-grader-prompt.md").Option("missingkey=error").Parse(FeaturePrompt)
-	if err != nil {
-		return "", fmt.Errorf("feature grader prompt: %w", err)
-	}
-	var b strings.Builder
-	if err := tmpl.Execute(&b, data); err != nil {
-		return "", fmt.Errorf("feature grader prompt: %w", err)
-	}
-	return strings.TrimSpace(b.String()), nil
+// RenderFeaturePrompt renders the feature grader prompt: the template file at override (relative to
+// root) when set, else FeaturePrompt.
+func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string, error) {
+	return dispatch.RenderTemplate("grader prompt", "feature-grader-prompt.md", FeaturePrompt, root, override, data)
 }
 
 // FeatureTab is the name of the tab a feature ticket's grader runs in: g-<NNNNN>-<NN>.
@@ -190,7 +183,7 @@ func (g *Grader) startFeatureGrader(ctx context.Context, f *feature.Feature, t *
 	if err != nil {
 		return "", fmt.Errorf("find the ticket's commits: %w", err)
 	}
-	prompt, err := RenderFeaturePrompt(FeaturePromptData{
+	prompt, err := RenderFeaturePrompt(root, g.D.Config.Grader.Prompt, FeaturePromptData{
 		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path,
 		Feature: f.ID(), FeatureTitle: f.Title(), SpecPath: f.Path,
 		Branch: branch, Worktree: worktree, Base: base,

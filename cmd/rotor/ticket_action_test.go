@@ -15,12 +15,14 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// askingProject is a repo whose ticket 03 asks a question; its worker is at addr.
+// askingProject is a repo whose feature 00001 asks a question in its spec; its worker is at addr.
+// Its ticket 01 is a draft.
 func askingProject(t *testing.T, addr string) string {
 	t.Helper()
 	repo := testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-asking.md",
-		"---\ntitle: Asking\nstatus: needs-input\nworker: "+addr+"\n---\n\nBody.\n")
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md",
+		"---\nstatus: needs-input\nworker: "+addr+"\n---\n# The feature\n\n## Question\n\nWhich lock?\n")
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
 	return repo
 }
 
@@ -32,8 +34,7 @@ func withCore(t *testing.T, core hc.API, a herdrapp.App) {
 	t.Cleanup(func() { newCore, newApp = oldCore, oldApp })
 }
 
-func TestTicketAnswerRelays(t *testing.T) {
-	t.Setenv(envTicket, "")
+func TestFeatureAnswerRelays(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		state   string
@@ -50,17 +51,17 @@ func TestTicketAnswerRelays(t *testing.T) {
 			withCore(t, core, apptest.New())
 			repo := askingProject(t, term.Address)
 
-			out, _, err := run(t, "-C", repo, "ticket", "answer", "00001/03", "Use flock.\nWith a timeout.")
+			out, _, err := run(t, "-C", repo, "feature", "answer", "00001", "Use flock.\nWith a timeout.")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "00001/03: needs-input → in-progress\n  " + tc.wantOut + "\n"; out != want {
+			if want := "00001: needs-input → in-progress\n  " + tc.wantOut + "\n"; out != want {
 				t.Errorf("out = %q, want %q", out, want)
 			}
 			if got := len(core.Sent(term.Address)) == 1; got != tc.sent {
 				t.Errorf("sent %q", core.Sent(term.Address))
 			}
-			waiting, _ := ticket.PendingAnswer(repo, ticket.ID{Feature: 1, Number: 3})
+			waiting, _ := ticket.PendingAnswer(repo, ticket.FeatureID(1))
 			if (waiting == "") != tc.sent {
 				t.Errorf("waiting %q", waiting)
 			}
@@ -68,27 +69,49 @@ func TestTicketAnswerRelays(t *testing.T) {
 	}
 }
 
-func TestTicketLogAndFocus(t *testing.T) {
-	t.Setenv(envTicket, "")
-	core := hctest.New()
-	a := apptest.New()
-	withCore(t, core, a)
+func TestTicketLog(t *testing.T) {
 	repo := askingProject(t, "t7")
-	if _, _, err := run(t, "-C", repo, "ticket", "fail", "00001/03", "--reason", "stuck\nfor good"); err != nil {
+	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00001/01"); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := run(t, "-C", repo, "ticket", "log", "00001/03")
+	out, _, err := run(t, "-C", repo, "ticket", "log", "00001/01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(out, "  needs-input → failed  human: stuck …\n") || strings.Count(out, "\n") != 1 {
+	if !strings.HasSuffix(out, "  draft → ready  human\n") || strings.Count(out, "\n") != 1 {
 		t.Errorf("log = %q", out)
 	}
 	if _, _, err := run(t, "-C", repo, "ticket", "log", "00001/09"); err == nil {
 		t.Error("log of an unknown ticket")
 	}
+}
 
-	if _, _, err := run(t, "-C", repo, "ticket", "focus", "00001/03"); err != nil {
+func TestFeatureLogAndFocus(t *testing.T) {
+	core := hctest.New()
+	a := apptest.New()
+	withCore(t, core, a)
+	repo := askingProject(t, "t7")
+	if _, _, err := run(t, "-C", repo, "feature", "fail", "00001", "--reason", "stuck\nfor good"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00001/01"); err != nil {
+		t.Fatal(err)
+	}
+	// The feature's log has its tickets' events too, each naming what it is about.
+	out, _, err := run(t, "-C", repo, "feature", "log", "00001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "  00001  needs-input → failed  human: stuck …") ||
+		!strings.HasSuffix(lines[1], "  00001/01  draft → ready  human") {
+		t.Errorf("log = %q", out)
+	}
+	if _, _, err := run(t, "-C", repo, "feature", "log", "00009"); err == nil {
+		t.Error("log of an unknown feature")
+	}
+
+	if _, _, err := run(t, "-C", repo, "feature", "focus", "00001"); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Focused(); !slices.Equal(got, []string{"t7"}) {
@@ -101,7 +124,7 @@ func TestTicketLogAndFocus(t *testing.T) {
 	old := runAttach
 	runAttach = func(c *exec.Cmd) error { attached = c.Args; return nil }
 	t.Cleanup(func() { runAttach = old })
-	if _, _, err := run(t, "-C", repo, "ticket", "focus", "00001/03"); err != nil {
+	if _, _, err := run(t, "-C", repo, "feature", "focus", "00001"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(attached, []string{"hc", "attach", "t7"}) {

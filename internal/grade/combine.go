@@ -51,7 +51,7 @@ func FeatureFeedback(attempt, limit int, items []TicketFeedback) string {
 }
 
 // FeatureChecksFeedback is the message a feature's worker gets when its PR's required checks fail:
-// Feedback, told to submit the feature rather than a ticket.
+// a line naming the attempt, then the feedback verbatim.
 func FeatureChecksFeedback(attempt, limit int, feedback string) string {
 	return fmt.Sprintf("rotor: revision attempt %d/%d. The feedback follows; address it, commit each fix with the "+
 		"`%s` trailer of the ticket it belongs to, update $ROTOR_RESULT and run `rotor feature submit` again.\n\n%s",

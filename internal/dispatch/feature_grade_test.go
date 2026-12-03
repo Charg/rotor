@@ -9,14 +9,13 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
-	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Revision feedback its dead worker never got goes into the next feature worker's first prompt,
 // once.
 func TestRedispatchFeatureHandsOverFeedback(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	first, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +41,7 @@ func TestRedispatchFeatureHandsOverFeedback(t *testing.T) {
 
 // A fresh dispatch drops feedback left from an earlier run of the feature.
 func TestDispatchFeatureDropsStaleFeedback(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	e.must(ticket.SaveFeedback(e.root, feat1, "old feedback"))
 	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
@@ -57,15 +56,15 @@ func TestDispatchFeatureDropsStaleFeedback(t *testing.T) {
 }
 
 // Reaping a feature removes its worker and its tickets' graders, their tabs, its worktree and its
-// branch. Reaping one of its tickets leaves the feature's graders alone.
+// branch, and leaves other features' terminals alone.
 func TestReapFeature(t *testing.T) {
-	e := newFeatureEnv(t)
+	e := newEnv(t)
 	res, err := e.d.DispatchFeature(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	g, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00001", hc.LabelTicket: "00001/02",
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00001", hc.LabelGrades: "00001/02",
 	}})
 	e.must(err)
 	other, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
@@ -73,23 +72,14 @@ func TestReapFeature(t *testing.T) {
 	}})
 	e.must(err)
 
-	if _, err := e.d.Reap(t.Context(), feat1, false); err == nil || !strings.Contains(err.Error(), "feature 00001 is in-progress") {
+	if _, err := e.d.Reap(t.Context(), 1, false); err == nil || !strings.Contains(err.Error(), "feature 00001 is in-progress") {
 		t.Fatalf("reap of an in-progress feature without force: %v", err)
-	}
-	// A ticket of the feature: nothing of the feature's is its to reap.
-	testutil.WriteFile(t, e.root, ".scratch/rotor-00001/issues/02-wire-up.md", "---\ntitle: Wire up\nstatus: done\n---\n")
-	got, err := e.d.Reap(t.Context(), ticket.ID{Feature: 1, Number: 2}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Terminals) != 0 {
-		t.Fatalf("ticket reap removed %q", got.Terminals)
 	}
 
 	if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = e.d.Reap(t.Context(), feat1, false)
+	got, err := e.d.Reap(t.Context(), 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}

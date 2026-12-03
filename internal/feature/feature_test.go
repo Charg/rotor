@@ -170,6 +170,42 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestLoadFinishedLegacyFeatures loads features shaped like rotor-00001 and hardening-00002, run
+// under the per-ticket lifecycle: specs without frontmatter, done tickets that still carry the
+// legacy fields (attempts, worker, branch, worktree, pr), one of them failed. They show as done
+// features once the failed ticket counts as ready and is checked off.
+func TestLoadFinishedLegacyFeatures(t *testing.T) {
+	r := t.TempDir()
+	legacy := func(status string) string {
+		return "---\ntitle: T\nstatus: " + status + "\nblocked_by: []\nattempts: 1\nworker: \"\"\nbranch: \"\"\n" +
+			"worktree: \"\"\npr: \"https://example.invalid/pull/1\"\n---\n\nbody\n"
+	}
+	testutil.WriteFile(t, r, ".scratch/rotor-00001/spec.md", "# rotor: spec\n")
+	testutil.WriteFile(t, r, ".scratch/rotor-00001/issues/01-a.md", legacy("done"))
+	testutil.WriteFile(t, r, ".scratch/rotor-00001/issues/02-b.md", legacy("done"))
+	testutil.WriteFile(t, r, ".scratch/hardening-00002/spec.md", "# hardening\n")
+	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/01-a.md", legacy("done"))
+	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/02-b.md", legacy("failed"))
+
+	s, err := feature.Load(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Problems) != 0 {
+		t.Fatalf("problems = %v", s.Problems)
+	}
+	if f := s.Get(1); f == nil || f.Status != ticket.Done || f.DoneTickets() != 2 {
+		t.Fatalf("rotor-00001 = %+v", f)
+	}
+	h := s.Get(2)
+	if h == nil || h.Tickets[1].Status != ticket.Ready || h.Status == ticket.Done {
+		t.Fatalf("hardening-00002 = %+v", h)
+	}
+	if err := ticket.CheckLegacyAt(r); err != nil {
+		t.Fatalf("CheckLegacyAt = %v", err)
+	}
+}
+
 func TestLoadNoScratch(t *testing.T) {
 	s, err := feature.Load(t.TempDir())
 	if err != nil || len(s.Features) != 0 {

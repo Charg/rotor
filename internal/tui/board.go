@@ -9,6 +9,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
@@ -19,10 +20,16 @@ import (
 )
 
 // Board runs the board for the project in cfg until the user quits. It takes the board lock; if
-// another board or a rotor dispatch, grade or reap holds it, this one opens read-only. A core that can't be reached is shown as a
-// banner, and the board keeps working from files while the subscription retries. The board that
+// another board or a rotor dispatch, grade or reap holds it, this one opens read-only. A core that
+// can't be reached is shown as a banner, and the board keeps working from files while the subscription retries. The board that
 // holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
+//
+// It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
+// (ticket.CheckLegacy), which rotor no longer runs.
 func Board(ctx context.Context, cfg config.Config) error {
+	if err := ticket.CheckLegacyAt(cfg.Root); err != nil {
+		return err
+	}
 	release, held, err := lock.Try(cfg.Root)
 	if err != nil {
 		return err
@@ -80,8 +87,8 @@ func (e escalationRelay) Escalate(ctx context.Context) []reconcile.Outcome {
 		if res.State != "" {
 			o.Reason += " " + string(res.State)
 		}
-		if id, err := ticket.ParseID(res.Subject); err == nil && res.Event == escalate.Failed {
-			o.ID = id
+		if serial, err := feature.ParseSerial(res.Subject); err == nil && res.Event == escalate.Failed {
+			o.ID = ticket.FeatureID(serial)
 		}
 		out = append(out, o)
 	}
