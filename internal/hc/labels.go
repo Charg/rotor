@@ -2,10 +2,9 @@ package hc
 
 // Labels rotor puts on the terminals it starts.
 const (
-	LabelProject = "rotor.project"
-	LabelRole    = "rotor.role"
-	// LabelTicket is the ticket id (NNNNN/NN) of a worker or grader.
-	LabelTicket = "rotor.ticket"
+	LabelProject = "rotor.project" // the project's name from rotor.toml
+	LabelRole    = "rotor.role"    // one of the Role* values
+	LabelTicket  = "rotor.ticket"  // NNNNN/NN, on workers and graders
 )
 
 // Values of LabelRole.

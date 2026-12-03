@@ -167,7 +167,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	fake := hctest.New()
 	worker := func(id, name string) string {
 		term, err := fake.Run(ctx, hc.RunParams{Name: name, Labels: map[string]string{
-			hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelTicket: id}})
+			hc.LabelProject: "rotor", hc.LabelRole: "worker", hc.LabelTicket: id}})
 		if err != nil {
 			t.Fatal(err)
 		}
