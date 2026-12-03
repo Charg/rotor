@@ -535,19 +535,16 @@ func (m *Model) info(t *ticket.Ticket) (facts, sections []string) {
 		}
 	}
 	if v, ok := m.files.Verdicts[t.ID]; ok {
-		met := 0
-		for _, c := range v.Criteria {
-			if c.Met {
-				met++
-			}
-		}
-		out = append(out, stBold.Render("verdict ")+v.Verdict+stDim.Render(fmt.Sprintf(" (%d/%d met)", met, len(v.Criteria))))
+		out = append(out, stBold.Render("verdict ")+v.Verdict+stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria))))
 		for _, c := range v.Criteria {
 			mark := phaseStyles[hc.PhaseIdle].Render("✓")
 			if !c.Met {
 				mark = stErrText.Render("✗")
 			}
 			out = append(out, "  "+mark+" "+firstLine(c.Text))
+			if c.Evidence != "" {
+				out = append(out, stDim.Render("    "+firstLine(c.Evidence)))
+			}
 		}
 		if v.Feedback != "" {
 			out = append(out, indent(v.Feedback, 2)...)

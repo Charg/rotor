@@ -45,7 +45,8 @@ type Config struct {
 type Agent struct {
 	// Command is the program and its arguments, run as given (no shell).
 	Command []string `toml:"command"`
-	// Prompt optionally overrides the built-in prompt template (workers only).
+	// Prompt optionally overrides the built-in prompt template (workers and graders), relative to
+	// the main checkout.
 	Prompt string `toml:"prompt"`
 }
 

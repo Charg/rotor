@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -35,7 +36,7 @@ const (
 	Reap Kind = "reap"
 	// WatchReview checks a review ticket's PR (stub hook until ticket 10).
 	WatchReview Kind = "watch-review"
-	// Grade starts a grader on a grading ticket (stub hook until ticket 09).
+	// Grade takes the next grading step on a grading ticket: start a grader, or act on its verdict.
 	Grade Kind = "grade"
 	// Redispatch replaces an in-progress ticket's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
@@ -134,10 +135,10 @@ func Decide(s State) Decision {
 			}
 		}
 	}
-	// 3. Grade submitted tickets that have no grader running.
+	// 3. Take the next grading step for submitted tickets whose grader isn't busy.
 	if s.Grading {
 		for _, t := range s.Tickets {
-			if t.Status == ticket.Grading && !s.graderRunning(t) {
+			if t.Status == ticket.Grading && !s.graderBusy(t) {
 				act(t, Grade, "")
 			}
 		}
@@ -252,8 +253,10 @@ func (s State) leftovers(t *ticket.Ticket) string {
 	return strings.Join(parts, ", ")
 }
 
-func (s State) graderRunning(t *ticket.Ticket) bool {
-	return slices.ContainsFunc(s.terminals(t), func(term hc.Terminal) bool { return isGrader(term) && term.Live() })
+// graderBusy reports whether t has a grader still at it. An idle or exited grader leaves the next
+// step to the grade hook, which tells a finished turn from a stale idle.
+func (s State) graderBusy(t *ticket.Ticket) bool {
+	return slices.ContainsFunc(s.terminals(t), func(term hc.Terminal) bool { return isGrader(term) && grade.Busy(term) })
 }
 
 // deadWorker says how t's worker died, or "" if one is alive.

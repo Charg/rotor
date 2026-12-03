@@ -6,29 +6,22 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // VerdictDir is where graders write verdicts, relative to the main checkout.
-const VerdictDir = ticket.RotorDir + "/verdicts"
+const VerdictDir = grade.VerdictDir
 
-// Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json.
-type Verdict struct {
-	Verdict  string      `json:"verdict"`
-	Criteria []Criterion `json:"criteria"`
-	Feedback string      `json:"feedback"`
-}
+// Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json. The board shows whatever
+// decodes, valid or not.
+type Verdict = grade.Verdict
 
 // Criterion is one acceptance criterion as the grader judged it.
-type Criterion struct {
-	Text     string `json:"text"`
-	Met      bool   `json:"met"`
-	Evidence string `json:"evidence"`
-}
+type Criterion = grade.Criterion
 
 // Files is everything the board reads from the main checkout: the tickets, the event log and the
 // verdicts. It is rebuilt whole on every change, so the board never holds half an update.
@@ -82,12 +75,8 @@ func LoadFiles(root string) (Files, error) {
 	return f, nil
 }
 
-func verdictPath(root string, id ticket.ID) string {
-	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
-}
-
 func readVerdict(root string, id ticket.ID) (Verdict, error) {
-	path := verdictPath(root, id)
+	path := grade.VerdictPath(root, id)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Verdict{}, err
