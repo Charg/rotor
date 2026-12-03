@@ -1,10 +1,11 @@
 // Package dispatch starts a worker on a ticket and reaps it again.
 //
-// Dispatch cuts a branch and worktree, writes the worker's Claude Code settings, opens a tab in the
-// project's app space (when there is an app), starts the worker in a core terminal, answers Claude
-// Code's folder-trust prompt, sends the first prompt and moves the ticket to in-progress. Any
-// failure undoes the steps before it and leaves the ticket ready. Reap removes the terminal, tab,
-// worktree and local branch.
+// Under merge_policy auto, a fresh Dispatch first refuses when the default branch has no required
+// status checks (doctor.AutoMergeSafe). Dispatch cuts a branch and worktree, writes the worker's
+// Claude Code settings, opens a tab in the project's app space (when there is an app), starts the
+// worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first prompt and
+// moves the ticket to in-progress. Any failure undoes the steps before it and leaves the ticket
+// ready. Reap removes the terminal, tab, worktree and local branch.
 package dispatch
 
 import (
@@ -19,6 +20,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
@@ -63,6 +65,9 @@ type Dispatcher struct {
 	// App is the desktop app, or nil to run headless. app.ErrUnavailable from it also means headless.
 	App app.App
 	Git gitx.Git
+	// GH runs gh for the merge_policy auto safety check a fresh dispatch makes. It may be nil
+	// unless the policy is auto.
+	GH doctor.GH
 	// Base is what a new branch starts from (default HEAD of the main checkout).
 	Base string
 
@@ -202,6 +207,9 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	plan := PlanFor(d.Config, t)
 	if redispatch == "" {
 		if err := blockersDone(root, t); err != nil {
+			return Result{}, err
+		}
+		if err := d.autoMergeSafe(ctx); err != nil {
 			return Result{}, err
 		}
 	} else {
@@ -366,6 +374,34 @@ func blockersDone(root string, t *ticket.Ticket) error {
 	}
 	if len(open) > 0 {
 		return fmt.Errorf("ticket %s is blocked: %v", t.ID, open)
+	}
+	return nil
+}
+
+// autoMergeSafe refuses a fresh dispatch under merge_policy auto when the default branch has no
+// required status checks (doctor.AutoMergeSafe): the worker's PR would merge the moment it opened.
+// auto with no remote falls back to local (review.Target.Fallback) and isn't checked.
+func (d *Dispatcher) autoMergeSafe(ctx context.Context) error {
+	if d.Config.MergePolicy != config.MergeAuto {
+		return nil
+	}
+	root := d.root()
+	remote, err := d.Git.Remote(ctx, root)
+	if err != nil {
+		return err
+	}
+	if remote == "" {
+		return nil
+	}
+	base, err := d.Git.DefaultBranch(ctx, root, remote)
+	if err != nil {
+		return fmt.Errorf("find the default branch: %w", err)
+	}
+	if d.GH == nil {
+		return fmt.Errorf("merge_policy auto: no gh to check %s's required status checks", base)
+	}
+	if _, err := doctor.AutoMergeSafe(ctx, d.GH, root, base); err != nil {
+		return fmt.Errorf("merge_policy auto: %w; fix: %s", err, doctor.AutoMergeFix(base))
 	}
 	return nil
 }
