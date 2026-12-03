@@ -61,12 +61,12 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 		return nil, true
 	}
-	if serial, ok := m.selectedFeature(); ok {
-		return m.featureKey(key, serial), true
+	if f := m.selectedFeature(); f != nil {
+		return m.featureKey(key, f), true
 	}
 	t := m.selected()
 	if t == nil {
-		m.fail(fmt.Errorf("%s: no ticket selected", key))
+		m.fail(fmt.Errorf("%s: nothing selected", key))
 		return nil, true
 	}
 	root, id := m.opts.Root, t.ID
@@ -85,7 +85,11 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		m.sizeAnswer()
 		return m.answer.Focus(), true
 	case "f":
-		return m.focus(t), true
+		addr := t.Worker
+		if term, ok := m.worker(t); ok {
+			addr = term.Address
+		}
+		return m.focus(t.ID, addr), true
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
@@ -105,46 +109,71 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 			return transitionText(action.Retry(root, ticket.Human, id))
 		}))
 	case "m":
-		return m.merge(t), true
+		return m.merge(t.ID, t.Status), true
 	}
 	return nil, true
 }
 
-// featureKey handles an action key on feature serial's header row: r readies the feature and its
-// draft tickets, as `rotor feature ready` does; a answers its worker's question, as `rotor feature
-// answer` does.
-func (m *Model) featureKey(key string, serial int) tea.Cmd {
+// featureKey handles an action key on feature f's card, calling the same internal/action function
+// as the `rotor feature` command: r readies the feature and its draft tickets, a answers its
+// worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
+// a failed feature and m accepts a review feature locally.
+func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
+	root, serial, id := m.opts.Root, f.Serial, ticket.FeatureID(f.Serial)
 	switch key {
 	case "r":
-	case "a":
-		f := m.files.Features[serial]
-		if f == nil || f.Status != ticket.NeedsInput {
-			status := ticket.Status("unknown")
-			if f != nil {
-				status = f.Status
+		return m.run("ready", func(context.Context) (string, error) {
+			res, err := action.ReadyFeature(root, ticket.Human, serial)
+			if err != nil {
+				return "", err
 			}
-			m.fail(fmt.Errorf("answer: feature %s is %s, not %s", feature.FormatSerial(serial), status, ticket.NeedsInput))
+			return res.String(), nil
+		})
+	case "a":
+		if f.Status != ticket.NeedsInput {
+			m.fail(fmt.Errorf("answer: feature %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
 			return nil
 		}
-		m.mode, m.target, m.answerErr = modeAnswer, ticket.FeatureID(serial), ""
+		m.mode, m.target, m.answerErr = modeAnswer, id, ""
 		m.answer.Reset()
 		m.sizeAnswer()
 		return m.answer.Focus()
-	default:
-		m.fail(fmt.Errorf("%s: a feature row takes only r and a; select a ticket", key))
-		return nil
-	}
-	root := m.opts.Root
-	return m.run("ready", func(context.Context) (string, error) {
-		res, err := action.ReadyFeature(root, ticket.Human, serial)
-		if err != nil {
-			return "", err
+	case "f":
+		addr := f.Worker
+		if term, ok := m.featureWorker(f); ok {
+			addr = term.Address
 		}
-		return res.String(), nil
-	})
+		return m.focus(id, addr)
+	case "l":
+		m.mode, m.target, m.logOff = modeLog, id, 0
+	case "x":
+		if err := feature.Check(f.Status, ticket.Failed, ticket.Human); err != nil {
+			m.fail(fmt.Errorf("fail feature %s: %w", f.ID(), err))
+			return nil
+		}
+		m.ask(fmt.Sprintf("fail feature %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
+			return transitionText(action.FailFeature(root, ticket.Human, serial, FailReason))
+		}))
+	case "R":
+		if f.Status != ticket.Failed {
+			m.fail(fmt.Errorf("retry: feature %s is %s, not %s", f.ID(), f.Status, ticket.Failed))
+			return nil
+		}
+		m.ask(fmt.Sprintf("retry feature %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
+			res, err := action.RetryFeature(root, ticket.Human, serial)
+			if err != nil {
+				return "", err
+			}
+			return res.String(), nil
+		}))
+	case "m":
+		return m.merge(id, f.Status)
+	}
+	return nil
 }
 
-// mutates reports whether an action key changes a ticket: a read-only board refuses those.
+// mutates reports whether an action key changes a feature or ticket: a read-only board refuses
+// those.
 func mutates(key string) bool { return key != "f" && key != "l" }
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
@@ -176,14 +205,11 @@ func transitionText(ev events.Event, err error) (string, error) {
 
 func eventText(ev events.Event) string { return ev.Ticket + ": " + ev.From + " → " + ev.To }
 
-// focus shows t's worker in the app, or attaches to it when there is no app.
-func (m *Model) focus(t *ticket.Ticket) tea.Cmd {
-	addr := t.Worker
-	if term, ok := m.worker(t); ok {
-		addr = term.Address
-	}
+// focus shows id's worker, the terminal at addr, in the app, or attaches to it when there is no
+// app.
+func (m *Model) focus(id ticket.ID, addr string) tea.Cmd {
 	if addr == "" {
-		m.fail(fmt.Errorf("focus: %s has no worker", t.ID))
+		m.fail(fmt.Errorf("focus: %s has no worker", id))
 		return nil
 	}
 	a := m.opts.App
@@ -277,29 +303,29 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// actionHints are the action keys that apply to the selected ticket, for the footer.
+// actionHints are the action keys that apply to the selected card, for the footer.
 func (m *Model) actionHints() []string {
 	rw := !m.opts.ReadOnly
-	if serial, ok := m.selectedFeature(); ok {
-		f := m.files.Features[serial]
-		switch {
-		case !rw || f == nil:
-		case f.Kind != feature.KindInbox && (f.Status == ticket.Draft || f.Status == ticket.Failed):
-			return []string{"r ready feature"}
-		case f.Status == ticket.NeedsInput:
-			return []string{"a answer"}
-		}
-		return nil
-	}
-	t := m.selected()
-	if t == nil {
-		return nil
-	}
 	var out []string
 	add := func(ok bool, hint string) {
 		if ok {
 			out = append(out, hint)
 		}
+	}
+	if f := m.selectedFeature(); f != nil {
+		_, hasWorker := m.featureWorker(f)
+		add(rw && f.Kind != feature.KindInbox && f.Status == ticket.Draft, "r ready")
+		add(rw && f.Status == ticket.NeedsInput, "a answer")
+		add(hasWorker || f.Worker != "", "f focus")
+		add(true, "l log")
+		add(rw && feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
+		add(rw && f.Status == ticket.Failed, "R retry")
+		add(rw && f.Status == ticket.Review, "m merge")
+		return out
+	}
+	t := m.selected()
+	if t == nil {
+		return nil
 	}
 	_, hasWorker := m.worker(t)
 	add(rw && t.Status == ticket.Draft, "r ready")
@@ -390,7 +416,7 @@ func (m *Model) questionLines(q string) []string {
 // questionLines is how many lines of the question the answer form shows.
 const questionLines = 4
 
-// logLines is the selected ticket's event log, newest last, scrolled up by logOff, in at most h
+// logLines is the target's event log (a feature's includes its tickets'), newest last, scrolled up by logOff, in at most h
 // lines.
 func (m *Model) logLines(h int) []string {
 	evs := action.Log(m.files.Events, m.target)

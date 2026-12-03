@@ -21,6 +21,7 @@ import (
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -41,11 +42,11 @@ func tk(t *testing.T, f, n int, feature, title, status string, extra, body strin
 	return tt
 }
 
-// spec parses feature f's spec with the given frontmatter lines.
-func spec(t *testing.T, f int, slug, fm string) *feature.Feature {
+// spec parses feature f's spec with the given frontmatter lines, title and tickets.
+func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket) *feature.Feature {
 	t.Helper()
 	dir := fmt.Sprintf("/repo/.scratch/%s-%05d", slug, f)
-	ft, err := feature.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+slug+"\n"), nil)
+	ft, err := feature.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+title+"\n"), tickets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,54 +210,79 @@ const body = `
 - [ ] it works
 `
 
-// mixed is a board with a ticket in every status, two features and live workers in a fake core.
+// mixed is a board with a feature in every status, each with done and to-do tickets, live workers
+// and graders in a fake core, and a draft feature whose tickets are still dispatched one by one.
 func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	t.Helper()
 	ctx := t.Context()
 	fake := hctest.New()
-	worker := func(id, name string) string {
-		term, err := fake.Run(ctx, hc.RunParams{Name: name, Labels: map[string]string{
-			hc.LabelProject: "rotor", hc.LabelRole: "worker", hc.LabelTicket: id}})
+	run := func(name string, labels map[string]string) string {
+		labels[hc.LabelProject] = "rotor"
+		term, err := fake.Run(ctx, hc.RunParams{Name: name, Labels: labels})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return term.Address
 	}
-	w3 := worker("00001/03", "rotor-00001-03")
-	w4 := worker("00001/04", "rotor-00001-04")
-	w5 := worker("00001/05", "rotor-00001-05")
-	g6, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "rotor", hc.LabelRole: "grader", hc.LabelTicket: "00001/06"}})
-	w9 := worker("00002/01", "rotor-00002-01")
-	_ = fake.SetStatus(w3, &hc.Status{State: hc.StatusWorking, Msg: "editing"})
-	_ = fake.SetStatus(w4, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedQuestion, Msg: "which colour?"})
-	_ = fake.SetStatus(g6.Address, &hc.Status{State: hc.StatusWorking})
-	_ = fake.Finish(w5, 1)
-	_ = fake.SetScreen(w3, "\x1b[1mbuilding\x1b[0m\n  go test ./...\nok  internal/tui\n\n")
+	worker := func(serial string) string {
+		return run("rotor-"+serial, map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelFeature: serial})
+	}
+	w1 := worker("00001")
+	w3 := worker("00003")
+	g41 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelTicket: "00004/01"})
+	g42 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelTicket: "00004/02"})
+	w91 := run("rotor-00009-01", map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelTicket: "00009/01"})
+	_ = fake.SetStatus(w1, &hc.Status{State: hc.StatusWorking, Msg: "editing"})
+	_ = fake.SetStatus(w3, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedQuestion, Msg: "which colour?"})
+	_ = fake.SetStatus(g41, &hc.Status{State: hc.StatusWorking})
+	_ = fake.SetStatus(g42, &hc.Status{State: hc.StatusIdle})
+	_ = fake.SetStatus(w91, &hc.Status{State: hc.StatusWorking})
+	_ = fake.SetScreen(w1, "\x1b[1mbuilding\x1b[0m\n  go test ./...\nok  internal/tui\n\n")
 
-	ts := []*ticket.Ticket{
-		tk(t, 1, 1, "rotor", "Ticket model", "done", "", fmt.Sprintf(body, "01")),
-		tk(t, 1, 2, "rotor", "State machine", "done", "", fmt.Sprintf(body, "02")),
-		tk(t, 1, 3, "rotor", "herdr client", "in-progress", "attempts: 1\nworker: "+w3+"\nbranch: feat/hc\n", fmt.Sprintf(body, "03")),
-		tk(t, 1, 4, "rotor", "Dispatch and reap", "needs-input", "blocked_by: [\"02\"]\n", fmt.Sprintf(body, "04")+"\n## Question\n\nWhich colour should the board be?\n"),
-		tk(t, 1, 5, "rotor", "Board TUI with a rather long title", "in-progress", "blocked_by: [\"03\"]\n", fmt.Sprintf(body, "05")),
-		tk(t, 1, 6, "rotor", "Grading", "grading", "attempts: 2\n", fmt.Sprintf(body, "06")),
-		tk(t, 1, 7, "rotor", "Reconciler", "ready", "blocked_by: [\"06\", \"08\"]\n", fmt.Sprintf(body, "07")),
-		tk(t, 1, 8, "rotor", "Action keys", "ready", "blocked_by: [\"07\"]\n", fmt.Sprintf(body, "08")),
-		tk(t, 1, 9, "rotor", "Escalations", "review", "pr: \"#42\"\n", fmt.Sprintf(body, "09")),
-		tk(t, 1, 10, "rotor", "Init", "failed", "attempts: 3\n", fmt.Sprintf(body, "10")),
-		tk(t, 1, 11, "rotor", "Doctor", "draft", "", fmt.Sprintf(body, "11")),
-		tk(t, 2, 1, "docs", "Write the README", "in-progress", "worker: "+w9+"\n", fmt.Sprintf(body, "01")),
+	var all []*ticket.Ticket
+	feat := func(serial int, slug, title, fm string, tickets ...[2]string) *feature.Feature {
+		var ts []*ticket.Ticket
+		for i, tc := range tickets {
+			ts = append(ts, tk(t, serial, i+1, slug, tc[0], tc[1], "", fmt.Sprintf(body, fmt.Sprintf("%02d", i+1))))
+		}
+		all = append(all, ts...)
+		return spec(t, serial, slug, title, fm, ts...)
 	}
-	f := files(ts...)
-	f.Features = map[int]*feature.Feature{
-		1: spec(t, 1, "rotor", "status: in-progress\n"),
-		2: spec(t, 2, "docs", "status: draft\n"),
+	features := []*feature.Feature{
+		feat(1, "board", "Board shows features", "status: in-progress\nattempts: 1\nworker: "+w1+"\nbranch: rotor/00001-board\n",
+			[2]string{"Feature record", "done"}, [2]string{"Ready a feature", "done"}, [2]string{"Feature cards", "ready"}, [2]string{"Feature keys", "ready"}),
+		feat(2, "docs", "Write the docs", "status: draft\n",
+			[2]string{"README", "draft"}, [2]string{"Usage", "done"}),
+		feat(3, "ask", "Ask the human", "status: needs-input\nworker: "+w3+"\n",
+			[2]string{"Record questions", "done"}, [2]string{"Relay answers", "ready"}),
+		feat(4, "grade", "Grade per ticket", "status: grading\n",
+			[2]string{"Combine verdicts", "done"}, [2]string{"Parallel graders", "ready"}),
+		feat(5, "review", "One PR per feature", "status: review\npr: \"#42\"\n",
+			[2]string{"PR body", "done"}, [2]string{"Reap", "ready"}),
+		feat(6, "shipped", "Shipped already", "status: done\n",
+			[2]string{"First", "done"}, [2]string{"Second", "ready"}),
+		feat(7, "broken", "Gave up", "status: failed\nattempts: 3\n",
+			[2]string{"Tried", "done"}, [2]string{"Failed", "ready"}),
+		feat(8, "next", "Waits on the board", "status: ready\nblocked_by: [\"00001\", \"00006\"]\n",
+			[2]string{"Later", "ready"}, [2]string{"Earlier", "done"}),
+		feat(9, "legacy", "Dispatched by ticket", "status: draft\n",
+			[2]string{"Working alone", "in-progress"}, [2]string{"Waiting review", "review"}, [2]string{"Not yet", "draft"}, [2]string{"Merged", "done"}),
 	}
-	f.Verdicts[ticket.ID{Feature: 1, Number: 9}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
+	q := features[2].Tickets[1]
+	q.Body = append(q.Body, "\n## Question\n\nWhich colour should the board be?\n"...)
+	f := files(all...)
+	f.Features = map[int]*feature.Feature{}
+	for i, ft := range features {
+		f.Features[ft.Serial] = ft
+		f.Since[ticket.FeatureID(ft.Serial)] = now.Add(-time.Duration(i+1) * 11 * time.Minute)
+	}
+	f.Verdicts[ticket.ID{Feature: 4, Number: 1}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
+	f.Verdicts[ticket.ID{Feature: 4, Number: 2}] = Verdict{Verdict: "needs_revision", Criteria: []Criterion{{Text: "it works", Met: true}, {Text: "graders run in parallel", Met: false}}}
 	f.Events = []events.Event{
-		{TS: now.Add(-50 * time.Minute), Ticket: "00001/03", From: "ready", To: "in-progress", Actor: "rotor"},
-		{TS: now.Add(-20 * time.Minute), Ticket: "00001/03", From: "in-progress", To: "grading", Actor: "worker"},
-		{TS: now.Add(-10 * time.Minute), Ticket: "00001/03", From: "grading", To: "in-progress", Actor: "rotor", Detail: "needs_revision: add tests"},
+		{TS: now.Add(-50 * time.Minute), Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"},
+		{TS: now.Add(-40 * time.Minute), Ticket: "00001/01", From: "ready", To: "done", Actor: "worker"},
+		{TS: now.Add(-20 * time.Minute), Ticket: "00001", From: "in-progress", To: "grading", Actor: "worker"},
+		{TS: now.Add(-10 * time.Minute), Ticket: "00001", From: "grading", To: "in-progress", Actor: "rotor", Detail: "needs_revision: add tests"},
 	}
 
 	m := newModel(fake, Options{})
@@ -264,6 +290,124 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	send(t, m, FilesMsg{Files: f})
 	drain(t, m, stream)
 	return m, fake
+}
+
+// TestColumnsPlaceFeatures checks that every feature lands in its status's column with its tickets
+// as a checklist, and that only the draft feature's dispatched tickets get cards of their own.
+func TestColumnsPlaceFeatures(t *testing.T) {
+	m, _ := mixed(t)
+	m.showDrafts, m.showDone = true, true
+	got := map[ticket.Status][]string{}
+	for _, c := range m.columns() {
+		for _, cd := range c.cards {
+			got[c.status] = append(got[c.status], cd.id().String())
+		}
+	}
+	want := map[ticket.Status][]string{
+		ticket.Draft:      {"00002", "00009"},
+		ticket.Ready:      {"00008"},
+		ticket.InProgress: {"00001", "00009/01"},
+		ticket.NeedsInput: {"00003"},
+		ticket.Grading:    {"00004"},
+		ticket.Review:     {"00005", "00009/02"},
+		ticket.Done:       {"00006"},
+		ticket.Failed:     {"00007"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("columns\n got %v\nwant %v", got, want)
+	}
+	// Every feature card shows its whole checklist, done and to do.
+	m.width = 200
+	for _, ft := range m.files.Features {
+		card := cardText(m, ft)
+		for _, tc := range ft.Tickets {
+			mark := "○"
+			if tc.Status == ticket.Done {
+				mark = "✓"
+			}
+			if want := fmt.Sprintf("%s %02d %s", mark, tc.ID.Number, tc.Title); !strings.Contains(card, want) {
+				t.Errorf("card %s lacks %q:\n%s", ft.ID(), want, card)
+			}
+		}
+	}
+}
+
+// cardText is f's card as plain text, each line ending in a newline.
+func cardText(m *Model, f *feature.Feature) string {
+	var b strings.Builder
+	for _, l := range m.featureCard(f, 60) {
+		b.WriteString(strings.TrimRight(ansi.Strip(l), " ") + "\n")
+	}
+	return b.String()
+}
+
+func TestFeatureCardState(t *testing.T) {
+	m, _ := mixed(t)
+	for serial, want := range map[int][]string{
+		1: {"00001 Board shows features", "working · 11m · try 1"},
+		3: {"blocked (question)"},
+		4: {"graders 1 working 1 idle"},
+		5: {"00005 One PR per feature", "55m"},
+		8: {"blocked by 00001\n"},
+	} {
+		card := cardText(m, m.files.Features[serial])
+		for _, w := range want {
+			if !strings.Contains(card, w) {
+				t.Errorf("card %05d lacks %q:\n%s", serial, w, card)
+			}
+		}
+	}
+	// No worker for an active feature is worth showing; a done blocker isn't.
+	ft := m.files.Features[7]
+	ft.Status = ticket.InProgress
+	if card := cardText(m, ft); !strings.Contains(card, "no worker") {
+		t.Errorf("active feature without a worker:\n%s", card)
+	}
+	m.files.Features[1].Status = ticket.Done
+	if card := cardText(m, m.files.Features[8]); strings.Contains(card, "blocked by") {
+		t.Errorf("done blocker still shown:\n%s", card)
+	}
+}
+
+func TestFeatureDetail(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 50})
+	for _, tc := range []struct {
+		serial int
+		want   []string
+	}{
+		{1, []string{"─ 00001 Board shows features", "in-progress · 11m · try 1/3 · 2/4 tickets done", "worker t1 rotor-00001 · working", "branch rotor/00001-board",
+			"✓ 01 Feature record", "○ 03 Feature cards", "events", "feature in-progress→grading worker", "01      ready→done",
+			"building", "ok  internal/tui"}},
+		{3, []string{"question on 00003/02", "Which colour should the board be?", "blocked (question)"}},
+		{4, []string{"✓ 01 Combine verdicts · satisfied (1/1 met)", "○ 02 Parallel graders · needs_revision (1/2 met)",
+			"✗ graders run in parallel", "graders 1 working 1 idle"}},
+		{5, []string{"pr #42"}},
+		{8, []string{"blocked by", "00001 in-progress Board shows features"}},
+	} {
+		m.sel = ticket.FeatureID(tc.serial)
+		settle(t, m, m.readSelected())
+		out := ansi.Strip(m.Render())
+		if tc.serial == 8 && strings.Contains(out, "00006 done") {
+			t.Errorf("detail %05d lists a done blocker:\n%s", tc.serial, out)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("detail %05d lacks %q:\n%s", tc.serial, w, out)
+			}
+		}
+	}
+	// An answered question shows with its answer.
+	f := m.files.Features[3]
+	q := f.Tickets[1]
+	q.Body = append(q.Body, "\n## Answer\n\nBlue.\n"...)
+	m.sel = ticket.FeatureID(3)
+	out := ansi.Strip(m.Render())
+	for _, w := range []string{"question on 00003/02", "Which colour should the board be?", "answer", "Blue."} {
+		if !strings.Contains(out, w) {
+			t.Errorf("answered detail lacks %q:\n%s", w, out)
+		}
+	}
 }
 
 func TestGoldenEmpty(t *testing.T) {
@@ -285,10 +429,10 @@ func TestGoldenEmpty(t *testing.T) {
 func TestGoldenMixed(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
-	// Select 03, the working ticket, so the detail pane reads its screen.
+	// Select 00001, the working feature, so the detail pane reads its screen.
 	send(t, m, key("right"))
-	if m.sel.String() != "00001/03" {
-		t.Fatalf("selected %s, want 00001/03", m.sel)
+	if m.sel.String() != "00001" {
+		t.Fatalf("selected %s, want 00001", m.sel)
 	}
 	out := m.Render()
 	checkSize(t, out, 160, 44)
@@ -325,21 +469,21 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	if !strings.Contains(out, "CORE UNAVAILABLE") || !strings.Contains(out, "herdr-core is not running: connection reset") {
 		t.Errorf("after disconnect: want the core banner:\n%s", out)
 	}
-	if !strings.Contains(out, "Dispatch and reap") || strings.Contains(out, "blocked (question)") {
-		t.Errorf("after disconnect: want tickets from files and no stale live state:\n%s", out)
+	if !strings.Contains(out, "Ask the human") || strings.Contains(out, "blocked (question)") {
+		t.Errorf("after disconnect: want features from files and no stale live state:\n%s", out)
 	}
 	// Files keep flowing while the core is down.
 	f := m.files
-	f.Store = &ticket.Store{Root: "/repo", Tickets: append([]*ticket.Ticket{tk(t, 1, 12, "rotor", "Added offline", "ready", "", "")}, f.Store.Tickets...)}
+	f.Store = &ticket.Store{Root: "/repo", Tickets: append([]*ticket.Ticket{tk(t, 9, 5, "legacy", "Added offline", "in-progress", "", "")}, f.Store.Tickets...)}
 	send(t, m, FilesMsg{Files: f})
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "Added offline") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00009/05 Added") {
 		t.Errorf("file update while core is down not shown:\n%s", out)
 	}
 
 	// The core changes while we're away; the resync snapshot is authoritative.
 	ctx := t.Context()
 	stream := fake.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
-	_ = fake.SetStatus("rotor-00001-04", &hc.Status{State: hc.StatusWorking})
+	_ = fake.SetStatus("rotor-00003", &hc.Status{State: hc.StatusWorking})
 	drain(t, m, stream) // snapshot taken before SetStatus, then the status event
 	fake.Restart()
 	drain(t, m, stream)
@@ -348,7 +492,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 		t.Errorf("after resync: want the banner cleared:\n%s", out)
 	}
 	if strings.Contains(out, "blocked (question)") {
-		t.Errorf("after resync: 04 should be working now:\n%s", out)
+		t.Errorf("after resync: 00003 should be working now:\n%s", out)
 	}
 }
 
@@ -398,21 +542,22 @@ func TestNavigationAndToggles(t *testing.T) {
 		keys string
 		want string
 	}{
-		{"", "00001/07"},       // first ready ticket
-		{"k", "00001"},         // up to its feature's header row
-		{"jj", "00001/08"},     // down the column
-		{"j", "00001"},         // runs on into in-progress, at the feature's header there
-		{"j", "00001/03"},      // its first ticket
-		{"jj", "00002"},        // the next feature's header
-		{"j", "00002/01"},      // across features
-		{">", "00001/04"},      // needs-input
-		{">>>", "00001/10"},    // grading, review, failed (done is collapsed)
-		{">", "00001/10"},      // stops at the last column
-		{"d", "00001/10"},      // expanding done keeps the cursor
-		{"<", "00001/01"},      // done is visitable now, same row
-		{"b", "00001/01"},      // drafts shown
-		{"<<<<<<", "00001/11"}, // draft is the first column
-		{"b", "00001/07"},      // hiding drafts moves the cursor to the first ticket
+		{"", "00008"},       // the first card: the ready feature
+		{"k", "00008"},      // stays at the top
+		{"j", "00001"},      // runs on into in-progress
+		{"j", "00009/01"},   // a ticket dispatched on its own
+		{"j", "00003"},      // needs-input
+		{">", "00004"},      // grading
+		{">", "00005"},      // review
+		{"j", "00009/02"},   // its ticket card
+		{">", "00007"},      // failed (done is collapsed), keeping the row where it can
+		{">", "00007"},      // stops at the last column
+		{"d", "00007"},      // expanding done keeps the cursor
+		{"<", "00006"},      // done is visitable now
+		{"b", "00006"},      // drafts shown
+		{"<<<<<<", "00002"}, // draft is the first column
+		{"j", "00009"},      // the legacy feature's own card
+		{"b", "00008"},      // hiding drafts moves the cursor to the first card
 	}
 	// > and < stand for the right and left arrows.
 	arrows := map[rune]string{'>': "right", '<': "left"}
@@ -429,19 +574,20 @@ func TestNavigationAndToggles(t *testing.T) {
 func TestFilter(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("/"))
-	for _, r := range "readme" {
+	// A feature matches on its tickets too.
+	for _, r := range "relay" {
 		send(t, m, key(string(r)))
 	}
 	send(t, m, key("enter"))
 	out := ansi.Strip(m.Render())
-	if !strings.Contains(out, "Write the README") || strings.Contains(out, "Dispatch and reap") {
-		t.Errorf("filter: want only the README ticket:\n%s", out)
+	if !strings.Contains(out, "Ask the human") || strings.Contains(out, "Board shows") {
+		t.Errorf("filter: want only feature 00003:\n%s", out)
 	}
-	if m.sel.String() != "00002/01" {
+	if m.sel.String() != "00003" {
 		t.Errorf("filter: selected %s, want the only match", m.sel)
 	}
 	send(t, m, key("esc"))
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "Dispatch and reap") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "Board shows") {
 		t.Errorf("esc: want the filter cleared:\n%s", out)
 	}
 }
@@ -556,8 +702,12 @@ func TestLoadFilesSince(t *testing.T) {
 	root := t.TempDir()
 	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "in-progress")
 	writeTicket(t, root, ".scratch/rotor-00001/issues/02-two.md", "Two", "ready")
+	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", "---\nstatus: in-progress\n---\n# Feat\n")
+	testutil.WriteFile(t, root, ".scratch/other-00003/spec.md", "---\nstatus: ready\n---\n# Other\n")
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, e := range []events.Event{
+		{TS: at, Ticket: "00002", From: "ready", To: "in-progress"},
+		{TS: at.Add(time.Hour), Ticket: "00003", From: "draft", To: "in-progress"},
 		{TS: at, Ticket: "00001/01", From: "ready", To: "in-progress"},
 		{TS: at.Add(time.Hour), Ticket: "00001/01", From: "in-progress", To: "grading"},
 		{TS: at.Add(2 * time.Hour), Ticket: "00001/01", From: "grading", To: "in-progress"},
@@ -581,6 +731,12 @@ func TestLoadFilesSince(t *testing.T) {
 	}
 	if got := f.Since[ticket.ID{Feature: 1, Number: 2}]; got.IsZero() {
 		t.Error("since(02): want the file's mtime")
+	}
+	if got := f.Since[ticket.FeatureID(2)]; !got.Equal(at) {
+		t.Errorf("since(00002) = %v, want its transition into in-progress", got)
+	}
+	if got := f.Since[ticket.FeatureID(3)]; got.IsZero() || got.Equal(at.Add(time.Hour)) {
+		t.Errorf("since(00003) = %v, want the spec's mtime: the event is not into its status", got)
 	}
 	if v := f.Verdicts[ticket.ID{Feature: 1, Number: 1}]; v.Verdict != "needs_revision" || len(v.Criteria) != 1 {
 		t.Errorf("verdict = %+v", v)

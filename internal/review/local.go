@@ -12,7 +12,8 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// LocalMerge is what accepting a review ticket locally would do.
+// LocalMerge is what accepting a review ticket, or a feature (its ticket.FeatureID), locally would
+// do.
 type LocalMerge struct {
 	ID     ticket.ID
 	Title  string

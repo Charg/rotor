@@ -236,9 +236,7 @@ func newFeatureFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, ev, err := feature.Transition(root, feature.Request{
-				Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason,
-			})
+			ev, err := action.FailFeature(root, actor, serial, reason)
 			if err != nil {
 				return err
 			}

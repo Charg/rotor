@@ -1,30 +1,30 @@
-rotor rotor  1 draft (b)                           core: connected (5 terminals)
-READY 2
-  rotor-00001 · in-progress · 2/11 done
-  07 Reconciler                                           49m · blocked by 06 08
-  08 Action keys                                             56m · blocked by 07
-IN-PROGRESS 3
-  rotor-00001 · in-progress · 2/11 done
-▌ 03 herdr client                                          working · 21m · try 1
-  05 Board TUI with a rather long title  exited 1 (exited) · 35m · blocked by 03
-  docs-00002 · draft · 0/1 done
-  01 Write the README                                               booting · 1h
+rotor rotor  2 drafts (b)                          core: connected (5 terminals)
+READY 1
+  00008 Waits on the board                      1/2 done · 1h · blocked by 00001
+IN-PROGRESS 2
+▌ 00001 Board shows features                    2/4 done · working · 11m · try 1
+  00009/01 Working alone                                            working · 2h
 NEEDS-INPUT 1
-  rotor-00001 · in-progress · 2/11 done
-  04 Dispatch and reap                   blocked (question): which colour? · 28m
+  00003 Ask the human                    1/2 done · blocked (question): which c…
 GRADING 1
-  rotor-00001 · in-progress · 2/11 done
-  06 Grading                                        grader working · 42m · try 2
-↓ 7 more
-─ 00001/03 herdr client ────────────────────────────────────────────────────────
-in-progress · 21m · try 1/3 · rotor
-worker t1 rotor-00001-03 · working
-branch feat/hc
+  00004 Grade per ticket                 1/2 done · graders 1 working 1 idle · …
+REVIEW 2
+  00005 One PR per feature                                        1/2 done · 55m
+  00009/02 Waiting review                                                     2h
+DONE 1  (d to show)
+FAILED 1
+  00007 Gave up                                            1/2 done · 1h · try 3
+
+
+─ 00001 Board shows features ───────────────────────────────────────────────────
+in-progress · 11m · try 1/3 · 2/4 tickets done
+worker t1 rotor-00001 · working
+branch rotor/00001-board
 screen
 building
   go test ./...
 ok  internal/tui
-events
-  10m ago  grading→in-progress rotor: needs_revision: add tests
-  20m ago  in-progress→grading worker
+tickets
+  ✓ 01 Feature record
+  ✓ 02 Ready a feature
 f focus · l log · x fail · ←→↑↓ move · enter detail · / filter · b drafts · d d…
