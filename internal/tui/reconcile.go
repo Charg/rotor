@@ -45,6 +45,10 @@ func (m *Model) reconLines(w int) []string {
 		parts := make([]string, len(p.Done))
 		for i, o := range p.Done {
 			parts[i] = string(o.Kind) + " " + o.ID.String()
+			if o.Kind == reconcile.Escalate {
+				// Not always about a ticket: the reason names it.
+				parts[i] = string(o.Kind) + " " + o.Reason
+			}
 			if o.Err != nil {
 				parts[i] = stErrText.Render(parts[i] + " failed: " + firstLine(o.Err.Error()))
 			}

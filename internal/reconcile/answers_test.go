@@ -26,3 +26,21 @@ func TestPassDeliversAnswers(t *testing.T) {
 		t.Errorf("calls %d, done %+v", rl.calls, p.Done)
 	}
 }
+
+type escalations struct{ calls int }
+
+func (e *escalations) Escalate(context.Context) []reconcile.Outcome {
+	e.calls++
+	return []reconcile.Outcome{{Kind: reconcile.Escalate, Reason: "failed 00001/01 delivered"}}
+}
+
+func TestPassEscalates(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.Failed)
+	es := &escalations{}
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root}, Escalations: es}
+	p := r.Pass(t.Context())
+	if es.calls != 1 || len(p.Done) == 0 || p.Done[len(p.Done)-1].Kind != reconcile.Escalate {
+		t.Errorf("calls %d, done %+v", es.calls, p.Done)
+	}
+}

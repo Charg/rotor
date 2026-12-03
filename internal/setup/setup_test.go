@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/setup"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/skills"
 )
 
 const board = "/opt/rotor/bin/rotor"
@@ -131,6 +132,9 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	}
 	if got := files[".gitignore"]; got != ".rotor/\n.scratch/\n" {
 		t.Fatalf(".gitignore = %q", got)
+	}
+	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
+		t.Errorf("mgmt skill = %q", got)
 	}
 	st, err := app.LoadState(e.root)
 	if err != nil {
@@ -277,6 +281,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	toml := "project = \"other\"\nmerge_policy = \"local\"\n"
 	testutil.WriteFile(t, e.root, config.FileName, toml)
 	testutil.WriteFile(t, e.root, ".gitignore", "bin\n/.rotor")
+	testutil.WriteFile(t, e.root, setup.SkillPath, "my own mgmt skill")
 	e.init(t)
 	files := e.files(t)
 	if files[config.FileName] != toml {
@@ -284,6 +289,9 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	}
 	if got := files[".gitignore"]; got != "bin\n/.rotor\n.scratch/\n" {
 		t.Errorf(".gitignore = %q", got)
+	}
+	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
+		t.Errorf("mgmt skill rewritten: %q", got)
 	}
 	// The config's project names the terminals.
 	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "other"}})

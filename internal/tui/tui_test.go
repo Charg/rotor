@@ -566,6 +566,7 @@ func TestRelevant(t *testing.T) {
 		"/r/.scratch/f-00001/issues/01-a.md": true,
 		"/r/.rotor":                          true,
 		"/r/.rotor/events.jsonl":             true,
+		"/r/.rotor/escalations.jsonl":        true,
 		"/r/.rotor/verdicts/00001-01.json":   true,
 		"/r/.rotor/lock":                     false,
 		"/r/.rotor/results/00001-01.md":      false,

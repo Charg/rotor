@@ -17,6 +17,7 @@ func newInitCmd(a *app) *cobra.Command {
 		Short: "Set up this repository for rotor",
 		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing.\n\n" +
 			"Writes a commented rotor.toml if there is none, adds .rotor/ and .scratch/ to .gitignore,\n" +
+			"installs the mgmt agent's skill as .claude/skills/rotor-mgmt/SKILL.md if there is none,\n" +
 			"finds or creates the project's herdr space, and makes sure the mgmt and board terminals\n" +
 			"run in their own tabs. Without the herdr app it skips the space and tabs.",
 		Args: cobra.NoArgs,

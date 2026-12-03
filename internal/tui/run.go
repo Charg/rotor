@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
@@ -61,7 +62,7 @@ func WatchCore(api hc.API, project string) Loop {
 const FileDebounce = 100 * time.Millisecond
 
 // WatchFiles sends a FilesMsg at once and again after every change to the ticket files under
-// root/.scratch, the event log or the verdicts in root/.rotor.
+// root/.scratch, the event log, the escalation queue or the verdicts in root/.rotor.
 func WatchFiles(root string) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
 		w, err := fsnotify.NewWatcher()
@@ -143,7 +144,8 @@ func relevant(root, name string) bool {
 	case ticket.ScratchDir:
 		return true
 	case ticket.RotorDir:
-		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || parts[1] == path.Base(VerdictDir)
+		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||
+			parts[1] == path.Base(VerdictDir)
 	}
 	return false
 }
