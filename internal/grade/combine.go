@@ -58,6 +58,53 @@ func FeatureChecksFeedback(attempt, limit int, feedback string) string {
 		attempt, limit, feature.TrailerKey+": <NNNNN>/<NN>", feedback)
 }
 
+// PRConflict is what a feature's worker is told when its PR conflicts with the default branch.
+type PRConflict struct {
+	URL, Remote, Base, Branch string
+	// Files are the conflicting files, or a note saying why rotor couldn't list them.
+	Files string
+	// Verify are the project's verify commands.
+	Verify       []string
+	Round, Limit int
+}
+
+// FeatureConflictFeedback is the message a feature's worker gets when its PR conflicts with the
+// default branch: how to merge it in, keeping both sides' intent, and resubmit.
+func FeatureConflictFeedback(c PRConflict) string {
+	upstream := c.Remote + "/" + c.Base
+	return fmt.Sprintf(`rotor: PR %s conflicts with %s and can't merge (PR round %d/%d).
+Main moved under the feature; conflicting files: %s.
+
+1. `+"`git fetch %s`"+` and `+"`git merge %s`"+` into %s. Merge, don't rebase, and
+   never force-push: the per-ticket commits must keep their hashes and trailers.
+2. For each conflict, find out what %s changed and why
+   (`+"`git log -p %s..%s -- <file>`"+`) and keep both intents. Don't just take your
+   side. If main's change makes a ticket obsolete or contradicts the spec, run
+   `+"`rotor feature ask \"<question>\"`"+` and stop.
+3. Commit the merge. Fixes beyond conflict markers go in a follow-up commit with the trailer of
+   the ticket they belong to.
+4. Run the verify commands until they pass: %s.
+5. Add a "Merged %s" note to $ROTOR_RESULT listing what conflicted and how you resolved it,
+   then run `+"`rotor feature submit`"+`.`,
+		c.URL, c.Base, c.Round, c.Limit, c.Files,
+		c.Remote, upstream, c.Branch,
+		c.Base, c.Branch, upstream,
+		VerifyList(c.Verify), c.Base)
+}
+
+// VerifyList renders verify commands for a message: "`just lint`; `just test`", or a stand-in when
+// the project configures none.
+func VerifyList(verify []string) string {
+	if len(verify) == 0 {
+		return "the project's tests and linters"
+	}
+	quoted := make([]string, len(verify))
+	for i, v := range verify {
+		quoted[i] = "`" + v + "`"
+	}
+	return strings.Join(quoted, "; ")
+}
+
 func plural(n int, suffix string) string {
 	if n == 1 {
 		return ""

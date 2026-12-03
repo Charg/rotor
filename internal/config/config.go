@@ -25,9 +25,12 @@ const (
 
 // Config is a project's rotor.toml with defaults applied.
 type Config struct {
-	Project      string   `toml:"project"`
-	MaxWorkers   int      `toml:"max_workers"`
-	MaxAttempts  int      `toml:"max_attempts"`
+	Project     string `toml:"project"`
+	MaxWorkers  int    `toml:"max_workers"`
+	MaxAttempts int    `toml:"max_attempts"`
+	// MaxPRRounds caps the times an open PR is sent back to its worker for a reason that isn't
+	// failing checks (a conflict, requested changes). They don't count against MaxAttempts.
+	MaxPRRounds  int      `toml:"max_pr_rounds"`
 	MergePolicy  string   `toml:"merge_policy"`
 	WorktreeRoot string   `toml:"worktree_root"`
 	Verify       []string `toml:"verify"`
@@ -60,6 +63,7 @@ func Default(root string) Config {
 		Project:      projectName(filepath.Base(root)),
 		MaxWorkers:   3,
 		MaxAttempts:  3,
+		MaxPRRounds:  3,
 		MergePolicy:  MergePR,
 		WorktreeRoot: "../{project}-wt",
 		Worker:       Agent{Command: []string{"claude"}},
@@ -134,6 +138,9 @@ func (c Config) validate() error {
 	}
 	if c.MaxAttempts < 1 {
 		errs = append(errs, fmt.Errorf("max_attempts %d: must be at least 1", c.MaxAttempts))
+	}
+	if c.MaxPRRounds < 1 {
+		errs = append(errs, fmt.Errorf("max_pr_rounds %d: must be at least 1", c.MaxPRRounds))
 	}
 	if !slices.Contains([]string{MergeAuto, MergePR, MergeLocal}, c.MergePolicy) {
 		errs = append(errs, fmt.Errorf("merge_policy %q: must be auto, pr or local", c.MergePolicy))

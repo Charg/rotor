@@ -3,10 +3,7 @@ package review
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -89,34 +86,11 @@ func ChecksRecordPath(root string, id ticket.ID) string {
 }
 
 func loadChecksRecord(root string, id ticket.ID) (ChecksRecord, error) {
-	var r ChecksRecord
-	b, err := os.ReadFile(ChecksRecordPath(root, id))
-	if errors.Is(err, fs.ErrNotExist) {
-		return r, nil
-	}
-	if err != nil {
-		return r, err
-	}
-	if err := json.Unmarshal(b, &r); err != nil {
-		return r, fmt.Errorf("%s: %w", ChecksRecordPath(root, id), err)
-	}
-	return r, nil
+	return loadRecord[ChecksRecord](ChecksRecordPath(root, id))
 }
 
 func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
-	path := ChecksRecordPath(root, id)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return saveRecord(ChecksRecordPath(root, id), r)
 }
 
 // checkPR acts on the required checks of t's open PR at head:
@@ -126,7 +100,7 @@ func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
 //   - failed again after the rerun (or not rerunnable): bounce the feature to in-progress with the
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
 //     once attempts run out.
-func (w *Watcher) checkPR(ctx context.Context, t subject, head string) (string, error) {
+func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head string) (string, error) {
 	root := w.Config.Root
 	checks, err := w.requiredChecks(ctx, t.PR)
 	if err != nil {
@@ -158,7 +132,7 @@ func (w *Watcher) checkPR(ctx context.Context, t subject, head string) (string, 
 			return detail, err
 		}
 	}
-	return "", w.bounce(ctx, t, failed)
+	return "", w.bounce(ctx, t, target, failed)
 }
 
 // requiredChecks reads the PR's required checks. A PR with none reported has none failing.
@@ -217,7 +191,7 @@ func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []pr
 // bounce sends t back to in-progress with the failing checks and their log tail sent to its worker,
 // or fails it once max_attempts is used up. The PR is forgotten so that the next review pushes the
 // fix and adopts the PR again by its head branch.
-func (w *Watcher) bounce(ctx context.Context, t subject, failed []prCheck) error {
+func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed []prCheck) error {
 	root := w.Config.Root
 	limit := w.Config.MaxAttempts
 	if t.Attempts >= limit {
@@ -236,7 +210,7 @@ func (w *Watcher) bounce(ctx context.Context, t subject, failed []prCheck) error
 	n := t.Attempts + 1
 	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
-		text := grade.FeatureChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed))
+		text := grade.FeatureChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target)
 		sent, err := w.send(ctx, t, text)
 		if err != nil {
 			return err
@@ -285,9 +259,9 @@ func (w *Watcher) send(ctx context.Context, t subject, text string) (bool, error
 	r, err := hc.SendWhenReady(ctx, w.Core, hc.SendParams{Terminal: t.Worker, Text: text})
 	switch {
 	case err != nil:
-		return false, fmt.Errorf("send failing checks to worker %s: %w", t.Worker, err)
+		return false, fmt.Errorf("send PR feedback to worker %s: %w", t.Worker, err)
 	case r.Outcome == hc.SendBusy:
-		return false, fmt.Errorf("send failing checks to worker %s: it is %s", t.Worker, r)
+		return false, fmt.Errorf("send PR feedback to worker %s: it is %s", t.Worker, r)
 	}
 	return r.Outcome == hc.SendDelivered, nil
 }

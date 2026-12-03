@@ -1,6 +1,7 @@
 package grade_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/grade"
@@ -48,5 +49,30 @@ func TestFeatureFeedback(t *testing.T) {
 		"\n\n## 00003/04: Four\n\nfix four:\n  details"
 	if got != want {
 		t.Errorf("feedback =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestFeatureConflictFeedback(t *testing.T) {
+	got := grade.FeatureConflictFeedback(grade.PRConflict{
+		URL: "https://github.com/o/r/pull/33", Remote: "origin", Base: "main", Branch: "rotor/00003-x",
+		Files: "a.go, b.go", Verify: []string{"just lint", "just test"}, Round: 1, Limit: 3,
+	})
+	for _, want := range []string{
+		"rotor: PR https://github.com/o/r/pull/33 conflicts with main and can't merge (PR round 1/3).",
+		"conflicting files: a.go, b.go.",
+		"`git fetch origin` and `git merge origin/main` into rotor/00003-x.",
+		"never force-push",
+		"`git log -p rotor/00003-x..origin/main -- <file>`",
+		"`rotor feature ask \"<question>\"`",
+		"pass: `just lint`; `just test`.",
+		`"Merged main" note to $ROTOR_RESULT`,
+		"`rotor feature submit`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("message lacks %q:\n%s", want, got)
+		}
+	}
+	if got := grade.VerifyList(nil); got != "the project's tests and linters" {
+		t.Errorf("VerifyList(nil) = %q", got)
 	}
 }

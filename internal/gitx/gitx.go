@@ -194,3 +194,32 @@ func (g Git) IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
 	}
 	return true, nil
 }
+
+// Conflicts lists the files that conflict when commits a and b are merged, without touching the
+// work tree or index (`git merge-tree --write-tree`). None means they merge cleanly.
+func (g Git) Conflicts(ctx context.Context, dir, a, b string) ([]string, error) {
+	args := []string{"merge-tree", "--write-tree", "--name-only", "--no-messages", a, b}
+	cmd := exec.CommandContext(ctx, g.bin(), append([]string{"-C", dir}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+		if err != nil {
+			return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
+		}
+		return nil, nil
+	}
+	// Exit 1: the first line is the tree, then one conflicted path per line. git also exits 1 for
+	// a ref it can't resolve, with nothing on stdout.
+	if strings.TrimSpace(stdout.String()) == "" {
+		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
+	}
+	var files []string
+	for _, l := range strings.Split(strings.TrimSpace(stdout.String()), "\n")[1:] {
+		if l = strings.TrimSpace(l); l != "" && !slices.Contains(files, l) {
+			files = append(files, l)
+		}
+	}
+	return files, nil
+}

@@ -18,7 +18,7 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 ||
+	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 ||
 		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"codex"}) ||
 		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
@@ -82,6 +82,10 @@ func TestLoadErrors(t *testing.T) {
 		"empty command": {
 			body: "[grader]\ncommand = []\n[mgmt]\ncommand = [\"\"]\n",
 			want: "grader.command: must name a program\nmgmt.command: must name a program",
+		},
+		"zero PR rounds": {
+			body: "max_pr_rounds = 0\n",
+			want: "max_pr_rounds 0",
 		},
 		"zero workers": {
 			body: "max_workers = 0\n",
