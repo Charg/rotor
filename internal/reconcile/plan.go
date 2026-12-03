@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
@@ -66,9 +67,25 @@ func (a Action) String() string {
 	return s
 }
 
+// WaitKind says what holds a feature back.
+type WaitKind string
+
+// Wait kinds.
+const (
+	// WaitBackoff: the feature's last action failed, and it is retried later.
+	WaitBackoff WaitKind = "backoff"
+	// WaitLeftover: an earlier worker left something behind that a dispatch would trip over.
+	WaitLeftover WaitKind = "leftover"
+	// WaitOverlap: the feature touches the same paths as an active one.
+	WaitOverlap WaitKind = "overlap"
+	// WaitMaxWorkers: max_workers features are active already.
+	WaitMaxWorkers WaitKind = "max-workers"
+)
+
 // Wait is a feature the reconciler would act on but holds back, and why.
 type Wait struct {
 	ID     ticket.ID
+	Kind   WaitKind
 	Reason string
 }
 
@@ -86,6 +103,9 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
+	// Git holds what git says about the branch of each feature that has a worktree, by the
+	// feature's ticket.FeatureID.
+	Git map[ticket.ID]GitFacts
 	// Redispatches counts each feature's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
 	// Graded are the tickets of grading features whose verdict this round is already collected.
@@ -115,7 +135,7 @@ func Decide(s State) Decision {
 	}
 	act := func(id ticket.ID, k Kind, reason string) {
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
-			d.Waiting = append(d.Waiting, Wait{id, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
+			d.Waiting = append(d.Waiting, Wait{id, WaitBackoff, fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
 			return
 		}
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
@@ -124,8 +144,8 @@ func Decide(s State) Decision {
 	// 1. Reap done features that still have something running or checked out.
 	for _, f := range s.features() {
 		if f.Status == ticket.Done {
-			if left := s.leftovers(featureUnit(s.Config, f)); left != "" {
-				act(ticket.FeatureID(f.Serial), Reap, left)
+			if left := s.leftovers(featureUnit(s.Config, f)); left.Blocks() {
+				act(ticket.FeatureID(f.Serial), Reap, left.String())
 			}
 		}
 	}
@@ -171,16 +191,16 @@ func Decide(s State) Decision {
 		}
 	}
 	for _, u := range s.candidates() {
-		if left := s.leftovers(u); left != "" {
-			d.Waiting = append(d.Waiting, Wait{u.id, "left over from an earlier worker: " + left + " (reap it)"})
+		if left := s.leftovers(u); left.Blocks() {
+			d.Waiting = append(d.Waiting, Wait{u.id, WaitLeftover, "left over from an earlier worker: " + left.String() + " (reap it)"})
 			continue
 		}
 		if o := overlapping(u, active); o != nil {
-			d.Waiting = append(d.Waiting, Wait{u.id, "touches overlap " + o.id.String()})
+			d.Waiting = append(d.Waiting, Wait{u.id, WaitOverlap, "touches overlap " + o.id.String()})
 			continue
 		}
 		if len(active) >= s.Config.MaxWorkers {
-			d.Waiting = append(d.Waiting, Wait{u.id, fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
+			d.Waiting = append(d.Waiting, Wait{u.id, WaitMaxWorkers, fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
 		n := len(d.Actions)
@@ -289,16 +309,50 @@ func (s State) worktree(u unit) string {
 	return ""
 }
 
-// leftovers describes what of u is still around (terminals, worktree), or "".
-func (s State) leftovers(u unit) string {
+// GitFacts are what git says about a feature's branch and worktree. Observe gathers them, so
+// Decide stays pure.
+type GitFacts struct {
+	// Branch is the feature's local branch, "" if it doesn't exist.
+	Branch string
+}
+
+// Leftovers is what of a feature is still around from an earlier worker: its terminals (worker
+// and graders, finished ones included), its worktree and its branch.
+type Leftovers struct {
+	Terminals []hc.Terminal
+	// Worktree is the feature's worktree, "" if git has none.
+	Worktree string
+	GitFacts
+}
+
+// Blocks reports whether anything is left that a dispatch would trip over: a terminal or a
+// worktree. A branch on its own is checked out again by the next dispatch.
+func (l Leftovers) Blocks() bool { return len(l.Terminals) > 0 || l.Worktree != "" }
+
+// Empty reports whether nothing at all is left, not even a branch.
+func (l Leftovers) Empty() bool { return !l.Blocks() && l.Branch == "" }
+
+// String lists the leftovers: "terminal t169, tab 3, worktree /wt/00004, branch rotor/00004-x".
+func (l Leftovers) String() string {
 	var parts []string
-	for _, term := range s.terminals(u) {
+	for _, term := range l.Terminals {
 		parts = append(parts, "terminal "+term.Address)
+		if tab := term.Label(app.LabelTab); tab != "" && !slices.Contains(parts, "tab "+tab) {
+			parts = append(parts, "tab "+tab)
+		}
 	}
-	if wt := s.worktree(u); wt != "" {
-		parts = append(parts, "worktree")
+	if l.Worktree != "" {
+		parts = append(parts, "worktree "+l.Worktree)
+	}
+	if l.Branch != "" {
+		parts = append(parts, "branch "+l.Branch)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// leftovers returns what of u is still around.
+func (s State) leftovers(u unit) Leftovers {
+	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), GitFacts: s.Git[u.id]}
 }
 
 // gradersBusy reports whether a grading step on f has nothing to do yet: every ticket's grader is

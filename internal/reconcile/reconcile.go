@@ -62,9 +62,11 @@ type EscalationRelay interface {
 // Escalate is the kind of an EscalationRelay outcome. Its Reason names the escalation.
 const Escalate Kind = "escalate"
 
-// Worktrees lists a repository's worktrees (gitx.Git does).
-type Worktrees interface {
+// Git is what a pass asks git (gitx.Git does it): the repository's worktrees, and facts about the
+// branches of features that have one.
+type Git interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
+	BranchExists(ctx context.Context, dir, branch string) (bool, error)
 }
 
 // Live carries out actions with a Dispatcher and feature transitions.
@@ -141,7 +143,7 @@ const (
 type Reconciler struct {
 	Config  config.Config
 	Core    hc.API
-	Git     Worktrees
+	Git     Git
 	Effects Effects
 	// Grader and Reviews are the grade and review hooks; nil leaves those steps out.
 	Grader  Grader
@@ -203,6 +205,10 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
+	s.Git, err = gitFacts(ctx, r.Git, r.Config, s)
+	if err != nil {
+		return State{}, err
+	}
 	s.Graded = graded(root, store.Features, evs)
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
@@ -213,6 +219,61 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// gitFacts gathers GitFacts for each feature in s with a worktree.
+func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) (map[ticket.ID]GitFacts, error) {
+	out := map[ticket.ID]GitFacts{}
+	for _, f := range s.features() {
+		u := featureUnit(cfg, f)
+		if s.worktree(u) == "" {
+			continue
+		}
+		g, err := branchFacts(ctx, git, cfg, f)
+		if err != nil {
+			return nil, err
+		}
+		out[u.id] = g
+	}
+	return out, nil
+}
+
+// branchFacts asks git about feature f's branch.
+func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Feature) (GitFacts, error) {
+	branch := f.Branch
+	if branch == "" {
+		branch = dispatch.FeaturePlanFor(cfg, f).Branch
+	}
+	ok, err := git.BranchExists(ctx, cfg.Root, branch)
+	if err != nil || !ok {
+		return GitFacts{}, err
+	}
+	return GitFacts{Branch: branch}, nil
+}
+
+// FeatureLeftovers is what of feature f is still around, by the same check a pass makes before
+// it dispatches f, with the branch looked up even when there is no worktree. The board lists it
+// before it reaps.
+func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, f *feature.Feature) (Leftovers, error) {
+	terms, err := core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: cfg.Project}})
+	if err != nil {
+		return Leftovers{}, err
+	}
+	wts, err := git.Worktrees(ctx, cfg.Root)
+	if err != nil {
+		return Leftovers{}, err
+	}
+	for i, p := range wts {
+		wts[i] = filepath.Clean(p)
+	}
+	u := featureUnit(cfg, f)
+	s := State{Config: cfg, Features: []*feature.Feature{f}, Terminals: terms, Worktrees: wts}
+	g, err := branchFacts(ctx, git, cfg, f)
+	if err != nil {
+		return Leftovers{}, err
+	}
+	s.Git = map[ticket.ID]GitFacts{u.id: g}
+	return s.leftovers(u), nil
 }
 
 // graded finds the tickets of grading features whose verdict this round is collected. A record

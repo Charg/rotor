@@ -110,6 +110,9 @@ type worktrees []string
 
 func (w worktrees) Worktrees(context.Context, string) ([]string, error) { return w, nil }
 
+// BranchExists: the fake repository has no feature branches.
+func (w worktrees) BranchExists(context.Context, string, string) (bool, error) { return false, nil }
+
 func newConfig(root string, maxWorkers int) config.Config {
 	cfg := config.Default(root)
 	cfg.Project, cfg.MaxWorkers = "proj", maxWorkers

@@ -30,6 +30,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -83,6 +84,9 @@ type Options struct {
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
+	// Dispatcher reaps features for the reap key. A board that holds the lock has one; nil refuses
+	// the key.
+	Dispatcher *dispatch.Dispatcher
 	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
 	Attach func(addr string) tea.Cmd
 	// Now is the clock; nil means time.Now.
@@ -215,6 +219,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.attach(msg.addr)
 	case mergeMsg:
 		m.confirmMerge(msg.plan)
+	case reapMsg:
+		m.confirmReap(msg)
 	case tea.KeyPressMsg:
 		if m.mode != modeBoard {
 			if msg.String() == "ctrl+c" {

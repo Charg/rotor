@@ -53,7 +53,7 @@ func newAnswerForm() textarea.Model {
 // actionKey handles an action key on the selected feature's card. ok is false for other keys.
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "m":
+	case "r", "a", "f", "l", "x", "R", "m", "D":
 	default:
 		return nil, false
 	}
@@ -76,7 +76,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // featureKey handles an action key on feature f's card, calling the same internal/action function
 // as the `rotor feature` command: r readies the feature and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed feature and m accepts a review feature locally.
+// a failed feature, m accepts a review feature locally and D reaps what its workers left behind.
 func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 	root, serial, id := m.opts.Root, f.Serial, ticket.FeatureID(f.Serial)
 	switch key {
@@ -127,6 +127,8 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		}))
 	case "m":
 		return m.merge(id, f.Status)
+	case "D":
+		return m.reap(f)
 	}
 	return nil
 }
@@ -273,6 +275,7 @@ func (m *Model) actionHints() []string {
 		add(rw && feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(rw && f.Status == ticket.Failed, "R retry")
 		add(rw && f.Status == ticket.Review, "m merge")
+		add(rw && m.leftover(cardID(f)), "D reap")
 	}
 	return out
 }

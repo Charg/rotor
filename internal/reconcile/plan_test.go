@@ -115,7 +115,7 @@ func TestPlan(t *testing.T) {
 		name  string
 		state func(t *testing.T) State
 		want  []string // "kind <id>"
-		wait  []string // "<id> reason substring"
+		wait  []string // a substring of "<kind>: <id> <reason>"
 	}{
 		{
 			name: "core unavailable: no actions at all",
@@ -260,7 +260,7 @@ func TestPlan(t *testing.T) {
 				s.Worktrees = []string{"/repo-wt/00002"}
 				return s
 			},
-			wait: []string{"00001 left over from an earlier worker: terminal w1", "00002 left over from an earlier worker: worktree"},
+			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1", "leftover: 00002 left over from an earlier worker: worktree /repo-wt/00002"},
 		},
 
 		// Dead workers.
@@ -378,7 +378,7 @@ func TestPlan(t *testing.T) {
 			}
 			var waits []string
 			for _, w := range d.Waiting {
-				waits = append(waits, w.String())
+				waits = append(waits, string(w.Kind)+": "+w.String())
 			}
 			for _, w := range tt.wait {
 				if !slices.ContainsFunc(waits, func(got string) bool { return strings.Contains(got, w) }) {
