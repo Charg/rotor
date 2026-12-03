@@ -167,7 +167,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	fake := hctest.New()
 	worker := func(id, name string) string {
 		term, err := fake.Run(ctx, hc.RunParams{Name: name, Labels: map[string]string{
-			LabelProject: "rotor", LabelRole: "worker", LabelTicket: id}})
+			hc.LabelProject: "rotor", hc.LabelRole: "worker", hc.LabelTicket: id}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	w3 := worker("00001/03", "rotor-00001-03")
 	w4 := worker("00001/04", "rotor-00001-04")
 	w5 := worker("00001/05", "rotor-00001-05")
-	g6, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "rotor", LabelRole: "grader", LabelTicket: "00001/06"}})
+	g6, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "rotor", hc.LabelRole: "grader", hc.LabelTicket: "00001/06"}})
 	w9 := worker("00002/01", "rotor-00002-01")
 	_ = fake.SetStatus(w3, &hc.Status{State: hc.StatusWorking, Msg: "editing"})
 	_ = fake.SetStatus(w4, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedQuestion, Msg: "which colour?"})
@@ -207,7 +207,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	}
 
 	m := newModel(fake, Options{})
-	stream := fake.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{LabelProject: "rotor"}})
+	stream := fake.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
 	send(t, m, FilesMsg{Files: f})
 	drain(t, m, stream)
 	return m, fake
@@ -285,7 +285,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 
 	// The core changes while we're away; the resync snapshot is authoritative.
 	ctx := t.Context()
-	stream := fake.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{LabelProject: "rotor"}})
+	stream := fake.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
 	_ = fake.SetStatus("rotor-00001-04", &hc.Status{State: hc.StatusWorking})
 	drain(t, m, stream) // snapshot taken before SetStatus, then the status event
 	fake.Restart()
@@ -302,12 +302,12 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 func TestWorkerMapping(t *testing.T) {
 	ctx := t.Context()
 	fake := hctest.New()
-	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "p", LabelTicket: "00001/01"}})
-	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "p", LabelTicket: "00001/02", LabelRole: RoleGrader}})
-	byAddr, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "p"}})
-	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "p", LabelTicket: "00001/04"}})
+	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelTicket: "00001/01"}})
+	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelTicket: "00001/02", hc.LabelRole: hc.RoleGrader}})
+	byAddr, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p"}})
+	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelTicket: "00001/04"}})
 	_ = fake.Finish(old.Address, 0)
-	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{LabelProject: "p", LabelTicket: "00001/04"}})
+	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelTicket: "00001/04"}})
 
 	m := newModel(fake, Options{})
 	s := fake.Subscribe(ctx, hc.SubscribeParams{})
