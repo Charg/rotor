@@ -294,7 +294,8 @@ func (f *Fake) label(target string, labels map[string]string) (hc.Terminal, erro
 	return clone(t), nil
 }
 
-// Send records text like the core: refused when finished, blocked, or not in status p.If. It
+// Send records text like the core: refused when finished, blocked, or not in status p.If (which,
+// as in the core, may only be idle or working). It
 // doesn't change the status; drive that with SetStatus.
 func (f *Fake) Send(_ context.Context, p hc.SendParams) (hc.SendResult, error) {
 	r, err := f.send(p)
@@ -309,6 +310,10 @@ func (f *Fake) send(p hc.SendParams) (hc.SendResult, error) {
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.send", p); err != nil {
 		return hc.SendResult{}, err
+	}
+	if p.If != "" && p.If != hc.StatusIdle && p.If != hc.StatusWorking {
+		return hc.SendResult{}, &hc.Error{Method: "terminal.send", Code: -32602, Kind: hc.KindInvalidParams,
+			Message: "if must be idle or working, not " + p.If}
 	}
 	t, err := f.live("terminal.send", p.Terminal)
 	if err != nil {

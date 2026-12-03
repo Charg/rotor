@@ -168,6 +168,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (Result, error)
 // predecessor never received.
 const WaitingAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket):"
 
+// LostFeedbackNote introduces, in a redispatched worker's first prompt, the grader's revision
+// feedback its dead predecessor never received (saved by grading under ticket.FeedbackPath).
+const LostFeedbackNote = "The worker before you was sent back for revision and died before the grader's feedback reached it. The feedback:"
+
 // RedispatchDetail starts the event-log detail of every redispatch, so the reconciler can count
 // them.
 const RedispatchDetail = "redispatch"
@@ -252,9 +256,15 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	if err != nil {
 		return res, err
 	}
-	// An answer the dead worker never got goes to the new one.
-	var waiting string
+	// Revision feedback and an answer the dead worker never got go to the new one.
+	var feedback, waiting string
 	if redispatch != "" {
+		if feedback, err = ticket.PendingFeedback(root, id); err != nil {
+			return res, err
+		}
+		if feedback != "" {
+			prompt += "\n\n" + LostFeedbackNote + "\n\n" + feedback
+		}
 		if waiting, err = ticket.PendingAnswer(root, id); err != nil {
 			return res, err
 		}
@@ -304,8 +314,12 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	}
 
 	step = "send"
-	if _, err := d.Core.Send(ctx, hc.SendParams{Terminal: term.Address, Text: prompt, If: hc.StatusIdle}); err != nil {
+	sent, err := hc.SendWhenReady(ctx, d.Core, hc.SendParams{Terminal: term.Address, Text: prompt})
+	if err != nil {
 		return res, err
+	}
+	if sent.Outcome != hc.SendDelivered {
+		return res, fmt.Errorf("worker %s is %s", term.Address, sent)
 	}
 
 	step = "transition"
@@ -318,6 +332,9 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 	if redispatch != "" {
 		_, _, err = ticket.Update(root, id, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+term.Address, edit)
+		if err == nil && feedback != "" {
+			err = ticket.ClearFeedback(root, id)
+		}
 		if err == nil && waiting != "" {
 			err = ticket.ClearAnswer(root, id)
 		}
@@ -327,6 +344,11 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		ID: id, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: "worker " + term.Address,
 		Edit: edit,
 	})
+	if err == nil {
+		// Feedback left from an earlier run of a ticket reset to ready is stale: this worker starts
+		// over, and a later redispatch mustn't hand it on.
+		err = ticket.ClearFeedback(root, id)
+	}
 	return res, err
 }
 

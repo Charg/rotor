@@ -483,8 +483,26 @@ func TestWorkerGoneStillRevises(t *testing.T) {
 		t.Errorf("ticket %s attempts %d", tk.Status, tk.Attempts)
 	}
 	got := moves(t, p.root)
-	if last := got[len(got)-1]; !strings.HasSuffix(last, "worker "+p.worker+" is gone, feedback not sent") {
+	if last := got[len(got)-1]; !strings.HasSuffix(last, "worker "+p.worker+" is gone, feedback saved for the next worker") {
 		t.Errorf("last event = %q", last)
+	}
+	// The redispatched worker gets it (dispatch.LostFeedbackNote).
+	want := grade.Feedback(1, 3, "TestIt fails:\n  want 2, got 3")
+	if saved, err := ticket.PendingFeedback(p.root, tid); err != nil || saved != want {
+		t.Errorf("saved feedback = %q, %v; want %q", saved, err, want)
+	}
+}
+
+func TestWorkerSentFeedbackSavesNothing(t *testing.T) {
+	p := newProject(t, 3)
+	p.step(t)
+	p.answer(t, revise)
+	p.step(t)
+	if got := p.core.Sent(p.worker); len(got) != 1 {
+		t.Errorf("worker got %q", got)
+	}
+	if saved, _ := ticket.PendingFeedback(p.root, tid); saved != "" {
+		t.Errorf("saved feedback = %q", saved)
 	}
 }
 
