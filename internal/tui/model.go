@@ -26,6 +26,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/app"
@@ -132,6 +133,12 @@ type Model struct {
 
 	recon *reconcile.Pass
 
+	// viewing is the feature the feature view shows (its serial), 0 on the board; viewIdx is the
+	// entry selected in it: 0 the spec, i the i-th ticket. vp scrolls the selected entry.
+	viewing int
+	viewIdx int
+	vp      viewport.Model
+
 	// mode is the open form, if any, and target the feature it is about.
 	mode      mode
 	target    ticket.ID
@@ -162,6 +169,7 @@ func New(opts Options) *Model {
 		showDetail: true,
 		filter:     ti,
 		answer:     newAnswerForm(),
+		vp:         viewport.New(),
 	}
 	if opts.API == nil {
 		m.core, m.coreErr = coreDown, opts.CoreErr
@@ -190,6 +198,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.files, m.loaded, m.filesErr = msg.Files, true, nil
 		m.fixSelection()
+		m.fixView()
 		return m, m.readSelected()
 	case CoreMsg:
 		return m, m.applyCore(msg.Event)
@@ -276,6 +285,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.fixSelection()
 		return m, m.readSelected()
 	}
+	if m.viewing != 0 {
+		if cmd, ok := m.viewKey(key); ok {
+			return m, cmd
+		}
+	}
 	if cmd, ok := m.actionKey(key); ok {
 		return m, cmd
 	}
@@ -297,7 +311,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.moveCol(1)
 	case "left":
 		m.moveCol(-1)
-	case "enter", "tab":
+	case "enter":
+		m.openView()
+	case "tab":
 		m.showDetail = !m.showDetail
 	case "b":
 		m.showDrafts = !m.showDrafts
@@ -306,7 +322,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.showDone = !m.showDone
 		m.fixSelection()
 	}
-	if m.sel != before || key == "enter" || key == "tab" {
+	if m.sel != before || key == "tab" {
 		return m, m.readSelected()
 	}
 	return m, nil

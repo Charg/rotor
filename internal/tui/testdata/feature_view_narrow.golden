@@ -1,0 +1,36 @@
+rotor rotor  1 draft (b)                           core: connected (4 terminals)
+─ 00004 Grade per ticket · grading ─────────────────────────────────────────────
+ spec
+ ✓ 01 Combine verdicts                                                       1/1
+▌○ 02 Parallel graders                                                       1/2
+────────────────────────────────────────────────────────────────────────────────
+ready · 00004/02 · 1h
+Parallel graders
+
+criteria needs_revision (1/2 met)
+  ✓ it works
+  ✗ graders run in parallel
+
+# 02
+
+**What to build:** the thing, end to end.
+
+## Acceptance criteria
+- [ ] it works
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+l log · x fail · ↑↓ select · pgup/pgdn scroll · esc back · q quit

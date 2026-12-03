@@ -21,4 +21,4 @@ worker: none
   paths internal/tui/view.go
 screen
 no worker terminal
-l log · ←→↑↓ move · enter detail · / filter · b drafts · d done · q quit
+l log · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · q quit

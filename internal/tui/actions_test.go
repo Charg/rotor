@@ -455,3 +455,33 @@ func TestActionFeatureReadOnly(t *testing.T) {
 		}
 	}
 }
+
+// In the feature view, r on a draft ticket readies just that ticket; on a read-only board it is
+// refused like the board's key.
+func TestActionViewReadiesTicket(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	b.showDrafts, b.showDone = true, true
+	b.fixSelection()
+	if b.sel != ticket.FeatureID(1) {
+		t.Fatalf("selected %s", b.sel)
+	}
+	b.keys(t, "enter", "j")
+	if hints := strings.Join(b.viewHints(), " · "); !strings.Contains(hints, "r ready 01") {
+		t.Errorf("hints %q", hints)
+	}
+	b.keys(t, "r")
+	if got := b.status(t, 1); got != ticket.Ready {
+		t.Fatalf("ticket 01 is %s, want ready (notice %q)", got, b.notice)
+	}
+	if got := b.status(t, 2); got != ticket.Ready {
+		t.Errorf("ticket 02 is %s", got)
+	}
+
+	ro := newActionBoard(t, Options{ReadOnly: true})
+	ro.showDrafts = true
+	ro.fixSelection()
+	ro.keys(t, "enter", "j", "r")
+	if !ro.noticeErr || !strings.Contains(ro.notice, "read-only") || ro.status(t, 1) != ticket.Draft {
+		t.Errorf("read-only: notice %q, ticket %s", ro.notice, ro.status(t, 1))
+	}
+}

@@ -74,16 +74,19 @@ func (m *Model) Render() string {
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.showDetail && m.selectedFeature() != nil && rest >= 10 {
+	} else if m.viewing == 0 && m.showDetail && m.selectedFeature() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
 	}
 	var board []string
 	if rest > 0 {
-		if w < NarrowWidth {
+		switch {
+		case m.viewing != 0:
+			board = m.featureView(w, rest)
+		case w < NarrowWidth:
 			board = m.stacked(w, rest)
-		} else {
+		default:
 			board = m.board(w, rest)
 		}
 		for len(board) < rest {
@@ -155,10 +158,13 @@ func (m *Model) banners(w int) []string {
 
 func (m *Model) footer(w int) string {
 	keys := m.modalKeys()
+	if keys == "" && m.viewing != 0 {
+		keys = strings.Join(m.viewHints(), " · ")
+	}
 	if keys == "" {
 		// The selected ticket's actions first: they matter most on a narrow screen.
 		keys = strings.Join(slices.Concat(m.actionHints(),
-			[]string{"←→↑↓ move", "enter detail", "/ filter", "b drafts", "d done", "q quit"}), " · ")
+			[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", "q quit"}), " · ")
 	}
 	notice, st := m.notice, stDim
 	switch {

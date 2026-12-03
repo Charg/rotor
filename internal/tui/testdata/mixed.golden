@@ -41,4 +41,4 @@ events                                                                          
   50m ago  feature ready→in-progress rotor                                              │
                                                                                         │
                                                                                         │
-f focus · l log · x fail · ←→↑↓ move · enter detail · / filter · b drafts · d done · q quit
+f focus · l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · q quit
