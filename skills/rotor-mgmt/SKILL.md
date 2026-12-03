@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: feature-done' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor features."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: feature-done', 'rotor: stalled' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor features."
 ---
 
 # rotor mgmt
@@ -104,6 +104,27 @@ agent carried on with its own work; nothing is waiting on you.
 
 The inbox holds at most 99 concerns; when it is full, `rotor concern` fails. Suggest that the human
 archive resolved concerns (move their files out of the inbox's `issues/`) before that happens.
+
+## `rotor: stalled <NNNNN>`
+
+The feature is in review and its PR has sat with the same head and merge state for `stall_after`
+(default 6h). rotor already handles merged and closed PRs, failing checks, conflicts with the
+default branch, branches behind it and requested changes; a stall is something else keeping the PR
+from landing. You hear about each PR head once.
+
+1. `rotor feature show <NNNNN>` for the PR URL, and `rotor feature log <NNNNN>`: the `stalled:`
+   entry names the head, the merge state and the review decision rotor saw.
+2. Read the PR: `gh pr view <url> --json state,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest,statusCheckRollup`
+   and `gh pr checks <url>`.
+3. Work out why it isn't landing. Common causes: branch protection wants an approval nobody has
+   given (`REVIEW_REQUIRED`), a required check that never reports (a renamed job, a workflow that
+   doesn't run on this PR), auto-merge off or refused (`merge_policy pr`, or doctor's safety check
+   failed), a merge queue, or a ruleset the repository's settings hide.
+4. Tell the human in two or three lines what is holding the PR and propose the fix (who should
+   review, which check to fix or rerun, which setting to change).
+
+Same rule as everywhere else: don't change state or touch the PR yourself. No reviews, comments,
+merges, closes, reruns or pushes.
 
 ## Anything else
 

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/testutil"
@@ -18,7 +19,7 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 ||
+	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 || cfg.StallAfter != 6*time.Hour ||
 		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"codex"}) ||
 		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
@@ -37,6 +38,7 @@ func TestLoadOverlaysFile(t *testing.T) {
 project = "home"
 max_workers = 5
 merge_policy = "local"
+stall_after = "90m"
 verify = ["just lint", "just test"]
 
 [worker]
@@ -48,6 +50,9 @@ command = ["claude", "--model", "sonnet"]
 	}
 	if cfg.Project != "home" || cfg.MaxWorkers != 5 || cfg.MaxAttempts != 3 || cfg.MergePolicy != "local" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if cfg.StallAfter != 90*time.Minute {
+		t.Fatalf("stall_after = %s", cfg.StallAfter)
 	}
 	if strings.Join(cfg.Worker.Command, " ") != "claude --model sonnet" || !slices.Equal(cfg.Grader.Command, []string{"codex"}) {
 		t.Fatalf("unexpected agents: %+v %+v", cfg.Worker, cfg.Grader)
@@ -86,6 +91,10 @@ func TestLoadErrors(t *testing.T) {
 		"zero PR rounds": {
 			body: "max_pr_rounds = 0\n",
 			want: "max_pr_rounds 0",
+		},
+		"bad stall_after": {
+			body: "stall_after = \"0s\"\n",
+			want: "stall_after 0s: must be positive",
 		},
 		"zero workers": {
 			body: "max_workers = 0\n",

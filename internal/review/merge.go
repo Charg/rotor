@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
@@ -47,6 +48,12 @@ type MergeRecord struct {
 	Sent   bool   `json:"sent,omitempty"`
 	// Reviews are the IDs of the reviews requesting changes that were sent to a worker.
 	Reviews []string `json:"reviews,omitempty"`
+	// StallHead and StallState are the PR head and merge state seen since StallSince, in the stay
+	// in review StallRound (watchStall).
+	StallHead  string    `json:"stall_head,omitempty"`
+	StallRound int       `json:"stall_round,omitempty"`
+	StallState string    `json:"stall_state,omitempty"`
+	StallSince time.Time `json:"stall_since,omitzero"`
 }
 
 // MergeRecordPath is <root>/.rotor/merge/<NNNNN>-<NN>.json.
@@ -86,7 +93,7 @@ func saveRecord(path string, r any) error {
 	return os.Rename(tmp, path)
 }
 
-// watchOpen acts on t's open PR p:
+// watchOpen acts on t's open PR p, after timing how long it has sat unchanged (watchStall):
 //
 //   - conflicting (DIRTY / CONFLICTING): bounce the feature to its worker with the conflicting
 //     files and how to merge the base in (a PR round, see prBounce).
@@ -97,6 +104,9 @@ func saveRecord(path string, r any) error {
 //     moves the head on, never strands a review.
 //   - otherwise its required checks (checkPR).
 func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr) (string, error) {
+	if err := w.watchStall(t, p); err != nil {
+		return "", err
+	}
 	switch {
 	case p.Mergeable == MergeableConflicting || p.MergeStateStatus == MergeStateDirty:
 		return "", w.conflict(ctx, t, target)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
@@ -37,6 +38,8 @@ type Watcher struct {
 	// Core reaches the worker when the PR's checks fail. Nil means no core: the message waits for
 	// the next worker.
 	Core hc.API
+	// Now is the clock for stall timing (default time.Now).
+	Now func() time.Time
 }
 
 // WatchReview takes the next review step for a review feature and describes it for the event log
