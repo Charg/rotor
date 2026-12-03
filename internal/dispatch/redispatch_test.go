@@ -10,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -216,4 +217,143 @@ func TestRedispatchRefuses(t *testing.T) {
 			t.Errorf("ticket = %s worker %q", tk.Status, tk.Worker)
 		}
 	})
+}
+
+// crash runs fn and recovers the panic a test hook throws to stop rotor mid-step. It fails t unless
+// fn panicked.
+func crash(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("no crash")
+		}
+	}()
+	fn()
+}
+
+// Rotor dies after the new worker got its first prompt but before the ticket names it and the
+// carried-over texts are cleared. The new worker carries on; when it dies too, its successor
+// doesn't get the feedback and answer a second time.
+func TestRedispatchCrashAfterSendCarriesOverOnce(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveFeedback(e.root, id04, "Fix it."))
+	e.must(ticket.SaveAnswer(e.root, id04, "Use flock."))
+
+	e.core.After("terminal.send", func(hctest.Call) { panic("rotor dies") })
+	crash(t, func() { _, _ = e.d.Redispatch(t.Context(), id04, "") })
+	e.core.After("terminal.send", nil)
+	second := dispatch.PlanFor(e.d.Config, e.ticket(t)).Name
+	if tk := e.ticket(t); tk.Worker != first.Terminal {
+		t.Fatalf("ticket worker = %q, want still the dead %s", tk.Worker, first.Terminal)
+	}
+	secondTerm, err := e.core.Get(t.Context(), second)
+	e.must(err)
+
+	e.must(e.core.Finish(secondTerm.Address, 1))
+	third, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(e.core.Sent(secondTerm.Address), "") + strings.Join(e.core.Sent(third.Terminal), "")
+	if n := strings.Count(all, "Fix it."); n != 1 {
+		t.Errorf("feedback sent %d times", n)
+	}
+	if n := strings.Count(all, "Use flock."); n != 1 {
+		t.Errorf("answer sent %d times", n)
+	}
+	e.assertNothingCarried(t)
+}
+
+// Rotor dies after the ticket names the new worker but before the texts are cleared: the next
+// redispatch doesn't hand them on again.
+func TestRedispatchCarryoverMarkedForRecordedWorker(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveFeedback(e.root, id04, "Fix it."))
+	e.must(ticket.SaveAnswer(e.root, id04, "Use flock."))
+	e.must(ticket.MarkSending(ticket.FeedbackPath(e.root, id04), first.Terminal))
+	e.must(ticket.MarkSending(ticket.AnswerPath(e.root, id04), first.Terminal))
+
+	res, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.core.Sent(res.Terminal); len(sent) != 1 || strings.Contains(sent[0], "Fix it.") || strings.Contains(sent[0], "Use flock.") {
+		t.Errorf("first prompt = %q", sent)
+	}
+	e.assertNothingCarried(t)
+}
+
+// A mark for a terminal that never came up (it isn't in core and isn't the ticket's worker) means
+// the text never went out: the next worker gets it.
+func TestRedispatchCarryoverMarkedForUnbootedWorker(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveFeedback(e.root, id04, "Fix it."))
+	e.must(ticket.MarkSending(ticket.FeedbackPath(e.root, id04), "t99"))
+
+	res, err := e.d.Redispatch(t.Context(), id04, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := e.core.Sent(res.Terminal); len(sent) != 1 || !strings.HasSuffix(sent[0], dispatch.LostFeedbackNote+"\n\nFix it.") {
+		t.Errorf("first prompt = %q", sent)
+	}
+	e.assertNothingCarried(t)
+}
+
+// A send refused as busy undoes the redispatch and keeps the texts, unmarked, for the next try.
+func TestRedispatchBusyKeepsCarryover(t *testing.T) {
+	e := newEnv(t)
+	first, err := e.d.Dispatch(t.Context(), id04)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.core.Finish(first.Terminal, 1))
+	e.must(ticket.SaveFeedback(e.root, id04, "Fix it."))
+	e.must(ticket.SaveAnswer(e.root, id04, "Use flock."))
+	// The core keeps refusing the send for the worker's status: SendWhenReady reports busy.
+	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
+	if _, err := e.d.Redispatch(t.Context(), id04, ""); err == nil {
+		t.Fatal("want error")
+	}
+	if fb, _ := ticket.PendingFeedback(e.root, id04); fb != "Fix it." {
+		t.Errorf("feedback = %q", fb)
+	}
+	if a, _ := ticket.PendingAnswer(e.root, id04); a != "Use flock." {
+		t.Errorf("answer = %q", a)
+	}
+	for _, p := range []string{ticket.FeedbackPath(e.root, id04), ticket.AnswerPath(e.root, id04)} {
+		if to, _ := ticket.SendingTo(p); to != "" {
+			t.Errorf("%s still marked for %s", p, to)
+		}
+	}
+}
+
+func (e *env) assertNothingCarried(t *testing.T) {
+	t.Helper()
+	if fb, _ := ticket.PendingFeedback(e.root, id04); fb != "" {
+		t.Errorf("feedback still waiting: %q", fb)
+	}
+	if a, _ := ticket.PendingAnswer(e.root, id04); a != "" {
+		t.Errorf("answer still waiting: %q", a)
+	}
+	for _, p := range []string{ticket.FeedbackPath(e.root, id04), ticket.AnswerPath(e.root, id04)} {
+		if to, _ := ticket.SendingTo(p); to != "" {
+			t.Errorf("%s still marked for %s", p, to)
+		}
+	}
 }

@@ -17,9 +17,13 @@ func FeedbackPath(root string, id ID) string {
 }
 
 // SaveFeedback saves text, verbatim, as id's waiting feedback, replacing any already waiting: a
-// ticket has one revision's feedback outstanding at a time.
+// ticket has one revision's feedback outstanding at a time. A sending mark (MarkSending) on the old
+// feedback is dropped: the new feedback hasn't been sent.
 func SaveFeedback(root string, id ID, text string) error {
 	path := FeedbackPath(root, id)
+	if err := UnmarkSending(path); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -39,10 +43,7 @@ func PendingFeedback(root string, id ID) (string, error) {
 	return string(b), err
 }
 
-// ClearFeedback removes id's waiting feedback, if any.
+// ClearFeedback removes id's waiting feedback, and its sending mark, if any.
 func ClearFeedback(root string, id ID) error {
-	if err := os.Remove(FeedbackPath(root, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return clearCarried(FeedbackPath(root, id))
 }

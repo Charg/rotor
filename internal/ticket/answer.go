@@ -23,10 +23,13 @@ func SaveAnswer(root string, id ID, text string) error {
 		return err
 	}
 	text = strings.TrimSpace(text)
+	path := AnswerPath(root, id)
 	if prev != "" {
 		text = prev + "\n\n" + text
+	} else if err := UnmarkSending(path); err != nil {
+		// A mark left behind by a cleared answer would claim this new one was sent.
+		return err
 	}
-	path := AnswerPath(root, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -49,12 +52,9 @@ func PendingAnswer(root string, id ID) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// ClearAnswer removes id's waiting answer, if any. Hold Lock(root).
+// ClearAnswer removes id's waiting answer, and its sending mark, if any. Hold Lock(root).
 func ClearAnswer(root string, id ID) error {
-	if err := os.Remove(AnswerPath(root, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return clearCarried(AnswerPath(root, id))
 }
 
 // PendingAnswers lists the tickets with an answer waiting under root.
@@ -71,4 +71,56 @@ func PendingAnswers(root string) ([]ID, error) {
 		}
 	}
 	return out, nil
+}
+
+// A carried-over text (a waiting answer at AnswerPath or lost feedback at FeedbackPath) is sent,
+// then cleared. MarkSending records, durably and before the send, which terminal it is going to,
+// so that rotor stopping between the send and the clear doesn't send it a second time: whoever
+// picks the text up next reads the mark with SendingTo and decides whether that terminal already
+// got it (clear the text) or never did (UnmarkSending and send it again). The mark lives next to
+// the text at <path>.sending and goes with it when the text is cleared.
+
+// MarkSending records that the text at path is about to be sent to terminal.
+func MarkSending(path, terminal string) error {
+	mark := path + ".sending"
+	tmp := mark + ".tmp"
+	if err := os.WriteFile(tmp, []byte(terminal+"\n"), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, mark)
+}
+
+// SendingTo returns the terminal the text at path was marked as being sent to, or "" when it isn't
+// marked.
+func SendingTo(path string) (string, error) {
+	b, err := os.ReadFile(path + ".sending")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// UnmarkSending removes the text at path's sending mark, if any, keeping the text: the send failed
+// and the text still waits.
+func UnmarkSending(path string) error {
+	return removeIfExists(path + ".sending")
+}
+
+// clearCarried removes a delivered text, then its mark. Rotor stopping in between leaves a mark
+// without a text, which the next Save of a text drops.
+func clearCarried(path string) error {
+	if err := removeIfExists(path); err != nil {
+		return err
+	}
+	return UnmarkSending(path)
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
