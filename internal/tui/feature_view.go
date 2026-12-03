@@ -30,6 +30,9 @@ func (m *Model) featureCard(f *feature.Feature, w int) []string {
 		title = stCursor.Render(title)
 	}
 	lines := []string{mark + fit(title, w-1)}
+	if h := m.heldLine(f); h != "" {
+		lines = append(lines, mark+fit(h, w-1))
+	}
 	if s := m.featureStatus(f); s != "" {
 		lines = append(lines, mark+fit(s, w-1))
 	}
@@ -65,6 +68,9 @@ func (m *Model) featureLine(f *feature.Feature, w int) string {
 	}
 	if b := m.featureBlockers(f); b != "" {
 		meta += sep + stBlocker.Render("blocked by "+b)
+	}
+	if h := m.heldLine(f); h != "" {
+		meta += sep + h
 	}
 	return line(mark, title, meta, w)
 }
@@ -180,6 +186,8 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 			}
 		}
 	}
+
+	facts = append(facts, m.heldInfo(f)...)
 
 	sections = m.featureQA(f)
 	sections = append(sections, stBold.Render("tickets"))

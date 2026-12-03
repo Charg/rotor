@@ -29,6 +29,7 @@ var (
 	stFeature   = lipgloss.NewStyle().Faint(true).Italic(true)
 	stCursor    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("5"))
 	stBlocker   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	stHeld      = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 	stErrText   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 	stWarnBand  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
 	stErrBand   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
@@ -218,8 +219,17 @@ type block struct {
 	sel   bool
 }
 
-func (m *Model) columnLines(c column, w, h int) []string {
+// columnHead is a column's heading: its title, its card count and how many of them are held.
+func (m *Model) columnHead(c column) string {
 	head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", c.size()))
+	if n := m.heldCount(c); n > 0 {
+		head += stHeld.Render(fmt.Sprintf(" (%d held)", n))
+	}
+	return head
+}
+
+func (m *Model) columnLines(c column, w, h int) []string {
+	head := m.columnHead(c)
 	if c.collapsed {
 		return []string{head, stDim.Render("(d to show)")}
 	}
@@ -294,7 +304,7 @@ func (m *Model) stacked(w, h int) []string {
 		if c.size() == 0 {
 			continue
 		}
-		head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", c.size()))
+		head := m.columnHead(c)
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}})
 			continue
