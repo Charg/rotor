@@ -161,19 +161,48 @@ func (u *undo) run(ctx context.Context) error {
 }
 
 // Dispatch starts a worker on a ready ticket whose blockers are all done.
-func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, err error) {
+func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (Result, error) {
+	return d.start(ctx, id, "")
+}
+
+// RedispatchDetail starts the event-log detail of every redispatch, so the reconciler can count
+// them.
+const RedispatchDetail = "redispatch"
+
+// Redispatch starts a new worker on an in-progress ticket whose worker died (its terminal finished
+// or is gone), on the same branch. It removes the dead worker's terminals and tabs, keeps the
+// worktree (re-adding it on the branch if it was removed), and records the new worker on the
+// ticket with an event whose detail starts with RedispatchDetail and gives reason. The ticket
+// stays in-progress; a failure undoes the new worker and leaves the ticket as it was.
+func (d *Dispatcher) Redispatch(ctx context.Context, id ticket.ID, reason string) (Result, error) {
+	return d.start(ctx, id, or(reason, "worker died"))
+}
+
+// start is Dispatch, or Redispatch when redispatch (its reason) is set.
+func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string) (res Result, err error) {
 	root := d.root()
 	t, err := ticket.Find(root, id)
 	if err != nil {
 		return Result{}, err
 	}
-	if t.Status != ticket.Ready {
-		return Result{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Ready)
+	want := ticket.Ready
+	if redispatch != "" {
+		want = ticket.InProgress
 	}
-	if err := blockersDone(root, t); err != nil {
-		return Result{}, err
+	if t.Status != want {
+		return Result{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, want)
 	}
 	plan := PlanFor(d.Config, t)
+	if redispatch == "" {
+		if err := blockersDone(root, t); err != nil {
+			return Result{}, err
+		}
+	} else {
+		plan.Branch, plan.Worktree = or(t.Branch, plan.Branch), or(t.Worktree, plan.Worktree)
+		if err := d.clearWorkers(ctx, t); err != nil {
+			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
+		}
+	}
 	res.Plan = plan
 
 	var u undo
@@ -189,20 +218,25 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 	}()
 
 	step = "worktree"
-	if _, err := os.Stat(plan.Worktree); !errors.Is(err, fs.ErrNotExist) {
+	_, err = os.Stat(plan.Worktree)
+	switch {
+	case err == nil && redispatch != "":
+		// The dead worker's worktree, with whatever it left uncommitted: carry on in it.
+	case !errors.Is(err, fs.ErrNotExist):
 		return res, fmt.Errorf("%s already exists (reap the ticket first)", plan.Worktree)
+	default:
+		if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
+			return res, err
+		}
+		created, err := d.Git.AddWorktree(ctx, root, plan.Worktree, plan.Branch, or(d.Base, "HEAD"))
+		if err != nil {
+			return res, err
+		}
+		if created {
+			u.push(func(ctx context.Context) error { return d.Git.DeleteBranch(ctx, root, plan.Branch) })
+		}
+		u.push(func(ctx context.Context) error { return d.Git.RemoveWorktree(ctx, root, plan.Worktree) })
 	}
-	if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
-		return res, err
-	}
-	created, err := d.Git.AddWorktree(ctx, root, plan.Worktree, plan.Branch, or(d.Base, "HEAD"))
-	if err != nil {
-		return res, err
-	}
-	if created {
-		u.push(func(ctx context.Context) error { return d.Git.DeleteBranch(ctx, root, plan.Branch) })
-	}
-	u.push(func(ctx context.Context) error { return d.Git.RemoveWorktree(ctx, root, plan.Worktree) })
 
 	step = "settings"
 	settings, err := writeSettings(plan.Worktree, WorkerSettings(id, plan.Branch, plan.Worktree, d.Config.Verify))
@@ -262,14 +296,20 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id ticket.ID) (res Result, er
 	}
 
 	step = "transition"
+	edit := func(t *ticket.Ticket) error {
+		t.SetWorker(term.Address)
+		t.SetBranch(plan.Branch)
+		t.SetWorktree(plan.Worktree)
+		return nil
+	}
+	if redispatch != "" {
+		_, _, err = ticket.Update(root, id, ticket.InProgress, ticket.Rotor,
+			RedispatchDetail+": "+redispatch+"; worker "+term.Address, edit)
+		return res, err
+	}
 	_, _, err = ticket.Transition(root, ticket.Request{
 		ID: id, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: "worker " + term.Address,
-		Edit: func(t *ticket.Ticket) error {
-			t.SetWorker(term.Address)
-			t.SetBranch(plan.Branch)
-			t.SetWorktree(plan.Worktree)
-			return nil
-		},
+		Edit: edit,
 	})
 	return res, err
 }

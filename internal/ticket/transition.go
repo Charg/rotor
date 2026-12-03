@@ -134,3 +134,39 @@ func Transition(root string, req Request) (*Ticket, events.Event, error) {
 	}
 	return t, ev, nil
 }
+
+// Update edits a ticket under root without moving it: under the ticket lock it re-reads the
+// ticket, checks it is still in status from, runs edit, writes the file and appends one event
+// (From and To both from) to the log. Rotor uses it to record facts that come with no status
+// change, such as a worker restarted on the same branch.
+func Update(root string, id ID, from Status, actor Actor, detail string, edit func(*Ticket) error) (*Ticket, events.Event, error) {
+	unlock, err := Lock(root)
+	if err != nil {
+		return nil, events.Event{}, err
+	}
+	defer unlock()
+
+	t, err := Find(root, id)
+	if err != nil {
+		return nil, events.Event{}, err
+	}
+	if t.Status != from {
+		return nil, events.Event{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, from)
+	}
+	if edit != nil {
+		if err := edit(t); err != nil {
+			return nil, events.Event{}, fmt.Errorf("ticket %s: %w", id, err)
+		}
+	}
+	if err := WriteFile(t); err != nil {
+		return nil, events.Event{}, err
+	}
+	ev := events.Event{
+		TS: time.Now().UTC(), Ticket: id.String(), From: string(from), To: string(from),
+		Actor: string(actor), Detail: detail,
+	}
+	if err := events.Append(root, ev); err != nil {
+		return t, ev, fmt.Errorf("ticket %s written but event not logged: %w", id, err)
+	}
+	return t, ev, nil
+}

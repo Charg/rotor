@@ -1,0 +1,151 @@
+package reconcile
+
+import (
+	"path"
+	"strings"
+)
+
+// Overlap reports whether two touches globs can name the same path. Globs are slash-separated
+// paths relative to the repository; a segment may use *, ? and [classes] as in path.Match, and a
+// whole segment ** matches any number of segments, none included. A glob whose last segment is a
+// plain name may be a directory, so it also covers everything under it: "internal/ticket" overlaps
+// "internal/ticket/lock.go", but "docs/*.md" covers only the files it matches.
+//
+// A bracket class matched against another class is taken to overlap: the answer errs towards
+// keeping two tickets apart.
+func Overlap(a, b string) bool {
+	sa, sb := segments(a), segments(b)
+	memo := map[[2]int]bool{}
+	var ov func(i, j int) bool
+	ov = func(i, j int) bool {
+		key := [2]int{i, j}
+		if v, ok := memo[key]; ok {
+			return v
+		}
+		var r bool
+		switch {
+		case i == len(sa) && j == len(sb):
+			r = true
+		case i < len(sa) && sa[i] == "**":
+			r = ov(i+1, j) || (j < len(sb) && ov(i, j+1))
+		case j < len(sb) && sb[j] == "**":
+			r = ov(i, j+1) || (i < len(sa) && ov(i+1, j))
+		case i == len(sa) || j == len(sb):
+			r = false
+		default:
+			r = segmentOverlap(sa[i], sb[j]) && ov(i+1, j+1)
+		}
+		memo[key] = r
+		return r
+	}
+	return ov(0, 0)
+}
+
+// segments splits a glob into path segments. If the last one is a plain name it appends **, so the
+// glob covers what lies under it.
+func segments(glob string) []string {
+	var out []string
+	for s := range strings.SplitSeq(strings.Trim(path.Clean("/"+glob), "/"), "/") {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 || !strings.ContainsAny(out[len(out)-1], `*?[\`) {
+		out = append(out, "**")
+	}
+	return out
+}
+
+// token is one element of a segment glob: a literal rune, ?, * or a [class].
+type token struct {
+	kind  byte // 'l' literal, '?', '*', '['
+	lit   rune
+	class string // the whole [...] for path.Match
+}
+
+func tokenize(seg string) []token {
+	var out []token
+	rs := []rune(seg)
+	for i := 0; i < len(rs); i++ {
+		switch rs[i] {
+		case '*':
+			if len(out) == 0 || out[len(out)-1].kind != '*' {
+				out = append(out, token{kind: '*'})
+			}
+		case '?':
+			out = append(out, token{kind: '?'})
+		case '\\':
+			if i+1 < len(rs) {
+				i++
+			}
+			out = append(out, token{kind: 'l', lit: rs[i]})
+		case '[':
+			end := -1
+			for j := i + 1; j < len(rs); j++ {
+				if rs[j] == ']' && j > i+1 {
+					end = j
+					break
+				}
+			}
+			if end < 0 { // unterminated: a literal [
+				out = append(out, token{kind: 'l', lit: '['})
+				continue
+			}
+			out = append(out, token{kind: '[', class: string(rs[i : end+1])})
+			i = end
+		default:
+			out = append(out, token{kind: 'l', lit: rs[i]})
+		}
+	}
+	return out
+}
+
+// segmentOverlap reports whether two single-segment globs match a common name.
+func segmentOverlap(a, b string) bool {
+	ta, tb := tokenize(a), tokenize(b)
+	memo := map[[2]int]bool{}
+	var ov func(i, j int) bool
+	ov = func(i, j int) bool {
+		key := [2]int{i, j}
+		if v, ok := memo[key]; ok {
+			return v
+		}
+		var r bool
+		switch {
+		case i == len(ta) && j == len(tb):
+			r = true
+		case i < len(ta) && ta[i].kind == '*':
+			r = ov(i+1, j) || (j < len(tb) && ov(i, j+1))
+		case j < len(tb) && tb[j].kind == '*':
+			r = ov(i, j+1) || (i < len(ta) && ov(i+1, j))
+		case i == len(ta) || j == len(tb):
+			r = false
+		default:
+			r = charOverlap(ta[i], tb[j]) && ov(i+1, j+1)
+		}
+		memo[key] = r
+		return r
+	}
+	return ov(0, 0)
+}
+
+// charOverlap reports whether two single-character tokens match a common character.
+func charOverlap(a, b token) bool {
+	switch {
+	case a.kind == '?' || b.kind == '?':
+		return true
+	case a.kind == 'l' && b.kind == 'l':
+		return a.lit == b.lit
+	case a.kind == '[' && b.kind == 'l':
+		return classMatch(a.class, b.lit)
+	case a.kind == 'l' && b.kind == '[':
+		return classMatch(b.class, a.lit)
+	default: // two classes
+		return true
+	}
+}
+
+func classMatch(class string, r rune) bool {
+	ok, err := path.Match(class, string(r))
+	return ok || err != nil // a malformed class can't rule anything out
+}

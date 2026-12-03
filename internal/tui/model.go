@@ -8,8 +8,10 @@
 //   - FilesMsg: the ticket files, event log and verdicts, reloaded whole (WatchFiles).
 //   - CoreMsg: one event from the core subscription (WatchCore).
 //   - NoticeMsg: a one-line status for the footer, from any loop.
+//   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
+//     the lock.
 //
-// The reconciler is meant to be one more Loop. Action keys go in handleKey, gated on ReadOnly.
+// Action keys go in handleKey, gated on ReadOnly.
 package tui
 
 import (
@@ -23,6 +25,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -63,6 +66,8 @@ type Options struct {
 	MaxAttempts int
 	// ReadOnly is set when another board holds the project lock: this one only watches.
 	ReadOnly bool
+	// Reconciling is set when this board hosts the reconciler: it shows the last pass.
+	Reconciling bool
 	// API reads worker screens; nil means there is no core to talk to.
 	API hc.API
 	// CoreErr is shown when API is nil.
@@ -110,6 +115,8 @@ type Model struct {
 
 	notice    string
 	noticeErr bool
+
+	recon *reconcile.Pass
 }
 
 type screen struct {
@@ -165,6 +172,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screenMsg:
 		delete(m.reading, msg.addr)
 		m.screens[msg.addr] = screen{text: msg.text, err: msg.err}
+	case ReconcileMsg:
+		p := msg.Pass
+		m.recon = &p
 	case NoticeMsg:
 		m.notice, m.noticeErr = msg.Text, msg.Err != nil
 		if msg.Err != nil {
