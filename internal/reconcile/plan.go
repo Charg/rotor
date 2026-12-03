@@ -217,14 +217,14 @@ func (s State) terminals(t *ticket.Ticket) []hc.Terminal {
 	id := t.ID.String()
 	var out []hc.Terminal
 	for _, term := range s.Terminals {
-		if term.Label(dispatch.LabelTicket) == id || (t.Worker != "" && term.Address == t.Worker) {
+		if term.Label(hc.LabelTicket) == id || (t.Worker != "" && term.Address == t.Worker) {
 			out = append(out, term)
 		}
 	}
 	return out
 }
 
-func isGrader(term hc.Terminal) bool { return term.Label(dispatch.LabelRole) == "grader" }
+func isGrader(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }
 
 // worktree returns where t's worktree is, recorded or planned, if git has it.
 func (s State) worktree(t *ticket.Ticket) string {

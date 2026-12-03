@@ -175,7 +175,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		dispatch.LabelProject: r.Config.Project,
+		hc.LabelProject: r.Config.Project,
 	}})
 	r.mu.Lock()
 	for id, f := range r.backoff {

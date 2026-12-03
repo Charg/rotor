@@ -9,7 +9,6 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -60,7 +59,7 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 // watchCore triggers on every core event for the project's terminals but heartbeats. The stream
 // reconnects by itself; the snapshot after a reconnect triggers too.
 func (r *Reconciler) watchCore(ctx context.Context, trigger func()) {
-	s := r.Core.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{dispatch.LabelProject: r.Config.Project}})
+	s := r.Core.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: r.Config.Project}})
 	for ev := range s.Events() {
 		if ev.Kind != hc.EventHeartbeat {
 			trigger()

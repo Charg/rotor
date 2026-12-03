@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/testutil"
@@ -42,6 +43,9 @@ func TestRedispatch(t *testing.T) {
 	}
 	if _, _, ok := e.app.Layout().Tab(res.TabID); !ok {
 		t.Errorf("new tab %s not open", res.TabID)
+	}
+	if rec, err := dispatch.LoadRecord(e.root, id04); err != nil || rec.Terminal != res.Terminal || rec.Tab != res.TabID {
+		t.Errorf("worker record = %+v, %v; want the new worker %s in %s", rec, err, res.Terminal, res.TabID)
 	}
 	tk := e.ticket(t)
 	if tk.Status != ticket.InProgress || tk.Worker != res.Terminal || tk.Branch != first.Branch {
