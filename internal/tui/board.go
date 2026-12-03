@@ -48,10 +48,10 @@ func Board(ctx context.Context, cfg config.Config) error {
 // core and app, review by merge_policy through git and gh, delivery of waiting answers, and
 // escalations to mgmt.
 func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconciler {
-	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}}
+	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}, GH: doctor.GHCLI{}}
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
-		Reviews:     &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}},
+		Reviews:     &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
 		Answers:     answerRelay{root: cfg.Root, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Root: cfg.Root, Project: cfg.Project, Core: core}}}
 }

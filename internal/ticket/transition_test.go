@@ -38,6 +38,7 @@ var allowed = []move{
 	{ticket.Grading, ticket.Failed, ticket.Human},
 	{ticket.Review, ticket.Failed, ticket.Human},
 	{ticket.Review, ticket.Failed, ticket.Rotor},
+	{ticket.Review, ticket.InProgress, ticket.Rotor},
 	{ticket.Failed, ticket.Ready, ticket.Human},
 	{ticket.Failed, ticket.Ready, ticket.Rotor},
 }

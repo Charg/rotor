@@ -29,3 +29,31 @@ func TestPendingFeedback(t *testing.T) {
 		t.Errorf("after clear: %q", got)
 	}
 }
+
+func TestFeedbackSendingMark(t *testing.T) {
+	root := t.TempDir()
+	id := ID{Feature: 1, Number: 3}
+	path := FeedbackPath(root, id)
+	if err := SaveFeedback(root, id, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkSending(path, "t7"); err != nil {
+		t.Fatal(err)
+	}
+	// New feedback replaces the old, which may have been sent: the new one hasn't.
+	if err := SaveFeedback(root, id, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := SendingTo(path); got != "" {
+		t.Errorf("mark kept on new feedback: %q", got)
+	}
+	if err := MarkSending(path, "t7"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearFeedback(root, id); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := SendingTo(path); got != "" {
+		t.Errorf("mark outlived the feedback: %q", got)
+	}
+}

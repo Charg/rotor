@@ -9,6 +9,7 @@ import (
 	herdrapp "github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
 )
@@ -50,7 +51,7 @@ func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release f
 		release()
 		return nil, nil, err
 	}
-	return &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git}, release, nil
+	return &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git, GH: doctor.GHCLI{}}, release, nil
 }
 
 func newDispatchCmd(a *app) *cobra.Command {

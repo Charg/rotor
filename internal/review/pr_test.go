@@ -157,6 +157,7 @@ func TestWatchReviewPolls(t *testing.T) {
 			withRemote(t, cfg.Root)
 			gh := &fakeGH{replies: map[string]ghReply{
 				"pr view " + prURL + " --json state": {out: `{"state": "` + tc.state + `"}`},
+				"pr checks " + prURL:                 {out: "[]"},
 			}}
 			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
 				t.Fatal(err)
