@@ -9,6 +9,13 @@ linters:
     - misspell
     - modernize
     - unconvert
+  settings:
+    errcheck:
+      # Writes to the CLI's stdout/stderr: nothing useful to do on failure.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
   exclusions:
     generated: lax
 formatters:
