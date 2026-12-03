@@ -1,0 +1,43 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local scratch: plans, tickets, throwaway output
+.scratch/
+# rotor runtime state (event log, results, verdicts, lock)
+.rotor/
+# Local build of the binary
+/rotor
+
+# Local secrets / env
+.env
+.env.*
+
+# nix
+result
+result-*
+.direnv/
+
+# Go build and test output
+bin/
+*.test
+*.out
+
+# Personal Claude Code state
+# Personal preferences and auto-allow permissions
+.claude/settings.local.json
+# Process lock for background schedules
+.claude/scheduled_tasks.lock
+# Parallel agent workspaces (duplicate codebase clones)
+.claude/worktrees/
+# Auto-memory state and local conversation history
+.claude/memory/
+.claude/plans/
+# Local, per-developer project instructions
+CLAUDE.local.md
+.playwright-mcp/

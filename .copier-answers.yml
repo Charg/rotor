@@ -1,0 +1,9 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: 87ef9df
+_src_path: gh:Charg/template
+description: Ticket board and dispatcher for coding agents running in herdr
+flavours:
+- go
+github: true
+nixpkgs_channel: nixos-26.05
+project_name: rotor

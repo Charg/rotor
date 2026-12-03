@@ -1,0 +1,9 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  // Shared policy (7-day release age, automerge, nix lock maintenance, actions pinning) and each
+  // flavour's rules live in Charg/template. Add only this repo's packageRules and customManagers here.
+  extends: [
+    "github>Charg/template//renovate/default.json5",
+    "github>Charg/template//renovate/go.json5",
+  ],
+}

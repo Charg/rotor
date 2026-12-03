@@ -1,0 +1,90 @@
+# AGENTS.md
+
+<!-- BEGIN TEMPLATE: managed by Charg/template through `copier update`. Edit it there, not here. -->
+
+## Toolchain
+
+- **The toolchain is the nix flake.** Run everything inside `nix develop` (direnv loads it through
+  `.envrc`), or one-shot as `nix develop -c just <recipe>`. Never install tools ad hoc or pin a tool
+  version in a script or workflow: add it to `flake.nix`, bump it with `nix flake update`.
+- **`just` is the only interface.** Recipes are one-line shims over scripts in `hack/`, and CI calls
+  the same recipes a developer runs locally. New behaviour goes in `hack/`, then gets a recipe, then
+  CI calls the recipe. No logic in workflow YAML beyond setup and secrets.
+- **`hack/` scripts** are bash and start with `source "$(dirname "${BASH_SOURCE[0]}")/tools.sh"`,
+  which sets `set -euo pipefail` and holds the shared helpers (`log`, `die`, `require_tools`,
+  `repo_files`).
+- Run `just lint` before committing. The prek hook (`just install-hooks`) runs it on commit.
+- Plans, tickets and throwaway output go in `.scratch/` (gitignored).
+
+## GitHub Actions
+
+- Workflows start with `permissions: {}` and grant each job only what it needs. Check out with
+  `persist-credentials: false`.
+- Pin every `uses:` to a full commit SHA with a version comment.
+- After adding or bumping an action, regenerate `.github/workflows/actions.lock` with
+  `gh actions-lock --no-narrow`. Without `--no-narrow` it rewrites SHA pins to tags, which zizmor's
+  `unpinned-uses` audit rejects.
+- Renovate policy (release age, automerge, nix lock maintenance) comes from the shared preset in
+  `Charg/template` (`renovate/default.json5`). `.github/renovate.json5` holds only this repo's
+  additions.
+
+## Commits
+
+- Conventional commits: `feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `refactor:`, `test:`,
+  optionally scoped (`feat(api): ...`).
+- Work on a branch and open a PR. PRs squash-merge. Don't commit to `main` directly.
+- Commit only when asked.
+
+## Go
+
+- Go and golangci-lint come from the flake. `just lint` runs golangci-lint's linters and formatters
+  (`.golangci.yml`) over every module (`hack/lint.d/go.sh`); `just fmt` applies the formatters and
+  `just test` runs `go test ./...`.
+- The flake's Go is the one golangci-lint is built with (it can be newer than `pkgs.go`).
+  `go.mod`'s `go` line must not be newer than it, or golangci-lint refuses the module.
+- The shell has no C compiler and sets `CGO_ENABLED=0`. A project that needs cgo adds `pkgs.gcc`
+  to `flake.nix` and drops that line.
+- Renovate groups Go module patches (automerged) and minors (manual); `k8s.io` and `sigs.k8s.io`
+  modules move together in one manual group, and the Go toolchain bump is its own manual PR.
+
+## Template
+
+- Shared files (flake, justfile, `hack/tools.sh`, `hack/lint.sh`, `hack/lint.d/`, lint configs, CI,
+  this section) come from `Charg/template`; the answers are in `.copier-answers.yml`, which is
+  never edited by hand. Pull template changes with `copier update` and resolve any conflicts it
+  leaves. Add a flavour with `copier update --data 'flavours=[...]'`, listing every flavour wanted.
+- Projects extend the shared files freely (packages in `flake.nix`, recipes, lint steps; a new lint
+  step can be its own script in `hack/lint.d/`);
+  `copier update` merges template changes around those edits.
+- Only the text between the TEMPLATE markers in this file belongs to the template. Project rules go
+  under `## Project` below.
+
+<!-- END TEMPLATE -->
+
+## Project
+
+Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
+TUI plus a CLI that runs a project's tickets through agents in herdr tabs and git worktrees. Design:
+`.scratch/rotor-00001/spec.md`.
+
+### How to verify
+
+Workers and graders check against these:
+
+```sh
+just lint   # golangci-lint linters + formatters, plus the template's linters
+just test   # go test ./...
+```
+
+### Conventions
+
+- Talk to herdr through `internal/herdr` (socket API), never by shelling out to the `herdr` CLI.
+- Ticket state changes only through `internal/ticket` transitions; never edit frontmatter ad hoc.
+- Keep external effects (herdr, git, gh) behind interfaces so commands and the reconciler are
+  testable with fakes.
+- The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
+  executor.
+
+### Issue tracker
+
+Local markdown with YAML frontmatter, see `docs/agents/issue-tracker.md`.
