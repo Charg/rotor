@@ -32,15 +32,19 @@ type AutoMode struct {
 	HardDeny []string `json:"hard_deny"`
 }
 
+// ConcernRule allows an agent to raise concerns into the inbox.
+const ConcernRule = `rotor concern "<title>" (with --body-file, --ticket or --touches) to raise a concern into the project's inbox.`
+
 // workerSettings are the settings for a worker on branch in worktree: auto mode, allowed to commit
-// and push its own branch, manage its own PR, run the verify commands and the rotor commands rotor
-// describes; never to push elsewhere or force-push.
+// and push its own branch, manage its own PR, run the verify commands, the rotor commands rotor
+// describes and rotor concern; never to push elsewhere or force-push.
 func workerSettings(branch, worktree string, verify []string, rotor string) Settings {
 	allow := []string{
 		"$defaults",
 		fmt.Sprintf("git add, git commit and git push (without any force option or + refspec) of branch %s, run in the worktree %s.", branch, worktree),
 		fmt.Sprintf("gh pr create, view, edit, comment and checks for the pull request whose head branch is %s.", branch),
 		rotor,
+		ConcernRule,
 	}
 	if len(verify) > 0 {
 		allow = append(allow, "Running the project's verify commands in the worktree: "+strings.Join(verify, "; ")+".")

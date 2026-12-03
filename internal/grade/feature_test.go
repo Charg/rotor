@@ -273,7 +273,7 @@ func TestFeatureSatisfied(t *testing.T) {
 		for _, want := range []string{
 			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "feature 00002: Feature two", p.feature(t).Tickets[n-1].Path,
 			p.feature(t).Path, "git show " + p.commits[n], "git diff main...HEAD", "`just test`",
-			grade.VerdictPath(p.root, ftid(n)), feature.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat",
+			grade.VerdictPath(p.root, ftid(n)), feature.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat", `rotor concern "<title>"`,
 		} {
 			if !strings.Contains(prompt[0], want) {
 				t.Errorf("grader %02d prompt lacks %q:\n%s", n, want, prompt[0])
@@ -286,7 +286,7 @@ func TestFeatureSatisfied(t *testing.T) {
 		}
 	}
 	run := p.core.CallsTo("terminal.run")
-	if rp := run[len(run)-1].(hc.RunParams); rp.Cwd != "/wt/00002" || rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.root, ftid(3)) {
+	if rp := run[len(run)-1].(hc.RunParams); rp.Cwd != "/wt/00002" || rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.root, ftid(3)) || rp.Env[grade.EnvGrading] != "00002/03" {
 		t.Errorf("run = %+v", rp)
 	}
 	if _, err := os.Stat(grade.VerdictPath(p.root, ftid(1))); !os.IsNotExist(err) {

@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed' or 'rotor: feature-done' arrives in this terminal, or when the human asks you to look after rotor features."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: feature-done' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor features."
 ---
 
 # rotor mgmt
@@ -36,6 +36,8 @@ The commands you use:
 | `rotor feature merge <NNNNN>` | accept a review feature's branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
+| `rotor concern ls [--all] [--json]` | the open concerns in the inbox (`--all`: resolved ones too) |
+| `rotor concern resolve <NN> "<note>"` | close a concern, recording where it went |
 | `rotor doctor` | check the core, app, gh, git remote, merge policy and worker command |
 
 Features live in `.scratch/<slug>-<NNNNN>/spec.md`, their tickets in `issues/<NN>-<slug>.md`.
@@ -79,6 +81,29 @@ learned into project guidance.
 3. Propose an `AGENTS.md` diff to the human: conventions, gotchas and commands that more than one
    worker had to discover. Keep it short and specific to this repository.
 4. Show the diff and wait. Don't write `AGENTS.md` yourself unless the human approves it.
+
+## `rotor: concern <id>`
+
+A worker or grader found something outside its scope (a bug, debt, a missing piece) and raised it
+with `rotor concern`. It is a `draft` ticket in the project's concern inbox: the feature
+`.scratch/inbox-<NNNNN>/` with `kind: inbox`, which rotor never readies or dispatches. The
+agent carried on with its own work; nothing is waiting on you.
+
+1. `rotor ticket show <id>`: read the concern. `raised_by` names the feature (`<NNNNN>`) or ticket
+   (`<NNNNN>/<NN>`) whose agent raised it, `raised_branch` the branch it was on.
+2. `rotor concern ls`: look for duplicates and related concerns. A duplicate is resolved at once:
+   `rotor concern resolve <NN> "duplicate of <id>"`.
+3. When the inbox holds a group of related concerns worth a feature, bring them to the human and
+   shape them together with `/to-spec` and `/to-tickets` into a real feature under `.scratch/`.
+   Don't create features on your own, and leave single concerns in the inbox until there is a
+   group or the human asks.
+4. Once a concern has a home (a new feature's ticket, an existing ticket, or "won't do" by the
+   human's decision), close it with where it went:
+   `rotor concern resolve <NN> "<where it went, e.g. 00012/03>"`.
+5. Tell the human in a line or two what was raised and what you propose.
+
+The inbox holds at most 99 concerns; when it is full, `rotor concern` fails. Suggest that the human
+archive resolved concerns (move their files out of the inbox's `issues/`) before that happens.
 
 ## Anything else
 

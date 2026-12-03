@@ -29,4 +29,6 @@ Judge every acceptance criterion in the ticket: met or not, with concrete eviden
 - `needs_revision`: the work can be fixed. The feedback goes to the worker verbatim, so make it specific and actionable.
 - `failed`: the approach is wrong or the ticket can't be done as written. The feedback says why, for a person.
 
+Judge only what the ticket asks for. If you find a problem outside its scope (a bug elsewhere, debt, a missing piece), don't fail or revise the work for it: run `rotor concern "<title>"` (with `--body-file <file>` for the details) so it reaches the inbox, and judge the ticket on its own criteria.
+
 Write the file, check it is valid JSON, and stop.

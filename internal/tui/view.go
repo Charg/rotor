@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
@@ -218,18 +219,59 @@ type block struct {
 }
 
 func (m *Model) columnLines(c column, w, h int) []string {
-	head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
+	head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", c.size()))
 	if c.collapsed {
 		return []string{head, stDim.Render("(d to show)")}
 	}
-	if len(c.cards) == 0 {
+	if c.size() == 0 {
 		return []string{head, stDim.Render("·")}
 	}
 	var blocks []block
 	for _, f := range c.cards {
 		blocks = append(blocks, block{lines: append(m.featureCard(f, w), ""), sel: cardID(f) == m.sel})
 	}
+	for _, t := range c.concerns {
+		blocks = append(blocks, block{lines: append(m.concernCard(t, w), ""), sel: t.ID == m.sel})
+	}
 	return append([]string{head}, scroll(blocks, h-1)...)
+}
+
+// concernCard renders an open concern for the inbox column: its title and who raised it.
+func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
+	mark := " "
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
+	if t.ID == m.sel {
+		mark = stCursor.Render("▌")
+		title = stCursor.Render(title)
+	}
+	return []string{mark + fit(title, w-1), mark + fit(stDim.Render(m.raisedBy(t)), w-1)}
+}
+
+// concernRow renders an open concern as one line of the narrow layout.
+func (m *Model) concernRow(t *ticket.Ticket, w int) string {
+	mark := "  "
+	title := fmt.Sprintf("%s %s", t.ID, t.Title)
+	if t.ID == m.sel {
+		mark = stCursor.Render("▌ ")
+		title = stCursor.Render(title)
+	}
+	return line(mark, title, stDim.Render(m.raisedBy(t)), w)
+}
+
+// raisedBy names who raised a concern: "from" the feature (and ticket), with the feature's title
+// when it is known.
+func (m *Model) raisedBy(t *ticket.Ticket) string {
+	if t.RaisedBy == "" {
+		return "from a person"
+	}
+	s := "from " + t.RaisedBy
+	serial, _, _ := strings.Cut(t.RaisedBy, "/")
+	if n, err := feature.ParseSerial(serial); err == nil {
+		if f := m.files.Features[n]; f != nil {
+			s += " " + f.Title()
+		}
+	}
+	return s
 }
 
 // active reports whether a feature in status s should have an agent running.
@@ -249,10 +291,10 @@ func phase(s hc.LiveState) string {
 func (m *Model) stacked(w, h int) []string {
 	var blocks []block
 	for _, c := range m.columns() {
-		if len(c.cards) == 0 {
+		if c.size() == 0 {
 			continue
 		}
-		head := stColHead.Render(strings.ToUpper(string(c.status))) + stDim.Render(fmt.Sprintf(" %d", len(c.cards)))
+		head := stColHead.Render(c.title()) + stDim.Render(fmt.Sprintf(" %d", c.size()))
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}})
 			continue
@@ -260,6 +302,9 @@ func (m *Model) stacked(w, h int) []string {
 		blocks = append(blocks, block{lines: []string{head}})
 		for _, f := range c.cards {
 			blocks = append(blocks, block{lines: []string{m.featureLine(f, w)}, sel: cardID(f) == m.sel})
+		}
+		for _, t := range c.concerns {
+			blocks = append(blocks, block{lines: []string{m.concernRow(t, w)}, sel: t.ID == m.sel})
 		}
 	}
 	if len(blocks) == 0 {

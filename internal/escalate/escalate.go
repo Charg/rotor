@@ -1,5 +1,5 @@
 // Package escalate tells the mgmt agent about events that need judgment: a feature that failed,
-// and a feature whose tickets are all done. Each escalation is a single line typed into the
+// a feature whose tickets are all done, and a concern an agent raised into the inbox. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
 // waits in <main>/.rotor/escalations.jsonl.
 //
@@ -41,6 +41,9 @@ const (
 	// FeatureDone: every ticket in a feature is done. mgmt reads the feature's results and proposes
 	// an AGENTS.md diff to the human.
 	FeatureDone Event = "feature-done"
+	// Concern: an agent raised a concern into the inbox. mgmt deduplicates it, groups it into a
+	// feature with the human and resolves it with where it went.
+	Concern Event = "concern"
 )
 
 // Escalation is one message for mgmt.
@@ -50,15 +53,18 @@ type Escalation struct {
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
 	// Subject is a feature serial (00003) for failed, a feature directory (rotor-00001) for
-	// feature-done.
+	// feature-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
 }
 
 // Line is the message mgmt is sent.
 func (e Escalation) Line() string {
 	see := "rotor feature show " + e.Subject
-	if e.Event == FeatureDone {
+	switch e.Event {
+	case FeatureDone:
 		see = "rotor ticket ls, .scratch/" + e.Subject + "/ and " + ticket.RotorDir + "/results/"
+	case Concern:
+		see = "rotor ticket show " + e.Subject
 	}
 	return fmt.Sprintf("rotor: %s %s - see %s", e.Event, e.Subject, see)
 }
@@ -77,13 +83,14 @@ func key(ev Event, subject string, at time.Time) string {
 //
 //   - failed, for each failed feature, keyed by its last transition into failed;
 //   - feature-done, for each other feature whose tickets all parsed and are all done, keyed by the last
-//     of their transitions into done. A ticket added later and done again makes a new key.
+//     of their transitions into done. A ticket added later and done again makes a new key;
+//   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
 func Detect(store *feature.Store, evs []events.Event) []Escalation {
 	last := map[string]time.Time{} // "<ticket or feature> <to>" -> last transition time
 	for _, e := range evs {
-		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) {
+		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) || (e.From == "" && e.To == string(ticket.Draft)) {
 			last[e.Ticket+" "+e.To] = e.TS
 		}
 	}
@@ -94,6 +101,14 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 	var out []found
 	for _, f := range store.Features {
 		if f.Kind == feature.KindInbox {
+			// The inbox is never done: each open concern is told to mgmt.
+			for _, t := range f.Tickets {
+				if t.Status != ticket.Done {
+					at := last[t.ID.String()+" "+string(ticket.Draft)]
+					s := t.ID.String()
+					out = append(out, found{Escalation{key(Concern, s, at), Concern, s}, at})
+				}
+			}
 			continue
 		}
 		if f.Status == ticket.Failed {
@@ -139,7 +154,7 @@ const (
 	Queued    State = "queued"
 	Delivered State = "delivered"
 	// Dropped: the state that caused it went away before mgmt was free (the feature was retried,
-	// or got a new ticket).
+	// or got a new ticket, or the concern was resolved).
 	Dropped State = "dropped"
 )
 

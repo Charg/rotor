@@ -33,6 +33,7 @@ func TestMgmtSkill(t *testing.T) {
 		"rotor feature ls", "rotor feature show", "rotor feature log", "rotor feature answer", "rotor feature ready",
 		"rotor feature fail", "rotor feature merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
 		"Rotor-Ticket", "kind: inbox",
+		"## `rotor: concern <id>`", "rotor concern ls", "rotor concern resolve", "/to-spec", "/to-tickets",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -42,7 +43,9 @@ func TestMgmtSkill(t *testing.T) {
 
 // The skill's headings match the lines the relay sends.
 func TestMgmtSkillMatchesLines(t *testing.T) {
-	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.FeatureDone, Subject: "<feature>"}} {
+	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.FeatureDone, Subject: "<feature>"},
+		{Event: escalate.Concern, Subject: "<id>"},
+	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")
 		if !bytes.Contains(skills.Mgmt, []byte("## `"+head+"`")) {
 			t.Errorf("SKILL.md has no section for %q", head)

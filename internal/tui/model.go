@@ -312,19 +312,47 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// column is one status column as currently shown: the features in that status.
+// column is one status column as currently shown: the features in that status. The inbox
+// column holds the open concerns instead.
 type column struct {
 	status    ticket.Status
 	cards     []*feature.Feature
 	collapsed bool
+	inbox     bool
+	concerns  []*ticket.Ticket
+}
+
+// title is the column's heading.
+func (c column) title() string {
+	if c.inbox {
+		return "INBOX"
+	}
+	return strings.ToUpper(string(c.status))
+}
+
+// size is how many cards the column holds.
+func (c column) size() int { return len(c.cards) + len(c.concerns) }
+
+// ids are the selection keys of the column's cards, in order.
+func (c column) ids() []ticket.ID {
+	var out []ticket.ID
+	for _, f := range c.cards {
+		out = append(out, cardID(f))
+	}
+	for _, t := range c.concerns {
+		out = append(out, t.ID)
+	}
+	return out
 }
 
 // cardID is a feature card's selection key: the feature's ticket.FeatureID.
 func cardID(f *feature.Feature) ticket.ID { return ticket.FeatureID(f.Serial) }
 
-// cards returns every card on the board, one per feature, by serial.
+// cards returns every feature card on the board, by serial. The concern inbox has no card of its
+// own: its open concerns are the inbox column's cards.
 func (m *Model) cards() []*feature.Feature {
-	out := slices.Collect(maps.Values(m.files.Features))
+	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Features)),
+		func(f *feature.Feature) bool { return f.Kind == feature.KindInbox })
 	slices.SortFunc(out, func(a, b *feature.Feature) int { return cmp.Compare(a.Serial, b.Serial) })
 	return out
 }
@@ -345,7 +373,56 @@ func (m *Model) columns() []column {
 		}
 		out = append(out, c)
 	}
-	return out
+	inbox := m.inbox()
+	if inbox == nil {
+		return out
+	}
+	c := column{inbox: true}
+	for _, t := range inbox.Tickets {
+		if t.Status != ticket.Done && m.matchesConcern(t) {
+			c.concerns = append(c.concerns, t)
+		}
+	}
+	return append(out, c)
+}
+
+// inbox returns the concern inbox, or nil.
+func (m *Model) inbox() *feature.Feature {
+	for _, f := range m.files.Features {
+		if f.Kind == feature.KindInbox {
+			return f
+		}
+	}
+	return nil
+}
+
+// matchesConcern reports whether a concern passes the filter, on its id, title or raised_by.
+func (m *Model) matchesConcern(t *ticket.Ticket) bool {
+	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
+	if q == "" {
+		return true
+	}
+	for _, s := range []string{t.ID.String(), t.Title, t.RaisedBy} {
+		if strings.Contains(strings.ToLower(s), q) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectedConcern returns the open concern whose card is under the cursor.
+func (m *Model) selectedConcern() *ticket.Ticket {
+	if m.sel.IsFeature() {
+		return nil
+	}
+	for _, c := range m.columns() {
+		for _, t := range c.concerns {
+			if t.ID == m.sel {
+				return t
+			}
+		}
+	}
+	return nil
 }
 
 // matches reports whether a feature passes the filter, on its id, title, slug or status or any of
@@ -371,14 +448,10 @@ func (m *Model) matches(f *feature.Feature) bool {
 func (m *Model) selectable() [][]ticket.ID {
 	var out [][]ticket.ID
 	for _, c := range m.columns() {
-		if c.collapsed || len(c.cards) == 0 {
+		if c.collapsed || c.size() == 0 {
 			continue
 		}
-		col := make([]ticket.ID, len(c.cards))
-		for i, f := range c.cards {
-			col[i] = cardID(f)
-		}
-		out = append(out, col)
+		out = append(out, c.ids())
 	}
 	return out
 }

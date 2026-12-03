@@ -42,7 +42,8 @@ func (r *Relay) now() time.Time {
 // Run does one round:
 //
 //  1. queue every escalation Detect finds whose key the queue has never seen;
-//  2. drop pending escalations Detect no longer finds (the feature was retried, or grew);
+//  2. drop pending escalations Detect no longer finds (the feature was retried, or grew, or the
+//     concern was resolved);
 //  3. send the oldest pending one to the mgmt terminal if it is ready for input, and mark it
 //     delivered.
 //
@@ -123,7 +124,7 @@ func (r *Relay) end(res Result) error {
 	err := Append(r.Root, Record{TS: r.now(), Escalation: res.Escalation, State: res.State, Detail: res.Detail})
 	ev := events.Event{TS: r.now(), Actor: string(ticket.Rotor),
 		Detail: fmt.Sprintf("escalation %s %s: %s", res.Event, res.State, res.Detail)}
-	if res.Event == Failed {
+	if res.Event == Failed || res.Event == Concern {
 		ev.Ticket = res.Subject
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)

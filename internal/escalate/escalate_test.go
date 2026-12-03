@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
@@ -368,6 +369,68 @@ func TestFeatureDone(t *testing.T) {
 	e.run(t)
 	got := e.core.Sent(addr)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
+		t.Errorf("sent %q", got)
+	}
+}
+
+func TestConcernQueuedWhileBusyAndDeliveredOnce(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	c, err := concern.Raise(e.root, concern.Request{Title: "Flaky test", RaisedBy: "00002/01", Actor: ticket.Worker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ID.String() != "00001/01" {
+		t.Fatalf("concern %s", c.ID)
+	}
+	if res := e.run(t); len(res) != 0 {
+		t.Errorf("results while working %+v", res)
+	}
+	if p := e.pending(t); !slices.Equal(p, []string{"concern 00001/01"}) {
+		t.Fatalf("pending %v", p)
+	}
+	e.status(t, addr, hc.StatusIdle)
+	if res := e.run(t); len(res) != 1 || res[0].State != escalate.Delivered {
+		t.Fatalf("results after idle %+v", res)
+	}
+	want := []string{"rotor: concern 00001/01 - see rotor ticket show 00001/01"}
+	if got := e.core.Sent(addr); !slices.Equal(got, want) {
+		t.Errorf("sent %q", got)
+	}
+	// Restarting and running again sends nothing new.
+	e.status(t, addr, hc.StatusIdle)
+	e.relay = &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+	e.run(t)
+	if _, err := concern.Resolve(e.root, ticket.Human, 1, "went to 00009"); err != nil {
+		t.Fatal(err)
+	}
+	// With every concern resolved the inbox is all done, but it is never "feature-done".
+	e.run(t)
+	if got := e.core.Sent(addr); !slices.Equal(got, want) {
+		t.Errorf("sent %q, want only %q", got, want)
+	}
+	if p := e.pending(t); len(p) != 0 {
+		t.Errorf("pending %v", p)
+	}
+}
+
+func TestConcernResolvedBeforeDeliveryIsDropped(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	if _, err := concern.Raise(e.root, concern.Request{Title: "Thing", Actor: ticket.Worker}); err != nil {
+		t.Fatal(err)
+	}
+	e.run(t)
+	if _, err := concern.Resolve(e.root, ticket.Human, 1, "dup of 00003/02"); err != nil {
+		t.Fatal(err)
+	}
+	res := e.run(t)
+	if len(res) != 1 || res[0].State != escalate.Dropped || res[0].Event != escalate.Concern {
+		t.Fatalf("results %+v", res)
+	}
+	e.status(t, addr, hc.StatusIdle)
+	e.run(t)
+	if got := e.core.Sent(addr); len(got) != 0 {
 		t.Errorf("sent %q", got)
 	}
 }

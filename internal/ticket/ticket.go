@@ -116,6 +116,11 @@ type Ticket struct {
 	BlockedBy []ID
 	Touches   []string
 
+	// RaisedBy and RaisedBranch are set on a concern (a ticket of the concern inbox): the feature
+	// or ticket whose agent raised it, as <NNNNN> or <NNNNN>/<NN>, and that agent's branch.
+	RaisedBy     string
+	RaisedBranch string
+
 	// Body is everything after the closing frontmatter delimiter.
 	Body []byte
 
@@ -129,6 +134,9 @@ type fields struct {
 	Status    string   `yaml:"status"`
 	BlockedBy []string `yaml:"blocked_by"`
 	Touches   []string `yaml:"touches"`
+
+	RaisedBy     string `yaml:"raised_by"`
+	RaisedBranch string `yaml:"raised_branch"`
 }
 
 // Parse parses ticket file data. id and the slugs come from the file's location (see Store).
@@ -148,6 +156,7 @@ func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) 
 	t := &Ticket{
 		ID: id, FeatureSlug: featureSlug, Slug: slug, Path: path,
 		Title: f.Title, Status: Status(f.Status), Touches: f.Touches,
+		RaisedBy: f.RaisedBy, RaisedBranch: f.RaisedBranch,
 		Body: body, fm: fm, raw: data,
 	}
 	if t.Title == "" {

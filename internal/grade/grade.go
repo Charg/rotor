@@ -38,6 +38,9 @@ import (
 const (
 	EnvRoot    = dispatch.EnvRoot
 	EnvVerdict = "ROTOR_VERDICT"
+	// EnvGrading names the ticket a grader judges (<NNNNN>/<NN>). rotor concern reads it to record
+	// who raised a concern; it gives the grader no other rights.
+	EnvGrading = "ROTOR_GRADING"
 )
 
 // cleanupTimeout bounds undoing a grader that failed to start.
@@ -135,9 +138,11 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 	}
 	maps.Copy(labels, j.labels)
 	term, tab, err := app.OpenTerminalTab(ctx, g.D.App, g.D.Core, space, j.tab, hc.RunParams{
-		Argv:   slices.Clone(g.D.Config.Grader.Command),
-		Cwd:    j.worktree,
-		Env:    dispatch.AgentEnv(map[string]string{EnvRoot: root, EnvVerdict: VerdictPath(root, j.id)}),
+		Argv: slices.Clone(g.D.Config.Grader.Command),
+		Cwd:  j.worktree,
+		Env: dispatch.AgentEnv(map[string]string{
+			EnvRoot: root, EnvVerdict: VerdictPath(root, j.id), EnvGrading: j.id.String(),
+		}),
 		Labels: labels,
 	}, app.ShowTimeout(g.D.ShowTimeout), app.ShowPoll(g.D.Poll))
 	if err != nil {

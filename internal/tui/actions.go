@@ -62,6 +62,10 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		return nil, true
 	}
 	f := m.selectedFeature()
+	if c := m.selectedConcern(); c != nil {
+		m.fail(fmt.Errorf("%s: %s is a concern: resolve it with rotor concern resolve", key, c.ID))
+		return nil, true
+	}
 	if f == nil {
 		m.fail(fmt.Errorf("%s: nothing selected", key))
 		return nil, true
