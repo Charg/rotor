@@ -25,7 +25,10 @@ const (
 )
 
 // Reasons for a PR round: why an open PR went back to its worker.
-const reasonConflict = "conflict"
+const (
+	reasonConflict = "conflict"
+	reasonReview   = "review"
+)
 
 // prRoundPrefix starts the event-log detail of every PR round, which is how prRounds counts them
 // against max_pr_rounds.
@@ -42,6 +45,8 @@ type MergeRecord struct {
 	Round  int    `json:"round,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	Sent   bool   `json:"sent,omitempty"`
+	// Reviews are the IDs of the reviews requesting changes that were sent to a worker.
+	Reviews []string `json:"reviews,omitempty"`
 }
 
 // MergeRecordPath is <root>/.rotor/merge/<NNNNN>-<NN>.json.
@@ -86,7 +91,10 @@ func saveRecord(path string, r any) error {
 //   - conflicting (DIRTY / CONFLICTING): bounce the feature to its worker with the conflicting
 //     files and how to merge the base in (a PR round, see prBounce).
 //   - UNKNOWN: nothing; GitHub is still working it out.
-//   - BEHIND: `gh pr update-branch` once per head, then on to the checks.
+//   - BEHIND: `gh pr update-branch` once per head, then on to the rest.
+//   - changes requested in a review not yet sent: bounce the feature to its worker with the review
+//     (a PR round, see changesRequested). It comes before the checks so that a checks bounce, which
+//     moves the head on, never strands a review.
 //   - otherwise its required checks (checkPR).
 func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr) (string, error) {
 	switch {
@@ -97,6 +105,11 @@ func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr)
 	case p.MergeStateStatus == MergeStateBehind:
 		if detail, err := w.updateBranch(ctx, t, p.HeadRefOid); detail != "" || err != nil {
 			return detail, err
+		}
+	}
+	if p.ReviewDecision == ReviewChangesRequested {
+		if acted, err := w.changesRequested(ctx, t, target, p.HeadRefOid); acted || err != nil {
+			return "", err
 		}
 	}
 	return w.checkPR(ctx, t, target, p.HeadRefOid)
@@ -124,7 +137,7 @@ func (w *Watcher) updateBranch(ctx context.Context, t subject, head string) (str
 // conflict sends t back to its worker to merge the base into its branch.
 func (w *Watcher) conflict(ctx context.Context, t subject, target Target) error {
 	what := fmt.Sprintf("PR %s conflicts with %s", t.PR, target.Base)
-	return w.prBounce(ctx, t, target, reasonConflict, what, func(n, limit int) string {
+	return w.prBounce(ctx, t, target, reasonConflict, what, nil, func(n, limit int) string {
 		return grade.FeatureConflictFeedback(grade.PRConflict{
 			URL: t.PR, Remote: target.Remote, Base: target.Base, Branch: t.Branch,
 			Files: w.conflictFiles(ctx, target, t.Branch), Verify: w.Config.Verify, Round: n, Limit: limit,
@@ -152,8 +165,11 @@ func (w *Watcher) conflictFiles(ctx context.Context, target Target, branch strin
 // prBounce is a PR round: it sends t back to in-progress with the message text builds (for round n
 // of limit) sent to its worker, or saved for the next one, and forgets the PR so the next review
 // pushes the fix and adopts the PR again. PR rounds don't count against max_attempts; once
-// max_pr_rounds are used up the feature fails instead. what names the PR and the reason.
-func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason, what string, text func(n, limit int) string) error {
+// max_pr_rounds are used up the feature fails instead. what names the PR and the reason; mark, if
+// set, notes in the record what was sent, saved with it.
+func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason, what string,
+	mark func(*MergeRecord), text func(n, limit int) string,
+) error {
 	root := w.Config.Root
 	limit := w.Config.MaxPRRounds
 	used, err := prRounds(root, t.ID)
@@ -188,6 +204,9 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
 		}
 		rec.Round, rec.Reason, rec.Sent = round, reason, true
+		if mark != nil {
+			mark(&rec)
+		}
 		if err := saveRecord(path, rec); err != nil {
 			return err
 		}

@@ -76,3 +76,22 @@ func TestFeatureConflictFeedback(t *testing.T) {
 		t.Errorf("VerifyList(nil) = %q", got)
 	}
 }
+
+func TestFeatureReviewFeedback(t *testing.T) {
+	got := grade.FeatureReviewFeedback(grade.PRReview{
+		URL: "https://github.com/o/r/pull/7", Round: 2, Limit: 3, Verify: []string{"just test"},
+		Reviews:  []grade.ReviewNote{{Author: "alice", Body: "Rename the flag.\n"}, {Author: "bob"}},
+		Comments: []grade.ReviewComment{{Author: "alice", Path: "a.go", Line: 12, Body: "Typo here."}, {Author: "bob", Path: "b.go", Body: "Why?"}},
+	})
+	for _, want := range []string{
+		"rotor: PR https://github.com/o/r/pull/7 has changes requested (PR round 2/3).",
+		"`Rotor-Ticket: <NNNNN>/<NN>` trailer", "`rotor feature ask \"<question>\"`", "pass: `just test`.",
+		"$ROTOR_RESULT", "`rotor feature submit`",
+		"## Review by @alice\n\nRename the flag.", "## Review by @bob\n\n(no summary",
+		"### a.go:12 (@alice)\n\nTypo here.", "### b.go (@bob)\n\nWhy?",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("message lacks %q:\n%s", want, got)
+		}
+	}
+}

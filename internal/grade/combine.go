@@ -92,6 +92,58 @@ Main moved under the feature; conflicting files: %s.
 		VerifyList(c.Verify), c.Base)
 }
 
+// PRReview is what a feature's worker is told when a reviewer requests changes on its PR.
+type PRReview struct {
+	URL          string
+	Reviews      []ReviewNote
+	Comments     []ReviewComment
+	Verify       []string
+	Round, Limit int
+}
+
+// ReviewNote is one review that requested changes.
+type ReviewNote struct {
+	Author, Body string
+}
+
+// ReviewComment is one unresolved inline comment of such a review.
+type ReviewComment struct {
+	Author, Path, Body string
+	Line               int
+}
+
+// FeatureReviewFeedback is the message a feature's worker gets when a reviewer requests changes on
+// its PR: what to do, then each review's body and its unresolved inline comments, verbatim.
+func FeatureReviewFeedback(r PRReview) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `rotor: PR %s has changes requested (PR round %d/%d). The review follows.
+
+1. Address each point below. Commit each fix with the `+"`%s: <NNNNN>/<NN>`"+` trailer of the ticket
+   it belongs to. A point that needs a person's decision goes to
+   `+"`rotor feature ask \"<question>\"`"+`; then stop.
+2. Run the verify commands until they pass: %s.
+3. Add a "Review" note to $ROTOR_RESULT saying how you addressed each point, then run
+   `+"`rotor feature submit`"+`.`, r.URL, r.Round, r.Limit, feature.TrailerKey, VerifyList(r.Verify))
+	for _, n := range r.Reviews {
+		body := strings.TrimSpace(n.Body)
+		if body == "" {
+			body = "(no summary: see the inline comments)"
+		}
+		fmt.Fprintf(&b, "\n\n## Review by @%s\n\n%s", n.Author, body)
+	}
+	if len(r.Comments) > 0 {
+		b.WriteString("\n\n## Inline comments")
+		for _, c := range r.Comments {
+			where := c.Path
+			if c.Line > 0 {
+				where += fmt.Sprintf(":%d", c.Line)
+			}
+			fmt.Fprintf(&b, "\n\n### %s (@%s)\n\n%s", where, c.Author, strings.TrimSpace(c.Body))
+		}
+	}
+	return b.String()
+}
+
 // VerifyList renders verify commands for a message: "`just lint`; `just test`", or a stand-in when
 // the project configures none.
 func VerifyList(verify []string) string {

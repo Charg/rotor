@@ -2,6 +2,8 @@ package review_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -157,10 +159,7 @@ func TestConflictRestartAfterSend(t *testing.T) {
 	conflictOnMain(t, p.cfg.Root)
 	p.view(head, "CONFLICTING", "DIRTY", "")
 	p.noChecks()
-	testutil.WriteFile(t, p.cfg.Root, ".rotor/merge/00001-00.json", `{"round": 0, "reason": "conflict", "sent": true}`)
-	if path := review.MergeRecordPath(p.cfg.Root, id1); !strings.HasSuffix(path, ".rotor/merge/00001-00.json") {
-		t.Fatalf("record path %s", path)
-	}
+	writeRecord(t, p.cfg.Root, `{"round": 0, "reason": "conflict", "sent": true}`)
 	p.watch(t)
 	if got := p.core.Sent(p.worker); len(got) != 0 {
 		t.Fatalf("sent again after a restart: %q", got)
@@ -246,5 +245,17 @@ func TestBounceAfterUpdateTellsWorkerToSync(t *testing.T) {
 	sent := p.core.Sent(p.worker)
 	if len(sent) != 1 || !strings.Contains(sent[0], "`git merge origin/"+branch+"`") {
 		t.Fatalf("worker sent %q", sent)
+	}
+}
+
+// writeRecord writes feature 00001's merge record.
+func writeRecord(t *testing.T, root, body string) {
+	t.Helper()
+	path := review.MergeRecordPath(root, id1)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
