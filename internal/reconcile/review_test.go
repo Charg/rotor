@@ -47,7 +47,7 @@ func TestReviewMergedThenReaped(t *testing.T) {
 	r := &reconcile.Reconciler{
 		Config: cfg, Core: hctest.New(), Effects: fx, Git: worktrees{root, wt},
 		Reviews: &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: cannedGH{
-			"pr view " + pr + " --json state": `{"state": "MERGED"}`,
+			"pr view " + pr + " --json state,headRefOid": `{"state": "MERGED"}`,
 		}},
 	}
 	p := r.Pass(t.Context())
