@@ -111,7 +111,16 @@ func WriteFile(t *Ticket) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(t.Path), ".ticket-*")
+	if err := WriteAtomic(t.Path, data); err != nil {
+		return err
+	}
+	t.raw, t.dirty = data, false
+	return nil
+}
+
+// WriteAtomic writes data to path through a temporary file and a rename, keeping path's mode.
+func WriteAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".ticket-*")
 	if err != nil {
 		return err
 	}
@@ -123,14 +132,22 @@ func WriteFile(t *Ticket) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if info, err := os.Stat(t.Path); err == nil {
+	if info, err := os.Stat(path); err == nil {
 		if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
 			return err
 		}
-	}
-	if err := os.Rename(tmp.Name(), t.Path); err != nil {
+	} else if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 		return err
 	}
-	t.raw, t.dirty = data, false
-	return nil
+	return os.Rename(tmp.Name(), path)
+}
+
+// ParseFeatureDir splits a feature directory name, <slug>-<NNNNN>, into its slug and serial.
+func ParseFeatureDir(name string) (slug string, serial int, ok bool) {
+	m := featureDirRe.FindStringSubmatch(name)
+	if m == nil {
+		return "", 0, false
+	}
+	serial, _ = strconv.Atoi(m[2])
+	return m[1], serial, true
 }

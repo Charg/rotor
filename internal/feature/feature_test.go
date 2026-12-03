@@ -1,0 +1,287 @@
+package feature_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+const body = "# demo-00007 - A demo\n\nSome text.\n\n---\n\nA rule above, trailing spaces   \n"
+
+func tk(t *testing.T, s ticket.Status) *ticket.Ticket {
+	t.Helper()
+	tt, err := ticket.Parse(ticket.ID{Feature: 7, Number: 1}, "demo", "x", "x.md",
+		[]byte("---\nstatus: "+string(s)+"\n---\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tt
+}
+
+func TestRoundTripUnedited(t *testing.T) {
+	data := "---\n# state\nstatus: in-progress # live\nblocked_by: [\"00001\", \"2\"]\nattempts: 1\nworker: 'w1'\nbranch: \"b\"\nworktree: \"\"\npr: \"\"\nkind: inbox\n---\n" + body
+	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.InProgress || f.Attempts != 1 || f.Worker != "w1" || f.Branch != "b" ||
+		f.Kind != feature.KindInbox || f.Derived {
+		t.Errorf("parsed %+v", f)
+	}
+	if len(f.BlockedBy) != 2 || f.BlockedBy[0] != 1 || f.BlockedBy[1] != 2 {
+		t.Errorf("blocked_by = %v", f.BlockedBy)
+	}
+	if string(f.Body) != body {
+		t.Errorf("body = %q", f.Body)
+	}
+	if f.Title() != "demo-00007 - A demo" {
+		t.Errorf("title = %q", f.Title())
+	}
+	out, err := f.Marshal()
+	if err != nil || string(out) != data {
+		t.Errorf("unedited marshal changed:\n%s", out)
+	}
+}
+
+func TestEditKeepsBodyAndComments(t *testing.T) {
+	data := "---\n# state\nstatus: ready # live\nattempts: 0\n---\n" + body
+	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.SetStatus(ticket.InProgress)
+	f.SetAttempts(2)
+	f.SetWorker("w1")
+	f.SetBlockedBy([]int{3})
+	out, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "---\n# state\nstatus: in-progress # live\nattempts: 2\nworker: \"w1\"\nblocked_by: [\"00003\"]\n---\n" + body
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestNoFrontmatterDerivesStatus(t *testing.T) {
+	cases := []struct {
+		name    string
+		tickets []*ticket.Ticket
+		want    ticket.Status
+	}{
+		{"no tickets", nil, ticket.Draft},
+		{"all done", []*ticket.Ticket{tk(t, ticket.Done), tk(t, ticket.Done)}, ticket.Done},
+		{"some open", []*ticket.Ticket{tk(t, ticket.Done), tk(t, ticket.Ready)}, ticket.Draft},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(body), c.tickets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !f.Derived || f.Status != c.want || string(f.Body) != body {
+				t.Errorf("derived=%v status=%s body=%q", f.Derived, f.Status, f.Body)
+			}
+			out, err := f.Marshal()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "---\nstatus: " + string(c.want) + "\n---\n" + body
+			if string(out) != want {
+				t.Errorf("saved:\n%s\nwant:\n%s", out, want)
+			}
+			// Saving and re-reading round-trips the body byte for byte.
+			again, err := feature.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
+			if err != nil || again.Derived || again.Status != c.want || string(again.Body) != body {
+				t.Errorf("re-read: %+v, %v", again, err)
+			}
+		})
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	for name, data := range map[string]string{
+		"status":     "---\nstatus: nope\n---\n",
+		"kind":       "---\nstatus: draft\nkind: other\n---\n",
+		"blocked_by": "---\nstatus: draft\nblocked_by: [\"00001/02\"]\n---\n",
+		"unclosed":   "---\nstatus: draft\n",
+	} {
+		if _, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+}
+
+func TestParseSerial(t *testing.T) {
+	for in, want := range map[string]int{"00003": 3, "3": 3, "12345": 12345} {
+		if got, err := feature.ParseSerial(in); err != nil || got != want {
+			t.Errorf("ParseSerial(%q) = %d, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "00001/02", "123456", "x"} {
+		if _, err := feature.ParseSerial(in); err == nil {
+			t.Errorf("ParseSerial(%q): want error", in)
+		}
+	}
+}
+
+// root lays out three features: one with frontmatter, one derived, one with a broken spec.
+func root(t *testing.T) string {
+	t.Helper()
+	r := t.TempDir()
+	testutil.WriteFile(t, r, ".scratch/alpha-00001/spec.md", body)
+	testutil.WriteFile(t, r, ".scratch/alpha-00001/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n")
+	testutil.WriteFile(t, r, ".scratch/alpha-00001/issues/02-b.md", "---\ntitle: B\nstatus: done\n---\n")
+	testutil.WriteFile(t, r, ".scratch/beta-00002/spec.md", "---\nstatus: draft\nblocked_by: [\"00001\"]\n---\n# Beta\n")
+	testutil.WriteFile(t, r, ".scratch/beta-00002/issues/01-c.md", "---\ntitle: C\nstatus: draft\n---\n")
+	testutil.WriteFile(t, r, ".scratch/broken-00003/spec.md", "---\nstatus: bogus\n---\n")
+	testutil.Mkdir(t, r, ".scratch", "notafeature")
+	return r
+}
+
+func TestLoad(t *testing.T) {
+	r := root(t)
+	s, err := feature.Load(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Features) != 2 || len(s.Problems) != 1 {
+		t.Fatalf("features=%d problems=%v", len(s.Features), s.Problems)
+	}
+	a, b := s.Get(1), s.Get(2)
+	if a.Slug != "alpha" || !a.Derived || a.Status != ticket.Done || len(a.Tickets) != 2 || a.DoneTickets() != 2 {
+		t.Errorf("alpha = %+v", a)
+	}
+	if b.Derived || b.Status != ticket.Draft || len(b.Tickets) != 1 || b.Title() != "Beta" || b.BlockedBy[0] != 1 {
+		t.Errorf("beta = %+v", b)
+	}
+	if !strings.Contains(s.Problems[0].Path, "broken-00003") {
+		t.Errorf("problem = %v", s.Problems[0])
+	}
+	if s.Get(9) != nil {
+		t.Error("Get(9) found something")
+	}
+}
+
+func TestLoadNoScratch(t *testing.T) {
+	s, err := feature.Load(t.TempDir())
+	if err != nil || len(s.Features) != 0 {
+		t.Fatalf("Load = %+v, %v", s, err)
+	}
+}
+
+func TestTransitionDerivedWritesFrontmatterAndEvent(t *testing.T) {
+	r := root(t)
+	// beta's sibling: a derived draft feature.
+	testutil.WriteFile(t, r, ".scratch/gamma-00004/spec.md", body)
+	f, ev, err := feature.Transition(r, feature.Request{Serial: 4, To: ticket.Ready, Actor: ticket.Human, Detail: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Ready || ev.Ticket != "00004" || ev.From != "draft" || ev.To != "ready" || ev.Actor != "human" || ev.Detail != "go" {
+		t.Errorf("f=%s ev=%+v", f.Status, ev)
+	}
+	data, err := os.ReadFile(filepath.Join(r, ".scratch/gamma-00004/spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "---\nstatus: ready\n---\n"+body {
+		t.Errorf("spec = %q", data)
+	}
+	evs, err := events.Read(r)
+	if err != nil || len(evs) != 1 || evs[0].Ticket != "00004" {
+		t.Errorf("events = %+v, %v", evs, err)
+	}
+}
+
+func TestTransitionRejects(t *testing.T) {
+	r := root(t)
+	_, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Worker})
+	var te *ticket.TransitionError
+	if !errors.As(err, &te) {
+		t.Fatalf("worker draft → ready: %v", err)
+	}
+	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Done, Actor: ticket.Rotor}); !errors.As(err, &te) {
+		t.Fatalf("draft → done: %v", err)
+	}
+	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, From: ticket.Failed, To: ticket.Ready, Actor: ticket.Human}); err == nil {
+		t.Fatal("From mismatch accepted")
+	}
+	if _, _, err := feature.Transition(r, feature.Request{Serial: 9, To: ticket.Ready, Actor: ticket.Human}); err == nil {
+		t.Fatal("missing feature accepted")
+	}
+	if evs, _ := events.Read(r); len(evs) != 0 {
+		t.Errorf("rejected moves logged: %+v", evs)
+	}
+	data, _ := os.ReadFile(filepath.Join(r, ".scratch/beta-00002/spec.md"))
+	if !strings.HasPrefix(string(data), "---\nstatus: draft\n") {
+		t.Errorf("spec changed: %q", data)
+	}
+}
+
+// TestTransitionFollowsRules drives every (from, to, actor) through Transition: exactly the moves in
+// ticket.Rules succeed.
+func TestTransitionFollowsRules(t *testing.T) {
+	r := t.TempDir()
+	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
+	for _, from := range ticket.Statuses {
+		for _, to := range ticket.Statuses {
+			for _, actor := range actors {
+				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
+				f, _, err := feature.Transition(r, feature.Request{Serial: 1, To: to, Actor: actor})
+				want := ticket.Check(from, to, actor) == nil
+				if want != (err == nil) {
+					t.Errorf("%s → %s by %s: allowed=%v err=%v", from, to, actor, want, err)
+					continue
+				}
+				if err == nil {
+					wantAttempts := 2
+					if from == ticket.Failed && to == ticket.Ready {
+						wantAttempts = 0
+					}
+					if f.Status != to || f.Attempts != wantAttempts {
+						t.Errorf("%s → %s: status=%s attempts=%d", from, to, f.Status, f.Attempts)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestTransitionEditAndUpdate(t *testing.T) {
+	r := root(t)
+	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human,
+		Edit: func(*feature.Feature) error { return errors.New("boom") }}); err == nil {
+		t.Fatal("edit error ignored")
+	}
+	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human}); err != nil {
+		t.Fatal(err)
+	}
+	f, ev, err := feature.Update(r, 2, ticket.Ready, ticket.Rotor, "note", func(f *feature.Feature) error {
+		f.SetBranch("rotor/00002-beta")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Branch != "rotor/00002-beta" || ev.From != "ready" || ev.To != "ready" {
+		t.Errorf("f=%+v ev=%+v", f, ev)
+	}
+	if _, _, err := feature.Update(r, 2, ticket.Draft, ticket.Rotor, "", nil); err == nil {
+		t.Fatal("Update from wrong status accepted")
+	}
+	again, err := feature.Find(r, 2)
+	if err != nil || again.Branch != "rotor/00002-beta" || string(again.Body) != "# Beta\n" {
+		t.Errorf("re-read: %+v, %v", again, err)
+	}
+	if evs, _ := events.Read(r); len(evs) != 2 {
+		t.Errorf("events = %+v", evs)
+	}
+}

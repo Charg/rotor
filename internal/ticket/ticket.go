@@ -4,14 +4,11 @@ package ticket
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // Status is a ticket's place in the state machine.
@@ -100,7 +97,7 @@ type Ticket struct {
 	// Body is everything after the closing frontmatter delimiter.
 	Body []byte
 
-	doc   *yaml.Node
+	fm    *Frontmatter
 	raw   []byte
 	dirty bool
 }
@@ -117,55 +114,21 @@ type fields struct {
 	PR        string   `yaml:"pr"`
 }
 
-const delim = "---"
-
-// splitFrontmatter splits data into the frontmatter (without delimiters) and the body.
-func splitFrontmatter(data []byte) (fm, body []byte, err error) {
-	if !bytes.HasPrefix(data, []byte(delim+"\n")) {
-		return nil, nil, errors.New("missing frontmatter: file must start with a --- line")
-	}
-	rest := data[len(delim)+1:]
-	for i := 0; ; {
-		j := bytes.IndexByte(rest[i:], '\n')
-		line := rest[i:]
-		if j >= 0 {
-			line = rest[i : i+j]
-		}
-		if string(line) == delim {
-			if j < 0 {
-				return rest[:i], nil, nil
-			}
-			return rest[:i], rest[i+j+1:], nil
-		}
-		if j < 0 {
-			return nil, nil, errors.New("unterminated frontmatter: no closing --- line")
-		}
-		i += j + 1
-	}
-}
-
 // Parse parses ticket file data. id and the slugs come from the file's location (see Store).
 func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) {
-	fm, body, err := splitFrontmatter(data)
+	fm, body, err := ParseFrontmatter(data)
 	if err != nil {
 		return nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(fm, &doc); err != nil {
-		return nil, fmt.Errorf("frontmatter: %w", err)
-	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil, errors.New("frontmatter: must be a YAML mapping")
-	}
 	var f fields
-	if err := doc.Content[0].Decode(&f); err != nil {
-		return nil, fmt.Errorf("frontmatter: %w", err)
+	if err := fm.Decode(&f); err != nil {
+		return nil, err
 	}
 	t := &Ticket{
 		ID: id, FeatureSlug: featureSlug, Slug: slug, Path: path,
 		Title: f.Title, Status: Status(f.Status), Touches: f.Touches, Attempts: f.Attempts,
 		Worker: f.Worker, Branch: f.Branch, Worktree: f.Worktree, PR: f.PR,
-		Body: body, doc: &doc, raw: data,
+		Body: body, fm: fm, raw: data,
 	}
 	if t.Title == "" {
 		t.Title = slug
@@ -188,28 +151,21 @@ func (t *Ticket) Marshal() ([]byte, error) {
 	if !t.dirty {
 		return t.raw, nil
 	}
-	var buf bytes.Buffer
-	buf.WriteString(delim + "\n")
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(t.doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	buf.WriteString(delim + "\n")
-	buf.Write(t.Body)
-	return buf.Bytes(), nil
+	return t.fm.Render(t.Body)
 }
 
 // SetStatus sets the status field.
-func (t *Ticket) SetStatus(s Status) { t.Status = s; t.setScalar("status", "!!str", string(s), 0) }
+func (t *Ticket) SetStatus(s Status) {
+	t.Status = s
+	t.fm.SetPlain("status", string(s))
+	t.dirty = true
+}
 
 // SetAttempts sets the attempts field.
 func (t *Ticket) SetAttempts(n int) {
 	t.Attempts = n
-	t.setScalar("attempts", "!!int", strconv.Itoa(n), 0)
+	t.fm.SetInt("attempts", n)
+	t.dirty = true
 }
 
 // SetWorker sets the worker field.
@@ -228,35 +184,8 @@ func (t *Ticket) SetPR(s string) { t.PR = s; t.setString("pr", s) }
 func (t *Ticket) SetBody(b []byte) { t.Body = b; t.dirty = true }
 
 func (t *Ticket) setString(key, value string) {
-	t.setScalar(key, "!!str", value, yaml.DoubleQuotedStyle)
-}
-
-// setScalar replaces key's value node, keeping its comments and (for an existing scalar) its style.
-// newStyle applies when the key is new or its value wasn't a scalar.
-func (t *Ticket) setScalar(key, tag, value string, newStyle yaml.Style) {
-	n := t.valueNode(key)
-	style := newStyle
-	if n.Kind == yaml.ScalarNode {
-		style = n.Style
-	}
-	*n = yaml.Node{
-		Kind: yaml.ScalarNode, Tag: tag, Value: value, Style: style,
-		HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment,
-	}
+	t.fm.SetString(key, value)
 	t.dirty = true
-}
-
-// valueNode returns the value node for key, appending the key if it's missing.
-func (t *Ticket) valueNode(key string) *yaml.Node {
-	m := t.doc.Content[0]
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			return m.Content[i+1]
-		}
-	}
-	v := &yaml.Node{}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
-	return v
 }
 
 // AppendSection appends a "## heading" section holding text to the end of the body.
