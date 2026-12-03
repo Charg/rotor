@@ -550,3 +550,90 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 		})
 	}
 }
+
+// TestDecideWaitKinds checks that every hold says what kind it is and, for an overlap, every active
+// feature it overlaps and the globs that matched.
+func TestDecideWaitKinds(t *testing.T) {
+	ready := func(t *testing.T, serial int, touches string) *feature.Feature {
+		return ft(t, serial, ticket.Ready, "", ftk(t, serial, 1, ticket.Ready, "touches: ["+touches+"]"))
+	}
+	busy := func(t *testing.T, serial int, touches string) *feature.Feature {
+		return ft(t, serial, ticket.InProgress, fmt.Sprintf(`worker: "w%d"`, serial),
+			ftk(t, serial, 1, ticket.Ready, "touches: ["+touches+"]"))
+	}
+	until := now.Add(time.Minute)
+	tests := []struct {
+		name  string
+		state func(t *testing.T) State
+		want  Wait
+	}{
+		{
+			name: "overlap names every active feature and the matching globs",
+			state: func(t *testing.T) State {
+				return alive(fstate(5,
+					busy(t, 1, `"internal/tui/**"`),
+					busy(t, 2, `"docs/**"`),
+					busy(t, 3, `"internal/reconcile/plan.go"`),
+					ready(t, 4, `"internal/reconcile/**", "cmd/**", "internal/tui/view.go"`),
+				), "w1", "w2", "w3")
+			},
+			want: Wait{ID: fid(4), Kind: WaitOverlap, On: []ticket.ID{fid(1), fid(3)},
+				Paths: []string{"internal/reconcile/**", "internal/tui/view.go"}, Reason: "touches overlap 00001, 00003"},
+		},
+		{
+			name: "max_workers",
+			state: func(t *testing.T) State {
+				return alive(fstate(1, busy(t, 1, `"a"`), ready(t, 2, `"b"`)), "w1")
+			},
+			want: Wait{ID: fid(2), Kind: WaitMaxWorkers, Reason: "max_workers (1) reached"},
+		},
+		{
+			name: "leftover",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, `"a"`))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				return s
+			},
+			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1 (reap it)"},
+		},
+		{
+			name: "backoff",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, `"a"`))
+				s.Backoff = map[ticket.ID]time.Time{fid(1): until}
+				return s
+			},
+			want: Wait{ID: fid(1), Kind: WaitBackoff, Until: until, Reason: "dispatch failed; retrying at 15:05:05"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := Decide(tt.state(t))
+			if len(d.Waiting) != 1 {
+				t.Fatalf("waiting = %+v, want one", d.Waiting)
+			}
+			got := d.Waiting[0]
+			if got.ID != tt.want.ID || got.Kind != tt.want.Kind || !slices.Equal(got.On, tt.want.On) ||
+				!slices.Equal(got.Paths, tt.want.Paths) || !got.Until.Equal(tt.want.Until) || got.Reason != tt.want.Reason {
+				t.Errorf("wait = %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The pass's own record doesn't trigger another pass.
+func TestRelevant(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/r/.scratch/f-00001/spec.md":    true,
+		"/r/.rotor/events.jsonl":         true,
+		"/r/.rotor/lock":                 false,
+		"/r/.rotor/reconcile":            false,
+		"/r/.rotor/reconcile/last.json":  false,
+		"/r/.rotor/reconcile/.last-1.js": false,
+		"/r/README.md":                   false,
+	} {
+		if got := relevant("/r", p); got != want {
+			t.Errorf("relevant(%s) = %v, want %v", p, got, want)
+		}
+	}
+}

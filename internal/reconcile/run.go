@@ -115,7 +115,7 @@ func watchFiles(ctx context.Context, root string, trigger func()) {
 }
 
 // relevant reports whether a change at name can change a pass: anything under .scratch or .rotor
-// except rotor's lock files, which every ticket write touches.
+// except rotor's lock files, which every ticket write touches, and the pass's own record.
 func relevant(root, name string) bool {
 	rel, err := filepath.Rel(root, name)
 	if err != nil {
@@ -125,7 +125,11 @@ func relevant(root, name string) bool {
 	case ticket.LockFile, filepath.Join(ticket.RotorDir, "lock"):
 		return false
 	}
-	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	slash := filepath.ToSlash(rel)
+	if slash == RecordDir || strings.HasPrefix(slash, RecordDir+"/") {
+		return false
+	}
+	first, _, _ := strings.Cut(slash, "/")
 	return first == ticket.ScratchDir || first == ticket.RotorDir
 }
 

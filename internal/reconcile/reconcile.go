@@ -129,6 +129,8 @@ type Pass struct {
 	// Waiting are the features held back.
 	Next    []Action
 	Waiting []Wait
+	// RecordErr is a failure to write the decision to RecordPath.
+	RecordErr error
 }
 
 // Default timings.
@@ -160,6 +162,10 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+
+	// last is the last Record written (or read back at the first pass, when loaded is set).
+	last   *Record
+	loaded bool
 }
 
 type failure struct {
@@ -265,6 +271,9 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	}
 	d := Decide(s)
 	p.Next, p.Waiting = d.Actions, d.Waiting
+	var rec Record
+	rec, p.RecordErr = r.record(p)
+	p.Waiting = rec.Waiting
 	return p
 }
 
