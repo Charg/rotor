@@ -71,9 +71,13 @@ func (in *Init) Run(ctx context.Context) error {
 		role string
 		argv []string
 	}{{RoleMgmt, cfg.Mgmt.Command}, {RoleBoard, in.Board}} {
-		if err := in.terminal(ctx, cfg, &ws, r.role, r.argv); err != nil {
+		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}
+	}
+	if ws.first != "" {
+		// The new space's own first tab, now that the role tabs hold the space.
+		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, ws.first)
 	}
 	return nil
 }
@@ -160,11 +164,9 @@ func MissingIgnores(gitignore []byte) []string {
 type window struct {
 	space  string
 	layout app.Layout
-	// spare is the tab space.new made along with a new space (named RoleMgmt), waiting to be used
-	// by the first terminal that needs a tab, and the placeholder terminal the app started in it.
-	spare, spareTerm string
-	// created is the new space's first tab, for as long as the space is new.
-	created string
+	// first is the tab space.new made with a new space, and the shell the app started in it. The
+	// space can't be empty, so it is closed only once the role tabs exist.
+	first, firstShell string
 }
 
 // space finds the project's space from app.json, or creates it and records it there.
@@ -188,9 +190,7 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 		}
 		in.say("space %s: gone from the app, making a new one", st.SpaceID)
 	}
-	cr, err := in.App.NewSpace(ctx, app.NewSpace{
-		Name: cfg.Project, Folder: in.Root, Tab: RoleMgmt, Focus: new(false),
-	})
+	cr, err := in.App.NewSpace(ctx, app.NewSpace{Name: cfg.Project, Folder: in.Root, Focus: new(false)})
 	if err != nil {
 		return window{}, err
 	}
@@ -198,72 +198,32 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 		return window{}, err
 	}
 	in.say("space %s: created %s", cfg.Project, cr.Space)
-	return window{space: cr.Space, layout: layout, spare: cr.Tab, spareTerm: cr.Terminal, created: cr.Tab}, nil
+	return window{space: cr.Space, layout: layout, first: cr.Tab, firstShell: cr.Terminal}, nil
 }
 
 // inSpace reports whether t is labelled into a tab of the window's space that still exists.
 func (w window) inSpace(t hc.Terminal) bool {
-	if t.Label(app.LabelSpace) != w.space {
+	if w.space == "" || t.Label(app.LabelSpace) != w.space {
 		return false
 	}
 	s, _, ok := w.layout.Tab(t.Label(app.LabelTab))
 	return ok && s.ID == w.space
 }
 
-// tab returns a tab for role: the new space's spare tab, else a new one. placeholder is the
-// terminal the app started in it, to be dropped once role's terminal is in.
-func (in *Init) tab(ctx context.Context, w *window, role string) (tab, placeholder string, err error) {
-	if w.spare != "" {
-		tab, placeholder = w.spare, w.spareTerm
-		w.spare, w.spareTerm = "", ""
-		if role != RoleMgmt {
-			if err := in.App.RenameTab(ctx, tab, role); err != nil {
-				return "", "", err
-			}
-		}
-		return tab, placeholder, nil
-	}
-	cr, err := in.App.NewTab(ctx, app.NewTab{Space: w.space, Name: role, Folder: in.Root, Focus: new(false)})
-	if err != nil {
-		return "", "", err
-	}
-	return cr.Tab, cr.Terminal, nil
-}
-
-// drop ends and forgets a terminal: the placeholder the app started with a tab, or an exited
-// terminal that was replaced.
-func (in *Init) drop(ctx context.Context, addr string) error {
-	if addr == "" {
-		return nil
-	}
-	if _, err := in.Core.Kill(ctx, addr); err != nil && !hc.IsKind(err, hc.KindNotFound) && !hc.IsKind(err, hc.KindFinished) {
-		return fmt.Errorf("end terminal %s: %w", addr, err)
-	}
-	if err := in.Core.Remove(ctx, addr); err != nil && !hc.IsKind(err, hc.KindNotFound) {
-		return fmt.Errorf("remove terminal %s: %w", addr, err)
-	}
-	return nil
-}
-
-// terminal makes sure role's terminal is running and, with the app, shown in its own tab. A
-// replacement for exited ones takes one's tab if that is still open, and the exited ones are removed.
-func (in *Init) terminal(ctx context.Context, cfg config.Config, w *window, role string, argv []string) error {
+// terminal makes sure role's terminal is running and, with the app, shown in its own tab. Exited
+// ones are removed, with their tabs, and replaced.
+func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, argv []string) error {
 	labels := map[string]string{LabelProject: cfg.Project, LabelRole: role}
 	ts, err := hc.ListByLabels(ctx, in.Core, labels, true)
 	if err != nil {
 		return err
 	}
 	var live, exited []hc.Terminal
-	reuse := "" // the tab of an exited terminal still open in the space
 	for _, t := range ts {
-		switch {
-		case t.Live():
+		if t.Live() {
 			live = append(live, t)
-		default:
+		} else {
 			exited = append(exited, t)
-			if w.inSpace(t) {
-				reuse = t.Label(app.LabelTab)
-			}
 		}
 	}
 	if len(live) > 1 {
@@ -275,49 +235,41 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w *window, role
 			in.say("%s: running as %s", role, t.Address)
 			return nil
 		}
-		tab, placeholder, err := in.tab(ctx, w, role)
-		if err != nil {
-			return err
-		}
-		if _, err := in.Core.Label(ctx, t.Address, map[string]string{app.LabelSpace: w.space, app.LabelTab: tab}); err != nil {
-			return err
-		}
-		in.say("%s: running as %s, moved into tab %s", role, t.Address, tab)
-		return in.drop(ctx, placeholder)
+		return in.move(ctx, w, role, t)
 	}
 
-	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
-	var tab, placeholder string
-	switch {
-	case w.space == "":
-	case reuse != "":
-		tab = reuse
-	default:
-		tab, placeholder, err = in.tab(ctx, w, role)
-		if err != nil {
+	for _, x := range exited {
+		tab := ""
+		if w.inSpace(x) {
+			tab = x.Label(app.LabelTab)
+		}
+		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, tab); err != nil {
 			return err
 		}
 	}
-	if tab != "" {
-		p.Labels[app.LabelSpace], p.Labels[app.LabelTab] = w.space, tab
-	}
-	t, err := in.Core.Run(ctx, p)
+	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
+	t, tab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
 	if err != nil {
-		if placeholder != "" && tab != w.created {
-			// Don't leave an empty tab behind. A new space's first tab stays: it holds the space.
-			_ = in.App.CloseTab(ctx, tab)
-		}
 		return err
 	}
-	if tab == "" {
+	if tab.ID == "" {
 		in.say("%s: started %s", role, t.Address)
 	} else {
-		in.say("%s: started %s in tab %s", role, t.Address, tab)
+		in.say("%s: started %s in tab %s", role, t.Address, tab.ID)
 	}
-	for _, x := range exited {
-		if err := in.drop(ctx, x.Address); err != nil {
-			return err
-		}
+	return nil
+}
+
+// move shows a running terminal whose space or tab was closed in a new tab of the space.
+func (in *Init) move(ctx context.Context, w window, role string, t hc.Terminal) error {
+	cr, err := in.App.NewTab(ctx, app.NewTab{Space: w.space, Name: role, Folder: in.Root, Focus: new(false)})
+	if err != nil {
+		return err
 	}
-	return in.drop(ctx, placeholder)
+	if _, err := in.Core.Label(ctx, t.Address, map[string]string{app.LabelSpace: w.space, app.LabelTab: cr.Tab}); err != nil {
+		return errors.Join(err, app.CloseTerminalTab(ctx, in.App, in.Core, cr.Terminal, cr.Tab))
+	}
+	in.say("%s: running as %s, moved into tab %s", role, t.Address, cr.Tab)
+	// The tab's shell gives way to the moved terminal.
+	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, "")
 }

@@ -1,0 +1,162 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+)
+
+// fakes returns an app with one space (sp*) whose tabs start their shells in core, as herdr does.
+func fakes(t *testing.T) (*apptest.Fake, *hctest.Fake, string) {
+	t.Helper()
+	core, a := hctest.New(), apptest.New()
+	a.NewTerminal = func(folder string, argv []string) string {
+		term, err := core.Run(context.Background(), hc.RunParams{Argv: argv, Cwd: folder})
+		if err != nil {
+			return "shell-not-started"
+		}
+		return term.Address
+	}
+	cr, err := a.NewSpace(t.Context(), app.NewSpace{Name: "home", Tab: "mgmt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, core, cr.Space
+}
+
+func params() hc.RunParams {
+	return hc.RunParams{Argv: []string{"claude"}, Cwd: "/src/home", Name: "home-00001-04",
+		Env: map[string]string{"X": "1"}, Labels: map[string]string{"rotor.role": "worker"}}
+}
+
+// all returns every terminal in the core, finished too.
+func all(t *testing.T, core *hctest.Fake) []hc.Terminal {
+	t.Helper()
+	ts, err := core.List(t.Context(), hc.ListParams{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
+}
+
+func tabCount(a *apptest.Fake, space string) int {
+	s, _ := a.Layout().Space(space)
+	return len(s.Tabs)
+}
+
+func TestOpenTerminalTab(t *testing.T) {
+	a, core, space := fakes(t)
+	before := all(t, core) // the space's own shell
+	p := params()
+	term, tab, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tab.ID == "" || tab.Name != "t-04" || len(tab.Terminals) != 1 || tab.Terminals[0].Terminal != term.Address {
+		t.Errorf("tab = %+v", tab)
+	}
+	if s, tb, ok := a.Layout().Tab(tab.ID); !ok || s.ID != space || tb.Name != "t-04" {
+		t.Errorf("tab %s not in space %s: %+v", tab.ID, space, a.Layout())
+	}
+	got, err := core.Get(t.Context(), term.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Label(app.LabelSpace) != space || got.Label(app.LabelTab) != tab.ID || got.Label("rotor.role") != "worker" ||
+		got.Name != p.Name || got.Cwd != p.Cwd || got.Argv[0] != "claude" {
+		t.Errorf("terminal = %+v", got)
+	}
+	if len(p.Labels) != 1 {
+		t.Errorf("caller's labels changed: %v", p.Labels)
+	}
+	// Only the new terminal was added: the tab's shell is gone.
+	if n := len(all(t, core)); n != len(before)+1 {
+		t.Errorf("core has %d terminals, want %d", n, len(before)+1)
+	}
+	if runs := core.CallsTo("terminal.run"); runs[len(runs)-1].(hc.RunParams).Env["X"] != "1" {
+		t.Errorf("env not passed: %+v", runs[len(runs)-1])
+	}
+
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := a.Layout().Tab(tab.ID); ok {
+		t.Error("tab still open after CloseTerminalTab")
+	}
+	if _, err := core.Get(t.Context(), term.Address); !hc.IsKind(err, hc.KindNotFound) {
+		t.Errorf("terminal still in the core: %v", err)
+	}
+	// Closing again is fine.
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
+		t.Errorf("second close: %v", err)
+	}
+}
+
+func TestOpenTerminalTabHeadless(t *testing.T) {
+	for name, setup := range map[string]func(*apptest.Fake) (app.App, string){
+		"no space":        func(a *apptest.Fake) (app.App, string) { return a, "" },
+		"no app":          func(*apptest.Fake) (app.App, string) { return nil, "sp1" },
+		"app unavailable": func(a *apptest.Fake) (app.App, string) { a.SetUnavailable(true); return a, "sp1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			core, fa := hctest.New(), apptest.New()
+			a, space := setup(fa)
+			term, tab, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", params())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tab.ID != "" || term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
+				t.Errorf("headless open = %+v, %+v", term, tab)
+			}
+			if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, ""); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(all(t, core)); n != 0 {
+				t.Errorf("core has %d terminals after close", n)
+			}
+			for _, c := range fa.Calls() {
+				if c.Command != "tab.new" && c.Command != "ls" {
+					t.Errorf("unexpected app call %s", c.Command)
+				}
+			}
+		})
+	}
+}
+
+func TestOpenTerminalTabRollback(t *testing.T) {
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name string
+		fail func(a *apptest.Fake, core *hctest.Fake)
+	}{
+		{"tab.new fails", func(a *apptest.Fake, _ *hctest.Fake) { a.Fail("tab.new", boom) }},
+		{"run fails", func(_ *apptest.Fake, core *hctest.Fake) {
+			core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindNameTaken, "taken"))
+		}},
+		{"removing the shell fails", func(_ *apptest.Fake, core *hctest.Fake) {
+			core.Fail("terminal.rm", hctest.ErrorKind("terminal.rm", hc.KindUnavailable, "busy"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, core, space := fakes(t)
+			tabs := tabCount(a, space)
+			live, _ := core.List(t.Context(), hc.ListParams{})
+			tc.fail(a, core)
+			if _, _, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", params()); err == nil {
+				t.Fatal("want an error")
+			}
+			if n := tabCount(a, space); n != tabs {
+				t.Errorf("space has %d tabs, want %d", n, tabs)
+			}
+			// Nothing it started is still running.
+			if now, _ := core.List(t.Context(), hc.ListParams{}); len(now) != len(live) {
+				t.Errorf("live terminals = %+v, want %d", now, len(live))
+			}
+		})
+	}
+}

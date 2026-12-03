@@ -217,8 +217,11 @@ func TestInitRestartsExitedTerminal(t *testing.T) {
 	}
 	e.init(t)
 	got := e.role(t, setup.RoleBoard)
-	if got.Address == brd.Address || got.Label(app.LabelTab) != brd.Label(app.LabelTab) {
-		t.Errorf("board = %+v, want a new terminal in the old tab (old %s in %s)", got, brd.Address, brd.Label(app.LabelTab))
+	if got.Address == brd.Address || got.Label(app.LabelTab) == "" {
+		t.Errorf("board = %+v, want a new terminal in a tab (old %s)", got, brd.Address)
+	}
+	if _, _, ok := e.app.Layout().Tab(brd.Label(app.LabelTab)); ok && brd.Label(app.LabelTab) != got.Label(app.LabelTab) {
+		t.Errorf("exited board's tab %s still open", brd.Label(app.LabelTab))
 	}
 	if _, err := e.core.Get(t.Context(), brd.Address); !hc.IsKind(err, hc.KindNotFound) {
 		t.Errorf("exited board %s still in the core: %v", brd.Address, err)
