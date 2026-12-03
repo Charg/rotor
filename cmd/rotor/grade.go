@@ -29,10 +29,11 @@ func newGradeCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			d, err := a.dispatcher(cmd.Context())
+			d, release, err := a.dispatcher(cmd.Context())
 			if err != nil {
 				return err
 			}
+			defer release()
 			g := &grade.Grader{D: d}
 			for {
 				detail, err := g.Grade(cmd.Context(), id)

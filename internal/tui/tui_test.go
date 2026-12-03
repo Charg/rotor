@@ -478,24 +478,6 @@ func TestSection(t *testing.T) {
 	}
 }
 
-func TestTryLock(t *testing.T) {
-	root := t.TempDir()
-	release, held, err := TryLock(root)
-	if err != nil || !held {
-		t.Fatalf("first TryLock: held=%v err=%v", held, err)
-	}
-	_, held2, err := TryLock(root)
-	if err != nil || held2 {
-		t.Fatalf("second TryLock: held=%v err=%v, want not held", held2, err)
-	}
-	release()
-	release3, held3, err := TryLock(root)
-	if err != nil || !held3 {
-		t.Fatalf("TryLock after release: held=%v err=%v", held3, err)
-	}
-	release3()
-}
-
 func writeTicket(t *testing.T, root, rel, title, status string) {
 	t.Helper()
 	path := filepath.Join(root, rel)

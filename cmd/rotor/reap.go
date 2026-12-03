@@ -20,10 +20,11 @@ func newReapCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			d, err := a.dispatcher(cmd.Context())
+			d, release, err := a.dispatcher(cmd.Context())
 			if err != nil {
 				return err
 			}
+			defer release()
 			res, err := d.Reap(cmd.Context(), id, force)
 			var removed []string
 			if len(res.Terminals) > 0 {

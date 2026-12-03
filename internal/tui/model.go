@@ -68,7 +68,7 @@ type Options struct {
 	Project     string
 	Root        string
 	MaxAttempts int
-	// ReadOnly is set when another board holds the project lock: this one only watches.
+	// ReadOnly is set when another process holds the board lock: this one only watches.
 	ReadOnly bool
 	// Reconciling is set when this board hosts the reconciler: it shows the last pass.
 	Reconciling bool

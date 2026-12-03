@@ -14,6 +14,7 @@ import (
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -127,7 +128,7 @@ func (m *Model) banners(w int) []string {
 		out = append(out, st.Render(fit(" "+label+"  "+text, w)))
 	}
 	if m.opts.ReadOnly {
-		band(stWarnBand, "READ-ONLY", "another board holds "+ticket.RotorDir+"/lock; this one only watches")
+		band(stWarnBand, "READ-ONLY", "another board or rotor command holds "+lock.Board+"; this one only watches")
 	}
 	if m.core == coreDown {
 		msg := "herdr-core is not reachable"
