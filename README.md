@@ -1,7 +1,7 @@
 # rotor
 
 Ticket board and dispatcher for coding agents running in [herdr](https://herdr.dev). One Go binary:
-a Bubble Tea board plus a CLI that cuts worktrees, starts workers in herdr tabs, grades their
+a Bubble Tea board plus a CLI that cuts worktrees, starts workers in herdr terminals, grades their
 output, and moves tickets from ready to done.
 
 Status: design.

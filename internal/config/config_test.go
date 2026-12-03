@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +19,8 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 ||
-		cfg.MergePolicy != config.MergePR || cfg.Worker.Kind != "claude" || cfg.Grader.Kind != "codex" {
+		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"codex"}) ||
+		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.Path != "" {
@@ -26,9 +28,6 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	}
 	if got := cfg.WorktreeDir(); got != filepath.Join(filepath.Dir(root), "my-project-wt") {
 		t.Fatalf("WorktreeDir = %s", got)
-	}
-	if got := cfg.MgmtAgent(); got != "my-project-mgmt" {
-		t.Fatalf("MgmtAgent = %s", got)
 	}
 }
 
@@ -41,8 +40,7 @@ merge_policy = "local"
 verify = ["just lint", "just test"]
 
 [worker]
-kind = "claude"
-args = ["--model", "sonnet"]
+command = ["claude", "--model", "sonnet"]
 `)
 	cfg, err := config.Load(root)
 	if err != nil {
@@ -51,7 +49,7 @@ args = ["--model", "sonnet"]
 	if cfg.Project != "home" || cfg.MaxWorkers != 5 || cfg.MaxAttempts != 3 || cfg.MergePolicy != "local" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
-	if strings.Join(cfg.Worker.Args, " ") != "--model sonnet" || cfg.Grader.Kind != "codex" {
+	if strings.Join(cfg.Worker.Command, " ") != "claude --model sonnet" || !slices.Equal(cfg.Grader.Command, []string{"codex"}) {
 		t.Fatalf("unexpected agents: %+v %+v", cfg.Worker, cfg.Grader)
 	}
 	if cfg.Path != filepath.Join(root, config.FileName) {
@@ -73,9 +71,17 @@ func TestLoadErrors(t *testing.T) {
 			body: "merge_policy = \"yolo\"\n",
 			want: `merge_policy "yolo"`,
 		},
-		"project too long for agent names": {
+		"project too long for terminal names": {
 			body: "project = \"abcdefghijklmnopqrstuvwxyz\"\n",
 			want: "project",
+		},
+		"old agent keys": {
+			body: "[worker]\nkind = \"claude\"\nargs = [\"-v\"]\n[mgmt]\nagent = \"x\"\n",
+			want: "unknown keys: worker.kind, worker.args, mgmt.agent (agents now take command",
+		},
+		"empty command": {
+			body: "[grader]\ncommand = []\n[mgmt]\ncommand = [\"\"]\n",
+			want: "grader.command: must name a program\nmgmt.command: must name a program",
 		},
 		"zero workers": {
 			body: "max_workers = 0\n",

@@ -64,7 +64,7 @@
 ## Project
 
 Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
-TUI plus a CLI that runs a project's tickets through agents in herdr tabs and git worktrees. Design:
+TUI plus a CLI that runs a project's tickets through agents in herdr terminals and git worktrees. Design:
 `.scratch/rotor-00001/spec.md`.
 
 ### How to verify
@@ -78,9 +78,12 @@ just test   # go test ./...
 
 ### Conventions
 
-- Talk to herdr through `internal/herdr` (socket API), never by shelling out to the `herdr` CLI.
+- Talk to herdr-core through `internal/hc` (its socket API), never by shelling out to `hc`: the
+  CLI starts a core when none is running, rotor must not.
+- Talk to the desktop app through `internal/app` (the `herdr-app` CLI). The app is optional:
+  treat `app.ErrUnavailable` as headless, not as a failure.
 - Ticket state changes only through `internal/ticket` transitions; never edit frontmatter ad hoc.
-- Keep external effects (herdr, git, gh) behind interfaces so commands and the reconciler are
+- Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
