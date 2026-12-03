@@ -120,3 +120,34 @@ func TestFeatureFail(t *testing.T) {
 		t.Fatal("worker fail accepted")
 	}
 }
+
+func TestFeatureReady(t *testing.T) {
+	t.Setenv(envTicket, "")
+	repo := featureProject(t)
+	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
+	out, _, err := run(t, "-C", repo, "feature", "ready", "1")
+	if err != nil || out != "00001: draft → ready (1 draft ticket readied)\n" {
+		t.Fatalf("ready = %q, %v", out, err)
+	}
+	out, _, err = run(t, "-C", repo, "ticket", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"00001/01 done", "00001/02 ready", "00001/03 ready"} {
+		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	data, _ := os.ReadFile(filepath.Join(repo, ".scratch/rotor-00001/spec.md"))
+	if !strings.HasPrefix(string(data), "---\nstatus: ready\n---\n") || !strings.HasSuffix(string(data), "\n# rotor: spec\n\nbody\n") {
+		t.Errorf("spec = %q", data)
+	}
+	// Already ready: refused with a clear message.
+	if _, _, err := run(t, "-C", repo, "feature", "ready", "2"); err == nil || !strings.Contains(err.Error(), "only a draft or failed feature can be readied") {
+		t.Errorf("ready of a ready feature: %v", err)
+	}
+	testutil.WriteFile(t, repo, ".scratch/inbox-00003/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+	if _, _, err := run(t, "-C", repo, "feature", "ready", "3"); err == nil || !strings.Contains(err.Error(), "concern inbox") {
+		t.Errorf("ready of the inbox: %v", err)
+	}
+}

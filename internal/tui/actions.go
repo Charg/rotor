@@ -12,6 +12,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -56,13 +57,16 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	default:
 		return nil, false
 	}
+	if m.opts.ReadOnly && mutates(key) {
+		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
+		return nil, true
+	}
+	if serial, ok := m.selectedFeature(); ok {
+		return m.featureKey(key, serial), true
+	}
 	t := m.selected()
 	if t == nil {
 		m.fail(fmt.Errorf("%s: no ticket selected", key))
-		return nil, true
-	}
-	if m.opts.ReadOnly && mutates(key) {
-		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 		return nil, true
 	}
 	root, id := m.opts.Root, t.ID
@@ -104,6 +108,23 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		return m.merge(t), true
 	}
 	return nil, true
+}
+
+// featureKey handles an action key on feature serial's header row: r readies the feature and its
+// draft tickets, as `rotor feature ready` does.
+func (m *Model) featureKey(key string, serial int) tea.Cmd {
+	if key != "r" {
+		m.fail(fmt.Errorf("%s: a feature row takes only r; select a ticket", key))
+		return nil
+	}
+	root := m.opts.Root
+	return m.run("ready", func(context.Context) (string, error) {
+		res, err := action.ReadyFeature(root, ticket.Human, serial)
+		if err != nil {
+			return "", err
+		}
+		return res.String(), nil
+	})
 }
 
 // mutates reports whether an action key changes a ticket: a read-only board refuses those.
@@ -235,11 +256,18 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // actionHints are the action keys that apply to the selected ticket, for the footer.
 func (m *Model) actionHints() []string {
+	rw := !m.opts.ReadOnly
+	if serial, ok := m.selectedFeature(); ok {
+		if f := m.files.Features[serial]; rw && f != nil && f.Kind != feature.KindInbox &&
+			(f.Status == ticket.Draft || f.Status == ticket.Failed) {
+			return []string{"r ready feature"}
+		}
+		return nil
+	}
 	t := m.selected()
 	if t == nil {
 		return nil
 	}
-	rw := !m.opts.ReadOnly
 	var out []string
 	add := func(ok bool, hint string) {
 		if ok {

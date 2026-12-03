@@ -1,6 +1,6 @@
 rotor rotor  1 draft (b)                                                                                                           core: connected (5 terminals)
 READY 2               │IN-PROGRESS 3         │NEEDS-INPUT 1         │GRADING 1             │REVIEW 1              │DONE 2                │FAILED 1
-rotor-00001           │rotor-00001           │rotor-00001           │rotor-00001           │rotor-00001           │(d to show)           │rotor-00001
+00001 in-progress 2/11│00001 in-progress 2/11│00001 in-progress 2/11│00001 in-progress 2/11│00001 in-progress 2/11│(d to show)           │00001 in-progress 2/11
  07 Reconciler        │▌03 herdr client      │ 04 Dispatch and reap │ 06 Grading           │ 09 Escalations       │                      │ 10 Init
  49m                  │▌working · 21m · try 1│ blocked (question): …│ grader working · 42m…│ 1h                   │                      │ 1h · try 3
  blocked by 06 08     │                      │                      │                      │                      │                      │
@@ -8,7 +8,7 @@ rotor-00001           │rotor-00001           │rotor-00001           │rotor
  08 Action keys       │ exited 1 (exited) · …│                      │                      │                      │                      │
  56m                  │ blocked by 03        │                      │                      │                      │                      │
  blocked by 07        │                      │                      │                      │                      │                      │
-                      │docs-00002            │                      │                      │                      │                      │
+                      │00002 draft 0/1       │                      │                      │                      │                      │
                       │ 01 Write the README  │                      │                      │                      │                      │
                       │ booting · 1h         │                      │                      │                      │                      │
                       │                      │                      │                      │                      │                      │

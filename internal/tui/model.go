@@ -115,7 +115,9 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
+	// sel is the selected row: a ticket, or a feature's header (featureRow) in column selCol.
 	sel        ticket.ID
+	selCol     ticket.Status
 	showDetail bool
 	showDrafts bool
 	showDone   bool
@@ -353,22 +355,54 @@ func (m *Model) matches(t *ticket.Ticket) bool {
 	return false
 }
 
-// selectable returns the shown tickets the cursor can visit, column by column.
-func (m *Model) selectable() [][]*ticket.Ticket {
-	var out [][]*ticket.Ticket
+// item is one row the cursor can visit: a feature's header in a column (id.Number 0, so no
+// ticket's ID) or a ticket.
+type item struct {
+	id     ticket.ID
+	status ticket.Status // the column the row is in
+}
+
+// header reports whether the item is a feature's header row.
+func (it item) header() bool { return it.id.Number == 0 }
+
+// featureRow is the ID that stands for feature n's header row.
+func featureRow(n int) ticket.ID { return ticket.ID{Feature: n} }
+
+// selectable returns the rows the cursor can visit, column by column: each feature's header,
+// then its tickets.
+func (m *Model) selectable() [][]item {
+	var out [][]item
 	for _, c := range m.columns() {
-		if !c.collapsed && len(c.tickets) > 0 {
-			out = append(out, c.tickets)
+		if c.collapsed || len(c.tickets) == 0 {
+			continue
 		}
+		var col []item
+		feature := -1
+		for _, t := range c.tickets {
+			if t.ID.Feature != feature {
+				feature = t.ID.Feature
+				col = append(col, item{id: featureRow(feature), status: c.status})
+			}
+			col = append(col, item{id: t.ID, status: c.status})
+		}
+		out = append(out, col)
 	}
 	return out
 }
 
-// position returns the selected ticket's column and row among selectable, or -1, -1.
-func (m *Model) position(cols [][]*ticket.Ticket) (int, int) {
+// isSel reports whether it is the row under the cursor. A feature has a header in every column it
+// has tickets in, so a header matches on its column too.
+func (m *Model) isSel(it item) bool {
+	return it.id == m.sel && (!it.header() || it.status == m.selCol)
+}
+
+func (m *Model) setSel(it item) { m.sel, m.selCol = it.id, it.status }
+
+// position returns the selected row's column and row among selectable, or -1, -1.
+func (m *Model) position(cols [][]item) (int, int) {
 	for ci, c := range cols {
-		for ri, t := range c {
-			if t.ID == m.sel {
+		for ri, it := range c {
+			if m.isSel(it) {
 				return ci, ri
 			}
 		}
@@ -376,17 +410,18 @@ func (m *Model) position(cols [][]*ticket.Ticket) (int, int) {
 	return -1, -1
 }
 
-// fixSelection keeps the cursor on a visible ticket, falling back to the first one.
+// fixSelection keeps the cursor on a visible row, falling back to the first ticket.
 func (m *Model) fixSelection() {
 	cols := m.selectable()
 	if ci, _ := m.position(cols); ci >= 0 {
 		return
 	}
 	if len(cols) == 0 {
-		m.sel = ticket.ID{}
+		m.setSel(item{})
 		return
 	}
-	m.sel = cols[0][0].ID
+	// A column starts with a header; its first ticket follows.
+	m.setSel(cols[0][min(1, len(cols[0])-1)])
 }
 
 // moveRow moves within a column, running on into the next or previous column at its ends.
@@ -407,7 +442,7 @@ func (m *Model) moveRow(d int) {
 		ri = 0
 	}
 	ri = min(max(ri, 0), len(cols[ci])-1)
-	m.sel = cols[ci][ri].ID
+	m.setSel(cols[ci][ri])
 }
 
 // moveCol moves to the neighbouring column, keeping the row where it can.
@@ -420,7 +455,16 @@ func (m *Model) moveCol(d int) {
 	}
 	ci = min(max(ci+d, 0), len(cols)-1)
 	ri = min(ri, len(cols[ci])-1)
-	m.sel = cols[ci][ri].ID
+	m.setSel(cols[ci][ri])
+}
+
+// selectedFeature returns the feature whose header row is under the cursor.
+func (m *Model) selectedFeature() (int, bool) {
+	if m.sel.Number != 0 || m.sel.Feature == 0 {
+		return 0, false
+	}
+	ci, _ := m.position(m.selectable())
+	return m.sel.Feature, ci >= 0
 }
 
 // selected returns the ticket under the cursor.

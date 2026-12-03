@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -18,7 +19,7 @@ func newFeatureCmd(a *app) *cobra.Command {
 		Use:   "feature",
 		Short: "Inspect and move features",
 	}
-	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureFailCmd(a))
+	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a))
 	return cmd
 }
 
@@ -185,6 +186,34 @@ func newFeatureShowCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
+}
+
+func newFeatureReadyCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "ready <NNNNN>",
+		Short: "Mark a draft or failed feature, and every draft ticket in it, ready for dispatch",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := feature.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			actor, _, err := caller()
+			if err != nil {
+				return err
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			res, err := action.ReadyFeature(root, actor, serial)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res)
+			return nil
+		},
+	}
 }
 
 func newFeatureFailCmd(a *app) *cobra.Command {

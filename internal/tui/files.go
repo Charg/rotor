@@ -10,6 +10,7 @@ import (
 
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -27,7 +28,10 @@ type Criterion = grade.Criterion
 // Files is everything the board reads from the main checkout: the tickets, the event log, the
 // verdicts and the escalation queue. It is rebuilt whole on every change, so the board never holds half an update.
 type Files struct {
-	Store    *ticket.Store
+	Store *ticket.Store
+	// Features are the features the tickets belong to, by serial. A feature whose spec failed to
+	// load is missing, and Err says why.
+	Features map[int]*feature.Feature
 	Events   []events.Event
 	Verdicts map[ticket.ID]Verdict
 	// Since is when each ticket entered its current status: its last transition into it in the event
@@ -42,12 +46,20 @@ type Files struct {
 // LoadFiles reads the board's files under the main checkout root. Only a failure to list the
 // tickets is an error; a bad event log or verdict lands in Files.Err.
 func LoadFiles(root string) (Files, error) {
-	store, err := ticket.Load(root)
+	features, err := feature.Load(root)
 	if err != nil {
 		return Files{}, err
 	}
-	f := Files{Store: store, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
+	store := features.Tickets
+	f := Files{Store: store, Features: map[int]*feature.Feature{}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
 	var errs []error
+	for _, ft := range features.Features {
+		f.Features[ft.Serial] = ft
+	}
+	// The ticket problems are in store.Problems; report only the specs' here.
+	for _, p := range features.Problems[len(store.Problems):] {
+		errs = append(errs, p)
+	}
 	f.Events, err = events.Read(root)
 	if err != nil {
 		errs = append(errs, err)

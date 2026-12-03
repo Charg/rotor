@@ -1,6 +1,7 @@
 // Package action is what a person does to a ticket: mark it ready, answer its worker, fail it,
-// retry it, focus its worker and read its log. The `rotor ticket` commands and the board's keys
-// both call it, so a key does exactly what its command does.
+// retry it, focus its worker and read its log; and ready a whole feature (ReadyFeature). The
+// `rotor ticket` and `rotor feature` commands and the board's keys both call it, so a key does
+// exactly what its command does.
 //
 // State changes go through internal/ticket transitions. Answer also relays the answer to the
 // worker; an answer that can't be relayed at once waits in ticket.AnswerPath until DeliverAnswers
