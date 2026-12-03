@@ -25,14 +25,6 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Labels rotor puts on its terminals.
-const (
-	LabelProject = "rotor.project"
-	LabelRole    = "rotor.role"
-	LabelTicket  = "rotor.ticket"
-	RoleWorker   = "worker"
-)
-
 // Worker environment.
 const (
 	EnvTicket = "ROTOR_TICKET"
@@ -62,7 +54,6 @@ var SessionEnv = []string{
 const (
 	DefaultPoll        = 500 * time.Millisecond
 	DefaultBootTimeout = 3 * time.Minute
-	DefaultShowTimeout = 10 * time.Second
 )
 
 // Dispatcher dispatches and reaps a project's tickets.
@@ -81,7 +72,7 @@ type Dispatcher struct {
 	// BootTimeout bounds the wait for the worker to come up idle (default DefaultBootTimeout).
 	BootTimeout time.Duration
 	// ShowTimeout bounds the wait for the app to show the worker in its tab (default
-	// DefaultShowTimeout).
+	// app.DefaultShowTimeout).
 	ShowTimeout time.Duration
 }
 
@@ -259,41 +250,40 @@ func (d *Dispatcher) start(ctx context.Context, id ticket.ID, redispatch string)
 		return res, err
 	}
 
-	step = "tab"
-	placeholder, err := d.openTab(ctx, &res, &u)
+	step = "space"
+	space, err := d.space(ctx, &res)
 	if err != nil {
 		return res, err
 	}
 
 	step = "run"
-	labels := map[string]string{
-		LabelProject: d.Config.Project, LabelRole: RoleWorker, LabelTicket: id.String(),
-	}
-	if res.TabID != "" {
-		labels[app.LabelSpace], labels[app.LabelTab] = res.Space, res.TabID
-	}
-	term, err := d.Core.Run(ctx, hc.RunParams{
-		Argv:   append(slices.Clone(d.Config.Worker.Command), "--settings", settings),
-		Cwd:    plan.Worktree,
-		Env:    d.workerEnv(id),
-		Labels: labels,
-		Name:   plan.Name,
-	})
+	term, tab, err := app.OpenTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
+		Argv: append(slices.Clone(d.Config.Worker.Command), "--settings", settings),
+		Cwd:  plan.Worktree,
+		Env:  d.workerEnv(id),
+		Labels: map[string]string{
+			hc.LabelProject: d.Config.Project, hc.LabelRole: hc.RoleWorker, hc.LabelTicket: id.String(),
+		},
+		Name: plan.Name,
+	}, app.ShowTimeout(d.ShowTimeout), app.ShowPoll(d.Poll))
 	if err != nil {
 		return res, err
 	}
 	res.Terminal = term.Address
-	u.push(func(ctx context.Context) error { return removeTerminal(ctx, d.Core, term.Address) })
-
-	if placeholder != "" {
-		step = "show"
-		if err := d.waitShown(ctx, res); err != nil {
-			return res, err
-		}
-		if err := removeTerminal(ctx, d.Core, placeholder); err != nil {
-			return res, fmt.Errorf("remove the tab's own terminal %s: %w", placeholder, err)
-		}
+	if tab.ID != "" {
+		res.Space, res.TabID = space, tab.ID
+	} else if res.Headless == "" {
+		res.Headless = "app unavailable"
 	}
+	u.push(func(ctx context.Context) error {
+		return app.CloseTerminalTab(ctx, d.App, d.Core, term.Address, res.TabID)
+	})
+
+	step = "record"
+	if err := saveRecord(root, id, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID}); err != nil {
+		return res, err
+	}
+	u.push(func(context.Context) error { return removeRecord(root, id) })
 
 	step = "boot"
 	if err := d.boot(ctx, term.Address); err != nil {
@@ -367,20 +357,20 @@ func (d *Dispatcher) workerEnv(id ticket.ID) map[string]string {
 	return env
 }
 
-// openTab opens the worker's tab in the project's space and returns the terminal the app started in
-// it, which dispatch replaces with the worker. Without an app, a recorded space, or that space in
-// the window, it sets res.Headless and returns "".
-func (d *Dispatcher) openTab(ctx context.Context, res *Result, u *undo) (string, error) {
+// space returns the project's space in the app, or "" (with res.Headless set) to run headless:
+// no app, no space recorded, or the recorded space is no longer open.
+func (d *Dispatcher) space(ctx context.Context, res *Result) (string, error) {
 	if d.App == nil {
 		res.Headless = "no app"
 		return "", nil
 	}
-	space, err := spaceID(d.root())
+	st, err := app.LoadState(d.root())
 	if err != nil {
 		return "", err
 	}
+	space := st.SpaceID
 	if space == "" {
-		res.Headless = "no space recorded in " + appStateFile + " (run rotor init)"
+		res.Headless = "no space recorded in " + app.StateFile + " (run rotor init)"
 		return "", nil
 	}
 	layout, err := d.App.List(ctx)
@@ -395,39 +385,7 @@ func (d *Dispatcher) openTab(ctx context.Context, res *Result, u *undo) (string,
 		res.Headless = "space " + space + " is not open in the app (run rotor init)"
 		return "", nil
 	}
-	created, err := d.App.NewTab(ctx, app.NewTab{Space: space, Name: res.Tab, Folder: res.Worktree, Focus: new(false)})
-	if errors.Is(err, app.ErrUnavailable) {
-		res.Headless = err.Error()
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	res.Space, res.TabID = space, created.Tab
-	u.push(func(ctx context.Context) error { return closeTab(ctx, d.App, created.Tab) })
-	if created.Terminal != "" {
-		u.push(func(ctx context.Context) error { return removeTerminal(ctx, d.Core, created.Terminal) })
-	}
-	return created.Terminal, nil
-}
-
-// waitShown waits until the app shows the worker in its tab, so that removing the tab's own
-// terminal doesn't close the tab under it.
-func (d *Dispatcher) waitShown(ctx context.Context, res Result) error {
-	ctx, cancel := context.WithTimeout(ctx, or(d.ShowTimeout, DefaultShowTimeout))
-	defer cancel()
-	for {
-		layout, err := d.App.List(ctx)
-		if err != nil {
-			return err
-		}
-		if _, tab, ok := layout.FindTerminal(res.Terminal); ok && tab.ID == res.TabID {
-			return nil
-		}
-		if err := sleep(ctx, or(d.Poll, DefaultPoll)); err != nil {
-			return fmt.Errorf("app never showed %s in tab %s: %w", res.Terminal, res.TabID, err)
-		}
-	}
+	return space, nil
 }
 
 // boot waits for the worker to come up idle, answering the folder-trust prompt (and nothing else)

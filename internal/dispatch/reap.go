@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/hc"
@@ -17,7 +16,7 @@ func Active(s ticket.Status) bool {
 	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Review}, s)
 }
 
-// ReapResult lists what Reap removed.
+// ReapResult lists what Reap removed. Tabs are the tabs it asked the app to close.
 type ReapResult struct {
 	Terminals []string
 	Tabs      []string
@@ -40,59 +39,60 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 	plan := PlanFor(d.Config, t)
 	worktree, branch := or(t.Worktree, plan.Worktree), or(t.Branch, plan.Branch)
 
+	rec, err := LoadRecord(root, id)
+	if err != nil {
+		return ReapResult{}, err
+	}
 	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
-		LabelProject: d.Config.Project, LabelTicket: id.String(),
+		hc.LabelProject: d.Config.Project, hc.LabelTicket: id.String(),
 	}})
 	if err != nil {
 		return ReapResult{}, err
 	}
-	addrs := make([]string, 0, len(terms)+1)
-	var tabs []string
-	for _, term := range terms {
-		addrs = append(addrs, term.Address)
-		if tab := term.Label(app.LabelTab); tab != "" && !slices.Contains(tabs, tab) {
-			tabs = append(tabs, tab)
+	// Each terminal with the tab it runs in: from the record, else its herdr.tab label.
+	tabOf := map[string]string{}
+	var addrs []string
+	add := func(addr, tab string) {
+		if addr == "" {
+			return
+		}
+		if _, ok := tabOf[addr]; !ok {
+			addrs = append(addrs, addr)
+		}
+		if tab != "" || tabOf[addr] == "" {
+			tabOf[addr] = tab
 		}
 	}
-	if t.Worker != "" && !slices.Contains(addrs, t.Worker) {
-		addrs = append(addrs, t.Worker)
+	add(rec.Terminal, rec.Tab)
+	add(t.Worker, "")
+	for _, term := range terms {
+		add(term.Address, term.Label(app.LabelTab))
 	}
 
 	var res ReapResult
 	var errs []error
-	// Close tabs first: the app ends the terminals in a tab it closes, and could otherwise close an
-	// emptied tab itself between our calls.
-	if d.App != nil && len(tabs) > 0 {
-		layout, err := d.App.List(ctx)
-		switch {
-		case errors.Is(err, app.ErrUnavailable):
-		case err != nil:
-			errs = append(errs, err)
-		default:
-			for _, tab := range tabs {
-				if _, _, ok := layout.Tab(tab); !ok {
-					continue
-				}
-				if err := d.App.CloseTab(ctx, tab); err != nil && !errors.Is(err, app.ErrUnavailable) {
-					errs = append(errs, err)
-					continue
-				}
-				res.Tabs = append(res.Tabs, tab)
-			}
-		}
-	}
 	for _, addr := range addrs {
-		gone, err := removeTerminalReport(ctx, d.Core, addr)
+		existed, err := terminalExists(ctx, d.Core, addr)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if !gone {
+		if err := app.CloseTerminalTab(ctx, d.App, d.Core, addr, tabOf[addr]); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if existed {
 			res.Terminals = append(res.Terminals, addr)
+		}
+		if tab := tabOf[addr]; tab != "" && !slices.Contains(res.Tabs, tab) {
+			res.Tabs = append(res.Tabs, tab)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		// Keep the worktree while something may still be running in it.
+		return res, err
+	}
+	if err := removeRecord(root, id); err != nil {
 		return res, err
 	}
 
@@ -117,49 +117,11 @@ func (d *Dispatcher) Reap(ctx context.Context, id ticket.ID, force bool) (ReapRe
 	return res, nil
 }
 
-// removeTerminal kills and forgets a terminal. One that is already gone is not an error.
-func removeTerminal(ctx context.Context, core hc.API, addr string) error {
-	_, err := removeTerminalReport(ctx, core, addr)
-	return err
-}
-
-// removeTerminalReport is removeTerminal, also reporting whether the terminal was already gone.
-func removeTerminalReport(ctx context.Context, core hc.API, addr string) (gone bool, err error) {
-	if _, err := core.Kill(ctx, addr); hc.IsKind(err, hc.KindNotFound) {
-		return true, nil
-	} else if err != nil {
-		return false, err
+// terminalExists reports whether the core still has the terminal at addr.
+func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error) {
+	_, err := core.Get(ctx, addr)
+	if hc.IsKind(err, hc.KindNotFound) {
+		return false, nil
 	}
-	// The program may take a moment to exit after the kill.
-	for range 50 {
-		err := core.Remove(ctx, addr)
-		switch {
-		case err == nil, hc.IsKind(err, hc.KindNotFound):
-			return false, nil
-		case !hc.IsKind(err, hc.KindLive):
-			return false, err
-		}
-		if err := sleep(ctx, 100*time.Millisecond); err != nil {
-			return false, err
-		}
-	}
-	return false, fmt.Errorf("terminal %s is still live after being killed", addr)
-}
-
-// closeTab closes a tab if the app still shows it. No app is not an error.
-func closeTab(ctx context.Context, a app.App, id string) error {
-	layout, err := a.List(ctx)
-	if errors.Is(err, app.ErrUnavailable) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, _, ok := layout.Tab(id); !ok {
-		return nil
-	}
-	if err := a.CloseTab(ctx, id); err != nil && !errors.Is(err, app.ErrUnavailable) {
-		return err
-	}
-	return nil
+	return err == nil, err
 }

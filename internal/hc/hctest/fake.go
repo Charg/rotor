@@ -265,6 +265,14 @@ type LabelCall struct {
 
 // Label sets labels (an empty value removes one) and emits labels.
 func (f *Fake) Label(_ context.Context, target string, labels map[string]string) (hc.Terminal, error) {
+	out, err := f.label(target, labels)
+	if err == nil {
+		f.done("terminal.label", LabelCall{target, maps.Clone(labels)})
+	}
+	return out, err
+}
+
+func (f *Fake) label(target string, labels map[string]string) (hc.Terminal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("terminal.label", LabelCall{target, maps.Clone(labels)}); err != nil {

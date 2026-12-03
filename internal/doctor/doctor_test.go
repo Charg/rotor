@@ -1,0 +1,307 @@
+package doctor_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/doctor"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/testutil"
+)
+
+type fakeCore struct {
+	hello     hc.Hello
+	helloErr  error
+	status    hc.ServerStatus
+	statusErr error
+}
+
+func (c fakeCore) CheckCompat(context.Context) (hc.Hello, error) { return c.hello, c.helloErr }
+func (c fakeCore) ServerStatus(context.Context) (hc.ServerStatus, error) {
+	return c.status, c.statusErr
+}
+
+// fakeGH answers gh invocations from canned output keyed by their joined args.
+type fakeGH map[string]ghReply
+
+type ghReply struct {
+	out string
+	err error
+}
+
+func (g fakeGH) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
+	r, ok := g[strings.Join(args, " ")]
+	if !ok {
+		return nil, errors.New("unexpected gh " + strings.Join(args, " "))
+	}
+	return []byte(r.out), r.err
+}
+
+const rulesPath = "api repos/{owner}/{repo}/rules/branches/main"
+
+// Canned replies of GET repos/{owner}/{repo}/rules/branches/main.
+const (
+	rulesWithChecks = `[
+  {"type": "deletion", "ruleset_source_type": "Repository", "ruleset_id": 1},
+  {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
+   "parameters": {"strict_required_status_checks_policy": false, "do_not_enforce_on_create": false,
+     "required_status_checks": [{"context": "lint", "integration_id": 15368}, {"context": "test"}]}}
+]`
+	rulesNoChecks = `[
+  {"type": "deletion", "ruleset_source_type": "Repository", "ruleset_id": 1},
+  {"type": "pull_request", "ruleset_source_type": "Repository", "ruleset_id": 1,
+   "parameters": {"required_approving_review_count": 0}}
+]`
+)
+
+// socket returns the path of a listening unix socket. Socket paths are short-lived and must be
+// short, so it lives under the system temp dir rather than t.TempDir.
+func socket(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "rotor-doctor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "c.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return path
+}
+
+type setup struct {
+	remote   bool
+	toml     string
+	core     fakeCore
+	noSocket bool
+	headless bool
+	gh       fakeGH
+	missing  []string
+	appJSON  string
+}
+
+func run(t *testing.T, s setup) []doctor.Result {
+	t.Helper()
+	repo := testutil.GitRepo(t)
+	if s.remote {
+		testutil.Git(t, repo, "remote", "add", "origin", "https://example.invalid/o/r.git")
+		testutil.Git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+		testutil.Git(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	}
+	if s.appJSON != "" {
+		testutil.WriteFile(t, repo, ".rotor/app.json", s.appJSON)
+	}
+	if s.toml != "" {
+		testutil.WriteFile(t, repo, "rotor.toml", s.toml)
+	}
+	sock := filepath.Join(t.TempDir(), "missing.sock")
+	if !s.noSocket {
+		sock = socket(t)
+	}
+	a := apptest.New()
+	a.SetUnavailable(s.headless)
+	if s.core.hello.Version == "" && s.core.helloErr == nil {
+		s.core.hello.Version = "0.1.22"
+	}
+	d := &doctor.Doctor{
+		Dir:    testutil.Mkdir(t, repo, "sub"),
+		Socket: func() (string, error) { return sock, nil },
+		Core:   func(string) doctor.Core { return s.core },
+		App:    a,
+		GH:     s.gh,
+		LookPath: func(p string) (string, error) {
+			if slices.Contains(s.missing, p) {
+				return "", errors.New("not found")
+			}
+			return "/usr/bin/" + p, nil
+		},
+	}
+	rs := d.Run(t.Context())
+	var out bytes.Buffer
+	doctor.Print(&out, rs)
+	t.Log("\n" + out.String())
+	return rs
+}
+
+func level(t *testing.T, rs []doctor.Result, name string) doctor.Level {
+	t.Helper()
+	for _, r := range rs {
+		if r.Name == name {
+			return r.Level
+		}
+	}
+	t.Fatalf("no %q check in %+v", name, rs)
+	return 0
+}
+
+var ghOK = fakeGH{"auth status": {out: "Logged in"}}
+
+func TestDoctor(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		setup  setup
+		want   map[string]doctor.Level
+		failed bool
+	}{
+		{
+			name:  "healthy, pr",
+			setup: setup{remote: true, toml: `merge_policy = "pr"`, gh: ghOK},
+			want: map[string]doctor.Level{
+				"core socket": doctor.Pass, "core version": doctor.Pass, "herdr app": doctor.Pass,
+				"main checkout": doctor.Pass, "config": doctor.Pass, "git remote": doctor.Pass,
+				"default branch": doctor.Pass, "gh auth": doctor.Pass, "merge policy": doctor.Pass,
+				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
+			},
+		},
+		{
+			name:  "headless app and no rotor.toml only warn",
+			setup: setup{remote: true, headless: true, gh: ghOK},
+			want:  map[string]doctor.Level{"herdr app": doctor.Warn, "config": doctor.Warn, "merge policy": doctor.Pass},
+		},
+		{
+			name:  "space recorded but closed",
+			setup: setup{remote: true, gh: ghOK, appJSON: `{"space_id": "sp9"}`},
+			want:  map[string]doctor.Level{"herdr app": doctor.Pass, "project space": doctor.Warn},
+		},
+		{
+			name:   "no core socket",
+			setup:  setup{noSocket: true},
+			want:   map[string]doctor.Level{"core socket": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "incompatible core",
+			setup:  setup{core: fakeCore{helloErr: &hc.CompatError{Version: "0.1.2", Missing: []string{"events.subscribe"}}}},
+			want:   map[string]doctor.Level{"core version": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "core older than tested",
+			setup: setup{core: fakeCore{hello: hc.Hello{Version: "0.1.18"}}},
+			want:  map[string]doctor.Level{"core version": doctor.Warn},
+		},
+		{
+			name:   "core not answering",
+			setup:  setup{core: fakeCore{helloErr: errors.New("connection refused")}},
+			want:   map[string]doctor.Level{"core hello": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "no remote with pr falls back to local",
+			setup: setup{toml: `merge_policy = "pr"`},
+			want:  map[string]doctor.Level{"git remote": doctor.Warn, "default branch": doctor.Pass, "merge policy": doctor.Warn},
+		},
+		{
+			name:  "no remote with local",
+			setup: setup{toml: `merge_policy = "local"`},
+			want:  map[string]doctor.Level{"merge policy": doctor.Pass},
+		},
+		{
+			name:   "gh not logged in",
+			setup:  setup{remote: true, gh: fakeGH{"auth status": {err: errors.New("gh auth status: You are not logged into any GitHub hosts")}}},
+			want:   map[string]doctor.Level{"gh auth": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "auto with required checks",
+			setup: setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: rulesWithChecks}}},
+			want:  map[string]doctor.Level{"merge policy": doctor.Pass},
+		},
+		{
+			name:   "auto without required checks",
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: rulesNoChecks}}},
+			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "auto with no rules at all",
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: "[]"}}},
+			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "auto when the rules can't be read",
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {err: errors.New("HTTP 404")}}},
+			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
+			failed: true,
+		},
+		{
+			name: "auto without gh auth",
+			setup: setup{remote: true, toml: `merge_policy = "auto"`,
+				gh: fakeGH{"auth status": {err: errors.New("not logged in")}}},
+			want:   map[string]doctor.Level{"gh auth": doctor.Fail, "merge policy": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "grader command missing",
+			setup:  setup{remote: true, gh: ghOK, missing: []string{"codex"}},
+			want:   map[string]doctor.Level{"worker command": doctor.Pass, "grader command": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "invalid rotor.toml",
+			setup:  setup{toml: `merge_policy = "sometimes"`},
+			want:   map[string]doctor.Level{"config": doctor.Fail},
+			failed: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rs := run(t, tc.setup)
+			for name, want := range tc.want {
+				if got := level(t, rs, name); got != want {
+					t.Errorf("%s = %s, want %s", name, got, want)
+				}
+			}
+			if got := doctor.Failed(rs); got != tc.failed {
+				t.Errorf("Failed = %v, want %v", got, tc.failed)
+			}
+			for _, r := range rs {
+				if r.Level != doctor.Pass && r.Fix == "" {
+					t.Errorf("%s is %s without a fix", r.Name, r.Level)
+				}
+			}
+		})
+	}
+}
+
+func TestDoctorOutsideRepo(t *testing.T) {
+	d := &doctor.Doctor{
+		Dir:    t.TempDir(),
+		Socket: func() (string, error) { return "", errors.New("no runtime dir") },
+		App:    apptest.New(),
+	}
+	rs := d.Run(t.Context())
+	if level(t, rs, "git") != doctor.Fail || level(t, rs, "core socket") != doctor.Fail || !doctor.Failed(rs) {
+		t.Errorf("results = %+v", rs)
+	}
+}
+
+func TestRequiredChecks(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []string
+	}{
+		{rulesWithChecks, []string{"lint", "test"}},
+		{rulesNoChecks, nil},
+		{"[]", nil},
+	} {
+		got, err := doctor.RequiredChecks([]byte(tc.in))
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("RequiredChecks(%.40q) = %v, %v; want %v", tc.in, got, err, tc.want)
+		}
+	}
+	if _, err := doctor.RequiredChecks([]byte(`{"message": "Not Found"}`)); err == nil {
+		t.Error("want an error for a non-array reply")
+	}
+}

@@ -176,6 +176,9 @@ func (e *env) assertClean(t *testing.T) {
 	if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 0 {
 		t.Errorf("terminals left behind: %+v", terms)
 	}
+	if _, err := os.Stat(dispatch.RecordPath(e.root, id04)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("worker record left behind (%v)", err)
+	}
 }
 
 func TestDispatch(t *testing.T) {
@@ -189,8 +192,12 @@ func TestDispatch(t *testing.T) {
 		plan.Worktree != filepath.Join(filepath.Dir(e.root), "proj-wt", "00001-04") {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if res.Headless != "" || res.Space != e.space || res.TabID == "" || res.Terminal == "" {
-		t.Fatalf("result = %+v", res)
+	if res.Terminal == "" || res.Space != e.space || res.TabID == "" || res.Headless != "" {
+		t.Fatalf("result = %+v, want a worker in a tab of space %s", res, e.space)
+	}
+	rec, err := dispatch.LoadRecord(e.root, id04)
+	if err != nil || rec != (dispatch.Record{Terminal: res.Terminal, Space: res.Space, Tab: res.TabID}) {
+		t.Errorf("record = %+v, %v; result %+v", rec, err, res)
 	}
 
 	// Worktree on its own branch, with the worker's settings.
@@ -216,12 +223,13 @@ func TestDispatch(t *testing.T) {
 	if !slices.Equal(run.Argv, wantArgv) || run.Cwd != plan.Worktree || run.Name != plan.Name {
 		t.Errorf("run = %+v", run)
 	}
-	wantLabels := map[string]string{
-		"rotor.project": "proj", "rotor.role": "worker", "rotor.ticket": "00001/04",
+	for k, want := range map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelTicket: "00001/04",
 		app.LabelSpace: e.space, app.LabelTab: res.TabID,
-	}
-	if !maps(run.Labels, wantLabels) {
-		t.Errorf("labels = %v, want %v", run.Labels, wantLabels)
+	} {
+		if run.Labels[k] != want {
+			t.Errorf("label %s = %q, want %q (labels %v)", k, run.Labels[k], want, run.Labels)
+		}
 	}
 	for k, want := range map[string]string{
 		"ROTOR_TICKET": "00001/04", "ROTOR_ROOT": e.root, "ROTOR_RESULT": ticket.ResultPath(e.root, id04),
@@ -247,12 +255,10 @@ func TestDispatch(t *testing.T) {
 	}
 
 	// The tab shows only the worker: the app's own terminal is gone.
-	_, tab, ok := e.app.Layout().Tab(res.TabID)
-	if !ok || tab.Name != "t-04" {
+	if _, tab, ok := e.app.Layout().Tab(res.TabID); !ok || tab.Name != "t-04" {
 		t.Fatalf("tab %s: %+v", res.TabID, e.app.Layout())
 	}
-	terms, _ := e.core.List(t.Context(), hc.ListParams{All: true})
-	if len(terms) != 1 || terms[0].Address != res.Terminal {
+	if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 1 || terms[0].Address != res.Terminal {
 		t.Errorf("core terminals = %+v", terms)
 	}
 
@@ -261,18 +267,6 @@ func TestDispatch(t *testing.T) {
 	if tk.Status != ticket.InProgress || tk.Worker != res.Terminal || tk.Branch != plan.Branch || tk.Worktree != plan.Worktree {
 		t.Errorf("ticket = %s worker=%q branch=%q worktree=%q", tk.Status, tk.Worker, tk.Branch, tk.Worktree)
 	}
-}
-
-func maps(got, want map[string]string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for k, v := range want {
-		if got[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 func TestDispatchHeadless(t *testing.T) {
@@ -315,7 +309,6 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		noKeys  bool
 	}{
 		{"bad prompt override", func(_ *testing.T, e *env) { e.d.Config.Worker.Prompt = "missing.md" }, "prompt", false},
-		{"tab.new fails", func(_ *testing.T, e *env) { e.app.Fail("tab.new", boom) }, "tab: boom", false},
 		{"terminal.run fails", func(_ *testing.T, e *env) {
 			e.core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindSpawnFailed, "no such program"))
 		}, "run:", false},
@@ -459,7 +452,10 @@ func TestReap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := dispatch.ReapResult{Terminals: []string{res.Terminal}, Tabs: []string{res.TabID}, Worktree: res.Worktree, Branch: res.Branch}
+	want := dispatch.ReapResult{Terminals: []string{res.Terminal}, Worktree: res.Worktree, Branch: res.Branch}
+	if res.TabID != "" {
+		want.Tabs = []string{res.TabID}
+	}
 	if !slices.Equal(got.Terminals, want.Terminals) || !slices.Equal(got.Tabs, want.Tabs) ||
 		got.Worktree != want.Worktree || got.Branch != want.Branch {
 		t.Errorf("reap = %+v, want %+v", got, want)

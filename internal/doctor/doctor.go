@@ -1,0 +1,399 @@
+// Package doctor implements `rotor doctor`: read-only checks that a project can run, each reported
+// as pass, warn or fail with a hint on how to fix it.
+package doctor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/hc"
+)
+
+// Level is a check's outcome.
+type Level int
+
+// Levels, in increasing severity.
+const (
+	Pass Level = iota
+	Warn
+	Fail
+)
+
+func (l Level) String() string {
+	switch l {
+	case Pass:
+		return "ok"
+	case Warn:
+		return "warn"
+	default:
+		return "FAIL"
+	}
+}
+
+// Result is one check's outcome.
+type Result struct {
+	Name   string
+	Level  Level
+	Detail string
+	// Fix says how to resolve a warning or failure.
+	Fix string
+}
+
+// Core is the part of herdr-core doctor asks. *hc.Client implements it.
+type Core interface {
+	CheckCompat(ctx context.Context) (hc.Hello, error)
+	ServerStatus(ctx context.Context) (hc.ServerStatus, error)
+}
+
+var _ Core = (*hc.Client)(nil)
+
+// GH runs the gh CLI in dir and returns its stdout. A non-zero exit is an error carrying stderr.
+type GH interface {
+	Run(ctx context.Context, dir string, args ...string) ([]byte, error)
+}
+
+// MinTestedCore is the oldest herdr-core version rotor was checked against. Older cores may work
+// if CheckCompat passes but get a warning.
+const MinTestedCore = "0.1.19"
+
+// Doctor holds the dependencies the checks look at.
+type Doctor struct {
+	// Dir is where rotor was started; the main checkout is found from it.
+	Dir string
+	Git gitx.Git
+	// Socket resolves the core socket (hc.SocketPath).
+	Socket func() (string, error)
+	// Core returns a client for the socket at path (hc.New).
+	Core func(path string) Core
+	App  app.App
+	GH   GH
+	// LookPath finds a program on PATH (exec.LookPath).
+	LookPath func(string) (string, error)
+}
+
+// Run runs every check and returns the results in order.
+func (d *Doctor) Run(ctx context.Context) []Result {
+	var rs []Result
+	add := func(r ...Result) { rs = append(rs, r...) }
+
+	add(d.core(ctx)...)
+	appRes, layout, windowOpen := d.app(ctx)
+	add(appRes)
+
+	root, err := d.Git.MainRoot(ctx, d.Dir)
+	if err != nil {
+		add(Result{Name: "git", Level: Fail, Detail: err.Error(),
+			Fix: "run rotor inside a non-bare git repository (or pass -C <dir>)"})
+		return rs
+	}
+	add(Result{Name: "main checkout", Level: Pass, Detail: root})
+
+	cfg, err := config.Load(root)
+	switch {
+	case err != nil:
+		add(Result{Name: "config", Level: Fail, Detail: err.Error(), Fix: "fix " + config.FileName})
+		return rs
+	case cfg.Path == "":
+		add(Result{Name: "config", Level: Warn, Detail: config.FileName + " missing, using the defaults",
+			Fix: "run `rotor init`"})
+	default:
+		add(Result{Name: "config", Level: Pass, Detail: fmt.Sprintf("project %s, merge_policy %s", cfg.Project, cfg.MergePolicy)})
+	}
+
+	if windowOpen {
+		add(space(root, layout))
+	}
+
+	remote, branch, gitRes := d.git(ctx, root)
+	add(gitRes...)
+	if remote != "" {
+		authed := d.ghAuth(ctx, root)
+		add(authed)
+		add(d.mergePolicy(ctx, root, cfg, branch, authed.Level == Pass))
+	} else if cfg.MergePolicy != config.MergeLocal {
+		add(Result{Name: "merge policy", Level: Warn,
+			Detail: fmt.Sprintf("merge_policy %s without a remote: rotor falls back to local", cfg.MergePolicy),
+			Fix:    `add a remote, or set merge_policy = "local"`})
+	} else {
+		add(Result{Name: "merge policy", Level: Pass, Detail: "local"})
+	}
+
+	for _, a := range []struct {
+		name string
+		config.Agent
+	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}} {
+		add(d.command(a.name, a.Command))
+	}
+	return rs
+}
+
+// Failed reports whether any result failed.
+func Failed(rs []Result) bool {
+	for _, r := range rs {
+		if r.Level == Fail {
+			return true
+		}
+	}
+	return false
+}
+
+// Print writes results as aligned lines, each problem followed by its fix.
+func Print(w io.Writer, rs []Result) {
+	width := 0
+	for _, r := range rs {
+		width = max(width, len(r.Name))
+	}
+	for _, r := range rs {
+		fmt.Fprintf(w, "%-4s  %-*s  %s\n", r.Level, width, r.Name, r.Detail)
+		if r.Level != Pass && r.Fix != "" {
+			fmt.Fprintf(w, "      %-*s  fix: %s\n", width, "", r.Fix)
+		}
+	}
+}
+
+func (d *Doctor) core(ctx context.Context) []Result {
+	const startHint = "open the herdr app, or start a core with `hc server start`"
+	path, err := d.Socket()
+	if err != nil {
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}
+	}
+	fi, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return []Result{{Name: "core socket", Level: Fail, Detail: "no socket at " + path, Fix: startHint}}
+	case err != nil:
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}
+	case fi.Mode()&fs.ModeSocket == 0:
+		return []Result{{Name: "core socket", Level: Fail, Detail: path + " is not a socket",
+			Fix: "remove it and " + startHint}}
+	}
+	rs := []Result{{Name: "core socket", Level: Pass, Detail: path}}
+
+	c := d.Core(path)
+	hello, err := c.CheckCompat(ctx)
+	if ce, ok := errors.AsType[*hc.CompatError](err); ok {
+		return append(rs, Result{Name: "core version", Level: Fail, Detail: ce.Error(),
+			Fix: "update herdr (herdr-core " + MinTestedCore + " or newer)"})
+	}
+	if err != nil {
+		return append(rs, Result{Name: "core hello", Level: Fail, Detail: err.Error(),
+			Fix: "check the core is healthy: `hc server status`; restart it if it hangs"})
+	}
+	st, err := c.ServerStatus(ctx)
+	if err != nil {
+		return append(rs, Result{Name: "core status", Level: Fail, Detail: err.Error(),
+			Fix: "check the core is healthy: `hc server status`"})
+	}
+	detail := fmt.Sprintf("herdr-core %s, %d live terminals", hello.Version, st.Live)
+	if older(hello.Version, MinTestedCore) {
+		return append(rs, Result{Name: "core version", Level: Warn,
+			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"})
+	}
+	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail})
+}
+
+// older reports whether dotted version v is before min. Unparseable versions are not older.
+func older(v, min string) bool {
+	a, b := parseVersion(v), parseVersion(min)
+	if a == nil || b == nil {
+		return false
+	}
+	for i := range max(len(a), len(b)) {
+		var x, y int
+		if i < len(a) {
+			x = a[i]
+		}
+		if i < len(b) {
+			y = b[i]
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+func parseVersion(v string) []int {
+	v = strings.TrimPrefix(v, "v")
+	v, _, _ = strings.Cut(v, "-")
+	v, _, _ = strings.Cut(v, "+")
+	var out []int
+	for p := range strings.SplitSeq(v, ".") {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func (d *Doctor) app(ctx context.Context) (Result, app.Layout, bool) {
+	l, err := d.App.List(ctx)
+	if errors.Is(err, app.ErrUnavailable) {
+		return Result{Name: "herdr app", Level: Warn, Detail: "not available, rotor runs headless (no spaces or tabs)",
+			Fix: "open the herdr app to see rotor's terminals in a space"}, l, false
+	}
+	if err != nil {
+		return Result{Name: "herdr app", Level: Warn, Detail: err.Error(), Fix: "check `herdr-app status`"}, l, false
+	}
+	return Result{Name: "herdr app", Level: Pass, Detail: fmt.Sprintf("window open, %d spaces", len(l.Spaces))}, l, true
+}
+
+// space checks the project's space recorded by init is still open.
+func space(root string, l app.Layout) Result {
+	r := Result{Name: "project space", Level: Warn, Fix: "run `rotor init`"}
+	st, err := app.LoadState(root)
+	switch {
+	case err != nil:
+		r.Detail = err.Error()
+	case st.SpaceID == "":
+		r.Detail = "none yet"
+	default:
+		s, ok := l.Space(st.SpaceID)
+		if !ok {
+			r.Detail = st.SpaceID + " is no longer open"
+			break
+		}
+		r.Level, r.Detail, r.Fix = Pass, fmt.Sprintf("%s (%s), %d tabs", s.Name, s.ID, len(s.Tabs)), ""
+	}
+	return r
+}
+
+// git checks the remote and default branch. It returns the remote ("" if none) and the default
+// branch.
+func (d *Doctor) git(ctx context.Context, root string) (remote, branch string, rs []Result) {
+	out, err := d.Git.Run(ctx, root, "remote")
+	if err != nil {
+		return "", "", []Result{{Name: "git remote", Level: Fail, Detail: err.Error()}}
+	}
+	remotes := strings.Fields(out)
+	switch {
+	case len(remotes) == 0:
+		rs = append(rs, Result{Name: "git remote", Level: Warn, Detail: "none: only merge_policy local works",
+			Fix: "add one with `git remote add origin <url>` to open PRs"})
+	case slices.Contains(remotes, "origin"):
+		remote = "origin"
+	default:
+		remote = remotes[0]
+	}
+	if remote != "" {
+		url, _ := d.Git.Run(ctx, root, "remote", "get-url", remote)
+		rs = append(rs, Result{Name: "git remote", Level: Pass, Detail: strings.TrimSpace(remote + " " + url)})
+	}
+
+	if remote != "" {
+		if ref, err := d.Git.Run(ctx, root, "symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD"); err == nil {
+			branch = strings.TrimPrefix(ref, remote+"/")
+		}
+	}
+	if branch == "" {
+		ref, err := d.Git.Run(ctx, root, "symbolic-ref", "--short", "HEAD")
+		if err != nil {
+			rs = append(rs, Result{Name: "default branch", Level: Fail, Detail: "main checkout has a detached HEAD",
+				Fix: "check out the default branch in the main checkout"})
+			return remote, "", rs
+		}
+		branch = ref
+		if remote != "" {
+			rs = append(rs, Result{Name: "default branch", Level: Warn,
+				Detail: branch + " (the main checkout's branch; " + remote + "/HEAD is not set)",
+				Fix:    "run `git remote set-head " + remote + " --auto`"})
+			return remote, branch, rs
+		}
+	}
+	return remote, branch, append(rs, Result{Name: "default branch", Level: Pass, Detail: branch})
+}
+
+func (d *Doctor) ghAuth(ctx context.Context, root string) Result {
+	if _, err := d.GH.Run(ctx, root, "auth", "status"); err != nil {
+		return Result{Name: "gh auth", Level: Fail, Detail: firstLine(err.Error()),
+			Fix: "install gh and run `gh auth login`"}
+	}
+	return Result{Name: "gh auth", Level: Pass, Detail: "logged in"}
+}
+
+// ruleset is one rule from GET repos/{owner}/{repo}/rules/branches/{branch}.
+type ruleset struct {
+	Type       string `json:"type"`
+	Parameters struct {
+		RequiredStatusChecks []struct {
+			Context string `json:"context"`
+		} `json:"required_status_checks"`
+	} `json:"parameters"`
+}
+
+// RequiredChecks parses the rules API's reply into the required status check names.
+func RequiredChecks(rules []byte) ([]string, error) {
+	var rs []ruleset
+	if err := json.Unmarshal(rules, &rs); err != nil {
+		return nil, fmt.Errorf("decode branch rules: %w", err)
+	}
+	var out []string
+	for _, r := range rs {
+		if r.Type != "required_status_checks" {
+			continue
+		}
+		for _, c := range r.Parameters.RequiredStatusChecks {
+			out = append(out, c.Context)
+		}
+	}
+	return out, nil
+}
+
+// mergePolicy refuses merge_policy auto unless the default branch has required status checks:
+// auto-merge would otherwise merge a PR the moment it opens.
+func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config, branch string, authed bool) Result {
+	r := Result{Name: "merge policy"}
+	if cfg.MergePolicy != config.MergeAuto {
+		r.Level, r.Detail = Pass, cfg.MergePolicy
+		return r
+	}
+	fix := `add a ruleset requiring status checks on ` + branch + `, or set merge_policy = "pr"`
+	if !authed || branch == "" {
+		r.Level, r.Detail, r.Fix = Fail, "auto: can't check "+branch+"'s required status checks", fix
+		return r
+	}
+	out, err := d.GH.Run(ctx, root, "api", "repos/{owner}/{repo}/rules/branches/"+branch)
+	if err != nil {
+		r.Level, r.Detail, r.Fix = Fail, "auto: can't read "+branch+"'s rules: "+firstLine(err.Error()), fix
+		return r
+	}
+	checks, err := RequiredChecks(out)
+	if err != nil {
+		r.Level, r.Detail, r.Fix = Fail, "auto: "+err.Error(), fix
+		return r
+	}
+	if len(checks) == 0 {
+		r.Level, r.Detail, r.Fix = Fail, "auto, but "+branch+" has no required status checks: PRs would merge unchecked", fix
+		return r
+	}
+	r.Level, r.Detail = Pass, "auto, "+branch+" requires "+strings.Join(checks, ", ")
+	return r
+}
+
+func (d *Doctor) command(role string, argv []string) Result {
+	name := role + " command"
+	path, err := d.LookPath(argv[0])
+	if err != nil {
+		return Result{Name: name, Level: Fail, Detail: argv[0] + " not found on PATH",
+			Fix: "install it, or change [" + role + "].command in " + config.FileName}
+	}
+	return Result{Name: name, Level: Pass, Detail: path}
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}
