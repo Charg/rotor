@@ -3,13 +3,18 @@ package tui
 import (
 	"context"
 
+	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/reconcile"
 )
 
 // Board runs the board for the project in cfg until the user quits. It takes the board lock; if
 // another board holds it, this one opens read-only. A core that can't be reached is shown as a
-// banner, and the board keeps working from files while the subscription retries.
+// banner, and the board keeps working from files while the subscription retries. The board that
+// holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
 func Board(ctx context.Context, cfg config.Config) error {
 	release, held, err := TryLock(cfg.Root)
 	if err != nil {
@@ -24,6 +29,17 @@ func Board(ctx context.Context, cfg config.Config) error {
 		c := hc.New(path)
 		opts.API = c
 		loops = append(loops, WatchCore(c, cfg.Project))
+		if held {
+			opts.Reconciling = true
+			loops = append(loops, Reconcile(NewReconciler(cfg, c, &app.CLI{})))
+		}
 	}
 	return Run(ctx, New(opts), loops...)
+}
+
+// NewReconciler returns the reconciler a board hosts: real dispatch and reap through the core and
+// app, with the grade and review hooks left out until they exist.
+func NewReconciler(cfg config.Config, core hc.API, a app.App) *reconcile.Reconciler {
+	d := &dispatch.Dispatcher{Config: cfg, Core: core, App: a, Git: gitx.Git{}}
+	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d}}
 }

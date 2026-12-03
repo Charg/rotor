@@ -242,3 +242,39 @@ func TestTransitionConcurrent(t *testing.T) {
 		t.Errorf("events cover %d tickets, want %d", len(seen), n)
 	}
 }
+
+func TestUpdate(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.InProgress, 1)
+	id := ticket.ID{Feature: 1, Number: 1}
+
+	if _, _, err := ticket.Update(root, id, ticket.Ready, ticket.Rotor, "x", nil); err == nil ||
+		!strings.Contains(err.Error(), "is in-progress, not ready") {
+		t.Fatalf("wrong from: err = %v", err)
+	}
+	if _, _, err := ticket.Update(root, id, ticket.InProgress, ticket.Rotor, "x",
+		func(*ticket.Ticket) error { return errors.New("boom") }); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("aborted edit: err = %v", err)
+	}
+	if evs, _ := events.Read(root); len(evs) != 0 {
+		t.Fatalf("refused updates logged %v", evs)
+	}
+
+	tk, ev, err := ticket.Update(root, id, ticket.InProgress, ticket.Rotor, "redispatch",
+		func(tk *ticket.Ticket) error { tk.SetWorker("t9"); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Status != ticket.InProgress || tk.Worker != "t9" {
+		t.Errorf("ticket = %s worker %q", tk.Status, tk.Worker)
+	}
+	got, err := ticket.Find(root, id)
+	if err != nil || got.Worker != "t9" || got.Attempts != 1 {
+		t.Fatalf("on disk: %+v, %v", got, err)
+	}
+	evs, _ := events.Read(root)
+	if len(evs) != 1 || evs[0].From != "in-progress" || evs[0].To != "in-progress" || evs[0].Actor != "rotor" ||
+		evs[0].Detail != "redispatch" || !evs[0].TS.Equal(ev.TS) {
+		t.Errorf("events = %+v", evs)
+	}
+}

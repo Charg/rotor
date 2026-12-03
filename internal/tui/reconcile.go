@@ -1,0 +1,68 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/Charg/rotor/internal/reconcile"
+)
+
+// ReconcileMsg carries one reconcile pass.
+type ReconcileMsg struct {
+	Pass reconcile.Pass
+}
+
+// Reconcile runs r as one of the board's loops, posting every pass.
+func Reconcile(r *reconcile.Reconciler) Loop {
+	return func(ctx context.Context, send func(tea.Msg)) {
+		r.Run(ctx, func(p reconcile.Pass) { send(ReconcileMsg{Pass: p}) })
+	}
+}
+
+// reconLines renders the reconciler's last pass and what it means to do next, on a board that
+// hosts it: two lines above the footer.
+func (m *Model) reconLines(w int) []string {
+	if !m.opts.Reconciling {
+		return nil
+	}
+	head := stPaneTitle.Render("reconciler") + " "
+	p := m.recon
+	if p == nil {
+		return []string{fit(head+stDim.Render("starting"), w), ""}
+	}
+	last := stDim.Render(fmt.Sprintf("last pass %s (%s ago): ", p.At.Format(time.TimeOnly), age(m.now.Sub(p.At))))
+	var done string
+	switch {
+	case p.Err != nil:
+		done = stErrText.Render("failed: " + firstLine(p.Err.Error()))
+	case len(p.Done) == 0:
+		done = stDim.Render("nothing to do")
+	default:
+		parts := make([]string, len(p.Done))
+		for i, o := range p.Done {
+			parts[i] = string(o.Kind) + " " + o.ID.String()
+			if o.Err != nil {
+				parts[i] = stErrText.Render(parts[i] + " failed: " + firstLine(o.Err.Error()))
+			}
+		}
+		done = strings.Join(parts, stDim.Render(" · "))
+	}
+
+	next := stDim.Render("next: ")
+	var parts []string
+	for _, a := range p.Next {
+		parts = append(parts, a.String())
+	}
+	for _, wt := range p.Waiting {
+		parts = append(parts, stDim.Render("waiting "+wt.String()))
+	}
+	if len(parts) == 0 {
+		parts = []string{stDim.Render("nothing")}
+	}
+	next += strings.Join(parts, stDim.Render(" · "))
+	return []string{fit(head+last+done, w), fit(next, w)}
+}

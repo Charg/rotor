@@ -63,9 +63,9 @@ func (m *Model) Render() string {
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
 	}
-	foot := m.footer(w)
+	foot := append(m.reconLines(w), m.footer(w))
 
-	rest := m.height - len(top) - 1
+	rest := m.height - len(top) - len(foot)
 	var detail []string
 	if m.showDetail && m.selected() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
@@ -85,7 +85,7 @@ func (m *Model) Render() string {
 	}
 	lines := append(top, board...)
 	lines = append(lines, detail...)
-	lines = append(lines, foot)
+	lines = append(lines, foot...)
 	if len(lines) > m.height {
 		lines = lines[:m.height]
 	}

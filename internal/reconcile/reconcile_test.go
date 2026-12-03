@@ -1,0 +1,440 @@
+package reconcile_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+func id(n int) ticket.ID { return ticket.ID{Feature: 1, Number: n} }
+
+func writeTicket(t *testing.T, root string, n int, status ticket.Status, extra ...string) {
+	t.Helper()
+	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/feat-00001/issues/%02d-t%d.md", n, n),
+		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\n\n# T%d\n", n, status, strings.Join(extra, "\n"), n))
+}
+
+func status(t *testing.T, root string, n int) ticket.Status {
+	t.Helper()
+	tk, err := ticket.Find(root, id(n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk.Status
+}
+
+// fakeEffects records actions and fails those in fail.
+type fakeEffects struct {
+	mu    sync.Mutex
+	calls []string
+	fail  map[string]error
+	reap  string
+}
+
+func (f *fakeEffects) record(kind string, id ticket.ID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	call := kind + " " + id.String()
+	f.calls = append(f.calls, call)
+	return f.fail[call]
+}
+
+func (f *fakeEffects) Calls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeEffects) Dispatch(_ context.Context, id ticket.ID) error {
+	return f.record("dispatch", id)
+}
+func (f *fakeEffects) Redispatch(_ context.Context, id ticket.ID, _ string) error {
+	return f.record("redispatch", id)
+}
+
+func (f *fakeEffects) Reap(_ context.Context, id ticket.ID) (string, error) {
+	return f.reap, f.record("reap", id)
+}
+
+func (f *fakeEffects) Fail(_ context.Context, id ticket.ID, _ string) error {
+	return f.record("fail", id)
+}
+
+type hook struct {
+	detail string
+	calls  []ticket.ID
+}
+
+func (h *hook) Grade(_ context.Context, id ticket.ID) (string, error) {
+	h.calls = append(h.calls, id)
+	return h.detail, nil
+}
+
+func (h *hook) WatchReview(_ context.Context, id ticket.ID) (string, error) {
+	h.calls = append(h.calls, id)
+	return h.detail, nil
+}
+
+type worktrees []string
+
+func (w worktrees) Worktrees(context.Context, string) ([]string, error) { return w, nil }
+
+func newConfig(root string, maxWorkers int) config.Config {
+	cfg := config.Default(root)
+	cfg.Project, cfg.MaxWorkers = "proj", maxWorkers
+	cfg.Worker.Command = []string{"claude"}
+	return cfg
+}
+
+func detailsOf(t *testing.T, root string) []string {
+	t.Helper()
+	evs, err := events.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range evs {
+		if e.Actor != "rotor" {
+			t.Errorf("event %+v not by rotor", e)
+		}
+		out = append(out, e.Ticket+" "+e.Detail)
+	}
+	return out
+}
+
+func TestPassLogsAndBacksOff(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.Done)
+	writeTicket(t, root, 2, ticket.Ready)
+	writeTicket(t, root, 3, ticket.Ready)
+	clock := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
+	fx := &fakeEffects{reap: "worktree 00001-01", fail: map[string]error{"dispatch 00001/02": errors.New("boom")}}
+	r := &reconcile.Reconciler{
+		Config: newConfig(root, 3), Core: hctest.New(), Effects: fx,
+		Git: worktrees{root, dispatch.PlanFor(newConfig(root, 3), &ticket.Ticket{ID: id(1)}).Worktree},
+		Now: func() time.Time { return clock },
+	}
+
+	p := r.Pass(t.Context())
+	if p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if got := fx.Calls(); !slices.Equal(got, []string{"reap 00001/01", "dispatch 00001/02", "dispatch 00001/03"}) {
+		t.Fatalf("calls = %q", got)
+	}
+	if len(p.Done) != 3 || p.Done[1].Err == nil || p.Done[0].Err != nil || p.Done[2].Err != nil {
+		t.Errorf("done = %+v", p.Done)
+	}
+	// The reap and the failure are logged; a successful dispatch logs its own transition.
+	want := []string{"00001/01 reap: worktree 00001-01", "00001/02 dispatch failed: boom"}
+	if got := detailsOf(t, root); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+	// The failed ticket waits out its backoff (the fake effects changed nothing, so the reap and
+	// other dispatch come up again).
+	if !slices.ContainsFunc(p.Waiting, func(w reconcile.Wait) bool {
+		return w.ID == id(2) && strings.Contains(w.Reason, "retrying at 15:00:30")
+	}) {
+		t.Errorf("waiting = %v", p.Waiting)
+	}
+
+	fx.calls = nil
+	r.Pass(t.Context())
+	if got := fx.Calls(); slices.Contains(got, "dispatch 00001/02") {
+		t.Errorf("retried during backoff: %q", got)
+	}
+	clock = clock.Add(31 * time.Second)
+	fx.calls = nil
+	r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Contains(got, "dispatch 00001/02") {
+		t.Errorf("not retried after backoff: %q", got)
+	}
+	// Second failure: the backoff doubles.
+	if p := r.Pass(t.Context()); !slices.ContainsFunc(p.Waiting, func(w reconcile.Wait) bool {
+		return w.ID == id(2) && strings.Contains(w.Reason, "retrying at 15:01:31")
+	}) {
+		t.Errorf("waiting = %v", p.Waiting)
+	}
+}
+
+func TestPassHooks(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.Grading)
+	writeTicket(t, root, 2, ticket.Review)
+	fx := &fakeEffects{}
+	grade, review := &hook{detail: "grader g1"}, &hook{}
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root},
+		Grader: grade, Reviews: review}
+	r.Pass(t.Context())
+	if !slices.Equal(grade.calls, []ticket.ID{id(1)}) || !slices.Equal(review.calls, []ticket.ID{id(2)}) {
+		t.Errorf("grade %v review %v", grade.calls, review.calls)
+	}
+	// Only a hook that did something is logged.
+	if got := detailsOf(t, root); !slices.Equal(got, []string{"00001/01 grade: grader g1"}) {
+		t.Errorf("events = %q", got)
+	}
+}
+
+func TestPassCoreDown(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.Ready)
+	core := hctest.New()
+	core.Fail("terminal.list", errors.New("connection refused"))
+	fx := &fakeEffects{}
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: core, Effects: fx, Git: worktrees{root}}
+	p := r.Pass(t.Context())
+	if p.Err == nil || !strings.Contains(p.Err.Error(), "connection refused") || len(fx.Calls()) != 0 {
+		t.Errorf("pass = %+v, calls %q", p, fx.Calls())
+	}
+}
+
+// project is a repository with tickets, a fake core and app wired like herdr, and well-behaved
+// workers: each one asks to trust its folder and goes idle once trusted.
+type project struct {
+	root string
+	cfg  config.Config
+	core *hctest.Fake
+	app  *apptest.Fake
+}
+
+var trustPrompt = &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission, Msg: "trust this folder"}
+
+func newProject(t *testing.T, maxWorkers int) *project {
+	t.Helper()
+	root := testutil.GitRepo(t)
+	p := &project{root: root, cfg: newConfig(root, maxWorkers), core: hctest.New(), app: apptest.New()}
+	created, err := p.app.NewSpace(t.Context(), app.NewSpace{Name: "proj", Tab: "mgmt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+created.Space+`"}`)
+	p.app.NewTerminal = func(folder string, _ []string) string {
+		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
+		if err != nil {
+			panic(err)
+		}
+		return term.Address
+	}
+	p.core.After("terminal.run", func(c hctest.Call) {
+		rp := c.Params.(hc.RunParams)
+		if rp.Name == "" {
+			return
+		}
+		term, err := p.core.Get(context.Background(), rp.Name)
+		if err != nil {
+			panic(err)
+		}
+		if tab := term.Label(app.LabelTab); tab != "" {
+			if err := p.app.AddTerminal(tab, term.Address); err != nil {
+				panic(err)
+			}
+		}
+		if err := p.core.SetStatus(term.Address, trustPrompt); err != nil {
+			panic(err)
+		}
+	})
+	p.core.After("terminal.keys", func(c hctest.Call) {
+		if err := p.core.SetStatus(c.Params.(hctest.KeysCall).Terminal, &hc.Status{State: hc.StatusIdle}); err != nil {
+			panic(err)
+		}
+	})
+	return p
+}
+
+// board is one board process's reconciler: a fresh one per "restart", sharing only the disk and
+// the core, as a real restart does.
+func (p *project) board() *reconcile.Reconciler {
+	d := &dispatch.Dispatcher{Config: p.cfg, Core: p.core, App: p.app, Poll: time.Millisecond, BootTimeout: 2 * time.Second,
+		ShowTimeout: 200 * time.Millisecond}
+	return &reconcile.Reconciler{Config: p.cfg, Core: p.core, Git: gitx.Git{}, Effects: reconcile.Live{D: d}}
+}
+
+// workerRuns counts worker terminals started (the app's own tab terminals have no name).
+func (p *project) workerRuns() int {
+	n := 0
+	for _, c := range p.core.CallsTo("terminal.run") {
+		if c.(hc.RunParams).Name != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func (p *project) worker(t *testing.T, n int) string {
+	t.Helper()
+	tk, err := ticket.Find(p.root, id(n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tk.Worker
+}
+
+func done(p reconcile.Pass) []string {
+	var out []string
+	for _, o := range p.Done {
+		s := string(o.Kind) + " " + o.ID.String()
+		if o.Err != nil {
+			s += " ERR " + o.Err.Error()
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// cancelAfter wraps effects and cancels the pass's context once n actions have run: the board
+// being killed between two actions.
+type cancelAfter struct {
+	reconcile.Effects
+	n      int
+	cancel context.CancelFunc
+}
+
+func (c *cancelAfter) Dispatch(ctx context.Context, id ticket.ID) error {
+	err := c.Effects.Dispatch(ctx, id)
+	if c.n--; c.n == 0 {
+		c.cancel()
+	}
+	return err
+}
+
+func TestRestartTakesNoDuplicateActions(t *testing.T) {
+	p := newProject(t, 2)
+	writeTicket(t, p.root, 1, ticket.Ready, `touches: ["a/**"]`)
+	writeTicket(t, p.root, 2, ticket.Ready, `touches: ["b/**"]`)
+	writeTicket(t, p.root, 3, ticket.Ready, `blocked_by: ["01"]`)
+
+	// Board 1 is killed after its first dispatch, mid-pass.
+	ctx, cancel := context.WithCancel(t.Context())
+	b1 := p.board()
+	b1.Effects = &cancelAfter{Effects: b1.Effects, n: 1, cancel: cancel}
+	if got := done(b1.Pass(ctx)); !slices.Equal(got, []string{"dispatch 00001/01"}) {
+		t.Fatalf("board 1 did %q", got)
+	}
+
+	// Board 2 picks up where it stopped: only ticket 02 is left to dispatch.
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00001/02"}) {
+		t.Fatalf("board 2 did %q", got)
+	}
+	// Board 3 has nothing to do, and plans nothing.
+	p3 := p.board().Pass(t.Context())
+	if len(p3.Done) != 0 || len(p3.Next) != 0 {
+		t.Fatalf("board 3 did %q, next %v", done(p3), p3.Next)
+	}
+	if p.workerRuns() != 2 {
+		t.Fatalf("worker runs = %d, want 2", p.workerRuns())
+	}
+
+	// Ticket 01's worker dies: one board redispatches it, and a restart doesn't do it again.
+	first := p.worker(t, 1)
+	if err := p.core.Finish(first, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"redispatch 00001/01"}) {
+		t.Fatalf("after death: %q", got)
+	}
+	second := p.worker(t, 1)
+	if second == first || second == "" {
+		t.Fatalf("worker after redispatch = %q (was %q)", second, first)
+	}
+	if got := done(p.board().Pass(t.Context())); len(got) != 0 {
+		t.Fatalf("restart after redispatch did %q", got)
+	}
+
+	// It dies again: the next board (another restart) fails it rather than redispatching, because
+	// the redispatch is in the event log, not in memory.
+	if err := p.core.Finish(second, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"fail 00001/01"}) {
+		t.Fatalf("second death: %q", got)
+	}
+	if s := status(t, p.root, 1); s != ticket.Failed {
+		t.Errorf("ticket 01 is %s", s)
+	}
+	if got := done(p.board().Pass(t.Context())); len(got) != 0 {
+		t.Fatalf("restart after fail did %q", got)
+	}
+	if p.workerRuns() != 3 {
+		t.Errorf("worker runs = %d, want 3", p.workerRuns())
+	}
+
+	// Every ticket moved exactly once per step in the log.
+	evs, _ := events.Read(p.root)
+	var moves []string
+	for _, e := range evs {
+		moves = append(moves, fmt.Sprintf("%s %s>%s", e.Ticket, e.From, e.To))
+	}
+	want := []string{
+		"00001/01 ready>in-progress", "00001/02 ready>in-progress",
+		"00001/01 in-progress>in-progress", "00001/01 in-progress>failed",
+	}
+	if !slices.Equal(moves, want) {
+		t.Errorf("event log = %q\nwant %q", moves, want)
+	}
+}
+
+func TestRunPassesOnChanges(t *testing.T) {
+	root := t.TempDir()
+	writeTicket(t, root, 1, ticket.Draft)
+	fx := &fakeEffects{}
+	core := hctest.New()
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: core, Effects: fx, Git: worktrees{root},
+		Debounce: time.Millisecond, Resync: time.Hour}
+	passes := make(chan reconcile.Pass, 100)
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		r.Run(ctx, func(p reconcile.Pass) { passes <- p })
+	}()
+	defer func() { cancel(); <-stopped }()
+
+	next := func(what string) reconcile.Pass {
+		t.Helper()
+		select {
+		case p := <-passes:
+			return p
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no pass after %s", what)
+			return reconcile.Pass{}
+		}
+	}
+	if p := next("start"); len(p.Done) != 0 {
+		t.Fatalf("first pass did %v", p.Done)
+	}
+	// A ticket file changing triggers a pass.
+	writeTicket(t, root, 1, ticket.Ready)
+	deadline := time.After(5 * time.Second)
+	for !slices.Contains(fx.Calls(), "dispatch 00001/01") {
+		select {
+		case <-passes:
+		case <-deadline:
+			t.Fatal("ticket made ready, but no pass dispatched it")
+		}
+	}
+	// A core event triggers a pass too.
+	for len(passes) > 0 {
+		<-passes
+	}
+	if _, err := core.Run(t.Context(), hc.RunParams{Labels: map[string]string{"rotor.project": "proj"}}); err != nil {
+		t.Fatal(err)
+	}
+	next("core event")
+}
