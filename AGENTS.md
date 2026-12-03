@@ -87,6 +87,24 @@ just test   # go test ./...
   testable with fakes.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
+- Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
+  `hc.RoleWorker`, ...). Never write label strings inline.
+- Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a
+  missing app, wait for the app to show the terminal, and roll back on failure. Don't call
+  `tab.new` and `terminal.run` separately.
+- Type into an agent terminal only with `hc.SendWhenReady`. The core's `terminal.send` `if`
+  accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
+  `busy` and `gone`: park the text under `.rotor/` (see `answers/`, `feedback/`) and hand it to
+  the next worker's first prompt.
+- Reconciler steps must be idempotent across restarts. Keep per-ticket progress in a record
+  under `.rotor/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
+  never starts a second agent or sends a message twice.
+- A board key and its `rotor ticket` command call the same `internal/action` function.
+- Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
+  `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
+  rejects (e.g. an `if` other than `idle` or `working`).
+- Older herdr-app versions reject arguments they don't recognise. When adding an optional
+  argument to an app call, retry without it on an "unknown argument" error (see #20).
 
 ### Issue tracker
 
