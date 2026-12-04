@@ -367,13 +367,15 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 	criteria := fmt.Sprintf("%d/%d criteria met", met, total)
 	fid := ticket.FeatureID(f.Serial)
 	whole := f.Playbook().Grading.WholeUnit()
+	// A satisfied feature moves to review for its PR, or straight to done with its report.
+	satisfied := f.Playbook().Satisfied()
 
 	switch Combine(kinds) {
 	case Satisfied:
 		if whole {
-			return g.finishFeature(f, ticket.Review, "satisfied: whole feature, "+criteria, nil)
+			return g.finishFeature(f, satisfied, "satisfied: whole feature, "+criteria, nil)
 		}
-		return g.finishFeature(f, ticket.Review,
+		return g.finishFeature(f, satisfied,
 			fmt.Sprintf("satisfied: %d ticket%s, %s", len(f.Tickets), plural(len(f.Tickets), "s"), criteria), nil)
 	case Failed:
 		ids, _ := which(Failed)

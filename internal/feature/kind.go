@@ -19,6 +19,10 @@ const (
 	// cleanup): its tickets are optional, its default commit type is chore, and no agent grades it:
 	// rotor runs verify and checks touches (GradeVerify).
 	KindChore = "chore"
+	// KindSpike is a question to answer, not a change to make: its spec needs a "## Questions"
+	// section and has no tickets, its worker writes a report (the result file) and its commits are
+	// prototypes. It is graded as a whole and goes from grading straight to done: no review, no PR.
+	KindSpike = "spike"
 	// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
 	KindInbox = "inbox"
 )
@@ -45,6 +49,28 @@ type Playbook struct {
 	PromptOverride bool
 	// Grading is how a submitted feature of this kind is graded.
 	Grading Grading
+	// Deliverable is what a satisfied grade hands over: a PR to review, or a report.
+	Deliverable Deliverable
+}
+
+// Deliverable is what a kind's features produce once graded.
+type Deliverable int
+
+const (
+	// DeliverPR: a satisfied feature moves to review, where rotor opens and watches its PR.
+	DeliverPR Deliverable = iota
+	// DeliverReport: a satisfied feature moves straight to done and its result is kept as the
+	// report; nothing is merged and nothing goes through review.
+	DeliverReport
+)
+
+// Satisfied is the status a satisfied grade moves a feature of this kind to: review for a PR,
+// done for a report.
+func (p Playbook) Satisfied() ticket.Status {
+	if p.Deliverable == DeliverReport {
+		return ticket.Done
+	}
+	return ticket.Review
 }
 
 // Grading is how a kind's features are graded.
@@ -76,6 +102,9 @@ const (
 	// TicketsOptional: a feature may be readied with no tickets; its worker commits with the
 	// bare-serial trailer and submits.
 	TicketsOptional
+	// TicketsNone: a feature must have no tickets to be readied, and its worker submits with the
+	// result file alone, without a trailer commit.
+	TicketsNone
 )
 
 // playbooks are the registered kinds, in the order Kinds lists them.
@@ -89,6 +118,10 @@ var playbooks = []Playbook{
 	{
 		Kind: KindChore, Dispatched: true, Rules: featureRules, DefaultType: "chore", Tickets: TicketsOptional,
 		Grading: GradeVerify,
+	},
+	{
+		Kind: KindSpike, Dispatched: true, Rules: spikeRules, Tickets: TicketsNone,
+		SpecSections: []string{"Questions"}, Grading: GradeWholeUnit, Deliverable: DeliverReport,
 	},
 	{Kind: KindInbox, DefaultType: DefaultType},
 }
@@ -121,6 +154,21 @@ var featureRules = []ticket.Rule{
 	{From: ticket.Review, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 }
+
+// spikeRules is a spike's state machine: a feature's without review, and with grading → done.
+var spikeRules = func() []ticket.Rule {
+	var rules []ticket.Rule
+	for _, r := range featureRules {
+		if r.From == ticket.Review || r.To == ticket.Review {
+			continue
+		}
+		rules = append(rules, r)
+		if r.From == ticket.Grading && r.To == ticket.InProgress {
+			rules = append(rules, ticket.Rule{From: ticket.Grading, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}})
+		}
+	}
+	return rules
+}()
 
 // ErrNeverMoves is Check's refusal for a kind with no rules: the feature is the concern inbox. Its
 // text follows the feature's ID: "feature 00001 is the concern inbox: ...".

@@ -32,7 +32,7 @@ func TestPlaybookFor(t *testing.T) {
 	if p, ok := feature.PlaybookFor("other"); ok {
 		t.Errorf(`PlaybookFor("other") = %+v, true`, p)
 	}
-	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "chore", "inbox"}) {
+	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "chore", "spike", "inbox"}) {
 		t.Errorf("Kinds = %v", feature.Kinds)
 	}
 }
@@ -65,6 +65,52 @@ func TestPlaybookForChore(t *testing.T) {
 	}
 }
 
+func TestPlaybookForSpike(t *testing.T) {
+	spike, ok := feature.PlaybookFor("spike")
+	if !ok || spike.Kind != feature.KindSpike || !spike.Dispatched || spike.DefaultType != "" ||
+		spike.Tickets != feature.TicketsNone || !reflect.DeepEqual(spike.SpecSections, []string{"Questions"}) ||
+		spike.Grading != feature.GradeWholeUnit || spike.Deliverable != feature.DeliverReport || spike.PromptOverride {
+		t.Errorf(`PlaybookFor("spike") = %+v, %v`, spike, ok)
+	}
+	if spike.Satisfied() != ticket.Done {
+		t.Errorf("spike Satisfied = %s, want done", spike.Satisfied())
+	}
+	for _, kind := range []string{"feature", "bug", "chore"} {
+		p, _ := feature.PlaybookFor(kind)
+		if p.Deliverable != feature.DeliverPR || p.Satisfied() != ticket.Review {
+			t.Errorf("%s: Deliverable = %v, Satisfied = %s", kind, p.Deliverable, p.Satisfied())
+		}
+	}
+}
+
+// TestCheckSpike: a spike follows the feature state machine without review, and goes from grading
+// to done for rotor.
+func TestCheckSpike(t *testing.T) {
+	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
+	for _, from := range ticket.Statuses {
+		for _, to := range ticket.Statuses {
+			for _, actor := range actors {
+				want := false
+				if from != ticket.Review && to != ticket.Review {
+					for _, a := range featureMoves[[2]ticket.Status{from, to}] {
+						want = want || a == actor
+					}
+				}
+				if from == ticket.Grading && to == ticket.Done && actor == ticket.Rotor {
+					want = true
+				}
+				if got := feature.Check("spike", from, to, actor) == nil; got != want {
+					t.Errorf("spike: %s → %s by %s: allowed=%v, want %v", from, to, actor, got, want)
+				}
+			}
+		}
+	}
+	// The feature table is unchanged: a feature still can't skip review.
+	if feature.Check("feature", ticket.Grading, ticket.Done, ticket.Rotor) == nil {
+		t.Error("feature grading → done allowed")
+	}
+}
+
 func TestMissingSections(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, body string
@@ -74,6 +120,8 @@ func TestMissingSections(t *testing.T) {
 		{"bug without", "bug", "# T\n\n## Problem\n\nReproduction steps below.\n", []string{"Reproduction"}},
 		{"chore needs none", "chore", "# T\n", nil},
 		{"bug with", "bug", "# T\n\n## Reproduction\n\n1. Run it.\n", nil},
+		{"spike without", "spike", "# T\n\n## Problem\n", []string{"Questions"}},
+		{"spike with", "spike", "# T\n\n## Questions\n\n1. Can we?\n", nil},
 		{"deeper heading doesn't count", "bug", "# T\n\n### Reproduction\n", []string{"Reproduction"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

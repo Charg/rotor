@@ -153,7 +153,8 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 
 // Submit moves feature serial from in-progress to grading for its worker. It refuses while any of
 // the feature's tickets is not done or the result file is missing, and a feature with no tickets
-// until a commit with the bare-serial trailer "Rotor-Ticket: <NNNNN>" is on its branch.
+// until a commit with the bare-serial trailer "Rotor-Ticket: <NNNNN>" is on its branch. A kind that
+// takes no tickets (TicketsNone, a spike) needs only the result file.
 func Submit(ctx context.Context, git Git, root string, serial int) (events.Event, error) {
 	result := ResultPath(root, serial)
 	if _, err := os.Stat(result); err != nil {
@@ -165,6 +166,9 @@ func Submit(ctx context.Context, git Git, root string, serial int) (events.Event
 	_, ev, err := Transition(root, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
 		Edit: func(f *Feature) error {
+			if f.Playbook().Tickets == TicketsNone {
+				return nil
+			}
 			if len(f.Tickets) == 0 {
 				return ticketlessCommit(ctx, git, root, f)
 			}
