@@ -42,10 +42,18 @@ func TestMgmtSkill(t *testing.T) {
 		"rotor feature fail", "rotor feature merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
 		"Rotor-Ticket", "kind: inbox",
 		"## `rotor: concern <id>`", "rotor concern ls",
-		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve", "/to-spec", "/to-tickets",
+		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
+		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
+		"mgmt writes concerns, the planner writes features",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+	// mgmt no longer shapes features: that is the planner's.
+	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("SKILL.md still has %q", gone)
 		}
 	}
 }
