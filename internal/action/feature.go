@@ -101,6 +101,14 @@ func readiable(f *feature.Feature, actor ticket.Actor) error {
 		return fmt.Errorf("feature %s is a %s and has ticket files: a %s has questions, not tickets; remove its issues/ before readying",
 			f.ID(), p.Kind, p.Kind)
 	}
+	if len(f.SpecTouches) > 0 && len(f.Tickets) > 0 {
+		return fmt.Errorf("feature %s has tickets and touches in its spec: touches belong on its tickets; remove them from the spec before readying",
+			f.ID())
+	}
+	if p.NeedsTouches && len(f.Tickets) == 0 && len(f.SpecTouches) == 0 {
+		return fmt.Errorf("feature %s is a %s with no tickets and no touches, so its changes would go unchecked: add touches to its spec or write a ticket before readying",
+			f.ID(), p.Kind)
+	}
 	return nil
 }
 
