@@ -1,5 +1,6 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, installs the mgmt skill, and makes sure the project's herdr space and its mgmt and board terminals exist.
+// out of git, installs the mgmt skill, and makes sure the project's herdr space and its mgmt,
+// board and planner terminals exist.
 // Every step is idempotent: a second run changes nothing.
 package setup
 
@@ -62,7 +63,7 @@ func (in *Init) Run(ctx context.Context) error {
 	for _, r := range []struct {
 		role string
 		argv []string
-	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}} {
+	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}, {hc.RolePlanner, cfg.Planner.Command}} {
 		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}

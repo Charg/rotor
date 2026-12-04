@@ -43,7 +43,12 @@ project = %q
 [grader]
 # command = ["codex"]
 
-# Plans with you and handles escalations, in the space's mgmt tab.
+# Handles escalations (failed, stalled, done features and concerns), in the space's mgmt tab.
 [mgmt]
+# command = ["claude"]
+
+# Your tab for planning features: shaping, specs, tickets and the concern inbox. rotor never types
+# into it. Defaults to mgmt's command.
+[planner]
 # command = ["claude"]
 `

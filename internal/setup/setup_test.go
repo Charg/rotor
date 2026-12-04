@@ -125,7 +125,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
 
-	// First run: config, gitignore, space, and mgmt + board in their own tabs.
+	// First run: config, gitignore, space, and mgmt, board and planner in their own tabs.
 	files := e.files(t)
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
@@ -148,7 +148,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	for _, tb := range space.Tabs {
 		tabs[tb.Name] = tb.ID
 	}
-	for role, argv := range map[string][]string{hc.RoleMgmt: {"claude"}, hc.RoleBoard: {board}} {
+	for role, argv := range map[string][]string{hc.RoleMgmt: {"claude"}, hc.RoleBoard: {board}, hc.RolePlanner: {"claude"}} {
 		term := e.role(t, role)
 		if !slices.Equal(term.Argv, argv) || term.Cwd != e.root || term.Name != "home-"+role {
 			t.Errorf("%s terminal = %+v", role, term)
@@ -158,8 +158,8 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 		}
 	}
 	// The placeholder shells the app started with each tab are gone.
-	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 2 {
-		t.Errorf("core terminals = %+v, want only mgmt and board", all)
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
+		t.Errorf("core terminals = %+v, want only mgmt, board and planner", all)
 	}
 
 	// Second run: nothing changes.
@@ -174,6 +174,57 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	}
 }
 
+// A project set up before the planner existed gets just the planner.
+func TestInitAddsPlanner(t *testing.T) {
+	for _, headless := range []bool{false, true} {
+		t.Run(map[bool]string{false: "app", true: "headless"}[headless], func(t *testing.T) {
+			e := newEnv(t)
+			e.app.SetUnavailable(headless)
+			e.init(t)
+			mgmt, brd, planner := e.role(t, hc.RoleMgmt), e.role(t, hc.RoleBoard), e.role(t, hc.RolePlanner)
+			tab := planner.Label(app.LabelTab)
+			if _, err := e.core.Kill(t.Context(), planner.Address); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.core.Remove(t.Context(), planner.Address); err != nil {
+				t.Fatal(err)
+			}
+			if !headless {
+				if err := e.app.CloseTab(t.Context(), tab); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			runs := len(e.core.CallsTo("terminal.run"))
+			e.init(t)
+			var started []string
+			for _, p := range e.core.CallsTo("terminal.run")[runs:] {
+				if role := p.(hc.RunParams).Labels[hc.LabelRole]; role != "" {
+					started = append(started, role)
+				}
+			}
+			if !slices.Equal(started, []string{hc.RolePlanner}) {
+				t.Errorf("started %v, want only the planner", started)
+			}
+			if got := e.role(t, hc.RoleMgmt); got.Address != mgmt.Address {
+				t.Errorf("mgmt = %s, want %s kept", got.Address, mgmt.Address)
+			}
+			if got := e.role(t, hc.RoleBoard); got.Address != brd.Address {
+				t.Errorf("board = %s, want %s kept", got.Address, brd.Address)
+			}
+			got := e.role(t, hc.RolePlanner)
+			if !slices.Equal(got.Argv, []string{"claude"}) || got.Cwd != e.root || got.Name != "home-planner" {
+				t.Errorf("planner = %+v", got)
+			}
+			if !headless {
+				if _, tb, ok := e.app.Layout().Tab(got.Label(app.LabelTab)); !ok || tb.Name != hc.RolePlanner {
+					t.Errorf("planner tab = %+v, %v", tb, ok)
+				}
+			}
+		})
+	}
+}
+
 func TestInitHeadless(t *testing.T) {
 	e := newEnv(t)
 	e.app.SetUnavailable(true)
@@ -184,7 +235,7 @@ func TestInitHeadless(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.root, app.StateFile)); !os.IsNotExist(err) {
 		t.Errorf("headless init wrote %s: %v", app.StateFile, err)
 	}
-	for _, role := range []string{hc.RoleMgmt, hc.RoleBoard} {
+	for _, role := range []string{hc.RoleMgmt, hc.RoleBoard, hc.RolePlanner} {
 		if term := e.role(t, role); term.Label(app.LabelSpace) != "" || term.Label(app.LabelTab) != "" {
 			t.Errorf("%s labels = %v, want no app labels", role, term.Labels)
 		}
@@ -253,8 +304,8 @@ func TestInitRestartsExitedTerminal(t *testing.T) {
 	if _, err := e.core.Get(t.Context(), brd.Address); !hc.IsKind(err, hc.KindNotFound) {
 		t.Errorf("exited board %s still in the core: %v", brd.Address, err)
 	}
-	if n := len(e.app.Layout().Spaces[0].Tabs); n != 2 {
-		t.Errorf("space has %d tabs, want 2", n)
+	if n := len(e.app.Layout().Spaces[0].Tabs); n != 3 {
+		t.Errorf("space has %d tabs, want 3", n)
 	}
 }
 
@@ -270,8 +321,8 @@ func TestInitHeadlessRemovesExited(t *testing.T) {
 	if got := e.role(t, hc.RoleBoard); got.Address == brd.Address {
 		t.Errorf("board not restarted: %+v", got)
 	}
-	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 2 {
-		t.Errorf("core terminals = %+v, want only the live mgmt and board", all)
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
+		t.Errorf("core terminals = %+v, want only the live mgmt, board and planner", all)
 	}
 }
 
@@ -295,7 +346,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	}
 	// The config's project names the terminals.
 	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "other"}})
-	if len(ts) != 2 {
+	if len(ts) != 3 {
 		t.Errorf("terminals for project other = %+v", ts)
 	}
 }
@@ -316,9 +367,13 @@ func TestInitRunFailure(t *testing.T) {
 	if err := in.Run(t.Context()); !hc.IsKind(err, hc.KindSpawnFailed) {
 		t.Fatalf("init = %v, want spawn_failed", err)
 	}
-	// The tab made for the board is closed again.
-	if tabs := e.app.Layout().Spaces[0].Tabs; len(tabs) != 1 || tabs[0].Name != hc.RoleMgmt {
-		t.Errorf("tabs = %+v, want only mgmt", tabs)
+	// The tab made for the board is closed again; init stopped there.
+	var names []string
+	for _, tb := range e.app.Layout().Spaces[0].Tabs {
+		names = append(names, tb.Name)
+	}
+	if !slices.Equal(names, []string{hc.RoleMgmt, hc.RolePlanner}) {
+		t.Errorf("tabs = %v, want mgmt and planner", names)
 	}
 }
 
@@ -369,7 +424,8 @@ func TestDefaultConfigLoads(t *testing.T) {
 		t.Fatalf("uncommented rotor.toml: %v", err)
 	}
 	if un.MaxWorkers != want.MaxWorkers || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
-		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) {
+		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) ||
+		!slices.Equal(un.Planner.Command, want.Planner.Command) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
 }

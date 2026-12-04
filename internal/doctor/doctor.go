@@ -53,6 +53,7 @@ type Result struct {
 type Core interface {
 	CheckCompat(ctx context.Context) (hc.Hello, error)
 	ServerStatus(ctx context.Context) (hc.ServerStatus, error)
+	List(ctx context.Context, p hc.ListParams) ([]hc.Terminal, error)
 }
 
 var _ Core = (*hc.Client)(nil)
@@ -86,7 +87,8 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	var rs []Result
 	add := func(r ...Result) { rs = append(rs, r...) }
 
-	add(d.core(ctx)...)
+	coreRes, core := d.core(ctx)
+	add(coreRes...)
 	appRes, layout, windowOpen := d.app(ctx)
 	add(appRes)
 
@@ -113,6 +115,9 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	if windowOpen {
 		add(space(root, layout))
 	}
+	if core != nil {
+		add(planner(ctx, core, cfg))
+	}
 
 	remote, branch, gitRes := d.git(ctx, root)
 	add(gitRes...)
@@ -131,7 +136,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	for _, a := range []struct {
 		name string
 		config.Agent
-	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}} {
+	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}} {
 		add(d.command(a.name, a.Command))
 	}
 	return rs
@@ -161,21 +166,22 @@ func Print(w io.Writer, rs []Result) {
 	}
 }
 
-func (d *Doctor) core(ctx context.Context) []Result {
+// core checks the core and returns a client for it, or nil when it can't be used.
+func (d *Doctor) core(ctx context.Context) ([]Result, Core) {
 	const startHint = "open the herdr app, or start a core with `hc server start`"
 	path, err := d.Socket()
 	if err != nil {
-		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil
 	}
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return []Result{{Name: "core socket", Level: Fail, Detail: "no socket at " + path, Fix: startHint}}
+		return []Result{{Name: "core socket", Level: Fail, Detail: "no socket at " + path, Fix: startHint}}, nil
 	case err != nil:
-		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil
 	case fi.Mode()&fs.ModeSocket == 0:
 		return []Result{{Name: "core socket", Level: Fail, Detail: path + " is not a socket",
-			Fix: "remove it and " + startHint}}
+			Fix: "remove it and " + startHint}}, nil
 	}
 	rs := []Result{{Name: "core socket", Level: Pass, Detail: path}}
 
@@ -183,23 +189,23 @@ func (d *Doctor) core(ctx context.Context) []Result {
 	hello, err := c.CheckCompat(ctx)
 	if ce, ok := errors.AsType[*hc.CompatError](err); ok {
 		return append(rs, Result{Name: "core version", Level: Fail, Detail: ce.Error(),
-			Fix: "update herdr (herdr-core " + MinTestedCore + " or newer)"})
+			Fix: "update herdr (herdr-core " + MinTestedCore + " or newer)"}), nil
 	}
 	if err != nil {
 		return append(rs, Result{Name: "core hello", Level: Fail, Detail: err.Error(),
-			Fix: "check the core is healthy: `hc server status`; restart it if it hangs"})
+			Fix: "check the core is healthy: `hc server status`; restart it if it hangs"}), nil
 	}
 	st, err := c.ServerStatus(ctx)
 	if err != nil {
 		return append(rs, Result{Name: "core status", Level: Fail, Detail: err.Error(),
-			Fix: "check the core is healthy: `hc server status`"})
+			Fix: "check the core is healthy: `hc server status`"}), nil
 	}
 	detail := fmt.Sprintf("herdr-core %s, %d live terminals", hello.Version, st.Live)
 	if older(hello.Version, MinTestedCore) {
 		return append(rs, Result{Name: "core version", Level: Warn,
-			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"})
+			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"}), c
 	}
-	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail})
+	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail}), c
 }
 
 // older reports whether dotted version v is before min. Unparseable versions are not older.
@@ -248,6 +254,22 @@ func (d *Doctor) app(ctx context.Context) (Result, app.Layout, bool) {
 		return Result{Name: "herdr app", Level: Warn, Detail: err.Error(), Fix: "check `herdr-app status`"}, l, false
 	}
 	return Result{Name: "herdr app", Level: Pass, Detail: fmt.Sprintf("window open, %d spaces", len(l.Spaces))}, l, true
+}
+
+// planner checks the project has a live planner terminal. It only warns: the planner is the human's
+// tab, and nothing in rotor depends on it.
+func planner(ctx context.Context, core Core, cfg config.Config) Result {
+	r := Result{Name: "planner terminal"}
+	ts, err := core.List(ctx, hc.ListParams{Labels: map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: hc.RolePlanner}})
+	switch {
+	case err != nil:
+		r.Level, r.Detail, r.Fix = Warn, err.Error(), "check the core is healthy: `hc server status`"
+	case len(ts) == 0:
+		r.Level, r.Detail, r.Fix = Warn, "none running: no tab to plan features in", "run `rotor init`"
+	default:
+		r.Level, r.Detail = Pass, ts[0].Address
+	}
+	return r
 }
 
 // space checks the project's space recorded by init is still open.
