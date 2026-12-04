@@ -191,6 +191,10 @@ just test   # go test ./...
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
+- Some tests pin wording and lists outside a job's usual touches; a change to them fails there:
+  `skills/skills_test.go` pins skill phrases with `strings.Contains` (keep a pinned phrase on one
+  line), and `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`) pins the `rotor job` and
+  `rotor ticket` subcommands. Update the pin in the same commit.
 
 ### Working a job
 
