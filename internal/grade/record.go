@@ -44,9 +44,29 @@ func RecordPath(root string, id ticket.ID) string {
 	return filepath.Join(root, ticket.RotorDir, "graders", name)
 }
 
+// GraderRecordPath is where the record of the grader judging id lives: RecordPath for a ticket, and
+// <root>/.rotor/graders/<NNNNN>-unit.json for a whole-unit grader judging the feature itself
+// (ticket.FeatureID), apart from the feature's own record, which tracks the round's feedback.
+func GraderRecordPath(root string, id ticket.ID) string {
+	if id.IsFeature() {
+		return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-unit.json", id.Feature))
+	}
+	return RecordPath(root, id)
+}
+
 // LoadRecord reads id's grading record; a missing one is the zero Record (round 0).
 func LoadRecord(root string, id ticket.ID) (Record, error) {
-	b, err := os.ReadFile(RecordPath(root, id))
+	return loadRecordAt(RecordPath(root, id))
+}
+
+// LoadGraderRecord reads the record of the grader judging id (GraderRecordPath); a missing one is
+// the zero Record.
+func LoadGraderRecord(root string, id ticket.ID) (Record, error) {
+	return loadRecordAt(GraderRecordPath(root, id))
+}
+
+func loadRecordAt(path string) (Record, error) {
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, nil
 	}
@@ -55,13 +75,20 @@ func LoadRecord(root string, id ticket.ID) (Record, error) {
 	}
 	var r Record
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", RecordPath(root, id), err)
+		return Record{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return r, nil
 }
 
 func saveRecord(root string, id ticket.ID, r Record) error {
-	path := RecordPath(root, id)
+	return saveRecordAt(RecordPath(root, id), r)
+}
+
+func saveGraderRecord(root string, id ticket.ID, r Record) error {
+	return saveRecordAt(GraderRecordPath(root, id), r)
+}
+
+func saveRecordAt(path string, r Record) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -76,8 +103,12 @@ func saveRecord(root string, id ticket.ID, r Record) error {
 	return os.Rename(tmp, path)
 }
 
-func removeRecord(root string, id ticket.ID) error {
-	if err := os.Remove(RecordPath(root, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func removeRecord(root string, id ticket.ID) error { return removeAt(RecordPath(root, id)) }
+
+func removeGraderRecord(root string, id ticket.ID) error { return removeAt(GraderRecordPath(root, id)) }
+
+func removeAt(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

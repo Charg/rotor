@@ -22,7 +22,7 @@ const (
 	Failed        = "failed"
 )
 
-// Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json.
+// Verdict is a grader's verdict file (VerdictPath).
 type Verdict struct {
 	Verdict  string      `json:"verdict"`
 	Criteria []Criterion `json:"criteria"`
@@ -47,8 +47,12 @@ func (v Verdict) Met() int {
 	return n
 }
 
-// VerdictPath is <root>/.rotor/verdicts/<NNNNN>-<NN>.json.
+// VerdictPath is <root>/.rotor/verdicts/<NNNNN>-<NN>.json for a ticket's grader, and
+// <NNNNN>.json for a whole-unit grader judging the feature itself (ticket.FeatureID).
 func VerdictPath(root string, id ticket.ID) string {
+	if id.IsFeature() {
+		return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d.json", id.Feature))
+	}
 	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
 }
 

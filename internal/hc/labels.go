@@ -5,7 +5,7 @@ const (
 	LabelProject = "rotor.project" // the project's name from rotor.toml
 	LabelRole    = "rotor.role"    // one of the Role* values
 	LabelFeature = "rotor.feature" // NNNNN, on a feature's worker and its graders
-	LabelGrades  = "rotor.grades"  // NNNNN/NN, on a grader: the ticket it grades
+	LabelGrades  = "rotor.grades"  // NNNNN/NN, on a grader: the ticket it grades; NNNNN for a whole-unit grader
 )
 
 // Values of LabelRole.

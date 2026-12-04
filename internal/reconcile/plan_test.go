@@ -742,3 +742,55 @@ func TestRelevant(t *testing.T) {
 		}
 	}
 }
+
+// A bug is graded as a whole: one grader labelled with the feature's serial, whatever its tickets.
+func TestPlanWholeUnitGrade(t *testing.T) {
+	unitGrader := func(phase string) hc.Terminal {
+		term := featureGrader("g1", 1, 0, phase)
+		if term.Label(hc.LabelGrades) != "00001" {
+			t.Fatalf("whole-unit grader label = %q", term.Label(hc.LabelGrades))
+		}
+		return term
+	}
+	for _, tt := range []struct {
+		name    string
+		tickets bool
+		state   func(s State) State
+		want    []string
+	}{
+		{"no grader yet: grade it", false, func(s State) State { return s }, []string{"grade 00001"}},
+		{"its grader running: nothing to do", false, func(s State) State {
+			s.Terminals = append(s.Terminals, unitGrader("working"))
+			return s
+		}, nil},
+		{"its grader running, with done tickets: nothing to do", true, func(s State) State {
+			s.Terminals = append(s.Terminals, unitGrader("working"))
+			return s
+		}, nil},
+		{"its grader idle: collect the verdict", true, func(s State) State {
+			s.Terminals = append(s.Terminals, unitGrader("idle"))
+			return s
+		}, []string{"grade 00001"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var tickets []*ticket.Ticket
+			if tt.tickets {
+				tickets = []*ticket.Ticket{ftk(t, 1, 1, ticket.Done), ftk(t, 1, 2, ticket.Done)}
+			}
+			s := tt.state(alive(fstate(3, ft(t, 1, ticket.Grading, "worker: \"w1\"\nkind: bug", tickets...)), "w1"))
+			s.Config.WorktreeRoot = "/repo-wt"
+			s.Grading = true
+			if got := render(Plan(s)); !slices.Equal(got, tt.want) {
+				t.Errorf("actions = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	// Paused: a bug whose grader started this round is only collected, not waited on.
+	s := alive(fstate(3, ft(t, 1, ticket.Grading, "worker: \"w1\"\nkind: bug")), "w1")
+	s.Paused, s.Grading = true, true
+	s.Terminals = append(s.Terminals, unitGrader("idle"))
+	s.GraderStarted = map[ticket.ID]bool{fid(1): true}
+	if got := render(Decide(s).Actions); !slices.Equal(got, []string{"grade 00001"}) {
+		t.Errorf("paused actions = %q", got)
+	}
+}

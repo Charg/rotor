@@ -44,6 +44,53 @@ func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string,
 	return dispatch.RenderTemplate("grader prompt", "feature-grader-prompt.md", FeaturePrompt, root, override, data)
 }
 
+// unitPrompts are the built-in prompts of whole-unit graders, by kind (feature.GradeWholeUnit).
+// [grader].prompt never replaces them.
+var unitPrompts = map[string]struct{ name, text string }{
+	feature.KindBug: {"bug-grader-prompt.md", BugPrompt},
+}
+
+// BugPrompt is the built-in prompt of the grader judging a whole bug: the regression test fails
+// without the fix and passes with it, the root cause, and the fix's scope.
+//
+//go:embed bug-grader-prompt.md
+var BugPrompt string
+
+// UnitPromptData is what a whole-unit grader's prompt uses.
+type UnitPromptData struct {
+	ID       string // the feature, 00003
+	Title    string
+	SpecPath string
+	// Tickets are the feature's tickets, if it has any.
+	Tickets  []UnitTicket
+	Branch   string
+	Worktree string
+	Base     string
+	Result   string // the worker's result notes
+	Verdict  string
+	// Commits are the feature's commits since Base, oldest first, as "<sha> <subject>".
+	Commits []string
+	Verify  []string
+	Problem string
+}
+
+// UnitTicket is one ticket in a whole-unit grader's prompt.
+type UnitTicket struct {
+	ID, Title, Path string
+}
+
+// RenderUnitPrompt renders the whole-unit grader prompt of a kind.
+func RenderUnitPrompt(kind string, data UnitPromptData) (string, error) {
+	p, ok := unitPrompts[kind]
+	if !ok {
+		return "", fmt.Errorf("no whole-unit grader prompt for kind %q", kind)
+	}
+	return dispatch.RenderTemplate("grader prompt", p.name, p.text, "", "", data)
+}
+
+// UnitTab is the name of the tab a whole-unit grader runs in: g-<NNNNN>.
+func UnitTab(serial int) string { return "g-" + feature.FormatSerial(serial) }
+
 // FeatureTab is the name of the tab a feature ticket's grader runs in: g-<NNNNN>-<NN>.
 func FeatureTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Feature, id.Number) }
 
@@ -59,6 +106,12 @@ func FeatureTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Feat
 //   - needs_revision: within max_attempts, the worker gets the feedback grouped by ticket (saved for
 //     the next worker when it is gone), the tickets that need it go back from done to ready, and the
 //     feature goes back to in-progress with one more attempt. Past max_attempts the feature fails.
+//
+// A kind that grades the whole unit (feature.GradeWholeUnit) has one grader per round instead,
+// judging the whole feature with its kind's prompt (unitPrompts), in tab g-<NNNNN>, labelled with
+// the feature's serial as hc.LabelGrades and recorded under .rotor/graders/<NNNNN>-unit.json
+// (GraderRecordPath); its verdict is .rotor/verdicts/<NNNNN>.json. Its one verdict is acted on as
+// above, except that needs_revision reopens no ticket.
 //
 // The feature's own record (.rotor/graders/<NNNNN>.json) remembers the feedback went out, so a
 // restart never sends it twice.
@@ -76,11 +129,22 @@ func (g *Grader) gradeFeature(ctx context.Context, serial int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if f.Playbook().Grading == feature.GradeWholeUnit {
+		v, note, err := g.stepGrader(ctx, fid, round, func(rec Record) (string, error) {
+			return g.startUnitGrader(ctx, f, rec)
+		})
+		if err != nil || v == nil {
+			return note, err
+		}
+		return note, g.applyFeature(ctx, f, round, []judged{{id: fid, title: f.Title(), verdict: *v}})
+	}
 	var notes []string
 	pending := false
-	verdicts := make([]Verdict, len(f.Tickets))
+	verdicts := make([]judged, len(f.Tickets))
 	for i, t := range f.Tickets {
-		v, note, err := g.stepFeatureTicket(ctx, f, t, round)
+		v, note, err := g.stepGrader(ctx, t.ID, round, func(rec Record) (string, error) {
+			return g.startFeatureGrader(ctx, f, t, rec)
+		})
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -92,7 +156,7 @@ func (g *Grader) gradeFeature(ctx context.Context, serial int) (string, error) {
 			pending = true
 			continue
 		}
-		verdicts[i] = *v
+		verdicts[i] = judged{id: t.ID, title: t.Title, verdict: *v}
 	}
 	if pending {
 		return strings.Join(notes, "; "), nil
@@ -100,28 +164,29 @@ func (g *Grader) gradeFeature(ctx context.Context, serial int) (string, error) {
 	return strings.Join(notes, "; "), g.applyFeature(ctx, f, round, verdicts)
 }
 
-// stepFeatureTicket takes ticket t's grading step in feature f's round: it returns t's verdict once
-// there is one to act on, else nil and a note on what it did ("" if nothing).
-func (g *Grader) stepFeatureTicket(ctx context.Context, f *feature.Feature, t *ticket.Ticket, round int) (*Verdict, string, error) {
+// stepGrader takes the grading step of subject id (a ticket, or the feature itself for a whole-unit
+// grade) in its feature's round, starting graders with start: it returns id's verdict once there
+// is one to act on, else nil and a note on what it did ("" if nothing).
+func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start func(Record) (string, error)) (*Verdict, string, error) {
 	root := g.root()
-	rec, err := LoadRecord(root, t.ID)
+	rec, err := LoadGraderRecord(root, id)
 	if err != nil {
 		return nil, "", err
 	}
 	if rec.Terminal == "" || rec.Round != round {
-		addr, err := g.startFeatureGrader(ctx, f, t, Record{Round: round})
+		addr, err := start(Record{Round: round})
 		if err != nil {
-			return nil, "", fmt.Errorf("%s: %w", t.ID, err)
+			return nil, "", fmt.Errorf("%s: %w", id, err)
 		}
-		return nil, fmt.Sprintf("grader %s for %s", addr, t.ID), nil
+		return nil, fmt.Sprintf("grader %s for %s", addr, id), nil
 	}
 	if rec.Done {
 		if rec.Unusable != "" {
 			return unusable(rec.Unusable), "", nil
 		}
-		v, err := ReadVerdict(root, t.ID)
+		v, err := ReadVerdict(root, id)
 		if err != nil {
-			return nil, "", fmt.Errorf("%s: verdict changed after it was accepted: %w", t.ID, err)
+			return nil, "", fmt.Errorf("%s: verdict changed after it was accepted: %w", id, err)
 		}
 		return &v, "", nil
 	}
@@ -139,27 +204,27 @@ func (g *Grader) stepFeatureTicket(ctx context.Context, f *feature.Feature, t *t
 		return nil, "", nil
 	}
 
-	v, verr := ReadVerdict(root, t.ID)
-	if err := g.clear(ctx, t.ID, rec); err != nil {
+	v, verr := ReadVerdict(root, id)
+	if err := g.clear(ctx, id, rec); err != nil {
 		return nil, "", err
 	}
 	if verr != nil {
 		problem := describe(verr)
 		if rec.Retries == 0 {
-			addr, err := g.startFeatureGrader(ctx, f, t, Record{Round: round, Retries: 1, Problem: problem})
+			addr, err := start(Record{Round: round, Retries: 1, Problem: problem})
 			if err != nil {
-				return nil, "", fmt.Errorf("%s: %w", t.ID, err)
+				return nil, "", fmt.Errorf("%s: %w", id, err)
 			}
-			return nil, fmt.Sprintf("%s: %s; retrying with grader %s", t.ID, problem, addr), nil
+			return nil, fmt.Sprintf("%s: %s; retrying with grader %s", id, problem, addr), nil
 		}
 		rec.Done, rec.Unusable = true, problem
-		if err := saveRecord(root, t.ID, rec); err != nil {
+		if err := saveGraderRecord(root, id, rec); err != nil {
 			return nil, "", err
 		}
-		return unusable(problem), fmt.Sprintf("%s: grader gave no usable verdict twice: %s", t.ID, problem), nil
+		return unusable(problem), fmt.Sprintf("%s: grader gave no usable verdict twice: %s", id, problem), nil
 	}
 	rec.Done = true
-	if err := saveRecord(root, t.ID, rec); err != nil {
+	if err := saveGraderRecord(root, id, rec); err != nil {
 		return nil, "", err
 	}
 	return &v, "", nil
@@ -199,30 +264,79 @@ func (g *Grader) startFeatureGrader(ctx context.Context, f *feature.Feature, t *
 	}, rec)
 }
 
-// applyFeature acts on feature f's combined verdict, verdicts[i] being f.Tickets[i]'s.
-func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int, verdicts []Verdict) error {
+// judged is one subject's verdict: a ticket's, or the whole feature's (ticket.FeatureID).
+type judged struct {
+	id      ticket.ID
+	title   string
+	verdict Verdict
+}
+
+// startUnitGrader starts the one grader judging the whole of feature f (feature.GradeWholeUnit).
+func (g *Grader) startUnitGrader(ctx context.Context, f *feature.Feature, rec Record) (string, error) {
+	root := g.root()
+	plan := dispatch.FeaturePlanFor(g.D.Config, f)
+	worktree, branch := or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
+	base, err := g.base(ctx)
+	if err != nil {
+		return "", err
+	}
+	out, err := g.D.Git.Run(ctx, root, "log", "--reverse", "--format=%h %s", base+".."+branch, "--")
+	if err != nil {
+		return "", fmt.Errorf("list the feature's commits: %w", err)
+	}
+	var commits []string
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		if line != "" {
+			commits = append(commits, line)
+		}
+	}
+	id := ticket.FeatureID(f.Serial)
+	data := UnitPromptData{
+		ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: branch, Worktree: worktree, Base: base,
+		Result: feature.ResultPath(root, f.Serial), Verdict: VerdictPath(root, id),
+		Commits: commits, Verify: g.D.Config.Verify, Problem: rec.Problem,
+	}
+	for _, t := range f.Tickets {
+		data.Tickets = append(data.Tickets, UnitTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+	}
+	prompt, err := RenderUnitPrompt(f.Playbook().Kind, data)
+	if err != nil {
+		return "", err
+	}
+	return g.launch(ctx, job{
+		id: id, tab: UnitTab(f.Serial), worktree: worktree, prompt: prompt,
+		labels: map[string]string{hc.LabelFeature: f.ID()},
+	}, rec)
+}
+
+// applyFeature acts on feature f's combined verdict: one per ticket, or one for the whole feature.
+func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int, verdicts []judged) error {
 	root := g.root()
 	kinds := make([]string, len(verdicts))
 	met, total := 0, 0
-	for i, v := range verdicts {
-		kinds[i] = v.Verdict
-		met, total = met+v.Met(), total+len(v.Criteria)
+	for i, j := range verdicts {
+		kinds[i] = j.verdict.Verdict
+		met, total = met+j.verdict.Met(), total+len(j.verdict.Criteria)
 	}
-	// which lists the tickets whose verdict is kind, with the first line of their feedback.
+	// which lists the subjects whose verdict is kind, with the first line of their feedback.
 	which := func(kind string) (ids []string, items []TicketFeedback) {
-		for i, v := range verdicts {
-			if v.Verdict == kind {
-				t := f.Tickets[i]
-				ids = append(ids, t.ID.String()+": "+firstLine(v.Feedback))
-				items = append(items, TicketFeedback{ID: t.ID, Title: t.Title, Feedback: v.Feedback})
+		for _, j := range verdicts {
+			if j.verdict.Verdict == kind {
+				ids = append(ids, j.id.String()+": "+firstLine(j.verdict.Feedback))
+				items = append(items, TicketFeedback{ID: j.id, Title: j.title, Feedback: j.verdict.Feedback})
 			}
 		}
 		return ids, items
 	}
 	criteria := fmt.Sprintf("%d/%d criteria met", met, total)
+	fid := ticket.FeatureID(f.Serial)
+	whole := f.Playbook().Grading == feature.GradeWholeUnit
 
 	switch Combine(kinds) {
 	case Satisfied:
+		if whole {
+			return g.finishFeature(f, ticket.Review, "satisfied: whole feature, "+criteria, nil)
+		}
 		return g.finishFeature(f, ticket.Review,
 			fmt.Sprintf("satisfied: %d ticket%s, %s", len(f.Tickets), plural(len(f.Tickets), "s"), criteria), nil)
 	case Failed:
@@ -237,19 +351,26 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 			f.Attempts, limit, strings.Join(ids, "; ")), nil)
 	}
 	n := f.Attempts + 1
-	reopen := make([]string, len(items))
-	for i, it := range items {
-		reopen[i] = fmt.Sprintf("%02d", it.ID.Number)
+	var detail string
+	if whole {
+		detail = fmt.Sprintf("needs revision (%s), attempt %d/%d", criteria, n, limit)
+	} else {
+		reopen := make([]string, len(items))
+		for i, it := range items {
+			reopen[i] = fmt.Sprintf("%02d", it.ID.Number)
+		}
+		detail = fmt.Sprintf("needs revision (%s), attempt %d/%d: tickets %s back to ready", criteria, n, limit, strings.Join(reopen, ", "))
 	}
-	detail := fmt.Sprintf("needs revision (%s), attempt %d/%d: tickets %s back to ready", criteria, n, limit, strings.Join(reopen, ", "))
 
-	fid := ticket.FeatureID(f.Serial)
 	rec, err := LoadRecord(root, fid)
 	if err != nil {
 		return err
 	}
 	if !rec.Sent || rec.Round != round {
 		text := FeatureFeedback(n, limit, items)
+		if whole {
+			text = UnitFeedback(n, limit, fid, len(f.Tickets) == 0, items[0].Feedback)
+		}
 		sent, err := g.sendFeedback(ctx, f.Worker, text)
 		if err != nil {
 			return err
@@ -266,6 +387,9 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 		}
 	}
 	for _, it := range items {
+		if it.ID.IsFeature() {
+			continue // a whole-unit verdict reopens no ticket
+		}
 		t := f.Ticket(it.ID.Number)
 		if t == nil || t.Status != ticket.Done {
 			continue // reopened by an earlier step that stopped short
@@ -296,5 +420,9 @@ func (g *Grader) finishFeature(f *feature.Feature, to ticket.Status, detail stri
 			return err
 		}
 	}
-	return removeRecord(root, ticket.FeatureID(f.Serial))
+	fid := ticket.FeatureID(f.Serial)
+	if err := removeGraderRecord(root, fid); err != nil {
+		return err
+	}
+	return removeRecord(root, fid)
 }

@@ -112,7 +112,12 @@ func raiser(root, on string) (concern.Request, error) {
 	if v := os.Getenv(envGrading); v != "" {
 		id, err := ticket.ParseID(v)
 		if err != nil {
-			return concern.Request{}, fmt.Errorf("$%s: %w", envGrading, err)
+			// A whole-unit grader judges the feature itself: $ROTOR_GRADING is its bare serial.
+			serial, serr := feature.ParseSerial(v)
+			if serr != nil {
+				return concern.Request{}, fmt.Errorf("$%s: %w", envGrading, err)
+			}
+			id = ticket.FeatureID(serial)
 		}
 		return graded(root, id, on)
 	}
@@ -129,8 +134,8 @@ func raiser(root, on string) (concern.Request, error) {
 	return req, nil
 }
 
-// graded is the request of the grader of ticket id: raised by id, on its feature's branch. on may
-// only repeat id.
+// graded is the request of the grader of ticket id (or of a whole feature, ticket.FeatureID):
+// raised by id, on its feature's branch. on may only repeat id.
 func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 	if on != "" {
 		n, err := featureTicket(id.Feature, on)
@@ -142,8 +147,10 @@ func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 				graderActor, id, ticket.ID{Feature: id.Feature, Number: n})
 		}
 	}
-	if _, err := ticket.Find(root, id); err != nil {
-		return concern.Request{}, err
+	if !id.IsFeature() {
+		if _, err := ticket.Find(root, id); err != nil {
+			return concern.Request{}, err
+		}
 	}
 	f, err := feature.Find(root, id.Feature)
 	if err != nil {

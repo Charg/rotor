@@ -137,9 +137,11 @@ type State struct {
 	Git map[ticket.ID]GitFacts
 	// Redispatches counts each feature's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
-	// Graded are the tickets of grading features whose verdict this round is already collected.
+	// Graded are the tickets of grading features whose verdict this round is already collected (the
+	// feature's own ticket.FeatureID for a whole-unit grade, grade.Subjects).
 	Graded map[ticket.ID]bool
-	// GraderStarted are the tickets of grading features that have had a grader this round.
+	// GraderStarted are the tickets (or whole-unit features) of grading features that have had a
+	// grader this round.
 	GraderStarted map[ticket.ID]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
@@ -450,31 +452,33 @@ func (s State) leftovers(u unit) Leftovers {
 	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), GitFacts: s.Git[u.id]}
 }
 
-// gradersBusy reports whether a grading step on f has nothing to do yet: every ticket's grader is
+// gradersBusy reports whether a grading step on f has nothing to do yet: every grader (one per
+// ticket, or one for the whole unit, grade.Subjects) is
 // either still at it or already graded this round, and at least one is still at it. An idle or
 // exited grader leaves the next step to the grade hook, which tells a finished turn from a stale
 // idle.
 func (s State) gradersBusy(f *feature.Feature) bool {
 	terms := s.terminals(featureUnit(s.Config, f))
 	busy := false
-	for _, t := range f.Tickets {
+	for _, id := range grade.Subjects(f) {
 		switch {
 		case slices.ContainsFunc(terms, func(term hc.Terminal) bool {
-			return isGrader(term) && term.Label(hc.LabelGrades) == t.ID.String() && grade.Busy(term)
+			return isGrader(term) && term.Label(hc.LabelGrades) == id.String() && grade.Busy(term)
 		}):
 			busy = true
-		case !s.Graded[t.ID]:
+		case !s.Graded[id]:
 			return false
 		}
 	}
 	return busy
 }
 
-// gradersStarted reports whether every ticket of f has had a grader this round, so a grading step
+// gradersStarted reports whether everything f's graders judge (grade.Subjects) has had a grader
+// this round, so a grading step
 // only collects verdicts (or, for an unusable one, retries its grader once).
 func (s State) gradersStarted(f *feature.Feature) bool {
-	for _, t := range f.Tickets {
-		if !s.Graded[t.ID] && !s.GraderStarted[t.ID] {
+	for _, id := range grade.Subjects(f) {
+		if !s.Graded[id] && !s.GraderStarted[id] {
 			return false
 		}
 	}

@@ -1,5 +1,6 @@
 // Package grade grades a submitted feature: one grader per ticket, run at once in the feature's
-// worktree, and acts on their combined verdict (see gradeFeature, Combine).
+// worktree, and acts on their combined verdict (see gradeFeature, Combine); or, for a kind that
+// grades the whole unit (feature.GradeWholeUnit), one grader for the whole feature.
 //
 // Grading takes several reconciler passes, so Grade is one idempotent step. A step starts the
 // graders the round lacks, each in a temporary tab and recorded in
@@ -29,6 +30,7 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -37,8 +39,9 @@ import (
 const (
 	EnvRoot    = dispatch.EnvRoot
 	EnvVerdict = "ROTOR_VERDICT"
-	// EnvGrading names the ticket a grader judges (<NNNNN>/<NN>). rotor concern reads it to record
-	// who raised a concern; it gives the grader no other rights.
+	// EnvGrading names what a grader judges: a ticket (<NNNNN>/<NN>), or the whole feature
+	// (<NNNNN>) for a whole-unit grader. rotor concern reads it to record who raised a concern; it
+	// gives the grader no other rights.
 	EnvGrading = "ROTOR_GRADING"
 )
 
@@ -112,7 +115,7 @@ type job struct {
 // tab of its own in the worktree, waits for it to boot, sends its prompt and records it in rec.
 func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) {
 	root := g.root()
-	old, err := LoadRecord(root, j.id)
+	old, err := LoadGraderRecord(root, j.id)
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +166,7 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 	if tab.ID == "" {
 		rec.Space = ""
 	}
-	if err := saveRecord(root, j.id, rec); err != nil {
+	if err := saveGraderRecord(root, j.id, rec); err != nil {
 		return undo(err)
 	}
 	return term.Address, nil
@@ -236,10 +239,24 @@ func RoundOf(evs []events.Event, id ticket.ID) int {
 	return n
 }
 
-// Graded reports whether ticket id of a feature in grading round has its verdict collected: its
-// grader finished and needs no more steps.
+// Subjects are what feature f's graders judge, as the IDs their hc.LabelGrades carry: each of its
+// tickets when its kind grades per ticket, the feature itself (ticket.FeatureID) when it grades
+// the whole unit.
+func Subjects(f *feature.Feature) []ticket.ID {
+	if f.Playbook().Grading == feature.GradeWholeUnit {
+		return []ticket.ID{ticket.FeatureID(f.Serial)}
+	}
+	ids := make([]ticket.ID, len(f.Tickets))
+	for i, t := range f.Tickets {
+		ids[i] = t.ID
+	}
+	return ids
+}
+
+// Graded reports whether subject id (Subjects) of a feature in grading round has its verdict
+// collected: its grader finished and needs no more steps.
 func Graded(root string, id ticket.ID, round int) (bool, error) {
-	rec, err := LoadRecord(root, id)
+	rec, err := LoadGraderRecord(root, id)
 	return err == nil && rec.Done && rec.Round == round, err
 }
 

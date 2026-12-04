@@ -108,3 +108,23 @@ func TestReconcilerEscalates(t *testing.T) {
 		t.Errorf("sent %q", sent)
 	}
 }
+
+// A bug's whole-unit verdict loads under the feature's own ID; a feature's never does.
+func TestLoadFilesUnitVerdict(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".scratch/crash-00001/spec.md", "---\nstatus: grading\nkind: bug\n---\n# Crash\n")
+	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", "---\nstatus: grading\n---\n# Feat\n")
+	v := `{"verdict":"needs_revision","criteria":[{"text":"fails without the fix","met":false}],"feedback":"no"}`
+	testutil.WriteFile(t, root, ".rotor/verdicts/00001.json", v)
+	testutil.WriteFile(t, root, ".rotor/verdicts/00002.json", v)
+	f, err := LoadFiles(root)
+	if err != nil || f.Err != nil {
+		t.Fatal(err, f.Err)
+	}
+	if got, ok := f.Verdicts[ticket.FeatureID(1)]; !ok || got.Verdict != "needs_revision" {
+		t.Errorf("bug verdict = %+v, %v", got, ok)
+	}
+	if _, ok := f.Verdicts[ticket.FeatureID(2)]; ok {
+		t.Error("a per-ticket feature got a whole-unit verdict")
+	}
+}

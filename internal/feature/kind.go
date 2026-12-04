@@ -39,7 +39,19 @@ type Playbook struct {
 	// PromptOverride reports whether [worker] prompt and [grader] prompt in rotor.toml replace this
 	// kind's built-in prompts. Other kinds always use the built-in ones.
 	PromptOverride bool
+	// Grading is how a submitted feature of this kind is graded.
+	Grading Grading
 }
+
+// Grading is how a kind's features are graded.
+type Grading int
+
+const (
+	// GradePerTicket runs one grader per ticket, each judging its ticket's acceptance criteria.
+	GradePerTicket Grading = iota
+	// GradeWholeUnit runs one grader for the whole feature, with the kind's own grader prompt.
+	GradeWholeUnit
+)
 
 // TicketPolicy is whether a kind's features need tickets.
 type TicketPolicy int
@@ -58,7 +70,7 @@ var playbooks = []Playbook{
 		PromptOverride: true},
 	{
 		Kind: KindBug, Dispatched: true, Rules: featureRules, DefaultType: "fix", Tickets: TicketsOptional,
-		SpecSections: []string{"Reproduction"},
+		SpecSections: []string{"Reproduction"}, Grading: GradeWholeUnit,
 	},
 	{Kind: KindInbox, DefaultType: DefaultType},
 }
