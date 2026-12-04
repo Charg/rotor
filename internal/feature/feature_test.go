@@ -321,3 +321,68 @@ func TestTransitionEditAndUpdate(t *testing.T) {
 		t.Errorf("events = %+v", evs)
 	}
 }
+
+func TestCommitTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name, fm, heading, want string
+	}{
+		{"default feat", "", "# board-ux-00005 - The board explains held work", "feat(board-ux): The board explains held work"},
+		{"type fix", "type: fix\n", "# board-ux-00005 - Fix it", "fix(board-ux): Fix it"},
+		{"breaking", "breaking: true\n", "# board-ux-00005 - Break it", "feat!(board-ux): Break it"},
+		{"breaking fix", "type: fix\nbreaking: true\n", "# board-ux-00005 - Both", "fix!(board-ux): Both"},
+		{"heading without prefix", "", "# Just a title", "feat(board-ux): Just a title"},
+		{"another feature's prefix", "", "# other-00001 - Kept", "feat(board-ux): other-00001 - Kept"},
+		{"no heading", "", "", "feat(board-ux): board-ux"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := "---\nstatus: draft\n" + tc.fm + "---\n" + tc.heading + "\n"
+			f, err := feature.Parse(5, "board-ux", "/d", "/d/spec.md", []byte(data), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := feature.CommitTitle(f); got != tc.want {
+				t.Errorf("CommitTitle = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidType(t *testing.T) {
+	r := t.TempDir()
+	testutil.WriteFile(t, r, ".scratch/demo-00001/spec.md", "---\nstatus: draft\ntype: feature\n---\n# Demo\n")
+	s, err := feature.Load(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Problems) != 1 || !strings.Contains(s.Problems[0].Err.Error(), `type "feature": want one of feat, fix, docs`) {
+		t.Fatalf("problems = %v", s.Problems)
+	}
+}
+
+func TestTypeAndBreakingSetters(t *testing.T) {
+	data := "---\nstatus: draft\n---\n" + body
+	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := f.Marshal(); string(out) != data {
+		t.Fatalf("unedited spec without type or breaking changed:\n%s", out)
+	}
+	f.SetType("fix")
+	f.SetBreaking(true)
+	out, err := f.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "---\nstatus: draft\ntype: fix\nbreaking: true\n---\n" + body; string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+	g, err := feature.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
+	if err != nil || g.Type != "fix" || !g.Breaking {
+		t.Fatalf("reparsed %+v, %v", g, err)
+	}
+	f.SetStatus(ticket.Ready)
+	if out, _ := f.Marshal(); !strings.Contains(string(out), "type: fix\nbreaking: true\n") {
+		t.Fatalf("SetStatus dropped type/breaking:\n%s", out)
+	}
+}

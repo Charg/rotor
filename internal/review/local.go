@@ -15,9 +15,11 @@ import (
 // LocalMerge is what accepting a review feature (its ticket.FeatureID) locally would
 // do.
 type LocalMerge struct {
-	ID     ticket.ID
-	Title  string
-	Branch string
+	ID    ticket.ID
+	Title string
+	// CommitTitle is the merge commit's subject (feature.CommitTitle).
+	CommitTitle string
+	Branch      string
 	// Into is the default branch, checked out in the main checkout.
 	Into string
 	// Merged: Branch is already in Into, so accepting only marks the feature done.
@@ -92,7 +94,7 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 		return LocalMerge{}, t, fmt.Errorf("merge_policy is %s: %s merges through %s, not locally", target.Policy, id, pr)
 	}
 	root := cfg.Root
-	m := LocalMerge{ID: id, Title: t.Title, Branch: t.Branch, Into: target.Base, Warning: target.FallbackWarning()}
+	m := LocalMerge{ID: id, Title: t.Title, CommitTitle: t.CommitTitle, Branch: t.Branch, Into: target.Base, Warning: target.FallbackWarning()}
 	cur, err := git.CurrentBranch(ctx, root)
 	if errors.Is(err, gitx.ErrDetached) {
 		return m, t, fmt.Errorf("the main checkout has a detached HEAD: check out %s there first", m.Into)
@@ -171,7 +173,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	case !mergeCommit:
 		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
 	default:
-		msg := fmt.Sprintf("Merge %s: %s\n\nrotor feature %s", m.Branch, m.Title, m.ID)
+		msg := fmt.Sprintf("%s\n\nMerge %s, rotor feature %s", m.CommitTitle, m.Branch, m.ID)
 		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
 			_, abortErr := git.Run(ctx, root, "merge", "--abort")
 			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)

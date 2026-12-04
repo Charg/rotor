@@ -138,7 +138,7 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 		if err != nil {
 			return err
 		}
-		out, err := w.GH.Run(ctx, root, "pr", "create", "--head", b, "--base", target.Base, "--title", t.Title, "--body", body)
+		out, err := w.GH.Run(ctx, root, "pr", "create", "--head", b, "--base", target.Base, "--title", t.CommitTitle, "--body", body)
 		if err != nil {
 			return fmt.Errorf("open a PR for %s: %w", b, err)
 		}
@@ -148,7 +148,7 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 		state, detail = StateOpen, "PR "+url+" opened"
 	}
 	if target.Policy == config.MergeAuto && state == StateOpen {
-		detail += "; " + w.enableAuto(ctx, url, target.Base)
+		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
 	if _, err := t.move(root, ticket.Review, "review: "+detail, change{PR: &url}); err != nil {
 		return err
@@ -185,14 +185,26 @@ func (w *Watcher) find(ctx context.Context, b, tip string) (url, state string, e
 
 // enableAuto turns on squash auto-merge for the PR at url if base passes doctor's safety check, and
 // says what it did. A refusal or failure leaves the PR for a person to merge; it is not an error.
-func (w *Watcher) enableAuto(ctx context.Context, url, base string) string {
+// The squash commit's subject is title and the PR number, whatever the repository's default (an
+// adopted PR keeps its own title, but its merge commit is still conventional).
+func (w *Watcher) enableAuto(ctx context.Context, url, base, title string) string {
 	if _, err := doctor.AutoMergeSafe(ctx, w.GH, w.Config.Root, base); err != nil {
 		return "auto-merge not enabled (" + err.Error() + "): merge it by hand"
 	}
-	if _, err := w.GH.Run(ctx, w.Config.Root, "pr", "merge", url, "--auto", "--squash"); err != nil {
+	if _, err := w.GH.Run(ctx, w.Config.Root, "pr", "merge", url, "--auto", "--squash", "--subject", squashSubject(title, url)); err != nil {
 		return "auto-merge not enabled (" + firstLine(err.Error()) + "): merge it by hand"
 	}
 	return "auto-merge enabled"
+}
+
+// squashSubject is a squash merge commit's subject: title and, as GitHub's own default puts it,
+// the number of the PR at url.
+func squashSubject(title, url string) string {
+	n := url[strings.LastIndex(url, "/")+1:]
+	if n == "" {
+		return title
+	}
+	return title + " (#" + n + ")"
 }
 
 // poll moves t on when its PR is merged or closed, and watches it while it is open (watchOpen). It

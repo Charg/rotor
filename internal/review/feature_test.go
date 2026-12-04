@@ -107,7 +107,7 @@ func TestWatchReviewFeatureOpensPRThenMerged(t *testing.T) {
 		}
 		return create[i+1]
 	}
-	if flag("--head") != fbranch || flag("--base") != "main" || flag("--title") != "The feature" {
+	if flag("--head") != fbranch || flag("--base") != "main" || flag("--title") != "feat(feat): The feature" {
 		t.Fatalf("gh pr create %v", create)
 	}
 	body := flag("--body")

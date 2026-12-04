@@ -73,13 +73,16 @@ func Resolve(ctx context.Context, git gitx.Git, cfg config.Config) (Target, erro
 
 // subject is the feature going through review, given as its ticket.FeatureID.
 type subject struct {
-	ID       ticket.ID
-	Title    string
-	Branch   string // recorded, else the one dispatch would cut
-	PR       string
-	Worker   string
-	Attempts int
-	Feature  *feature.Feature
+	ID    ticket.ID
+	Title string
+	// CommitTitle is the conventional-commit title of the feature's PR and merge commit
+	// (feature.CommitTitle).
+	CommitTitle string
+	Branch      string // recorded, else the one dispatch would cut
+	PR          string
+	Worker      string
+	Attempts    int
+	Feature     *feature.Feature
 	// snap is the PR snapshot this pass is filling in (poll), or nil.
 	snap *PRSnapshot
 }
@@ -96,7 +99,7 @@ func find(cfg config.Config, id ticket.ID) (subject, error) {
 	if err != nil {
 		return subject{}, err
 	}
-	s := subject{ID: id, Title: f.Title(), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
+	s := subject{ID: id, Title: f.Title(), CommitTitle: feature.CommitTitle(f), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
 		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Feature: f}
 	if f.Status != ticket.Review {
 		return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)

@@ -7,6 +7,11 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
 - A feature is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
   `kind`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
+- A feature's PR title and merge commit are a conventional commit, `<type>[!](<feature-slug>):
+  <title>`, where `<title>` is the spec's `# ` heading without its `<feature-slug>-<NNNNN> - `
+  prefix. Two optional spec fields choose it: `type` (`feat`, `fix`, `docs`, `chore`, `refactor`,
+  `ci`, `test` or `perf`; default `feat`) and `breaking` (`true` adds the `!`). They decide the
+  release a merged feature makes, so set them when the feature is written.
 - Tickets are the feature's checklist. Their YAML frontmatter is `title`, `status` (`draft`, `ready`
   or `done`), `blocked_by` (an ordering hint within the feature) and `touches`.
 - New features and tickets start as `status: draft`. A human readies a feature, which readies its

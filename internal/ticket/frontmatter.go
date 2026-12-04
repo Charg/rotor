@@ -104,6 +104,11 @@ func (f *Frontmatter) SetPlain(key, value string) { f.setScalar(key, "!!str", va
 // SetInt sets key to an integer.
 func (f *Frontmatter) SetInt(key string, n int) { f.setScalar(key, "!!int", strconv.Itoa(n), 0) }
 
+// SetBool sets key to a boolean.
+func (f *Frontmatter) SetBool(key string, b bool) {
+	f.setScalar(key, "!!bool", strconv.FormatBool(b), 0)
+}
+
 // SetStrings sets key to a flow sequence of double-quoted strings, keeping the value's comments.
 func (f *Frontmatter) SetStrings(key string, values []string) {
 	n := f.valueNode(key)
