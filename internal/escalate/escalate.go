@@ -49,8 +49,8 @@ const (
 	// legacyJobDone is JobDone's name before the unit was called a job. Read takes a record
 	// queued under it for a JobDone with today's key, so an upgrade doesn't escalate done jobs again.
 	legacyJobDone Event = "feature-done"
-	// Concern: an agent raised a concern into the inbox. mgmt deduplicates it, groups it into a
-	// job with the human and resolves it with where it went.
+	// Concern: an agent raised a concern into the inbox. mgmt removes duplicates; the planner
+	// shapes the concern into a job with the human and resolves it with where it went.
 	Concern Event = "concern"
 	// Stalled: a review job's open PR sat unchanged for stall_after. mgmt works out why it
 	// isn't landing and proposes a fix to the human.
