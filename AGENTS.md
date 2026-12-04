@@ -113,6 +113,17 @@ just test   # go test ./...
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
   argument to an app call, retry without it on an "unknown argument" error (see #20).
 
+### Releases
+
+- Versions come from the conventional commits on main: release-please
+  (`.github/workflows/release-please.yml`) keeps a release PR open, and merging it tags `v<x.y.z>`,
+  which builds and uploads the binaries. Before 1.0 a `feat` bumps the minor version.
+- Don't edit versions (`flake.nix`, README's pinned tag, `.release-please-manifest.json`) or
+  `CHANGELOG.md` by hand.
+- A feature's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's
+  `type` (default `feat`) and `breaking` fields choose the bump; see
+  `docs/agents/issue-tracker.md`.
+
 ### Issue tracker
 
 Local markdown with YAML frontmatter, see `docs/agents/issue-tracker.md`.
