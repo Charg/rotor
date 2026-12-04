@@ -52,7 +52,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 		}
 		return create[i+1]
 	}
-	if flag("--head") != branch || flag("--base") != "main" || flag("--title") != "Do the thing" {
+	if flag("--head") != branch || flag("--base") != "main" || flag("--title") != "feat(feat): Do the thing" {
 		t.Fatalf("gh pr create %v", create)
 	}
 	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor feature 00001: Do the thing") {
@@ -129,8 +129,12 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
 				t.Fatal(err)
 			}
-			if got := gh.called("pr merge") != nil; got != tc.enabled {
+			merge := gh.called("pr merge")
+			if got := merge != nil; got != tc.enabled {
 				t.Fatalf("gh pr merge called %v, want %v", got, tc.enabled)
+			}
+			if want := []string{"--subject", "feat(feat): Do the thing (#7)"}; merge != nil && !slices.Equal(merge[len(merge)-2:], want) {
+				t.Fatalf("gh pr merge %v, want it to end %v", merge, want)
 			}
 			if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, tc.detail) {
 				t.Fatalf("event %q, want %q", ev.Detail, tc.detail)
@@ -252,5 +256,21 @@ func TestWatchReviewRejectsTicket(t *testing.T) {
 	}
 	if len(gh.calls) != 0 {
 		t.Fatalf("ran gh for a ticket: %v", gh.calls)
+	}
+}
+
+func TestWatchReviewPRTitleFollowsSpecType(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review, "type: fix", "breaking: true")
+	withRemote(t, cfg.Root)
+	gh := &fakeGH{replies: map[string]ghReply{
+		listCmd:     {out: "[]"},
+		"pr create": {out: prURL + "\n"},
+	}}
+	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	create := gh.called("pr create")
+	if i := slices.Index(create, "--title"); i < 0 || create[i+1] != "fix!(feat): Do the thing" {
+		t.Fatalf("gh pr create %v", create)
 	}
 }

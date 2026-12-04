@@ -41,3 +41,6 @@ bin/
 # Local, per-developer project instructions
 CLAUDE.local.md
 .playwright-mcp/
+
+# Release binaries (just release)
+/dist/

@@ -48,12 +48,29 @@ jobs:
       - name: Test
         run: nix develop -c just test
 
+  nix-build:
+    name: nix-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+
+      - name: Build the nix package
+        run: nix develop -c just nix-build
+
   # The one check main's ruleset requires, so adding or renaming jobs never touches the ruleset.
   # Add new jobs to `needs`.
   ci:
     name: ci
     if: always()
-    needs: [lint, test]
+    needs: [lint, test, nix-build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed or be skipped

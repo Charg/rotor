@@ -113,6 +113,9 @@ func (m *Model) Render() string {
 
 func (m *Model) header(w int) string {
 	left := stBold.Render("rotor") + " " + m.opts.Project
+	if m.opts.Version != "" {
+		left += " " + stDim.Render(m.opts.Version)
+	}
 	if n := m.count(ticket.Draft); n > 0 && !m.showDrafts {
 		left += stDim.Render(fmt.Sprintf("  %d draft%s (b)", n, plural(n)))
 	}

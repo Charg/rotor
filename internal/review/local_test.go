@@ -111,7 +111,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 	if len(parents) != 3 || parents[1] != head || parents[2] != testutil.Git(t, cfg.Root, "rev-parse", branch) {
 		t.Fatalf("HEAD parents %v, want main %s and the branch", parents, head)
 	}
-	if msg := testutil.Git(t, cfg.Root, "log", "-1", "--format=%B"); !strings.Contains(msg, "Merge "+branch+": Do the thing") ||
+	if msg := testutil.Git(t, cfg.Root, "log", "-1", "--format=%B"); !strings.HasPrefix(msg, "feat(feat): Do the thing\n\n") ||
 		!strings.Contains(msg, "rotor feature 00001") {
 		t.Fatalf("merge message %q", msg)
 	}

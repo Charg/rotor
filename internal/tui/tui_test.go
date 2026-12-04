@@ -448,7 +448,7 @@ func TestGoldenNarrow(t *testing.T) {
 }
 
 func TestGoldenBanners(t *testing.T) {
-	m := newModel(nil, Options{ReadOnly: true, CoreErr: fmt.Errorf("%w: no socket", hc.ErrNoCore)})
+	m := newModel(nil, Options{Project: "rotor", Version: "0.3.0", ReadOnly: true, CoreErr: fmt.Errorf("%w: no socket", hc.ErrNoCore)})
 	tc := tk(t, 1, 1, "rotor", "Ticket model", "ready", "", fmt.Sprintf(body, "01"))
 	f := files(tc)
 	f.Features = map[int]*feature.Feature{1: spec(t, 1, "rotor", "Feature model", "status: ready\n", tc)}
@@ -549,7 +549,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 	root := t.TempDir()
 	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "done")
 	writeTicket(t, root, ".scratch/rotor-00001/issues/02-two.md", "Two", "in-progress")
-	err := Board(t.Context(), config.Default(root))
+	err := Board(t.Context(), config.Default(root), "dev")
 	legacy, ok := errors.AsType[*ticket.LegacyError](err)
 	if !ok {
 		t.Fatalf("Board = %v, want a *ticket.LegacyError", err)

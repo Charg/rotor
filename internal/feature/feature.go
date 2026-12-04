@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -20,6 +21,13 @@ const KindInbox = "inbox"
 
 // Kinds lists the valid values of kind; "" is an ordinary feature.
 var Kinds = []string{"", KindInbox}
+
+// DefaultType is the conventional-commit type of a spec without a type field.
+const DefaultType = "feat"
+
+// Types lists the valid values of type: the conventional-commit types a feature's PR title and
+// merge commit can carry.
+var Types = []string{"feat", "fix", "docs", "chore", "refactor", "ci", "test", "perf"}
 
 var serialRe = regexp.MustCompile(`^\d{1,5}$`)
 
@@ -52,6 +60,11 @@ type Feature struct {
 	Worktree  string
 	PR        string
 	Kind      string
+	// Type is the conventional-commit type of the feature's PR title and merge commit: "" when the
+	// spec has none, which means DefaultType.
+	Type string
+	// Breaking marks the feature's PR title and merge commit as a breaking change ("!").
+	Breaking bool
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -74,6 +87,8 @@ type fields struct {
 	Worktree  string   `yaml:"worktree"`
 	PR        string   `yaml:"pr"`
 	Kind      string   `yaml:"kind"`
+	Type      string   `yaml:"type"`
+	Breaking  bool     `yaml:"breaking"`
 }
 
 // ID returns the feature's serial as five digits.
@@ -88,6 +103,21 @@ func (f *Feature) Title() string {
 }
 
 var titleRe = regexp.MustCompile(`(?m)^# +(.+?)\s*$`)
+
+// CommitTitle is the feature's PR title and merge commit subject, a conventional commit:
+// "<type>[!](<slug>): <title>", where <title> is the spec's heading without a leading
+// "<slug>-<NNNNN> - ".
+func CommitTitle(f *Feature) string {
+	typ := f.Type
+	if typ == "" {
+		typ = DefaultType
+	}
+	if f.Breaking {
+		typ += "!"
+	}
+	title := strings.TrimPrefix(f.Title(), f.Slug+"-"+f.ID()+" - ")
+	return fmt.Sprintf("%s(%s): %s", typ, f.Slug, title)
+}
 
 // DoneTickets counts the feature's done tickets.
 func (f *Feature) DoneTickets() int {
@@ -135,6 +165,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	}
 	f.fm, f.Body = fm, body
 	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
+	f.Type, f.Breaking = v.Type, v.Breaking
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.
@@ -146,6 +177,9 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	}
 	if !slices.Contains(Kinds, f.Kind) {
 		return nil, fmt.Errorf("frontmatter: kind %q: want %q or none", f.Kind, KindInbox)
+	}
+	if f.Type != "" && !slices.Contains(Types, f.Type) {
+		return nil, fmt.Errorf("frontmatter: type %q: want one of %s", f.Type, strings.Join(Types, ", "))
 	}
 	for _, ref := range v.BlockedBy {
 		n, err := ParseSerial(ref)
@@ -201,6 +235,16 @@ func (f *Feature) SetPR(s string) { f.PR = s; f.setString("pr", s) }
 
 // SetKind sets the kind field.
 func (f *Feature) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
+
+// SetType sets the type field.
+func (f *Feature) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }
+
+// SetBreaking sets the breaking field.
+func (f *Feature) SetBreaking(b bool) {
+	f.Breaking = b
+	f.fm.SetBool("breaking", b)
+	f.dirty = true
+}
 
 func (f *Feature) setString(key, value string) {
 	f.fm.SetString(key, value)

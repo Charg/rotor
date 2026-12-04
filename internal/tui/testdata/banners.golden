@@ -1,4 +1,4 @@
-rotor rotor                                                                                            core: unavailable
+rotor rotor 0.3.0                                                                                      core: unavailable
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
  CORE UNAVAILABLE  herdr-core is not running: no socket · showing features from files
  TICKETS  1 file skipped: .scratch/rotor-00001/issues/02-bad.md: missing frontmatter

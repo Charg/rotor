@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 
 	"github.com/spf13/cobra"
@@ -18,6 +19,7 @@ func newDoctorCmd(a *app) *cobra.Command {
 		Short: "Check that rotor can run here",
 		Long: "Check the herdr core and app, git, gh and rotor.toml. Each check prints ok, warn or FAIL\n" +
 			"with a fix; the exit status is non-zero if any check fails. Changes nothing.\n" +
+			"The first line is rotor's version.\n" +
 			"Refuses to run while any ticket is still in the per-ticket lifecycle rotor no longer runs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -28,6 +30,7 @@ func newDoctorCmd(a *app) *cobra.Command {
 					return err
 				}
 			}
+			fmt.Fprintln(a.stdout, "rotor", Version())
 			d := &doctor.Doctor{
 				Dir:      a.dir,
 				Git:      a.git,

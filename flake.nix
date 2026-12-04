@@ -22,8 +22,41 @@
           paths = [ app ];
           postBuild = "find $out -mindepth 1 -maxdepth 1 ! -name bin -exec rm -r {} +";
         };
+      # Bumped by release-please (release-please-config.json); don't edit by hand.
+      version = "0.0.0"; # x-release-please-version
+      # rotor built with the Go the dev shell uses: nixpkgs' go can be older than go.mod's go line.
+      # vendorHash is kept current by `just vendor-hash` (hack/vendor-hash.sh).
+      rotorFor =
+        pkgs:
+        (pkgs.buildGoModule.override { go = pkgs.golangci-lint.go; }) {
+          pname = "rotor";
+          inherit version;
+          src = self;
+          vendorHash = "sha256-lmqD4N3T7iTlHffDmssQR+nNbEeviJUJ2/5HieikBmM=";
+          subPackages = [ "cmd/rotor" ];
+          env.CGO_ENABLED = "0";
+          ldflags = [
+            "-s"
+            "-w"
+            "-X main.version=${version}"
+          ];
+          # The tests need git and a writable home; CI runs them in the dev shell (just test).
+          doCheck = false;
+          meta = {
+            description = "Ticket board and dispatcher for coding agents running in herdr";
+            homepage = "https://github.com/Charg/rotor";
+            mainProgram = "rotor";
+          };
+        };
     in
     {
+      packages = forAllSystems (pkgs: rec {
+        rotor = rotorFor pkgs;
+        default = rotor;
+      });
+
+      overlays.default = final: _prev: { rotor = rotorFor final; };
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShellNoCC {
           packages = [
@@ -42,6 +75,7 @@
             pkgs.golangci-lint
             # Used by the scripts directly.
             pkgs.git
+            pkgs.gh # hack/release.sh uploads the release binaries
           ];
           # go flavour: the shell has no C compiler (mkShellNoCC), so Go builds without cgo, as static
           # binaries for containers usually are. A project that needs cgo adds pkgs.gcc and drops this.
