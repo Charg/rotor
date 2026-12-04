@@ -191,3 +191,17 @@ func TestMouseReadOnlyHint(t *testing.T) {
 		t.Errorf("mode %v", m.mode)
 	}
 }
+
+// The board footer advertises g, and clicking the hint starts the g chord like pressing g.
+func TestMouseGoHint(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 44})
+	x, y := at(t, m, "g go to", 0)
+	click(t, m, x, y)
+	if !m.goPending {
+		t.Fatal("clicking g go to: g not pending")
+	}
+	if !strings.Contains(ansi.Strip(m.Render()), "g m mgmt") {
+		t.Errorf("footer lacks the go hints:\n%s", ansi.Strip(m.Render()))
+	}
+}

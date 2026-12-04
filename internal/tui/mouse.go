@@ -79,9 +79,9 @@ func (m *Model) hintHits(hints []string, x0, w, y int) {
 // "esc back" esc; "←→↑↓ move" is no single key.
 func hintKey(h string) (string, bool) {
 	k, rest, _ := strings.Cut(h, " ")
-	if k == "g" {
-		// "g m mgmt" shows while g is pending: clicking it is the second key.
-		k, _, _ = strings.Cut(rest, " ")
+	if k2, _, _ := strings.Cut(rest, " "); k == "g" && len([]rune(k2)) == 1 {
+		// "g m mgmt" shows while g is pending: clicking it is the second key. "g go to" is g.
+		k = k2
 	}
 	switch k {
 	case "enter", "esc", "tab":
