@@ -191,10 +191,16 @@ just test   # go test ./...
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
-- Some tests pin wording and lists outside a job's usual touches; a change to them fails there:
-  `skills/skills_test.go` pins skill phrases with `strings.Contains` (keep a pinned phrase on one
-  line), and `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`) pins the `rotor job` and
-  `rotor ticket` subcommands. Update the pin in the same commit.
+- Tests that pin wording and lists. A change to that wording or list updates the test with it
+  (never drops the expectation), and a planner's ticket names the ones it touches:
+  - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
+    `SKILL.md` files, checked with `strings.Contains`. Edit the `want` (or `gone`) list to match.
+  - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
+    `rotor ticket` and `rotor job` (through its `feature` alias). Add or remove the name there.
+  - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
+    `go test ./internal/dispatch -update`.
+  - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
+    `go test ./internal/tui -update`.
 
 ### Working a job
 
