@@ -272,7 +272,7 @@ func TestTransitionFollowsRules(t *testing.T) {
 			for _, actor := range actors {
 				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
 				f, _, err := feature.Transition(r, feature.Request{Serial: 1, To: to, Actor: actor})
-				want := feature.Check(from, to, actor) == nil
+				want := feature.Check("", from, to, actor) == nil
 				if want != (err == nil) {
 					t.Errorf("%s → %s by %s: allowed=%v err=%v", from, to, actor, want, err)
 					continue

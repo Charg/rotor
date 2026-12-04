@@ -1,0 +1,104 @@
+package feature
+
+import (
+	"fmt"
+
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+const (
+	// KindFeature is the default kind: a spec with no kind, or kind: feature, is a feature that is
+	// readied, dispatched to a worker, graded and reviewed.
+	KindFeature = "feature"
+	// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
+	KindInbox = "inbox"
+)
+
+// Playbook is what differs by kind. Code outside this package asks a feature's playbook (or Check)
+// how it behaves instead of comparing kinds.
+type Playbook struct {
+	// Kind is the canonical kind name ("feature", never "").
+	Kind string
+	// Dispatched reports whether rotor plans for and dispatches features of this kind.
+	Dispatched bool
+	// Rules is the kind's state machine: every allowed transition. Anything not listed is rejected.
+	// A kind with no rules never moves.
+	Rules []ticket.Rule
+}
+
+// playbooks are the registered kinds, in the order Kinds lists them.
+var playbooks = []Playbook{
+	{Kind: KindFeature, Dispatched: true, Rules: featureRules},
+	{Kind: KindInbox},
+}
+
+// Kinds lists the valid values of kind; a spec with none is a feature.
+var Kinds = func() []string {
+	kinds := make([]string, len(playbooks))
+	for i, p := range playbooks {
+		kinds[i] = p.Kind
+	}
+	return kinds
+}()
+
+// featureRules is a feature's state machine.
+var featureRules = []ticket.Rule{
+	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human}},
+	{From: ticket.Ready, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.InProgress, To: ticket.NeedsInput, Actors: []ticket.Actor{ticket.Worker}},
+	{From: ticket.NeedsInput, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Human}},
+	{From: ticket.InProgress, To: ticket.Grading, Actors: []ticket.Actor{ticket.Worker}},
+	{From: ticket.Grading, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.Grading, To: ticket.Review, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.Review, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.Review, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // the PR's required checks failed twice
+	// Any queued or active feature can be failed; failed features go back to ready.
+	{From: ticket.Ready, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.InProgress, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.NeedsInput, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.Grading, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.Review, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+}
+
+// PlaybookFor returns the playbook of a kind; "" is a feature. ok is false for an unknown kind.
+func PlaybookFor(kind string) (Playbook, bool) {
+	if kind == "" {
+		kind = KindFeature
+	}
+	for _, p := range playbooks {
+		if p.Kind == kind {
+			return p, true
+		}
+	}
+	return Playbook{}, false
+}
+
+// Playbook returns the feature's playbook. Parse rejects unknown kinds, so a parsed feature always
+// has one; an unknown kind gets a playbook with no rules that is never dispatched.
+func (f *Feature) Playbook() Playbook {
+	p, ok := PlaybookFor(f.Kind)
+	if !ok {
+		return Playbook{Kind: f.Kind}
+	}
+	return p
+}
+
+// RulesFor returns a kind's state machine; nil for a kind with none or an unknown kind.
+func RulesFor(kind string) []ticket.Rule {
+	p, _ := PlaybookFor(kind)
+	return p.Rules
+}
+
+// Check reports whether actor may move a feature of the given kind from one status to another,
+// following the kind's rules (RulesFor).
+func Check(kind string, from, to ticket.Status, actor ticket.Actor) error {
+	p, ok := PlaybookFor(kind)
+	if !ok {
+		return fmt.Errorf("unknown kind %q", kind)
+	}
+	if len(p.Rules) == 0 {
+		return fmt.Errorf("the feature is the concern inbox (kind %s): it is never readied, dispatched or failed", p.Kind)
+	}
+	return ticket.CheckRules(p.Rules, from, to, actor)
+}
