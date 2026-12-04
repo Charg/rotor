@@ -221,8 +221,9 @@ func createInbox(root string) (string, int, error) {
 	}
 	spec := "---\nstatus: draft\nkind: " + feature.KindInbox + "\n---\n\n# Concern inbox\n\n" +
 		"Concerns agents raised with `rotor concern`: things worth doing outside the scope of the work\n" +
-		"they were on. rotor never readies or dispatches this feature. mgmt groups concerns into real\n" +
-		"features with a person and closes each with `rotor concern resolve <NN> \"<where it went>\"`.\n"
+		"they were on. rotor never readies or dispatches this feature. The planner groups concerns into\n" +
+		"real features with the human and closes each with `rotor concern resolve <NN> \"<where it went>\"`;\n" +
+		"mgmt only removes duplicates.\n"
 	if err := ticket.WriteAtomic(filepath.Join(dir, feature.SpecFile), []byte(spec)); err != nil {
 		return "", 0, err
 	}

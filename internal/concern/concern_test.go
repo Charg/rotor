@@ -65,6 +65,13 @@ func TestRaiseCreatesInboxThenAppends(t *testing.T) {
 	if inbox == nil || inbox.Serial != 5 || inbox.Slug != concern.Slug || inbox.Status != ticket.Draft {
 		t.Fatalf("inbox %+v", inbox)
 	}
+	spec, err := os.ReadFile(filepath.Join(inbox.Dir, feature.SpecFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(spec), "The planner groups concerns") {
+		t.Errorf("inbox spec doesn't name the planner:\n%s", spec)
+	}
 
 	c2, err := concern.Raise(root, concern.Request{Title: "Docs", Actor: ticket.Human})
 	if err != nil {
