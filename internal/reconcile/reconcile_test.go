@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
@@ -110,6 +112,14 @@ func (h *hook) WatchReview(_ context.Context, id ticket.ID) (string, error) {
 type worktrees []string
 
 func (w worktrees) Worktrees(context.Context, string) ([]string, error) { return w, nil }
+
+// BranchExists: the fake repository has no feature branches.
+func (w worktrees) BranchExists(context.Context, string, string) (bool, error) { return false, nil }
+
+// Dirty: the fake worktrees are clean.
+func (w worktrees) Dirty(context.Context, string) (bool, error) { return false, nil }
+
+func (w worktrees) Unmerged(context.Context, string, string) (int, error) { return 0, nil }
 
 func newConfig(root string, maxWorkers int) config.Config {
 	cfg := config.Default(root)
@@ -477,6 +487,178 @@ func TestPassDispatchesFeatures(t *testing.T) {
 	}
 	if got := detailsOf(t, root); !slices.Equal(got, []string{"00003 redispatch failed: boom"}) {
 		t.Errorf("events = %q", got)
+	}
+}
+
+// A ready feature whose earlier worker left only things that can't hold work (an exited
+// terminal, a clean worktree on a branch with no commits) is reaped and then dispatched, with no
+// person involved. A restart between the two neither reaps nor dispatches twice.
+func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		worktree bool
+	}{
+		{"exited worker, no worktree (00004)", false},
+		{"exited worker and a clean, empty worktree", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProject(t, 3)
+			writeFeature(t, p.root, 1, ticket.Ready)
+			writeTicket(t, p.root, 1, 1, ticket.Ready)
+			old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+				hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.core.Finish(old.Address, 1); err != nil {
+				t.Fatal(err)
+			}
+			if tc.worktree {
+				f, _ := feature.Find(p.root, 1)
+				plan := dispatch.FeaturePlanFor(p.cfg, f)
+				testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+			}
+
+			if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"reap 00001"}) {
+				t.Fatalf("first pass did %q", got)
+			}
+			if _, err := p.core.Get(t.Context(), old.Address); err == nil {
+				t.Errorf("exited worker %s not reaped", old.Address)
+			}
+			// A restart: the new board dispatches, and doesn't reap again.
+			if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00001"}) {
+				t.Fatalf("after restart: %q", got)
+			}
+			if got := done(p.board().Pass(t.Context())); len(got) != 0 {
+				t.Fatalf("third pass did %q", got)
+			}
+			if p.workerRuns() != 1 {
+				t.Errorf("worker runs = %d, want 1", p.workerRuns())
+			}
+			if s := status(t, p.root, 1); s != ticket.InProgress {
+				t.Errorf("feature 00001 is %s", s)
+			}
+		})
+	}
+}
+
+// Leftovers that may hold work wait for a person, naming what makes them unsafe.
+func TestUnsafeLeftoversWait(t *testing.T) {
+	p := newProject(t, 3)
+	writeFeature(t, p.root, 1, ticket.Ready)
+	writeTicket(t, p.root, 1, 1, ticket.Ready)
+	f, _ := feature.Find(p.root, 1)
+	plan := dispatch.FeaturePlanFor(p.cfg, f)
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
+	testutil.WriteFile(t, plan.Worktree, "wip.go", "package wip\n")
+
+	pass := p.board().Pass(t.Context())
+	if got := done(pass); len(got) != 0 {
+		t.Fatalf("pass did %q", got)
+	}
+	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
+		!strings.Contains(pass.Waiting[0].Reason, "worktree has uncommitted changes, branch has 1 commit (reap it)") {
+		t.Errorf("waiting = %v", pass.Waiting)
+	}
+	if _, err := os.Stat(plan.Worktree); err != nil {
+		t.Errorf("worktree: %v", err)
+	}
+}
+
+// A branch with commits is work even when its worktree is gone (removed by hand, or a failed
+// run sent back to ready): an exited worker beside it isn't reaped, since the reap deletes the
+// branch.
+func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
+	p := newProject(t, 3)
+	writeFeature(t, p.root, 1, ticket.Ready)
+	writeTicket(t, p.root, 1, 1, ticket.Ready)
+	f, _ := feature.Find(p.root, 1)
+	plan := dispatch.FeaturePlanFor(p.cfg, f)
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
+	testutil.Git(t, p.root, "worktree", "remove", plan.Worktree)
+	old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.core.Finish(old.Address, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	pass := p.board().Pass(t.Context())
+	if got := done(pass); len(got) != 0 {
+		t.Fatalf("pass did %q", got)
+	}
+	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
+		!strings.Contains(pass.Waiting[0].Reason, "branch has 1 commit (reap it)") {
+		t.Errorf("waiting = %v", pass.Waiting)
+	}
+	testutil.Git(t, p.root, "rev-parse", "--verify", "--quiet", "refs/heads/"+plan.Branch)
+
+	// The board's D lists the same branch.
+	left, err := reconcile.FeatureLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left.Branch != plan.Branch || left.Commits != 1 {
+		t.Errorf("FeatureLeftovers = %+v", left)
+	}
+}
+
+// pauseOnDispatch pauses rotor as its first dispatch runs: a pause landing mid-pass.
+type pauseOnDispatch struct {
+	*fakeEffects
+	root   string
+	paused bool
+}
+
+func (p *pauseOnDispatch) Dispatch(ctx context.Context, id ticket.ID) error {
+	if !p.paused {
+		p.paused = true
+		if _, err := action.Pause(p.root, "chris", time.Now()); err != nil {
+			return err
+		}
+	}
+	return p.fakeEffects.Dispatch(ctx, id)
+}
+
+// A dispatch already running when the pause lands finishes; the pass starts no more. Progress
+// hears of each action as it starts and ends.
+func TestPassPausedMidPass(t *testing.T) {
+	root := t.TempDir()
+	writeFeature(t, root, 1, ticket.Ready)
+	writeFeature(t, root, 2, ticket.Ready)
+	fx := &fakeEffects{}
+	var progress []string
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &pauseOnDispatch{fakeEffects: fx, root: root},
+		Git: worktrees{root}, Progress: func(a reconcile.Action, running bool) {
+			progress = append(progress, fmt.Sprintf("%s %v", a, running))
+		}}
+	p := r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001"}) {
+		t.Errorf("calls = %q", got)
+	}
+	if want := []string{"dispatch 00001 true", "dispatch 00001 false"}; !slices.Equal(progress, want) {
+		t.Errorf("progress = %q, want %q", progress, want)
+	}
+	// The pass after it sees the pause: both features wait as paused.
+	var waits []string
+	for _, w := range p.Waiting {
+		waits = append(waits, string(w.Kind)+" "+w.ID.String())
+	}
+	if want := []string{"paused 00001", "paused 00002"}; !slices.Equal(waits, want) {
+		t.Errorf("waiting = %q, want %q", waits, want)
+	}
+
+	if _, err := action.Resume(root, "chris", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fx.calls = nil
+	r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001", "dispatch 00002"}) {
+		t.Errorf("after resume: calls = %q", got)
 	}
 }
 

@@ -9,4 +9,4 @@ READY 0     │IN-PROGRESS 0│NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DON
 escalations 2 waiting for mgmt (mgmt working): failed 00001 4m · feature-done docs-00002 1m
 reconciler last pass 15:04:04 (1s ago): escalate feature-done rotor-00003 delivered
 next: nothing
-l log · R retry · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · q quit
+l log · R retry · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · q quit

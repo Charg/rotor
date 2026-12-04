@@ -32,6 +32,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -85,6 +86,9 @@ type Options struct {
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
+	// Dispatcher reaps features for the reap key. A board that holds the lock has one; nil refuses
+	// the key.
+	Dispatcher *dispatch.Dispatcher
 	// Opener opens a PR in the browser (o); nil means there is none.
 	Opener action.Opener
 	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
@@ -135,6 +139,8 @@ type Model struct {
 	noticeErr bool
 
 	recon *reconcile.Pass
+	// running is the action the reconciler is executing, if any.
+	running *reconcile.Action
 
 	// viewing is the feature the feature view shows (its serial), 0 on the board; viewIdx is the
 	// entry selected in it: 0 the spec, i the i-th ticket. vp scrolls the selected entry.
@@ -221,6 +227,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ReconcileMsg:
 		p := msg.Pass
 		m.recon = &p
+	case ProgressMsg:
+		m.running = nil
+		if msg.Running {
+			a := msg.Action
+			m.running = &a
+		}
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
 	case tea.MouseClickMsg:
@@ -243,6 +255,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.attach(msg.addr)
 	case mergeMsg:
 		m.confirmMerge(msg.plan)
+	case reapMsg:
+		m.confirmReap(msg)
 	case tea.KeyPressMsg:
 		if m.mode != modeBoard {
 			if msg.String() == "ctrl+c" {
@@ -314,7 +328,14 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	before := m.sel
 	switch key {
-	case "q", "ctrl+c":
+	case "q":
+		if m.running != nil {
+			// Quitting cancels the action: it rolls back, but the work it started is lost.
+			m.ask(actionName(*m.running)+" is in progress; quit anyway?", tea.Quit)
+			return m, nil
+		}
+		return m, tea.Quit
+	case "ctrl+c":
 		return m, tea.Quit
 	case "/":
 		m.filtering = true

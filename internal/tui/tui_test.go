@@ -19,6 +19,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
@@ -81,7 +82,7 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 		t.Fatalf("command %s did not finish within %s", cmdName(cmd), settleTimeout)
 	}
 	switch msg := msg.(type) {
-	case screenMsg, NoticeMsg, attachMsg:
+	case screenMsg, NoticeMsg, attachMsg, reapMsg:
 		_, next := m.Update(msg)
 		settle(t, m, next)
 	case tea.BatchMsg:
@@ -722,6 +723,16 @@ func TestWatchFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	next("event log", func(f Files) bool { return len(f.Events) == 1 })
+
+	// rotor pause from another process: the board sees the flag.
+	if _, err := action.Pause(root, "chris", now); err != nil {
+		t.Fatal(err)
+	}
+	next("pause", func(f Files) bool { return f.Paused != nil && f.Paused.By == "chris" })
+	if _, err := action.Resume(root, "chris", now); err != nil {
+		t.Fatal(err)
+	}
+	next("resume", func(f Files) bool { return f.Paused == nil })
 }
 
 func TestLoadFilesSince(t *testing.T) {
@@ -777,6 +788,7 @@ func TestRelevant(t *testing.T) {
 		"/r/.rotor/events.jsonl":             true,
 		"/r/.rotor/escalations.jsonl":        true,
 		"/r/.rotor/verdicts/00001-01.json":   true,
+		"/r/.rotor/paused":                   true,
 		"/r/.rotor/reconcile/last.json":      true,
 		"/r/.rotor/lock":                     false,
 		"/r/.rotor/results/00001-01.md":      false,

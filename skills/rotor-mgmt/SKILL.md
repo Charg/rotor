@@ -72,10 +72,12 @@ what was learned.
 
 ## `rotor: feature-done <feature>`
 
-Every ticket of `.scratch/<feature>/` is done. This is the "dream" step: turn what the workers
-learned into project guidance.
+The feature is `done`: graded, reviewed and through its PR (a feature without frontmatter, shown
+as `done*`, is done when every ticket is). Every ticket done isn't enough: a feature still in
+progress, grading or review doesn't raise this. A feature reopened and done again raises it again.
+This is the "dream" step: turn what the workers learned into project guidance.
 
-1. `rotor feature show <NNNNN>` to confirm the feature's tickets are all done.
+1. `rotor feature show <NNNNN>` to confirm the feature is done.
 2. Read the feature's results in `.rotor/results/` (`<NNNNN>.md`, and `<NNNNN>-*.md` from older
    releases), especially the notes for future agents, and the feature's `spec.md`.
 3. Propose an `AGENTS.md` diff to the human: conventions, gotchas and commands that more than one

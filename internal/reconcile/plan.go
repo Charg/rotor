@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
@@ -33,7 +34,8 @@ type Kind string
 
 // Action kinds, in the order a pass plans them.
 const (
-	// Reap removes a done feature's terminals, tabs, worktree and local branch.
+	// Reap removes a done feature's terminals, tabs, worktree and local branch, or what an earlier
+	// worker of a ready feature left behind that can't hold work.
 	Reap Kind = "reap"
 	// WatchReview takes a review feature's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
@@ -58,6 +60,16 @@ type Action struct {
 	Reason string
 }
 
+// mayStartAgent reports whether an action of kind k can start an agent, which a pause holds back.
+// A grading step starts graders only when a ticket has had none this round; Decide tells.
+func (k Kind) mayStartAgent() bool {
+	switch k {
+	case Dispatch, Redispatch, Grade:
+		return true
+	}
+	return false
+}
+
 func (a Action) String() string {
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Reason != "" {
@@ -75,10 +87,13 @@ const (
 	WaitOverlap WaitKind = "overlap"
 	// WaitMaxWorkers: max_workers features are already active.
 	WaitMaxWorkers WaitKind = "max-workers"
-	// WaitLeftover: an earlier worker's terminals or worktree are still around.
+	// WaitLeftover: an earlier worker left something behind that a dispatch would trip over, and
+	// some of it may hold work (see Leftovers.Unsafe); what can't is reaped instead.
 	WaitLeftover WaitKind = "leftover"
 	// WaitBackoff: the feature's last action failed; it retries at Wait.Until.
 	WaitBackoff WaitKind = "backoff"
+	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
+	WaitPaused WaitKind = "paused"
 )
 
 // Wait is a feature the reconciler would act on but holds back, and why.
@@ -117,10 +132,17 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
+	// Git holds what git says about the branch of each feature that has a worktree, by the
+	// feature's ticket.FeatureID.
+	Git map[ticket.ID]GitFacts
 	// Redispatches counts each feature's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
 	// Graded are the tickets of grading features whose verdict this round is already collected.
 	Graded map[ticket.ID]bool
+	// GraderStarted are the tickets of grading features that have had a grader this round.
+	GraderStarted map[ticket.ID]bool
+	// Paused is set while rotor is paused: Decide then starts no agent.
+	Paused bool
 	// Backoff holds features whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -145,6 +167,10 @@ func Decide(s State) Decision {
 		return d
 	}
 	act := func(id ticket.ID, k Kind, reason string) {
+		if s.Paused && (k == Dispatch || k == Redispatch) {
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start a worker"})
+			return
+		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
 			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitBackoff, Until: until,
 				Reason: fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
@@ -156,8 +182,8 @@ func Decide(s State) Decision {
 	// 1. Reap done features that still have something running or checked out.
 	for _, f := range s.features() {
 		if f.Status == ticket.Done {
-			if left := s.leftovers(featureUnit(s.Config, f)); left != "" {
-				act(ticket.FeatureID(f.Serial), Reap, left)
+			if left := s.leftovers(featureUnit(s.Config, f)); left.Blocks() {
+				act(ticket.FeatureID(f.Serial), Reap, left.String())
 			}
 		}
 	}
@@ -174,8 +200,13 @@ func Decide(s State) Decision {
 	// done with this round.
 	if s.Grading {
 		for _, f := range s.features() {
-			if f.Status == ticket.Grading && !s.gradersBusy(f) {
-				act(ticket.FeatureID(f.Serial), Grade, "")
+			if f.Status != ticket.Grading || s.gradersBusy(f) {
+				continue
+			}
+			if id := ticket.FeatureID(f.Serial); s.Paused && !s.gradersStarted(f) {
+				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
+			} else {
+				act(id, Grade, "")
 			}
 		}
 	}
@@ -203,9 +234,15 @@ func Decide(s State) Decision {
 		}
 	}
 	for _, u := range s.candidates() {
-		if left := s.leftovers(u); left != "" {
-			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover,
-				Reason: "left over from an earlier worker: " + left + " (reap it)"})
+		// What can't hold work is reaped, and the feature dispatched on a later pass; the rest
+		// waits for a person.
+		if left := s.leftovers(u); left.Blocks() {
+			if unsafe := left.Unsafe(); len(unsafe) > 0 {
+				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: "left over from an earlier worker: " +
+					left.String() + "; " + strings.Join(unsafe, ", ") + " (reap it)"})
+			} else {
+				act(u.id, Reap, "safe leftover: "+left.String())
+			}
 			continue
 		}
 		if on, paths := overlapping(u, active); len(on) > 0 {
@@ -339,16 +376,78 @@ func (s State) worktree(u unit) string {
 	return ""
 }
 
-// leftovers describes what of u is still around (terminals, worktree), or "".
-func (s State) leftovers(u unit) string {
+// GitFacts are what git says about a feature's branch and worktree. Observe gathers them, so
+// Decide stays pure.
+type GitFacts struct {
+	// Branch is the feature's local branch, "" if it doesn't exist.
+	Branch string
+	// Dirty is set when the feature's worktree has uncommitted changes.
+	Dirty bool
+	// Commits counts the commits on Branch beyond its base (gitx.Git.Unmerged).
+	Commits int
+	// Err is set when git couldn't tell: the leftovers then count as unsafe.
+	Err string
+}
+
+// Leftovers is what of a feature is still around from an earlier worker: its terminals (worker
+// and graders, finished ones included), its worktree and its branch.
+type Leftovers struct {
+	Terminals []hc.Terminal
+	// Worktree is the feature's worktree, "" if git has none.
+	Worktree string
+	GitFacts
+}
+
+// Blocks reports whether anything is left that a dispatch would trip over: a terminal or a
+// worktree. A branch on its own is checked out again by the next dispatch.
+func (l Leftovers) Blocks() bool { return len(l.Terminals) > 0 || l.Worktree != "" }
+
+// Empty reports whether nothing at all is left, not even a branch.
+func (l Leftovers) Empty() bool { return !l.Blocks() && l.Branch == "" }
+
+// String lists the leftovers: "terminal t169, tab 3, worktree /wt/00004, branch rotor/00004-x".
+func (l Leftovers) String() string {
 	var parts []string
-	for _, term := range s.terminals(u) {
+	for _, term := range l.Terminals {
 		parts = append(parts, "terminal "+term.Address)
+		if tab := term.Label(app.LabelTab); tab != "" && !slices.Contains(parts, "tab "+tab) {
+			parts = append(parts, "tab "+tab)
+		}
 	}
-	if wt := s.worktree(u); wt != "" {
-		parts = append(parts, "worktree")
+	if l.Worktree != "" {
+		parts = append(parts, "worktree "+l.Worktree)
+	}
+	if l.Branch != "" {
+		parts = append(parts, "branch "+l.Branch)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// Unsafe says what of l may hold work, so that only a person may reap it: a live terminal,
+// uncommitted changes in the worktree, commits on the branch, or git not saying. Exited terminals,
+// their tabs, and a clean worktree on a branch with no commits of its own are safe to reap.
+func (l Leftovers) Unsafe() []string {
+	var out []string
+	for _, term := range l.Terminals {
+		if term.Live() {
+			out = append(out, "terminal "+term.Address+" is live")
+		}
+	}
+	if l.Worktree != "" && l.Dirty {
+		out = append(out, "worktree has uncommitted changes")
+	}
+	if l.Commits > 0 {
+		out = append(out, fmt.Sprintf("branch has %d commit%s", l.Commits, plural(l.Commits, "s")))
+	}
+	if l.Err != "" {
+		out = append(out, "git: "+l.Err)
+	}
+	return out
+}
+
+// leftovers returns what of u is still around.
+func (s State) leftovers(u unit) Leftovers {
+	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), GitFacts: s.Git[u.id]}
 }
 
 // gradersBusy reports whether a grading step on f has nothing to do yet: every ticket's grader is
@@ -369,6 +468,17 @@ func (s State) gradersBusy(f *feature.Feature) bool {
 		}
 	}
 	return busy
+}
+
+// gradersStarted reports whether every ticket of f has had a grader this round, so a grading step
+// only collects verdicts (or, for an unusable one, retries its grader once).
+func (s State) gradersStarted(f *feature.Feature) bool {
+	for _, t := range f.Tickets {
+		if !s.Graded[t.ID] && !s.GraderStarted[t.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 // deadWorker says how u's worker died, or "" if one is alive.

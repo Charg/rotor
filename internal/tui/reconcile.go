@@ -16,12 +16,36 @@ type ReconcileMsg struct {
 	Pass reconcile.Pass
 }
 
-// Reconcile runs r as one of the board's loops, posting every pass.
+// ProgressMsg says the reconciler started (Running) or ended an action.
+type ProgressMsg struct {
+	Action  reconcile.Action
+	Running bool
+}
+
+// Reconcile runs r as one of the board's loops, posting every pass and the start and end of every
+// action (ProgressMsg).
 func Reconcile(r *reconcile.Reconciler) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
+		r.Progress = func(a reconcile.Action, running bool) { send(ProgressMsg{Action: a, Running: running}) }
 		r.Run(ctx, func(p reconcile.Pass) { send(ReconcileMsg{Pass: p}) })
 	}
 }
+
+// pausedBand describes the pause for the PAUSED band: who and when, and on the board that hosts
+// the reconciler, whether an action is still finishing, so the user knows when quitting is safe.
+func (m *Model) pausedBand() string {
+	s := m.files.Paused.String()
+	switch {
+	case !m.opts.Reconciling:
+		return s
+	case m.running != nil:
+		return s + " · finishing: " + actionName(*m.running)
+	}
+	return s + " · idle: safe to quit"
+}
+
+// actionName is "dispatch 00004".
+func actionName(a reconcile.Action) string { return string(a.Kind) + " " + a.ID.String() }
 
 // reconLines renders the reconciler's last pass and what it means to do next, on a board that
 // hosts it: two lines above the footer.

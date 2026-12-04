@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/dispatch"
@@ -42,9 +41,6 @@ const (
 	// who raised a concern; it gives the grader no other rights.
 	EnvGrading = "ROTOR_GRADING"
 )
-
-// cleanupTimeout bounds undoing a grader that failed to start.
-const cleanupTimeout = time.Minute
 
 // Busy reports whether a grader terminal is still at it: booting, working, or blocked on a person.
 // An idle, errored or exited grader is done with its turn (or will never finish it).
@@ -149,7 +145,7 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 		return "", fmt.Errorf("start grader: %w", err)
 	}
 	undo := func(err error) (string, error) {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		cleanup, cancel := app.Rollback(ctx)
 		defer cancel()
 		return "", errors.Join(err, app.CloseTerminalTab(cleanup, g.D.App, g.D.Core, term.Address, tab.ID))
 	}

@@ -183,3 +183,53 @@ func TestOpenTerminalTabRollback(t *testing.T) {
 		})
 	}
 }
+
+// Quitting rotor while the app is yet to show the new terminal cancels the launch: the rollback
+// still removes the terminal and the tab, on a context of its own, and the error names the
+// cancellation.
+func TestOpenTerminalTabCancelledRollsBack(t *testing.T) {
+	a, core, space := fakes(t)
+	tabs := tabCount(a, space)
+	live, _ := core.List(t.Context(), hc.ListParams{})
+	core.After("terminal.run", nil) // the app never shows it
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(30*time.Millisecond, cancel)
+	_, _, err := app.OpenTerminalTab(ctx, a, core, space, "t-04", params(),
+		app.ShowTimeout(10*time.Second), app.ShowPoll(time.Millisecond))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if n := tabCount(a, space); n != tabs {
+		t.Errorf("space has %d tabs, want %d", n, tabs)
+	}
+	if now, _ := core.List(t.Context(), hc.ListParams{All: true}); len(now) != len(live) {
+		t.Errorf("terminals = %+v, want %d", now, len(live))
+	}
+}
+
+// hangingCore is a core whose kill never answers.
+type hangingCore struct{ *hctest.Fake }
+
+func (h hangingCore) Kill(ctx context.Context, _ string) (hc.Terminal, error) {
+	<-ctx.Done()
+	return hc.Terminal{}, ctx.Err()
+}
+
+// A rollback against a core that never answers gives up after RollbackTimeout.
+func TestRollbackGivesUp(t *testing.T) {
+	defer func(d time.Duration) { app.RollbackTimeout = d }(app.RollbackTimeout)
+	app.RollbackTimeout = 50 * time.Millisecond
+	a, core, space := fakes(t)
+	core.After("terminal.run", nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	start := time.Now()
+	_, _, err := app.OpenTerminalTab(ctx, a, hangingCore{core}, space, "t-04", params(),
+		app.ShowTimeout(10*time.Second), app.ShowPoll(time.Millisecond))
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the cancellation and the rollback's timeout", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("rollback took %s", took)
+	}
+}

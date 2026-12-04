@@ -433,7 +433,7 @@ func TestActionFeatureFailAndRetry(t *testing.T) {
 func TestActionFeatureReadOnly(t *testing.T) {
 	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "review"} {
 		b, w := featureBoard(t, Options{ReadOnly: true}, status)
-		for _, k := range []string{"r", "a", "x", "R", "m"} {
+		for _, k := range []string{"r", "a", "x", "R", "m", "D"} {
 			b.keys(t, k)
 			if b.mode != modeBoard {
 				t.Errorf("%s: %s opened a form on a read-only board", status, k)

@@ -115,7 +115,7 @@ func TestPlan(t *testing.T) {
 		name  string
 		state func(t *testing.T) State
 		want  []string // "kind <id>"
-		wait  []string // "<id> reason substring"
+		wait  []string // a substring of "<kind>: <id> <reason>"
 	}{
 		{
 			name: "core unavailable: no actions at all",
@@ -258,9 +258,71 @@ func TestPlan(t *testing.T) {
 				s := fstate(3, ready(t, 1, "", ""), ready(t, 2, "", ""))
 				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
 				s.Worktrees = []string{"/repo-wt/00002"}
+				s.Git = map[ticket.ID]GitFacts{fid(2): {Branch: "rotor/00002-f", Dirty: true}}
 				return s
 			},
-			wait: []string{"00001 left over from an earlier worker: terminal w1", "00002 left over from an earlier worker: worktree"},
+			wait: []string{
+				"leftover: 00001 left over from an earlier worker: terminal w1; terminal w1 is live (reap it)",
+				"leftover: 00002 left over from an earlier worker: worktree /repo-wt/00002, branch rotor/00002-f; worktree has uncommitted changes",
+			},
+		},
+		{
+			name: "the 00004 case: a ready feature's exited worker is reaped, not waited on",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				return s
+			},
+			want: []string{"reap 00001"},
+		},
+		{
+			name: "a clean worktree on a branch with no commits of its own is reaped",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f"}}
+				return s
+			},
+			want: []string{"reap 00001"},
+		},
+		{
+			name: "commits on the branch wait for a person",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 3}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, worktree /repo-wt/00001, branch rotor/00001-f; branch has 3 commits (reap it)"},
+		},
+		{
+			name: "commits on a branch whose worktree is gone wait too: reaping deletes the branch",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 2}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, branch rotor/00001-f; branch has 2 commits (reap it)"},
+		},
+		{
+			name: "git that can't tell is unsafe",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Err: "boom"}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: worktree /repo-wt/00001; git: boom"},
+		},
+		{
+			name: "only ready features' leftovers are reaped on their own: a failed feature's are kept to look at",
+			state: func(t *testing.T) State {
+				s := fstate(3, ft(t, 1, ticket.Failed, ""), ft(t, 2, ticket.Draft, ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false), featureWorker("w2", 2, false)}
+				return s
+			},
 		},
 
 		// Dead workers.
@@ -378,7 +440,7 @@ func TestPlan(t *testing.T) {
 			}
 			var waits []string
 			for _, w := range d.Waiting {
-				waits = append(waits, w.String())
+				waits = append(waits, string(w.Kind)+": "+w.String())
 			}
 			for _, w := range tt.wait {
 				if !slices.ContainsFunc(waits, func(got string) bool { return strings.Contains(got, w) }) {
@@ -551,6 +613,49 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 	}
 }
 
+// While paused, Decide starts no agent: dispatch, redispatch and a grading step that would start a
+// grader wait as paused. Everything that keeps running work moving goes on.
+func TestDecidePaused(t *testing.T) {
+	s := fstate(5,
+		ft(t, 1, ticket.Ready, ""),
+		ft(t, 2, ticket.InProgress, `worker: "w2"`),
+		ft(t, 3, ticket.Done, ""),
+		ft(t, 4, ticket.Review, ""),
+		ft(t, 5, ticket.Grading, "", ftk(t, 5, 1, ticket.Done)),
+		ft(t, 6, ticket.Grading, "", ftk(t, 6, 1, ticket.Done)),
+		ft(t, 7, ticket.Ready, ""),
+	)
+	s.Paused, s.Grading, s.Reviewing = true, true, true
+	s.Config.WorktreeRoot, s.Worktrees = "/repo-wt", []string{"/repo-wt/00003"}
+	s.Terminals = []hc.Terminal{featureWorker("w2", 2, false), featureGrader("g6", 6, 1, "idle"), featureWorker("w7", 7, false)}
+	s.GraderStarted = map[ticket.ID]bool{{Feature: 6, Number: 1}: true}
+
+	d := Decide(s)
+	if got, want := render(d.Actions), []string{"reap 00003", "watch-review 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {
+		t.Errorf("actions = %q, want %q", got, want)
+	}
+	var paused []string
+	for _, w := range d.Waiting {
+		if w.Kind == WaitPaused {
+			paused = append(paused, w.String())
+		}
+	}
+	want := []string{
+		"00005 paused: grade would start a grader",
+		"00002 paused: redispatch would start a worker",
+		"00001 paused: dispatch would start a worker",
+	}
+	if !slices.Equal(paused, want) {
+		t.Errorf("paused waits = %q, want %q", paused, want)
+	}
+
+	// Unpaused, the same state starts them.
+	s.Paused = false
+	if got := render(Plan(s)); !slices.Contains(got, "dispatch 00001") || !slices.Contains(got, "redispatch 00002") || !slices.Contains(got, "grade 00005") {
+		t.Errorf("unpaused actions = %q", got)
+	}
+}
+
 // TestDecideWaitKinds checks that every hold says what kind it is and, for an overlap, every active
 // feature it overlaps and the globs that matched.
 func TestDecideWaitKinds(t *testing.T) {
@@ -594,7 +699,7 @@ func TestDecideWaitKinds(t *testing.T) {
 				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
 				return s
 			},
-			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1 (reap it)"},
+			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1; terminal w1 is live (reap it)"},
 		},
 		{
 			name: "backoff",

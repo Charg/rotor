@@ -345,6 +345,17 @@ func TestDispatchFailureUndoes(t *testing.T) {
 				}
 			})
 		}, "never came up idle (last booting)", true},
+		{"deadline lands right before a status read", func(_ *testing.T, e *env) {
+			// The boot timeout passes between a poll and the next read: the read fails with the
+			// bare deadline, and the error still says what the worker was last seen doing.
+			e.d.BootTimeout = 50 * time.Millisecond
+			e.d.Core = &lateGet{API: e.core}
+			e.onWorkerRun(func(term hc.Terminal) {
+				if tab := term.Label(app.LabelTab); tab != "" {
+					e.must(e.app.AddTerminal(tab, term.Address))
+				}
+			})
+		}, "never came up idle (last booting)", true},
 		{"trust keys fail", func(_ *testing.T, e *env) { e.core.Fail("terminal.keys", boom) }, "folder-trust prompt: boom", false},
 		{"send refused", func(_ *testing.T, e *env) {
 			e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
@@ -375,6 +386,43 @@ func TestDispatchFailureUndoes(t *testing.T) {
 			}
 			if tt.name != "feature changed meanwhile" && e.feature(t).Status != ticket.Ready {
 				t.Errorf("feature %s, want ready", e.feature(t).Status)
+			}
+		})
+	}
+}
+
+// A dispatch cancelled midway (rotor quitting) still undoes everything it made: the rollback runs
+// on a context of its own, so no exited terminal is left labelled for the feature.
+func TestDispatchCancelledUndoes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shown bool // the app shows the worker before the cancel
+	}{
+		{"while the app is yet to show the worker", false},
+		{"while the worker boots", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			e.d.ShowTimeout, e.d.BootTimeout = 10*time.Second, 10*time.Second
+			e.onWorkerRun(func(term hc.Terminal) {
+				if tab := term.Label(app.LabelTab); tab != "" && tc.shown {
+					e.must(e.app.AddTerminal(tab, term.Address))
+				}
+				// Booting, never idle: only the cancel ends the wait.
+				time.AfterFunc(20*time.Millisecond, cancel)
+			})
+			_, err := e.d.DispatchFeature(ctx, 1)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want the cancellation", err)
+			}
+			var se *dispatch.StepError
+			if !errors.As(err, &se) || se.Undo != nil {
+				t.Fatalf("err = %#v, want a StepError with a clean undo", err)
+			}
+			e.assertClean(t)
+			if s := e.feature(t).Status; s != ticket.Ready {
+				t.Errorf("feature %s, want ready", s)
 			}
 		})
 	}
@@ -490,4 +538,18 @@ func TestDispatchSendsToDoneWorker(t *testing.T) {
 	if sent := e.core.Sent(res.Terminal); len(sent) != 1 {
 		t.Errorf("sent = %q", sent)
 	}
+}
+
+// lateGet is a core whose terminal reads after the first wait until ctx is done, as a read does
+// when the deadline lands just before it.
+type lateGet struct {
+	hc.API
+	gets int
+}
+
+func (l *lateGet) Get(ctx context.Context, target string) (hc.Terminal, error) {
+	if l.gets++; l.gets > 1 {
+		<-ctx.Done()
+	}
+	return l.API.Get(ctx, target)
 }

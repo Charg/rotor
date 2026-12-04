@@ -52,6 +52,9 @@ func newAnswerForm() textarea.Model {
 
 // actionKey handles an action key on the selected feature's card. ok is false for other keys.
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
+	if key == "p" {
+		return m.togglePause(), true
+	}
 	if !isActionKey(key) {
 		return nil, false
 	}
@@ -74,7 +77,8 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // featureKey handles an action key on feature f's card, calling the same internal/action function
 // as the `rotor feature` command: r readies the feature and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed feature, m accepts a review feature locally and o opens its PR in the browser.
+// a failed feature, m accepts a review feature locally, o opens its PR in the browser and D reaps
+// what its workers left behind.
 func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 	root, serial, id := m.opts.Root, f.Serial, ticket.FeatureID(f.Serial)
 	switch key {
@@ -127,6 +131,8 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		return m.merge(id, f.Status)
 	case "o":
 		return m.openPR(f)
+	case "D":
+		return m.reap(f)
 	}
 	return nil
 }
@@ -134,7 +140,7 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "m", "o":
+	case "r", "a", "f", "l", "x", "R", "m", "o", "D":
 		return true
 	}
 	return false
@@ -284,6 +290,7 @@ func (m *Model) actionHints() []string {
 		add(f.Status == ticket.Failed, "R retry")
 		add(f.Status == ticket.Review, "m merge")
 		add(m.prURL(f) != "", "o open PR")
+		add(m.leftover(cardID(f)), "D reap")
 	}
 	return out
 }

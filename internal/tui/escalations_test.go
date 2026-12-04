@@ -91,7 +91,7 @@ func TestReconcilerEscalates(t *testing.T) {
 	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusIdle})
 	cfg := config.Default(root)
 	cfg.Project = "proj"
-	r := NewReconciler(cfg, fake, nil)
+	r := NewReconciler(NewDispatcher(cfg, fake, nil))
 	var got []reconcile.Outcome
 	for range 2 {
 		for _, o := range r.Pass(t.Context()).Done {

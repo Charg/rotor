@@ -18,7 +18,8 @@ type Call struct {
 
 // Fake is an in-memory desktop app. It hands out ids sp1, tb1, p1 and terminal addresses from
 // NewTerminal (default app-t1, app-t2, ...), keeps the layout consistent, and records every call.
-// SetUnavailable makes every call fail with app.ErrUnavailable, as with no window open.
+// SetUnavailable makes every call fail with app.ErrUnavailable, as with no window open. Like the
+// real CLI, a call on a done context fails with the context's error and does nothing.
 type Fake struct {
 	mu          sync.Mutex
 	layout      app.Layout
@@ -123,7 +124,10 @@ func (f *Fake) tab(id string) *app.Tab {
 }
 
 // List returns the layout.
-func (f *Fake) List(context.Context) (app.Layout, error) {
+func (f *Fake) List(ctx context.Context) (app.Layout, error) {
+	if err := ctx.Err(); err != nil {
+		return app.Layout{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("ls", nil); err != nil {
@@ -133,7 +137,10 @@ func (f *Fake) List(context.Context) (app.Layout, error) {
 }
 
 // NewSpace adds a space with one tab and terminal.
-func (f *Fake) NewSpace(_ context.Context, p app.NewSpace) (app.Created, error) {
+func (f *Fake) NewSpace(ctx context.Context, p app.NewSpace) (app.Created, error) {
+	if err := ctx.Err(); err != nil {
+		return app.Created{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("space.new", p); err != nil {
@@ -151,7 +158,10 @@ func (f *Fake) NewSpace(_ context.Context, p app.NewSpace) (app.Created, error) 
 }
 
 // RenameSpace renames a space.
-func (f *Fake) RenameSpace(_ context.Context, id, name string) error {
+func (f *Fake) RenameSpace(ctx context.Context, id, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("space.rename", map[string]string{"id": id, "name": name}); err != nil {
@@ -166,7 +176,10 @@ func (f *Fake) RenameSpace(_ context.Context, id, name string) error {
 }
 
 // NewTab adds a tab with one terminal to a space.
-func (f *Fake) NewTab(_ context.Context, p app.NewTab) (app.Created, error) {
+func (f *Fake) NewTab(ctx context.Context, p app.NewTab) (app.Created, error) {
+	if err := ctx.Err(); err != nil {
+		return app.Created{}, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("tab.new", p); err != nil {
@@ -185,7 +198,10 @@ func (f *Fake) NewTab(_ context.Context, p app.NewTab) (app.Created, error) {
 }
 
 // RenameTab renames a tab.
-func (f *Fake) RenameTab(_ context.Context, id, name string) error {
+func (f *Fake) RenameTab(ctx context.Context, id, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("tab.rename", map[string]string{"id": id, "name": name}); err != nil {
@@ -200,7 +216,10 @@ func (f *Fake) RenameTab(_ context.Context, id, name string) error {
 }
 
 // CloseTab removes a tab; closing a space's last tab removes the space, as in the app.
-func (f *Fake) CloseTab(_ context.Context, id string) error {
+func (f *Fake) CloseTab(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("tab.close", id); err != nil {
@@ -223,7 +242,10 @@ func (f *Fake) CloseTab(_ context.Context, id string) error {
 }
 
 // FocusAgent records the focus.
-func (f *Fake) FocusAgent(_ context.Context, terminal string) error {
+func (f *Fake) FocusAgent(ctx context.Context, terminal string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.begin("agent.focus", terminal); err != nil {

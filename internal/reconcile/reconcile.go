@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -63,9 +64,15 @@ type EscalationRelay interface {
 // Escalate is the kind of an EscalationRelay outcome. Its Reason names the escalation.
 const Escalate Kind = "escalate"
 
-// Worktrees lists a repository's worktrees (gitx.Git does).
-type Worktrees interface {
+// Git is what a pass asks git (gitx.Git does it): the repository's worktrees, and facts about the
+// branches of features that have one.
+type Git interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
+	BranchExists(ctx context.Context, dir, branch string) (bool, error)
+	// Dirty reports uncommitted changes in a worktree, untracked files included.
+	Dirty(ctx context.Context, dir string) (bool, error)
+	// Unmerged counts a branch's commits beyond its base.
+	Unmerged(ctx context.Context, dir, branch string) (int, error)
 }
 
 // Live carries out actions with a Dispatcher and feature transitions.
@@ -147,7 +154,7 @@ const (
 type Reconciler struct {
 	Config  config.Config
 	Core    hc.API
-	Git     Worktrees
+	Git     Git
 	Effects Effects
 	// Grader and Reviews are the grade and review hooks; nil leaves those steps out.
 	Grader  Grader
@@ -156,6 +163,10 @@ type Reconciler struct {
 	Answers AnswerRelay
 	// Escalations tells mgmt about failures and finished features; nil leaves that step out.
 	Escalations EscalationRelay
+
+	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
+	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
+	Progress func(a Action, running bool)
 
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -213,10 +224,16 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
-	s.Graded = graded(root, store.Features, evs)
+	s.Graded, s.GraderStarted = graded(root, store.Features, evs)
+	_, s.Paused, err = pause.Read(root)
+	if err != nil && !s.Paused {
+		return State{}, err
+	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
+	// After the terminals: a feature with only an exited worker left still needs its branch checked.
+	s.Git = gitFacts(ctx, r.Git, r.Config, s)
 	r.mu.Lock()
 	for id, f := range r.backoff {
 		s.Backoff[id] = f.until
@@ -225,10 +242,73 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	return s, nil
 }
 
-// graded finds the tickets of grading features whose verdict this round is collected. A record
-// that can't be read counts as not graded: the grading step then reports it.
-func graded(root string, features []*feature.Feature, evs []events.Event) map[ticket.ID]bool {
-	out := map[ticket.ID]bool{}
+// gitFacts gathers GitFacts for each feature in s whose leftovers block a dispatch (terminals or a
+// worktree): its branch's commits even when the worktree is gone, since reaping deletes the
+// branch. Git failing for one feature marks its facts (GitFacts.Err) rather than failing the pass.
+func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[ticket.ID]GitFacts {
+	out := map[ticket.ID]GitFacts{}
+	for _, f := range s.features() {
+		u := featureUnit(cfg, f)
+		wt := s.worktree(u)
+		if wt != "" || len(s.terminals(u)) > 0 {
+			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
+		}
+	}
+	return out
+}
+
+// branchFacts asks git about feature f's branch, and its worktree at wt unless wt is "".
+func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Feature, wt string) GitFacts {
+	var g GitFacts
+	var errs []error
+	if wt != "" {
+		var err error
+		g.Dirty, err = git.Dirty(ctx, wt)
+		errs = append(errs, err)
+	}
+	branch := f.Branch
+	if branch == "" {
+		branch = dispatch.FeaturePlanFor(cfg, f).Branch
+	}
+	ok, err := git.BranchExists(ctx, cfg.Root, branch)
+	errs = append(errs, err)
+	if ok {
+		g.Branch = branch
+		g.Commits, err = git.Unmerged(ctx, cfg.Root, branch)
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		g.Err = err.Error()
+	}
+	return g
+}
+
+// FeatureLeftovers is what of feature f is still around, by the same check a pass makes before
+// it dispatches f, with the branch looked up even when there is no worktree. The board lists it
+// before it reaps.
+func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, f *feature.Feature) (Leftovers, error) {
+	terms, err := core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: cfg.Project}})
+	if err != nil {
+		return Leftovers{}, err
+	}
+	wts, err := git.Worktrees(ctx, cfg.Root)
+	if err != nil {
+		return Leftovers{}, err
+	}
+	for i, p := range wts {
+		wts[i] = filepath.Clean(p)
+	}
+	u := featureUnit(cfg, f)
+	s := State{Config: cfg, Features: []*feature.Feature{f}, Terminals: terms, Worktrees: wts}
+	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
+	return s.leftovers(u), nil
+}
+
+// graded finds the tickets of grading features whose verdict this round is collected, and those
+// that have had a grader this round. A record that can't be read counts as neither: the grading
+// step then reports it.
+func graded(root string, features []*feature.Feature, evs []events.Event) (done, started map[ticket.ID]bool) {
+	done, started = map[ticket.ID]bool{}, map[ticket.ID]bool{}
 	for _, f := range features {
 		if f.Status != ticket.Grading {
 			continue
@@ -236,11 +316,14 @@ func graded(root string, features []*feature.Feature, evs []events.Event) map[ti
 		round := grade.RoundOf(evs, ticket.FeatureID(f.Serial))
 		for _, t := range f.Tickets {
 			if ok, _ := grade.Graded(root, t.ID, round); ok {
-				out[t.ID] = true
+				done[t.ID] = true
+			}
+			if rec, err := grade.LoadRecord(root, t.ID); err == nil && rec.Terminal != "" && rec.Round == round {
+				started[t.ID] = true
 			}
 		}
 	}
-	return out
+	return done, started
 }
 
 // Pass runs one pass: observe, plan, act, and observe again to report what's next.
@@ -260,7 +343,20 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		if ctx.Err() != nil {
 			break
 		}
+		// A pause that lands mid-pass holds back what this pass planned unpaused and hasn't
+		// started yet, if it can start an agent; the next pass plans what a pause allows.
+		if !s.Paused && a.Kind.mayStartAgent() {
+			if _, paused, _ := pause.Read(r.Config.Root); paused {
+				continue
+			}
+		}
+		if r.Progress != nil {
+			r.Progress(a, true)
+		}
 		err := r.execute(ctx, a)
+		if r.Progress != nil {
+			r.Progress(a, false)
+		}
 		p.Done = append(p.Done, Outcome{Action: a, Err: err})
 	}
 	if r.Answers != nil && ctx.Err() == nil {

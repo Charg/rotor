@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // launch is what a ticket's and a feature's worker start share, from the worktree to the first
@@ -42,7 +45,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
 			return err
 		}
-		created, err := d.Git.AddWorktree(ctx, root, plan.Worktree, plan.Branch, or(d.Base, "HEAD"))
+		base, err := d.base(ctx, plan)
+		if err != nil {
+			return err
+		}
+		created, err := d.Git.AddWorktree(ctx, root, plan.Worktree, plan.Branch, base)
 		if err != nil {
 			return err
 		}
@@ -113,4 +120,42 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		return fmt.Errorf("worker %s is %s", term.Address, sent)
 	}
 	return nil
+}
+
+// FetchTimeout bounds the fetch before a new branch is cut.
+const FetchTimeout = 30 * time.Second
+
+// base is what plan's branch starts from if it doesn't exist yet: d.Base when set, else the
+// remote's default branch, fetched first, so a new branch has every PR merged so far. An existing
+// branch is checked out as it is, so base doesn't matter (and nothing is fetched). With no remote
+// it is HEAD; when the fetch fails (offline) it is HEAD too, with a warning in the feature's log.
+func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
+	if d.Base != "" {
+		return d.Base, nil
+	}
+	root := d.root()
+	if exists, err := d.Git.BranchExists(ctx, root, plan.Branch); err != nil || exists {
+		return "HEAD", err
+	}
+	remote, err := d.Git.Remote(ctx, root)
+	if err != nil || remote == "" {
+		return "HEAD", err
+	}
+	def, err := d.Git.DefaultBranch(ctx, root, remote)
+	if err == nil {
+		fctx, cancel := context.WithTimeout(ctx, FetchTimeout)
+		err = d.Git.Fetch(fctx, root, remote, def)
+		cancel()
+		if err == nil {
+			return "refs/remotes/" + remote + "/" + def, nil
+		}
+		err = fmt.Errorf("fetch %s %s failed: %w", remote, def, err)
+	} else {
+		err = fmt.Errorf("find %s's default branch: %w", remote, err)
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return "HEAD", events.Append(root, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor),
+		Detail: "warning: " + err.Error() + "; cut " + plan.Branch + " from HEAD"})
 }

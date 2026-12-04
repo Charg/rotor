@@ -64,7 +64,8 @@ type Dispatcher struct {
 	// GH runs gh for the merge_policy auto safety check a fresh dispatch makes. It may be nil
 	// unless the policy is auto.
 	GH doctor.GH
-	// Base is what a new branch starts from (default HEAD of the main checkout).
+	// Base is what a new branch starts from. Empty means the remote's default branch, fetched first,
+	// or HEAD of the main checkout when there is no remote or the fetch fails.
 	Base string
 
 	// Poll is how often the worker's state is checked while it boots (default DefaultPoll).
@@ -226,12 +227,18 @@ func (d *Dispatcher) boot(ctx context.Context, addr string) error {
 	ctx, cancel := context.WithTimeout(ctx, or(d.BootTimeout, DefaultBootTimeout))
 	defer cancel()
 	trusted := false
+	var last *hc.LiveState // the state the last read saw; nil before the first
 	for {
 		t, err := d.Core.Get(ctx, addr)
 		if err != nil {
+			// The deadline can land between a poll and this read: say what the worker was doing.
+			if last != nil && ctx.Err() != nil {
+				return fmt.Errorf("worker never came up idle (last %s): %w", *last, err)
+			}
 			return err
 		}
 		st := t.LiveState()
+		last = &st
 		switch st.Phase {
 		case hc.PhaseIdle:
 			return nil

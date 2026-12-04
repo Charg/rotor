@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
-	"time"
 
+	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/ticket"
@@ -159,7 +159,9 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		if err == nil {
 			return
 		}
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		// Undo on a context of its own: a dispatch cancelled because rotor is quitting must still
+		// remove the worktree, branch and terminal it made.
+		cleanup, cancel := app.Rollback(ctx)
 		defer cancel()
 		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
 	}()
