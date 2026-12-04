@@ -145,6 +145,18 @@ func TestReadyBug(t *testing.T) {
 	})
 }
 
+func TestReadyTicketlessChore(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, ".scratch/deps-00007/spec.md", "---\nstatus: draft\nkind: chore\n---\n# Bump the Go modules\n")
+	res, err := ReadyFeature(root, ticket.Human, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Event.To != "ready" || len(res.Tickets) != 0 {
+		t.Errorf("result %+v", res)
+	}
+}
+
 func TestFailFeature(t *testing.T) {
 	root := featureProject(t, "status: in-progress\nattempts: 1\n")
 	ev, err := FailFeature(root, ticket.Human, 4, "stuck")

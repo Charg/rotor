@@ -32,7 +32,7 @@ func TestPlaybookFor(t *testing.T) {
 	if p, ok := feature.PlaybookFor("other"); ok {
 		t.Errorf(`PlaybookFor("other") = %+v, true`, p)
 	}
-	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "inbox"}) {
+	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "chore", "inbox"}) {
 		t.Errorf("Kinds = %v", feature.Kinds)
 	}
 }
@@ -52,6 +52,19 @@ func TestPlaybookForBug(t *testing.T) {
 	}
 }
 
+func TestPlaybookForChore(t *testing.T) {
+	chore, ok := feature.PlaybookFor("chore")
+	if !ok || chore.Kind != feature.KindChore || !chore.Dispatched || chore.DefaultType != "chore" ||
+		chore.Tickets != feature.TicketsOptional || len(chore.SpecSections) != 0 ||
+		chore.Grading != feature.GradeVerify || chore.PromptOverride {
+		t.Errorf(`PlaybookFor("chore") = %+v, %v`, chore, ok)
+	}
+	def, _ := feature.PlaybookFor("")
+	if !reflect.DeepEqual(chore.Rules, def.Rules) {
+		t.Error("a chore doesn't follow the feature state machine")
+	}
+}
+
 func TestMissingSections(t *testing.T) {
 	for _, tc := range []struct {
 		name, kind, body string
@@ -59,6 +72,7 @@ func TestMissingSections(t *testing.T) {
 	}{
 		{"feature needs none", "", "# T\n", nil},
 		{"bug without", "bug", "# T\n\n## Problem\n\nReproduction steps below.\n", []string{"Reproduction"}},
+		{"chore needs none", "chore", "# T\n", nil},
 		{"bug with", "bug", "# T\n\n## Reproduction\n\n1. Run it.\n", nil},
 		{"deeper heading doesn't count", "bug", "# T\n\n### Reproduction\n", []string{"Reproduction"}},
 	} {
