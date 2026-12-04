@@ -1,6 +1,8 @@
 package dispatch_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,5 +44,86 @@ func TestRenderFeaturePrompt(t *testing.T) {
 	}
 	if _, err := dispatch.RenderFeaturePrompt(root, "missing.md", data); err == nil || !strings.Contains(err.Error(), "worker prompt") {
 		t.Errorf("missing override: err = %v", err)
+	}
+}
+
+// TestFeaturePromptUnchanged pins the feature kind's prompt to what the single-file template
+// rendered before the prompt was split into a frame and kind sections.
+func TestFeaturePromptUnchanged(t *testing.T) {
+	for name, data := range promptCases() {
+		t.Run(name, func(t *testing.T) {
+			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", "feature-prompt-"+name+".golden"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got+"\n" != string(want) {
+				t.Errorf("prompt changed:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestRenderBugPrompt(t *testing.T) {
+	data := promptCases()["todo"]
+	data.Kind = "bug"
+	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.ID, data.Tickets = "00042", nil
+	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFirst := []string{
+		"reproduce the bug", "Reproduction", "commit it on its own, before any fix", "Leave that test unchanged",
+		"Commit the fix", "Fix only this bug", "root cause", "the SHA of the test-only commit", "rotor feature submit",
+	}
+	for _, want := range append(testFirst, "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
+		if !strings.Contains(withTickets, want) {
+			t.Errorf("bug prompt with tickets lacks %q:\n%s", want, withTickets)
+		}
+	}
+	for _, want := range append(testFirst, "`Rotor-Ticket: 00042`", "has no tickets") {
+		if !strings.Contains(ticketless, want) {
+			t.Errorf("ticketless bug prompt lacks %q:\n%s", want, ticketless)
+		}
+	}
+	for _, not := range []string{"rotor ticket done", "<NN>", "Every ticket is done"} {
+		if strings.Contains(ticketless, not) {
+			t.Errorf("ticketless bug prompt has %q:\n%s", not, ticketless)
+		}
+	}
+}
+
+func TestRenderTicketlessFeaturePrompt(t *testing.T) {
+	data := promptCases()["todo"]
+	data.Tickets = nil
+	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "`Rotor-Ticket: 00001`") || strings.Contains(got, "rotor ticket done") || strings.Contains(got, "<NN>") {
+		t.Errorf("ticketless feature prompt:\n%s", got)
+	}
+}
+
+func TestWorkerPromptOverrideOnlyForFeatures(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, "custom.md", "custom {{.ID}}\n")
+	data := promptCases()["todo"]
+	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false} {
+		data.Kind = kind
+		got, err := dispatch.RenderFeaturePrompt(root, "custom.md", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got == "custom 00001") != custom {
+			t.Errorf("kind %q: prompt = %q, want the override %v", kind, got, custom)
+		}
 	}
 }

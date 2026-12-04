@@ -36,6 +36,9 @@ type Playbook struct {
 	Tickets TicketPolicy
 	// SpecSections are the "## " headings a spec of this kind must have before it is readied.
 	SpecSections []string
+	// PromptOverride reports whether [worker] prompt and [grader] prompt in rotor.toml replace this
+	// kind's built-in prompts. Other kinds always use the built-in ones.
+	PromptOverride bool
 }
 
 // TicketPolicy is whether a kind's features need tickets.
@@ -51,7 +54,8 @@ const (
 
 // playbooks are the registered kinds, in the order Kinds lists them.
 var playbooks = []Playbook{
-	{Kind: KindFeature, Dispatched: true, Rules: featureRules, DefaultType: DefaultType, Tickets: TicketsRequired},
+	{Kind: KindFeature, Dispatched: true, Rules: featureRules, DefaultType: DefaultType, Tickets: TicketsRequired,
+		PromptOverride: true},
 	{
 		Kind: KindBug, Dispatched: true, Rules: featureRules, DefaultType: "fix", Tickets: TicketsOptional,
 		SpecSections: []string{"Reproduction"},

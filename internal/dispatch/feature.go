@@ -2,8 +2,9 @@ package dispatch
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,11 +20,13 @@ import (
 // that feature's worker.
 const EnvFeature = "ROTOR_FEATURE"
 
-// FeaturePrompt is the built-in feature worker prompt template. [worker].prompt in rotor.toml names a
-// file, relative to the main checkout, that replaces it.
+// prompts are the built-in worker prompt templates: frame.md, the part every kind shares, and
+// <kind>.md, each kind's section, which defines the templates "work" (steps 1-3), "finished" (when
+// to verify) and "result" (what the result holds). A kind with no section of its own uses
+// feature.md.
 //
-//go:embed feature-prompt.md
-var FeaturePrompt string
+//go:embed prompts/*.md
+var prompts embed.FS
 
 // FeaturePlanFor returns where feature f's worker lives under cfg. Its ID is the feature's
 // ticket.FeatureID.
@@ -47,6 +50,8 @@ type PromptTicket struct {
 
 // FeaturePromptData is what the feature worker prompt uses.
 type FeaturePromptData struct {
+	// Kind is the feature's playbook kind ("feature", "bug"); it chooses the prompt's kind section.
+	Kind       string
 	ID         string // 00003
 	Title      string
 	SpecPath   string
@@ -62,9 +67,23 @@ type FeaturePromptData struct {
 }
 
 // RenderFeaturePrompt renders the feature worker prompt: the template file at override (relative to
-// root) when set, else FeaturePrompt.
+// root) when set and the kind's playbook takes overrides (feature.Playbook.PromptOverride), else
+// the built-in frame with the kind's section (prompts). An empty Kind is a feature.
 func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string, error) {
-	return RenderTemplate("worker prompt", "feature-prompt.md", FeaturePrompt, root, override, data)
+	const what = "worker prompt"
+	p, _ := feature.PlaybookFor(data.Kind)
+	if override != "" && p.PromptOverride {
+		return RenderTemplate(what, "", "", root, override, data)
+	}
+	section := "prompts/" + p.Kind + ".md"
+	if _, err := fs.Stat(prompts, section); err != nil {
+		section = "prompts/" + feature.KindFeature + ".md"
+	}
+	tmpl, err := template.New("frame.md").Option("missingkey=error").ParseFS(prompts, "prompts/frame.md", section)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", what, err)
+	}
+	return execute(what, tmpl, data)
 }
 
 // RenderTemplate renders a prompt template with data: the file at override (relative to root) when
@@ -85,6 +104,10 @@ func RenderTemplate(what, name, text, root, override string, data any) (string, 
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", what, err)
 	}
+	return execute(what, tmpl, data)
+}
+
+func execute(what string, tmpl *template.Template, data any) (string, error) {
 	var b strings.Builder
 	if err := tmpl.Execute(&b, data); err != nil {
 		return "", fmt.Errorf("%s: %w", what, err)
@@ -266,7 +289,7 @@ func featureBlockersDone(root string, f *feature.Feature) error {
 
 func (d *Dispatcher) featurePromptData(f *feature.Feature, plan Plan, redispatch bool) FeaturePromptData {
 	data := FeaturePromptData{
-		ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
+		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
 		Root: d.root(), Result: feature.ResultPath(d.root(), f.Serial), Verify: d.Config.Verify,
 		Project: d.Config.Project, Redispatch: redispatch,
 	}
