@@ -1,0 +1,130 @@
+package feature_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+func TestPlaybookFor(t *testing.T) {
+	def, ok := feature.PlaybookFor("")
+	if !ok || def.Kind != feature.KindFeature || !def.Dispatched || len(def.Rules) == 0 {
+		t.Errorf(`PlaybookFor("") = %+v, %v`, def, ok)
+	}
+	named, ok := feature.PlaybookFor("feature")
+	if !ok || !reflect.DeepEqual(named, def) {
+		t.Errorf(`PlaybookFor("feature") = %+v, %v; want %+v`, named, ok, def)
+	}
+	inbox, ok := feature.PlaybookFor("inbox")
+	if !ok || inbox.Kind != feature.KindInbox || inbox.Dispatched || len(inbox.Rules) != 0 {
+		t.Errorf(`PlaybookFor("inbox") = %+v, %v`, inbox, ok)
+	}
+	if feature.RulesFor("inbox") != nil {
+		t.Error("the inbox has rules")
+	}
+	if p, ok := feature.PlaybookFor("other"); ok {
+		t.Errorf(`PlaybookFor("other") = %+v, true`, p)
+	}
+	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "inbox"}) {
+		t.Errorf("Kinds = %v", feature.Kinds)
+	}
+}
+
+func TestParseKind(t *testing.T) {
+	for kind, want := range map[string]string{"": "feature", "feature": "feature", "inbox": "inbox"} {
+		data := "---\nstatus: draft\n"
+		if kind != "" {
+			data += "kind: " + kind + "\n"
+		}
+		f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data+"---\n"+body), nil)
+		if err != nil {
+			t.Fatalf("kind %q: %v", kind, err)
+		}
+		if f.Kind != kind || f.Playbook().Kind != want {
+			t.Errorf("kind %q: Kind=%q playbook=%q", kind, f.Kind, f.Playbook().Kind)
+		}
+	}
+	_, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: other\n---\n"), nil)
+	if err == nil || !strings.Contains(err.Error(), "feature") || !strings.Contains(err.Error(), "inbox") {
+		t.Errorf("unknown kind: err = %v", err)
+	}
+}
+
+// featureMoves is the feature state machine before playbooks: Check for a feature must accept
+// exactly these moves.
+var featureMoves = map[[2]ticket.Status][]ticket.Actor{
+	{ticket.Draft, ticket.Ready}:           {ticket.Human},
+	{ticket.Ready, ticket.InProgress}:      {ticket.Rotor},
+	{ticket.InProgress, ticket.NeedsInput}: {ticket.Worker},
+	{ticket.NeedsInput, ticket.InProgress}: {ticket.Human},
+	{ticket.InProgress, ticket.Grading}:    {ticket.Worker},
+	{ticket.Grading, ticket.InProgress}:    {ticket.Rotor},
+	{ticket.Grading, ticket.Review}:        {ticket.Rotor},
+	{ticket.Review, ticket.Done}:           {ticket.Rotor},
+	{ticket.Review, ticket.InProgress}:     {ticket.Rotor},
+	{ticket.Ready, ticket.Failed}:          {ticket.Human, ticket.Rotor},
+	{ticket.InProgress, ticket.Failed}:     {ticket.Human, ticket.Rotor},
+	{ticket.NeedsInput, ticket.Failed}:     {ticket.Human, ticket.Rotor},
+	{ticket.Grading, ticket.Failed}:        {ticket.Human, ticket.Rotor},
+	{ticket.Review, ticket.Failed}:         {ticket.Human, ticket.Rotor},
+	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor},
+}
+
+func TestCheckByKind(t *testing.T) {
+	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
+	for _, kind := range []string{"", "feature"} {
+		for _, from := range ticket.Statuses {
+			for _, to := range ticket.Statuses {
+				for _, actor := range actors {
+					want := false
+					for _, a := range featureMoves[[2]ticket.Status{from, to}] {
+						want = want || a == actor
+					}
+					if got := feature.Check(kind, from, to, actor) == nil; got != want {
+						t.Errorf("kind %q: %s → %s by %s: allowed=%v, want %v", kind, from, to, actor, got, want)
+					}
+				}
+			}
+		}
+	}
+	err := feature.Check("inbox", ticket.Draft, ticket.Ready, ticket.Human)
+	if err == nil || !strings.Contains(err.Error(), "concern inbox") {
+		t.Errorf("inbox draft → ready: err = %v", err)
+	}
+	if feature.Check("other", ticket.Draft, ticket.Ready, ticket.Human) == nil {
+		t.Error("unknown kind draft → ready allowed")
+	}
+}
+
+func TestTransitionInboxRefused(t *testing.T) {
+	r := t.TempDir()
+	spec := "---\nstatus: draft\nkind: inbox\n---\n\n# Concern inbox\n"
+	testutil.WriteFile(t, r, ".scratch/inbox-00001/spec.md", spec)
+	_, _, err := feature.Transition(r, feature.Request{Serial: 1, To: ticket.Ready, Actor: ticket.Human})
+	if err == nil || !strings.Contains(err.Error(), "concern inbox") {
+		t.Fatalf("err = %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(r, ".scratch/inbox-00001/spec.md"))
+	if err != nil || string(data) != spec {
+		t.Errorf("spec changed: %q, %v", data, err)
+	}
+	evs, err := events.Read(r)
+	if err != nil || len(evs) != 0 {
+		t.Errorf("events = %v, %v", evs, err)
+	}
+}
+
+func TestIsInbox(t *testing.T) {
+	for kind, want := range map[string]bool{"": false, "feature": false, "inbox": true} {
+		if got := feature.IsInbox(&feature.Feature{Kind: kind}); got != want {
+			t.Errorf("IsInbox(kind %q) = %v", kind, got)
+		}
+	}
+}

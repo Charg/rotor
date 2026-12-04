@@ -124,7 +124,7 @@ func TestSubmit(t *testing.T) {
 }
 
 func TestFeatureNeverReadyToDone(t *testing.T) {
-	if err := feature.Check(ticket.Ready, ticket.Done, ticket.Worker); err == nil {
+	if err := feature.Check("", ticket.Ready, ticket.Done, ticket.Worker); err == nil {
 		t.Error("a feature moved ready → done")
 	}
 	if err := ticket.Check(ticket.Ready, ticket.Done, ticket.Worker); err != nil {

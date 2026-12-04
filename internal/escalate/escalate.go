@@ -139,7 +139,7 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 	}
 	var out []found
 	for _, f := range store.Features {
-		if f.Kind == feature.KindInbox {
+		if feature.IsInbox(f) {
 			// The inbox is never done: each open concern is told to mgmt.
 			for _, t := range f.Tickets {
 				if t.Status != ticket.Done {

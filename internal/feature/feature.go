@@ -1,6 +1,6 @@
 // Package feature parses, edits and stores rotor features: the .scratch/<slug>-<NNNNN>/ directories
 // whose spec.md carries the feature's state in YAML frontmatter. Features use the ticket statuses
-// and their own state machine (Rules).
+// and a state machine per kind (Playbook, Check).
 package feature
 
 import (
@@ -15,12 +15,6 @@ import (
 
 // SpecFile is the feature's spec, relative to its directory.
 const SpecFile = "spec.md"
-
-// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
-const KindInbox = "inbox"
-
-// Kinds lists the valid values of kind; "" is an ordinary feature.
-var Kinds = []string{"", KindInbox}
 
 // DefaultType is the conventional-commit type of a spec without a type field.
 const DefaultType = "feat"
@@ -175,8 +169,8 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	if !f.Status.Valid() {
 		return nil, fmt.Errorf("frontmatter: status %q: want one of %v", v.Status, ticket.Statuses)
 	}
-	if !slices.Contains(Kinds, f.Kind) {
-		return nil, fmt.Errorf("frontmatter: kind %q: want %q or none", f.Kind, KindInbox)
+	if _, ok := PlaybookFor(f.Kind); !ok {
+		return nil, fmt.Errorf("frontmatter: kind %q: want one of %s, or none", f.Kind, strings.Join(Kinds, ", "))
 	}
 	if f.Type != "" && !slices.Contains(Types, f.Type) {
 		return nil, fmt.Errorf("frontmatter: type %q: want one of %s", f.Type, strings.Join(Types, ", "))

@@ -2,6 +2,7 @@ package action
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -37,16 +38,13 @@ func ReadyFeature(root string, actor ticket.Actor, serial int) (ReadyFeatureResu
 	if err != nil {
 		return ReadyFeatureResult{}, err
 	}
-	if err := readiable(f); err != nil {
+	if err := readiable(f, actor); err != nil {
 		return ReadyFeatureResult{}, err
 	}
 	var res ReadyFeatureResult
 	_, ev, err := feature.Transition(root, feature.Request{
 		Serial: serial, To: ticket.Ready, Actor: actor,
 		Edit: func(f *feature.Feature) error {
-			if f.Kind == feature.KindInbox {
-				return errInbox(f)
-			}
 			var drafts []*ticket.Ticket
 			for _, t := range f.Tickets {
 				if t.Status != ticket.Draft {
@@ -78,18 +76,15 @@ func ReadyFeature(root string, actor ticket.Actor, serial int) (ReadyFeatureResu
 }
 
 // readiable refuses a feature ReadyFeature must not move, saying why.
-func readiable(f *feature.Feature) error {
-	switch {
-	case f.Kind == feature.KindInbox:
-		return errInbox(f)
-	case f.Status != ticket.Draft && f.Status != ticket.Failed:
+// The actor is checked by Transition, under the lock.
+func readiable(f *feature.Feature, actor ticket.Actor) error {
+	if err := feature.Check(f.Kind, f.Status, ticket.Ready, actor); errors.Is(err, feature.ErrNeverMoves) {
+		return fmt.Errorf("feature %s %w", f.ID(), err)
+	}
+	if f.Status != ticket.Draft && f.Status != ticket.Failed {
 		return fmt.Errorf("feature %s is %s: only a draft or failed feature can be readied", f.ID(), f.Status)
 	}
 	return nil
-}
-
-func errInbox(f *feature.Feature) error {
-	return fmt.Errorf("feature %s is the concern inbox: it is never readied", f.ID())
 }
 
 // AnswerFeature records text as the answer to a needs-input feature's question, beside the question

@@ -273,7 +273,7 @@ func (m *Model) ticketLines(f *feature.Feature, t *ticket.Ticket, w int) []strin
 		}
 		lines = append(lines, stDim.Render("blocked by ")+strings.Join(ids, ", "))
 	}
-	if t.RaisedBy != "" || f.Kind == feature.KindInbox {
+	if t.RaisedBy != "" || feature.IsInbox(f) {
 		lines = append(lines, stDim.Render(m.raisedBy(t)))
 	}
 	if v, ok := m.files.Verdicts[t.ID]; ok {

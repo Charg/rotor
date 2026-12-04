@@ -423,7 +423,7 @@ func cardID(f *feature.Feature) ticket.ID { return ticket.FeatureID(f.Serial) }
 // own: its open concerns are the inbox column's cards.
 func (m *Model) cards() []*feature.Feature {
 	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Features)),
-		func(f *feature.Feature) bool { return f.Kind == feature.KindInbox })
+		func(f *feature.Feature) bool { return feature.IsInbox(f) })
 	slices.SortFunc(out, func(a, b *feature.Feature) int { return cmp.Compare(a.Serial, b.Serial) })
 	return out
 }
@@ -460,7 +460,7 @@ func (m *Model) columns() []column {
 // inbox returns the concern inbox, or nil.
 func (m *Model) inbox() *feature.Feature {
 	for _, f := range m.files.Features {
-		if f.Kind == feature.KindInbox {
+		if feature.IsInbox(f) {
 			return f
 		}
 	}

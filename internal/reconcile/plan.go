@@ -282,11 +282,11 @@ func featureUnit(cfg config.Config, f *feature.Feature) unit {
 		[]string{dispatch.FeaturePlanFor(cfg, f).Worktree, f.Worktree}}
 }
 
-// features returns the features other than the inbox.
+// features returns the features rotor dispatches: those whose playbook is Dispatched.
 func (s State) features() []*feature.Feature {
 	var out []*feature.Feature
 	for _, f := range s.Features {
-		if f.Kind != feature.KindInbox {
+		if f.Playbook().Dispatched {
 			out = append(out, f)
 		}
 	}

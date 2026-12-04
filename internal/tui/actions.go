@@ -109,7 +109,7 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
-		if err := feature.Check(f.Status, ticket.Failed, ticket.Human); err != nil {
+		if err := feature.Check(f.Kind, f.Status, ticket.Failed, ticket.Human); err != nil {
 			m.fail(fmt.Errorf("fail feature %s: %w", f.ID(), err))
 			return nil
 		}
@@ -283,11 +283,11 @@ func (m *Model) actionHints() []string {
 	}
 	if f := m.selectedFeature(); f != nil {
 		_, hasWorker := m.featureWorker(f)
-		add(f.Kind != feature.KindInbox && f.Status == ticket.Draft, "r ready")
+		add(f.Status == ticket.Draft && feature.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
 		add(true, "l log")
-		add(feature.Check(f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
+		add(feature.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
 		add(f.Status == ticket.Review, "m merge")
 		add(m.prURL(f) != "", "o open PR")

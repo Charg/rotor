@@ -372,8 +372,9 @@ hands it to the worker that replaces a dead one).`,
 				return err
 			}
 			if actor != ticket.Human {
-				// Refuse before talking to the core; AnswerFeature would refuse too.
-				return feature.Check(ticket.NeedsInput, ticket.InProgress, actor)
+				// Refuse before talking to the core; AnswerFeature would refuse too. Only a
+				// dispatched kind reaches needs-input, so the feature's rules decide.
+				return feature.Check(feature.KindFeature, ticket.NeedsInput, ticket.InProgress, actor)
 			}
 			root, err := a.root(cmd.Context())
 			if err != nil {
