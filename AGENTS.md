@@ -47,7 +47,11 @@
 - Renovate groups Go module patches (automerged) and minors (manual); `k8s.io` and `sigs.k8s.io`
   modules move together in one manual group, and the Go toolchain bump is its own manual PR.
 - After changing `go.mod` or `go.sum`, run `just vendor-hash`: the nix package's `vendorHash`
-  goes stale and CI's `nix-build` job fails. (Renovate PRs get it from a workflow.)
+  goes stale and CI's `nix-build` job fails. Renovate PRs get it from two workflows with no stored
+  token: `vendor-hash-check` (read-only, `just vendor-hash --print`) uploads the new hash, and
+  `vendor-hash-fix` (`workflow_run`, the default branch's copy) validates it, commits it through
+  the contents API with `GITHUB_TOKEN` (`just vendor-hash-apply`) and starts `ci.yaml` on the
+  branch.
 
 ## Template
 
@@ -129,8 +133,12 @@ just test   # go test ./...
 ### Releases
 
 - Versions come from the conventional commits on main: release-please
-  (`.github/workflows/release-please.yml`) keeps a release PR open, and merging it tags `v<x.y.z>`,
-  which builds and uploads the binaries. Before 1.0 a `feat` bumps the minor version.
+  (`.github/workflows/release-please.yml`) keeps a release PR open, and merging it tags `v<x.y.z>`
+  and builds and uploads the binaries in the same run. `release.yml` is only for re-running a
+  failed build (`workflow_dispatch` with the tag). Before 1.0 a `feat` bumps the minor version.
+- No secrets are involved: the workflows use their `GITHUB_TOKEN`, whose pushes and PRs trigger
+  no workflows, so a flow that needs CI starts `ci.yaml` itself (`just ci-dispatch`,
+  `just vendor-hash-apply`).
 - Don't edit versions (`flake.nix`, README's pinned tag, `.release-please-manifest.json`) or
   `CHANGELOG.md` by hand.
 - A feature's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's

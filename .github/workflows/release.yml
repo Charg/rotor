@@ -1,12 +1,16 @@
 ---
 name: release
 
-# release-please tags v<x.y.z> with a PAT (release-please.yml), which triggers this: build the
-# release binaries, upload them to the release, and attest their provenance.
+# Re-run a failed release build by hand: build the binaries for an existing tag, upload them to its
+# release (replacing any already there) and attest their provenance. Releases are normally built by
+# release-please.yml's binaries job, in the run that creates them.
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, v<x.y.z>
+        required: true
+        type: string
 
 permissions: {}
 
@@ -19,9 +23,16 @@ jobs:
       id-token: write # to attest provenance
       attestations: write # to attest provenance
     steps:
-      - name: Check out repository
+      - name: Validate the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag '$TAG': want v<x.y.z>"; exit 1; }
+
+      - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
 
       - name: Install nix
@@ -29,8 +40,9 @@ jobs:
 
       - name: Build and upload
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: nix develop -c just release "$GITHUB_REF_NAME"
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: nix develop -c just release "$TAG"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

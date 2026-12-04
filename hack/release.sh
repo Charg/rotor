@@ -5,7 +5,9 @@
 #
 # For linux and darwin on amd64 and arm64: a static binary reporting the tag without its v, packed
 # with README.md (and LICENSE, if there is one) as dist/rotor_<version>_<os>_<arch>.tar.gz, then
-# dist/checksums.txt (sha256). --dry-run stops before uploading. The upload needs gh and GH_TOKEN.
+# dist/checksums.txt (sha256). --dry-run stops before uploading. The upload needs gh and GH_TOKEN,
+# and a v<x.y.z> tag. Run by release-please.yml when it creates a release, and by release.yml to
+# re-run a failed build.
 
 # shellcheck source=hack/tools.sh
 source "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
@@ -21,6 +23,8 @@ case "${2:-}" in
   *) die "${usage}" ;;
 esac
 (($# <= 2)) || die "${usage}"
+# A real release's tag is v<x.y.z> (release-please); a dry run builds any v<version>.
+"${dry_run}" || [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "tag ${tag}: want v<x.y.z> to upload"
 version="${tag#v}"
 
 require_tools go tar gzip sha256sum

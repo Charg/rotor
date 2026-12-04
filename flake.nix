@@ -76,6 +76,7 @@
             # Used by the scripts directly.
             pkgs.git
             pkgs.gh # hack/release.sh uploads the release binaries
+            pkgs.jq # hack/vendor-hash-*.sh read and write the vendorHash artifact
           ];
           # go flavour: the shell has no C compiler (mkShellNoCC), so Go builds without cgo, as static
           # binaries for containers usually are. A project that needs cgo adds pkgs.gcc and drops this.

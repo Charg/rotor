@@ -1,0 +1,9 @@
+{
+  outputs = _: {
+    rotor = buildGoModule {
+      pname = "rotor";
+      vendorHash = "sha256-lmqD4N3T7iTlHffDmssQR+nNbEeviJUJ2/5HieikBmM=";
+      vendorHash = "sha256-lmqD4N3T7iTlHffDmssQR+nNbEeviJUJ2/5HieikBmM=";
+    };
+  };
+}
