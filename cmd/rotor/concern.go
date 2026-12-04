@@ -33,7 +33,8 @@ func newConcernCmd(a *app) *cobra.Command {
 draft ticket in the project's concern inbox, and carry on with your work. rotor creates the inbox
 feature on first use, records who raised the concern from $ROTOR_FEATURE or $ROTOR_GRADING
 (never from arguments) with their branch, and tells mgmt. The inbox is never readied
-or dispatched: mgmt groups concerns into features with a person and resolves them.
+or dispatched: the planner groups concerns into features with the human and resolves them, and
+mgmt only removes duplicates.
 
 Use rotor feature ask instead when you can't continue without a decision.`,
 		Args: cobra.ExactArgs(1),

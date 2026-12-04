@@ -79,7 +79,12 @@ lifecycle (its playbook's rules, `feature.RulesFor`). Its tickets are a checklis
 `Rotor-Ticket: <NNNNN>/<NN>` trailer. A feature's `kind` chooses its playbook
 (`feature.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
 its commits carry the bare serial, `Rotor-Ticket: <NNNNN>`) and is graded as a whole; a `chore` may
-also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. The concern
+also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. A `spike`
+is a question to answer, not a change to make: its spec needs a `## Questions` section and it has
+no tickets; its worker writes a report (the result file) and raises follow-ups as concerns, and its
+commits are prototypes that never merge. A grader judges the report as a whole, and a satisfied
+spike goes straight to done with no review and no PR: rotor keeps the result as `report.md` in the
+spike's directory (`feature.KeepReport`) and the reaper deletes its worktree and branch. The concern
 inbox is a standing `kind: inbox` feature that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
 

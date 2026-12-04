@@ -426,7 +426,7 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 		if report {
 			text = ReportFeedback(n, limit, items[0].Feedback)
 		} else if whole {
-			text = UnitFeedback(n, limit, fid, len(f.Tickets) == 0, items[0].Feedback)
+			text = UnitFeedback(n, limit, fid, pb.Grading, len(f.Tickets) == 0, items[0].Feedback)
 		}
 		sent, err := g.sendFeedback(ctx, f.Worker, text)
 		if err != nil {
