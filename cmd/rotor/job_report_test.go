@@ -9,16 +9,6 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-// unsetWorkerEnv clears the worker and grader variables for one test: workers run `just test`
-// with them set.
-func unsetWorkerEnv(t *testing.T) {
-	t.Helper()
-	for _, k := range []string{envJob, "ROTOR_TICKET", envGrading} {
-		t.Setenv(k, "")
-		_ = os.Unsetenv(k)
-	}
-}
-
 // reportProject is a repo with job 00009, a done spike with a report, and job 00004, a
 // done job.
 func reportProject(t *testing.T) (repo, report string) {
@@ -31,7 +21,6 @@ func reportProject(t *testing.T) (repo, report string) {
 }
 
 func TestJobReport(t *testing.T) {
-	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
 	out, _, err := run(t, "-C", repo, "job", "report", "00009")
 	if err != nil {
@@ -51,7 +40,6 @@ func TestJobReport(t *testing.T) {
 }
 
 func TestJobReportOpen(t *testing.T) {
-	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
 	dir := t.TempDir()
 	got := filepath.Join(dir, "got")
