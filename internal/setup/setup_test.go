@@ -125,7 +125,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
 
-	// First run: config, gitignore, space, and mgmt, board and planner in their own tabs.
+	// First run: config, gitignore, space, and mgmt, planner and board in their own tabs.
 	files := e.files(t)
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
@@ -162,7 +162,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	}
 	// The placeholder shells the app started with each tab are gone.
 	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
-		t.Errorf("core terminals = %+v, want only mgmt, board and planner", all)
+		t.Errorf("core terminals = %+v, want only mgmt, planner and board", all)
 	}
 
 	// Second run: nothing changes.
@@ -325,7 +325,7 @@ func TestInitHeadlessRemovesExited(t *testing.T) {
 		t.Errorf("board not restarted: %+v", got)
 	}
 	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
-		t.Errorf("core terminals = %+v, want only the live mgmt, board and planner", all)
+		t.Errorf("core terminals = %+v, want only the live mgmt, planner and board", all)
 	}
 }
 
@@ -449,5 +449,183 @@ func TestDefaultConfigLoads(t *testing.T) {
 		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) ||
 		!slices.Equal(un.Planner.Command, want.Planner.Command) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
+	}
+}
+
+// tabNames returns the names of the project space's tabs, in order.
+func (e *env) tabNames(t *testing.T) []string {
+	t.Helper()
+	st, err := app.LoadState(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := e.app.Layout().Space(st.SpaceID)
+	if !ok {
+		t.Fatalf("no space %q", st.SpaceID)
+	}
+	var names []string
+	for _, tb := range s.Tabs {
+		names = append(names, tb.Name)
+	}
+	return names
+}
+
+// arrange puts the space's tabs in the order of names, through the fake app.
+func (e *env) arrange(t *testing.T, names ...string) {
+	t.Helper()
+	st, _ := app.LoadState(e.root)
+	for i, name := range names {
+		s, _ := e.app.Layout().Space(st.SpaceID)
+		j := slices.IndexFunc(s.Tabs, func(tb app.Tab) bool { return tb.Name == name })
+		if j < 0 {
+			t.Fatalf("no tab %s in %+v", name, s.Tabs)
+		}
+		if err := e.app.MoveTab(t.Context(), s.Tabs[j].ID, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.tabNames(t); !slices.Equal(got[:len(names)], names) {
+		t.Fatalf("arranged %v, want %v first", got, names)
+	}
+}
+
+// addForeignTab adds a tab that isn't rotor's to the project space.
+func (e *env) addForeignTab(t *testing.T, name string) {
+	t.Helper()
+	st, _ := app.LoadState(e.root)
+	if _, err := e.app.NewTab(t.Context(), app.NewTab{Space: st.SpaceID, Name: name}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) moves() int {
+	n := 0
+	for _, c := range e.app.Calls() {
+		if c.Command == "tab.move" {
+			n++
+		}
+	}
+	return n
+}
+
+var roleOrder = []string{hc.RoleMgmt, hc.RolePlanner, hc.RoleBoard}
+
+func TestInitOrdersTabs(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	if got := e.tabNames(t); !slices.Equal(got, roleOrder) {
+		t.Fatalf("fresh init tabs = %v, want %v", got, roleOrder)
+	}
+	if n := e.moves(); n != 0 {
+		t.Errorf("fresh init moved %d tabs, want none: they open in order", n)
+	}
+}
+
+// A re-run puts the role tabs back first, in order, whichever were replaced; other tabs follow.
+func TestInitReordersTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, e *env)
+	}{
+		{"board exited", func(t *testing.T, e *env) {
+			e.addForeignTab(t, "notes")
+			if err := e.core.Finish(e.role(t, hc.RoleBoard).Address, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"board tab closed", func(t *testing.T, e *env) {
+			e.addForeignTab(t, "notes")
+			if err := e.app.CloseTab(t.Context(), e.role(t, hc.RoleBoard).Label(app.LabelTab)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"mgmt tab closed", func(t *testing.T, e *env) {
+			if err := e.app.CloseTab(t.Context(), e.role(t, hc.RoleMgmt).Label(app.LabelTab)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"board, mgmt, planner", func(t *testing.T, e *env) {
+			e.arrange(t, hc.RoleBoard, hc.RoleMgmt, hc.RolePlanner)
+		}},
+		{"foreign tab first", func(t *testing.T, e *env) {
+			e.addForeignTab(t, "notes")
+			e.arrange(t, "notes", hc.RolePlanner, hc.RoleBoard, hc.RoleMgmt)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.init(t)
+			tc.setup(t, e)
+			foreign := slices.DeleteFunc(e.tabNames(t), func(n string) bool { return slices.Contains(roleOrder, n) })
+			e.init(t)
+			want := append(slices.Clone(roleOrder), foreign...)
+			if got := e.tabNames(t); !slices.Equal(got, want) {
+				t.Errorf("tabs = %v, want %v", got, want)
+			}
+			for _, role := range roleOrder {
+				term := e.role(t, role)
+				if _, tb, ok := e.app.Layout().Tab(term.Label(app.LabelTab)); !ok || tb.Name != role {
+					t.Errorf("%s labelled into tab %+v, %v", role, tb, ok)
+				}
+			}
+		})
+	}
+}
+
+func TestInitLeavesOrderedTabs(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	e.addForeignTab(t, "notes")
+	before := e.moves()
+	e.init(t)
+	if n := e.moves() - before; n != 0 {
+		t.Errorf("re-run with tabs in order moved %d tabs, want none", n)
+	}
+	if got, want := e.tabNames(t), append(slices.Clone(roleOrder), "notes"); !slices.Equal(got, want) {
+		t.Errorf("tabs = %v, want %v", got, want)
+	}
+}
+
+// An app older than tab.move can't reorder: init says so and succeeds.
+func TestInitOldAppCannotOrderTabs(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	e.arrange(t, hc.RoleBoard, hc.RoleMgmt, hc.RolePlanner)
+	e.app.SetNoTabMove(true)
+	e.out.Reset()
+	e.init(t)
+	if got, want := e.tabNames(t), []string{hc.RoleBoard, hc.RoleMgmt, hc.RolePlanner}; !slices.Equal(got, want) {
+		t.Errorf("tabs = %v, want %v left as they were", got, want)
+	}
+	var notices []string
+	for line := range strings.SplitSeq(e.out.String(), "\n") {
+		if strings.Contains(line, "too old") {
+			notices = append(notices, line)
+		}
+	}
+	if len(notices) != 1 {
+		t.Errorf("want one line saying the app is too old to order the tabs, got %q in:\n%s", notices, e.out.String())
+	}
+}
+
+// Any other refusal of tab.move fails init.
+func TestInitMoveTabFailure(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	e.arrange(t, hc.RoleBoard, hc.RoleMgmt, hc.RolePlanner)
+	e.app.Fail("tab.move", &app.Error{Command: "tab.move", Message: "window busy"})
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app}
+	if err := in.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "window busy") {
+		t.Fatalf("init = %v, want the tab.move failure", err)
+	}
+}
+
+func TestInitHeadlessDoesNotOrderTabs(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	e.init(t)
+	e.init(t)
+	if n := e.moves(); n != 0 {
+		t.Errorf("headless init called tab.move %d times", n)
 	}
 }

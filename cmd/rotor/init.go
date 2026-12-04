@@ -18,8 +18,9 @@ func newInitCmd(a *app) *cobra.Command {
 		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing.\n\n" +
 			"Writes a commented rotor.toml if there is none, adds .rotor/ and .scratch/ to .gitignore,\n" +
 			"installs the rotor-mgmt and rotor-planner skills under .claude/skills/ unless the project\n" +
-			"has them, finds or creates the project's herdr space, and makes sure the mgmt, board and\n" +
-			"planner terminals run in their own tabs. Without the herdr app it skips the space and tabs.",
+			"has them, finds or creates the project's herdr space, and makes sure the mgmt, planner and\n" +
+			"board terminals run in their own tabs, first in the space in that order. Without the herdr\n" +
+			"app it skips the space and tabs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
