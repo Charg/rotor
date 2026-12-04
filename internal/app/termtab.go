@@ -59,8 +59,11 @@ func ShowPoll(d time.Duration) OpenOption {
 // The app makes the tab (tab.new), which comes with a shell of its own. p then runs through the
 // core with the tab's herdr.space and herdr.tab labels merged into its labels, so env, name and
 // no_parent stay under rotor's control. Once `ls` shows the new terminal in the tab, the shell is
-// ended and removed; removing it earlier could close the tab under the new terminal. If the app
-// never shows it (ShowTimeout), or any step fails or ctx is cancelled, everything made so far is
+// ended and removed; removing it earlier could close the tab under the new terminal. A program
+// that exits before the app shows it (a command that fails at once) ran all the same: the app
+// never lays out a finished terminal, so the shell is removed and the Tab is returned with no
+// Terminals, for CloseTerminalTab to close like any other. If the app never shows a terminal that
+// is still running (ShowTimeout), or any step fails or ctx is cancelled, everything made so far is
 // undone on a Rollback context, and the error joins the failure with anything the undo hit.
 //
 // When spaceID is empty, a is nil or the app is unavailable, it just runs p, headless, and returns
@@ -106,14 +109,18 @@ func OpenTerminalTab(ctx context.Context, a App, core hc.API, spaceID, tabName s
 		return hc.Terminal{}, Tab{}, errors.Join(err,
 			CloseTerminalTab(rb, a, core, t.Address, cr.Tab), dropTerminal(rb, core, cr.Terminal))
 	}
-	pane, err := waitShown(ctx, a, t.Address, cr.Tab, o.showTimeout, o.showPoll)
+	pane, exited, err := waitShown(ctx, a, core, t.Address, cr.Tab, o.showTimeout, o.showPoll)
 	if err != nil {
 		return undo(err)
 	}
 	if err := dropTerminal(ctx, core, cr.Terminal); err != nil {
 		return undo(fmt.Errorf("remove the tab's own terminal: %w", err))
 	}
-	return t, Tab{ID: cr.Tab, Name: tabName, Terminals: []Pane{pane}}, nil
+	tab := Tab{ID: cr.Tab, Name: tabName}
+	if !exited {
+		tab.Terminals = []Pane{pane}
+	}
+	return t, tab, nil
 }
 
 // WaitShown waits until the app's layout shows terminal addr in tab tabID, as it does for a
@@ -123,10 +130,13 @@ func WaitShown(ctx context.Context, a App, addr, tabID string, opts ...OpenOptio
 	for _, opt := range opts {
 		opt(&o)
 	}
-	return waitShown(ctx, a, addr, tabID, o.showTimeout, o.showPoll)
+	pane, _, err := waitShown(ctx, a, nil, addr, tabID, o.showTimeout, o.showPoll)
+	return pane, err
 }
 
-func waitShown(ctx context.Context, a App, addr, tab string, timeout, poll time.Duration) (Pane, error) {
+// waitShown waits until the app's layout shows terminal addr in tab. With a core, it also stops
+// with exited true once addr has finished or is gone from the core: the app won't show it then.
+func waitShown(ctx context.Context, a App, core hc.API, addr, tab string, timeout, poll time.Duration) (Pane, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	tick := time.NewTicker(poll)
@@ -134,20 +144,25 @@ func waitShown(ctx context.Context, a App, addr, tab string, timeout, poll time.
 	for {
 		l, err := a.List(ctx)
 		if err != nil && ctx.Err() == nil {
-			return Pane{}, err
+			return Pane{}, false, err
 		}
 		if err == nil {
 			if _, tb, ok := l.FindTerminal(addr); ok && tb.ID == tab {
 				for _, p := range tb.Terminals {
 					if p.Terminal == addr {
-						return p, nil
+						return p, false, nil
 					}
 				}
 			}
 		}
+		if core != nil {
+			if t, err := core.Get(ctx, addr); hc.IsKind(err, hc.KindNotFound) || (err == nil && !t.Live()) {
+				return Pane{}, true, nil
+			}
+		}
 		select {
 		case <-ctx.Done():
-			return Pane{}, fmt.Errorf("app never showed %s in tab %s: %w", addr, tab, ctx.Err())
+			return Pane{}, false, fmt.Errorf("app never showed %s in tab %s: %w", addr, tab, ctx.Err())
 		case <-tick.C:
 		}
 	}
