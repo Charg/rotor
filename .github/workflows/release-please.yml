@@ -54,11 +54,12 @@ jobs:
         if: steps.release-please.outputs.prs_created == 'true'
         uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
+      # env is evaluated even when the step is skipped, so guard fromJSON against an empty pr.
       - name: Start CI on the release PR
         if: steps.release-please.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.release-please.outputs.pr).headBranchName }}
+          BRANCH: ${{ steps.release-please.outputs.pr && fromJSON(steps.release-please.outputs.pr).headBranchName }}
         run: nix develop -c just ci-dispatch "$BRANCH"
 
   binaries:
