@@ -224,7 +224,6 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
-	s.Git = gitFacts(ctx, r.Git, r.Config, s)
 	s.Graded, s.GraderStarted = graded(root, store.Features, evs)
 	_, s.Paused, err = pause.Read(root)
 	if err != nil && !s.Paused {
@@ -233,6 +232,8 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
+	// After the terminals: a feature with only an exited worker left still needs its branch checked.
+	s.Git = gitFacts(ctx, r.Git, r.Config, s)
 	r.mu.Lock()
 	for id, f := range r.backoff {
 		s.Backoff[id] = f.until
@@ -241,13 +242,15 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	return s, nil
 }
 
-// gitFacts gathers GitFacts for each feature in s with a worktree. Git failing for one feature
-// marks its facts (GitFacts.Err) rather than failing the pass.
+// gitFacts gathers GitFacts for each feature in s whose leftovers block a dispatch (terminals or a
+// worktree): its branch's commits even when the worktree is gone, since reaping deletes the
+// branch. Git failing for one feature marks its facts (GitFacts.Err) rather than failing the pass.
 func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[ticket.ID]GitFacts {
 	out := map[ticket.ID]GitFacts{}
 	for _, f := range s.features() {
 		u := featureUnit(cfg, f)
-		if wt := s.worktree(u); wt != "" {
+		wt := s.worktree(u)
+		if wt != "" || len(s.terminals(u)) > 0 {
 			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
 		}
 	}

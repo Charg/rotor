@@ -566,6 +566,47 @@ func TestUnsafeLeftoversWait(t *testing.T) {
 	}
 }
 
+// A branch with commits is work even when its worktree is gone (removed by hand, or a failed
+// run sent back to ready): an exited worker beside it isn't reaped, since the reap deletes the
+// branch.
+func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
+	p := newProject(t, 3)
+	writeFeature(t, p.root, 1, ticket.Ready)
+	writeTicket(t, p.root, 1, 1, ticket.Ready)
+	f, _ := feature.Find(p.root, 1)
+	plan := dispatch.FeaturePlanFor(p.cfg, f)
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
+	testutil.Git(t, p.root, "worktree", "remove", plan.Worktree)
+	old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.core.Finish(old.Address, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	pass := p.board().Pass(t.Context())
+	if got := done(pass); len(got) != 0 {
+		t.Fatalf("pass did %q", got)
+	}
+	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
+		!strings.Contains(pass.Waiting[0].Reason, "branch has 1 commit (reap it)") {
+		t.Errorf("waiting = %v", pass.Waiting)
+	}
+	testutil.Git(t, p.root, "rev-parse", "--verify", "--quiet", "refs/heads/"+plan.Branch)
+
+	// The board's D lists the same branch.
+	left, err := reconcile.FeatureLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left.Branch != plan.Branch || left.Commits != 1 {
+		t.Errorf("FeatureLeftovers = %+v", left)
+	}
+}
+
 // pauseOnDispatch pauses rotor as its first dispatch runs: a pause landing mid-pass.
 type pauseOnDispatch struct {
 	*fakeEffects

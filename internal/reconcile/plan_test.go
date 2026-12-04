@@ -297,6 +297,16 @@ func TestPlan(t *testing.T) {
 			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, worktree /repo-wt/00001, branch rotor/00001-f; branch has 3 commits (reap it)"},
 		},
 		{
+			name: "commits on a branch whose worktree is gone wait too: reaping deletes the branch",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 2}}
+				return s
+			},
+			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, branch rotor/00001-f; branch has 2 commits (reap it)"},
+		},
+		{
 			name: "git that can't tell is unsafe",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, "", ""))
