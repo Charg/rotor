@@ -164,6 +164,11 @@ type Model struct {
 	answerErr string
 	confirm   confirmation
 	logOff    int
+
+	// goPending is set after g, waiting for the key naming the terminal to jump to; goSeq numbers
+	// g presses so a stale timeout doesn't cancel a later one.
+	goPending bool
+	goSeq     int
 }
 
 type screen struct {
@@ -252,7 +257,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(tick(), read)
 	case attachMsg:
-		return m, m.attach(msg.addr)
+		return m, m.attach(msg.addr, msg.what)
+	case goTimeoutMsg:
+		if msg.seq == m.goSeq {
+			m.goPending = false
+		}
 	case mergeMsg:
 		m.confirmMerge(msg.plan)
 	case reapMsg:
@@ -322,6 +331,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if cmd, ok := m.viewKey(key); ok {
 			return m, cmd
 		}
+	} else if cmd, ok := m.goKey(key); ok {
+		return m, cmd
 	}
 	if cmd, ok := m.actionKey(key); ok {
 		return m, cmd
