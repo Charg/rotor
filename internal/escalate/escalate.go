@@ -65,6 +65,10 @@ type Escalation struct {
 	// Subject is a feature serial (00003) for failed and stalled, a feature directory (rotor-00001) for
 	// feature-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
+	// Kind and Report are set on a feature-done for a kind that delivers a report (a spike): the
+	// kind, and the report's path relative to the main checkout (.scratch/<dir>/report.md).
+	Kind   string `json:"kind,omitempty"`
+	Report string `json:"report,omitempty"`
 	// rekeyed is set on a feature-done for a feature with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
 	// this one (see Relay.Run). A derived feature's key never moved, so it is never set there.
@@ -80,6 +84,9 @@ func (e Escalation) Line() string {
 	see := "rotor feature show " + e.Subject
 	switch e.Event {
 	case FeatureDone:
+		if e.Report != "" {
+			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
+		}
 		see = "rotor ticket ls, .scratch/" + e.Subject + "/ and " + ticket.RotorDir + "/results/"
 	case Concern:
 		see = "rotor ticket show " + e.Subject
@@ -102,7 +109,7 @@ func key(ev Event, subject string, at time.Time) string {
 //   - failed, for each failed feature, keyed by its last transition into failed;
 //   - feature-done, for each other feature that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
-//     key. A feature whose tickets are all done but which is still in progress, grading or in
+//     key. A kind that delivers a report (a spike) names its kind and report.md. A feature whose tickets are all done but which is still in progress, grading or in
 //     review raises nothing. A feature without frontmatter (status derived, done*) is done exactly
 //     when its tickets all parsed and are all done; it is keyed by the last of their transitions
 //     into done, so a ticket added later and done again makes a new key;
@@ -163,6 +170,9 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 			if f.Status == ticket.Done {
 				at := last[f.ID()+" "+string(ticket.Done)]
 				e := Escalation{Key: key(FeatureDone, dir, at), Event: FeatureDone, Subject: dir, rekeyed: true, since: since[f.ID()]}
+				if p := f.Playbook(); p.Deliverable == feature.DeliverReport {
+					e.Kind, e.Report = p.Kind, ticket.ScratchDir+"/"+dir+"/report.md"
+				}
 				out = append(out, found{e, at})
 			}
 			continue
