@@ -136,7 +136,9 @@ just test   # go test ./...
   `hc.RoleWorker`, ...). Never write label strings inline.
 - Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a
   missing app, wait for the app to show the terminal, and roll back on failure. Don't call
-  `tab.new` and `terminal.run` separately.
+  `tab.new` and `terminal.run` separately. A program that exits before the app shows it (a
+  verify command that fails at once) counts as started, not as a failure: the returned `Tab` has
+  no `Terminals`, and the caller collects its result and closes the tab as for any finished one.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
