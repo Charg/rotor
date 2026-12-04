@@ -86,7 +86,9 @@ with neither (`Playbook.NeedsTouches`). A `spike` is a question to answer, not a
 its spec needs a `## Questions` section and it has no tickets; its worker writes a report (the result file) and raises follow-ups as concerns, and its
 commits are prototypes that never merge. A grader judges the report as a whole, and a satisfied
 spike goes straight to done with no review and no PR: rotor keeps the result as `report.md` in the
-spike's directory (`job.KeepReport`) and the reaper deletes its worktree and branch. The concern
+spike's directory (`job.KeepReport`) and the files its branch changed, at the branch tip, under
+`prototypes/<repo path>` beside it (`job.PrototypesPath`, `job.KeepPrototypes`), and the reaper
+deletes its worktree and branch. Concerns cite a prototype by its kept path, never the branch. The concern
 inbox is a standing `kind: inbox` job that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
 

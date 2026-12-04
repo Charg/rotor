@@ -28,18 +28,8 @@ func (g Git) bin() string {
 
 // Run runs git with args in dir and returns trimmed stdout.
 func (g Git) Run(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, g.bin(), append([]string{"-C", dir}, args...)...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
-	}
-	return strings.TrimSpace(stdout.String()), nil
+	out, err := g.raw(ctx, dir, args...)
+	return strings.TrimSpace(string(out)), err
 }
 
 // ErrBare is returned by MainRoot for a bare repository, which has no main checkout.
@@ -422,4 +412,46 @@ func FirstLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// ChangedFiles lists the files branch adds or changes since it forked from base (`git diff
+// base...branch`), in git's order. Deleted files and submodules are left out, and a renamed file is
+// listed under its new name.
+func (g Git) ChangedFiles(ctx context.Context, dir, base, branch string) ([]string, error) {
+	out, err := g.raw(ctx, dir, "diff", "--raw", "-z", "--no-renames", "--diff-filter=d", base+"..."+branch, "--")
+	if err != nil {
+		return nil, err
+	}
+	// -z --raw prints ":<old mode> <new mode> <old sha> <new sha> <status>\0<path>\0" per file.
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	var files []string
+	for i := 0; i+1 < len(fields); i += 2 {
+		meta := strings.Fields(fields[i])
+		if len(meta) < 2 || meta[1] == "160000" {
+			continue
+		}
+		files = append(files, fields[i+1])
+	}
+	return files, nil
+}
+
+// ReadFile returns the content of path at rev, byte for byte.
+func (g Git) ReadFile(ctx context.Context, dir, rev, path string) ([]byte, error) {
+	return g.raw(ctx, dir, "cat-file", "blob", rev+":"+path)
+}
+
+// raw runs git with args in dir and returns its stdout untrimmed.
+func (g Git) raw(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, g.bin(), append([]string{"-C", dir}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
+	}
+	return stdout.Bytes(), nil
 }
