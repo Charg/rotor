@@ -233,3 +233,44 @@ func TestRollbackGivesUp(t *testing.T) {
 		t.Errorf("rollback took %s", took)
 	}
 }
+
+// A command that exits before the app shows it in its tab still ran: the open succeeds with the
+// tab, its shell is removed, and CloseTerminalTab closes the tab.
+func TestOpenTerminalTabExitsBeforeShown(t *testing.T) {
+	a, core, space := fakes(t)
+	tabs := tabCount(a, space)
+	before := all(t, core)
+	core.After("terminal.run", func(c hctest.Call) {
+		p := c.Params.(hc.RunParams)
+		if p.Labels[app.LabelTab] == "" {
+			return
+		}
+		ts, _ := core.List(context.Background(), hc.ListParams{Labels: p.Labels})
+		for _, term := range ts {
+			if err := core.Finish(term.Address, 1); err != nil {
+				t.Errorf("finish: %v", err)
+			}
+		}
+	})
+	term, tab, err := app.OpenTerminalTab(t.Context(), a, core, space, "t-04", params(),
+		app.ShowTimeout(time.Second), app.ShowPoll(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if term.Address == "" || tab.ID == "" || tab.Name != "t-04" {
+		t.Errorf("open = %+v, %+v", term, tab)
+	}
+	// Only the exited terminal was added: the tab's shell is gone.
+	if n := len(all(t, core)); n != len(before)+1 {
+		t.Errorf("core has %d terminals, want %d", n, len(before)+1)
+	}
+	if err := app.CloseTerminalTab(t.Context(), a, core, term.Address, tab.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := tabCount(a, space); n != tabs {
+		t.Errorf("space has %d tabs, want %d", n, tabs)
+	}
+	if n := len(all(t, core)); n != len(before) {
+		t.Errorf("core has %d terminals after close, want %d", n, len(before))
+	}
+}
