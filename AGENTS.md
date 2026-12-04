@@ -184,6 +184,9 @@ just test   # go test ./...
 - The worker prompt's steps live in `internal/dispatch/prompts/`: `frame.md` holds what every
   kind shares (steps 4-7, with the blocks `conventions`, `verify` and `after` a kind may
   override) and `<kind>.md` each kind's own.
+- `rotor ticket done` reads only the commit message's final trailer block. Keep `Rotor-Ticket:`
+  and `Co-Authored-By:` on adjacent lines with no blank line between them, or rotor won't see the
+  trailer and refuses.
 
 ### Issue tracker
 
