@@ -152,7 +152,7 @@ func Check(from, to ticket.Status, actor ticket.Actor) error {
 // Inbox returns the inbox among store's features, or nil.
 func Inbox(store *feature.Store) *feature.Feature {
 	for _, f := range store.Features {
-		if f.Kind == feature.KindInbox {
+		if feature.IsInbox(f) {
 			return f
 		}
 	}
@@ -184,7 +184,7 @@ func IsInbox(root string, serial int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return f.Kind == feature.KindInbox, nil
+	return feature.IsInbox(f), nil
 }
 
 // inboxDir finds the inbox's directory and serial under root: the one feature whose spec says
@@ -196,7 +196,7 @@ func inboxDir(root string) (string, int, error) {
 	}
 	var found []*feature.Feature
 	for _, f := range store.Features {
-		if f.Kind == feature.KindInbox {
+		if feature.IsInbox(f) {
 			found = append(found, f)
 		}
 	}

@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Charg/rotor/internal/ticket"
@@ -61,6 +62,14 @@ var featureRules = []ticket.Rule{
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 }
 
+// ErrNeverMoves is Check's refusal for a kind with no rules: the feature is the concern inbox. Its
+// text follows the feature's ID: "feature 00001 is the concern inbox: ...".
+var ErrNeverMoves = errors.New("is the concern inbox: it is never readied, dispatched or failed")
+
+// IsInbox reports whether f is the concern inbox. Use it where code needs the inbox itself (to file
+// or list concerns); ask the playbook or Check for how a feature behaves.
+func IsInbox(f *Feature) bool { return f.Playbook().Kind == KindInbox }
+
 // PlaybookFor returns the playbook of a kind; "" is a feature. ok is false for an unknown kind.
 func PlaybookFor(kind string) (Playbook, bool) {
 	if kind == "" {
@@ -98,7 +107,7 @@ func Check(kind string, from, to ticket.Status, actor ticket.Actor) error {
 		return fmt.Errorf("unknown kind %q", kind)
 	}
 	if len(p.Rules) == 0 {
-		return fmt.Errorf("the feature is the concern inbox (kind %s): it is never readied, dispatched or failed", p.Kind)
+		return ErrNeverMoves
 	}
 	return ticket.CheckRules(p.Rules, from, to, actor)
 }

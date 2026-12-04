@@ -283,7 +283,7 @@ func (m *Model) actionHints() []string {
 	}
 	if f := m.selectedFeature(); f != nil {
 		_, hasWorker := m.featureWorker(f)
-		add(f.Kind != feature.KindInbox && f.Status == ticket.Draft, "r ready")
+		add(f.Status == ticket.Draft && feature.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
 		add(true, "l log")

@@ -98,6 +98,9 @@ just test   # go test ./...
   `internal/ticket` transitions; never edit frontmatter ad hoc.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
+- Behaviour that differs by kind comes from the feature's playbook (`feature.PlaybookFor`,
+  `(*Feature).Playbook()`, `feature.Check(kind, ...)`); find the concern inbox with
+  `feature.IsInbox`. Code outside `internal/feature` never compares `f.Kind`.
 - Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsFeature()`).

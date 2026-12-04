@@ -122,7 +122,7 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if err != nil {
 		return Result{}, err
 	}
-	if f.Kind == feature.KindInbox {
+	if !f.Playbook().Dispatched {
 		return Result{}, fmt.Errorf("feature %s is the concern inbox: it is never dispatched", f.ID())
 	}
 	want := ticket.Ready

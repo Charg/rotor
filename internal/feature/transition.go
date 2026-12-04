@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -42,7 +43,9 @@ func Transition(root string, req Request) (*Feature, events.Event, error) {
 	if req.From != "" && from != req.From {
 		return nil, events.Event{}, fmt.Errorf("feature %s is %s, not %s", id, from, req.From)
 	}
-	if err := Check(f.Kind, from, req.To, req.Actor); err != nil {
+	if err := Check(f.Kind, from, req.To, req.Actor); errors.Is(err, ErrNeverMoves) {
+		return nil, events.Event{}, fmt.Errorf("feature %s %w", id, err)
+	} else if err != nil {
 		return nil, events.Event{}, fmt.Errorf("feature %s: %w", id, err)
 	}
 	f.SetStatus(req.To)

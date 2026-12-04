@@ -120,3 +120,11 @@ func TestTransitionInboxRefused(t *testing.T) {
 		t.Errorf("events = %v, %v", evs, err)
 	}
 }
+
+func TestIsInbox(t *testing.T) {
+	for kind, want := range map[string]bool{"": false, "feature": false, "inbox": true} {
+		if got := feature.IsInbox(&feature.Feature{Kind: kind}); got != want {
+			t.Errorf("IsInbox(kind %q) = %v", kind, got)
+		}
+	}
+}
