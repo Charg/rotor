@@ -45,8 +45,9 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   release a merged feature makes, so set them when the feature is written.
 - Tickets are the feature's checklist. Their YAML frontmatter is `title`, `status` (`draft`, `ready`
   or `done`), `blocked_by` (an ordering hint within the feature) and `touches`.
-- New features and tickets start as `status: draft`. A human readies a feature, which readies its
-  draft tickets.
+- New features and tickets start as `status: draft`. The planner readies a feature as soon as it
+  is written, unless the human asks for it to stay a draft; readying a feature readies its draft
+  tickets.
 - The worker dispatched on a feature makes one commit per ticket, with a `Rotor-Ticket:
   <NNNNN>/<NN>` trailer, and checks the ticket off with `rotor ticket done <NN>`. A feature with
   no tickets (a kind whose tickets are optional, such as `bug` or `chore`) is readied alone; its worker

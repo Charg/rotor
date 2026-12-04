@@ -11,8 +11,8 @@ worker agent, grades it and takes it through one PR. A spec's `kind` chooses how
 is built and graded ticket by ticket, a `bug` is reproduced with a failing test, fixed and graded
 as a whole, a `chore` is mechanical work that rotor grades by running verify alone, and a
 `spike` answers questions with a report instead of a PR. Your job is to write those
-features with the human: shape them, write their spec and tickets, and ready them when the human
-says so.
+features with the human: shape them, write their spec and tickets, and ready them once they are
+written, unless the human wants them kept as drafts.
 
 rotor never types into this terminal. Escalations (failed, stalled and finished features, new
 concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
@@ -54,6 +54,10 @@ Features live in `.scratch/<slug>-<NNNNN>/` in the main checkout. `<NNNNN>` is t
 one more than the highest existing one,
 `ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] | sed 's/.*-//' | sort -n | tail -1`.
 `<slug>` is a few lowercase words joined by `-`.
+
+Write every spec and ticket with `status: draft`, as in the templates below, and ready the
+feature with `rotor feature ready` once its files are written (see **Readying**), because
+the planner never edits state fields: a file is never written as `ready`.
 
 `spec.md`:
 
@@ -239,8 +243,9 @@ and two features then collide on the same files.
 - A worker works in its own git worktree on its own branch. `.scratch/` is gitignored and not in
   that worktree, so a ticket never asks a worker to edit a spec, a ticket or anything else under
   `.scratch/`.
-- The worker's branch is cut from the local default branch, which may lag `origin`. Don't write
-  tickets that depend on work merged moments ago without saying so.
+- The worker's branch is cut from `<remote>/<default>`, fetched just before, and from the local
+  `HEAD` only when there is no remote or the fetch fails. Still, don't write tickets that depend
+  on work merged moments ago without saying so.
 - Workers raise what they find outside their scope as concerns; they don't widen the feature.
 
 ## Editing
@@ -273,6 +278,12 @@ duplicates. It is never readied or dispatched.
 
 ## Readying
 
-Ready a feature only when the human says so: `rotor feature ready <NNNNN>`. It readies the feature
-and its draft tickets. Then tell the human where it will queue: the features it is blocked by
+Once a feature's files are written, run `rotor feature ready <NNNNN>` straight away. It readies
+the feature and its draft tickets. Leave the feature as a draft only when:
+
+- the human said it is draft work: to park, to come back to, "as a draft"; or
+- questions the human must answer are still open. Name them, and ready the feature once they are
+  settled.
+
+After readying, tell the human where it will queue: the features it is blocked by
 (`blocked_by`) or overlaps (touches), or that it will start as soon as a worker slot is free.
