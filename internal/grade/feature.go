@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/Charg/rotor/internal/dispatch"
@@ -107,6 +108,9 @@ func FeatureTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Feat
 //     the next worker when it is gone), the tickets that need it go back from done to ready, and the
 //     feature goes back to in-progress with one more attempt. Past max_attempts the feature fails.
 //
+// A kind graded by verify alone (feature.GradeVerify) is graded the same way, as a whole, but
+// its "grader" is a plain terminal running `rotor grade verify` (startVerifyGrader), not an agent.
+//
 // A kind that grades the whole unit (feature.GradeWholeUnit) has one grader per round instead,
 // judging the whole feature with its kind's prompt (unitPrompts), in tab g-<NNNNN>, labelled with
 // the feature's serial as hc.LabelGrades and recorded under .rotor/graders/<NNNNN>-unit.json
@@ -129,9 +133,13 @@ func (g *Grader) gradeFeature(ctx context.Context, serial int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if f.Playbook().Grading == feature.GradeWholeUnit {
+	if grading := f.Playbook().Grading; grading.WholeUnit() {
+		start := g.startUnitGrader
+		if !grading.Agent() {
+			start = g.startVerifyGrader
+		}
 		v, note, err := g.stepGrader(ctx, fid, round, func(rec Record) (string, error) {
-			return g.startUnitGrader(ctx, f, rec)
+			return start(ctx, f, rec)
 		})
 		if err != nil || v == nil {
 			return note, err
@@ -309,6 +317,34 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *feature.Feature, rec Re
 	}, rec)
 }
 
+// VerifyArgs are the arguments, after the rotor binary, of the command a verify-only grade runs
+// in feature serial's worktree, diffing its branch against base.
+func VerifyArgs(serial int, base string) []string {
+	return []string{"grade", "verify", "--base", base, feature.FormatSerial(serial)}
+}
+
+// startVerifyGrader starts the plain terminal grading feature f by verify alone
+// (feature.GradeVerify): `rotor grade verify` in its worktree, which writes the verdict and exits.
+// It takes the whole-unit grader's tab, labels, record and verdict path.
+func (g *Grader) startVerifyGrader(ctx context.Context, f *feature.Feature, rec Record) (string, error) {
+	plan := dispatch.FeaturePlanFor(g.D.Config, f)
+	base, err := g.base(ctx)
+	if err != nil {
+		return "", err
+	}
+	bin := g.Rotor
+	if bin == "" {
+		if bin, err = os.Executable(); err != nil {
+			return "", fmt.Errorf("find the rotor binary: %w", err)
+		}
+	}
+	return g.launch(ctx, job{
+		id: ticket.FeatureID(f.Serial), tab: UnitTab(f.Serial), worktree: or(f.Worktree, plan.Worktree),
+		labels: map[string]string{hc.LabelFeature: f.ID()},
+		argv:   append([]string{bin}, VerifyArgs(f.Serial, base)...),
+	}, rec)
+}
+
 // applyFeature acts on feature f's combined verdict: one per ticket, or one for the whole feature.
 func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int, verdicts []judged) error {
 	root := g.root()
@@ -330,7 +366,7 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 	}
 	criteria := fmt.Sprintf("%d/%d criteria met", met, total)
 	fid := ticket.FeatureID(f.Serial)
-	whole := f.Playbook().Grading == feature.GradeWholeUnit
+	whole := f.Playbook().Grading.WholeUnit()
 
 	switch Combine(kinds) {
 	case Satisfied:

@@ -60,6 +60,13 @@ const (
 	GradeVerify
 )
 
+// WholeUnit reports whether a kind's features are graded as one subject (ticket.FeatureID), by a
+// whole-unit grader agent or by rotor running verify, rather than ticket by ticket.
+func (g Grading) WholeUnit() bool { return g == GradeWholeUnit || g == GradeVerify }
+
+// Agent reports whether grading starts an agent; GradeVerify runs a plain command instead.
+func (g Grading) Agent() bool { return g != GradeVerify }
+
 // TicketPolicy is whether a kind's features need tickets.
 type TicketPolicy int
 

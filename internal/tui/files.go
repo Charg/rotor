@@ -73,7 +73,7 @@ func LoadFiles(root string) (Files, error) {
 		if info, err := os.Stat(ft.Path); err == nil {
 			f.Since[ticket.FeatureID(ft.Serial)] = info.ModTime()
 		}
-		if ft.Playbook().Grading != feature.GradeWholeUnit {
+		if !ft.Playbook().Grading.WholeUnit() {
 			continue
 		}
 		// A whole-unit grader's verdict, under the feature's ticket.FeatureID.

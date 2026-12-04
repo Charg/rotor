@@ -205,7 +205,8 @@ func Decide(s State) Decision {
 			if f.Status != ticket.Grading || s.gradersBusy(f) {
 				continue
 			}
-			if id := ticket.FeatureID(f.Serial); s.Paused && !s.gradersStarted(f) {
+			// A verify-only grade starts no agent, so pause doesn't hold it back.
+			if id := ticket.FeatureID(f.Serial); s.Paused && f.Playbook().Grading.Agent() && !s.gradersStarted(f) {
 				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
 			} else {
 				act(id, Grade, "")

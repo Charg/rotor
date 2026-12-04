@@ -34,6 +34,9 @@ type Criterion struct {
 	Text     string `json:"text"`
 	Met      bool   `json:"met"`
 	Evidence string `json:"evidence,omitempty"`
+	// Advisory marks a warning: unmet, it doesn't keep the verdict from being satisfied (a
+	// verify-only grade's touches criterion).
+	Advisory bool `json:"advisory,omitempty"`
 }
 
 // Met counts the criteria met.
@@ -41,6 +44,17 @@ func (v Verdict) Met() int {
 	n := 0
 	for _, c := range v.Criteria {
 		if c.Met {
+			n++
+		}
+	}
+	return n
+}
+
+// unmetRequired counts the unmet criteria that aren't advisory.
+func (v Verdict) unmetRequired() int {
+	n := 0
+	for _, c := range v.Criteria {
+		if !c.Met && !c.Advisory {
 			n++
 		}
 	}
@@ -84,7 +98,8 @@ func ParseVerdict(data []byte) (Verdict, error) {
 }
 
 // Validate checks a verdict is one rotor can act on: a known verdict, at least one criterion, each
-// with text; satisfied only with every criterion met; feedback for anything but satisfied.
+// with text; satisfied only with every criterion met but advisory ones; feedback for anything but
+// satisfied.
 func (v Verdict) Validate() error {
 	switch v.Verdict {
 	case Satisfied, NeedsRevision, Failed:
@@ -99,8 +114,8 @@ func (v Verdict) Validate() error {
 			return fmt.Errorf("criterion %d has no text", i+1)
 		}
 	}
-	if v.Verdict == Satisfied && v.Met() < len(v.Criteria) {
-		return fmt.Errorf("satisfied with %d unmet criteria", len(v.Criteria)-v.Met())
+	if unmet := v.unmetRequired(); v.Verdict == Satisfied && unmet > 0 {
+		return fmt.Errorf("satisfied with %d unmet criteria", unmet)
 	}
 	if v.Verdict != Satisfied && v.Feedback == "" {
 		return fmt.Errorf("%s with no feedback", v.Verdict)

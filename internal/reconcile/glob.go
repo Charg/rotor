@@ -149,3 +149,58 @@ func classMatch(class string, r rune) bool {
 	ok, err := path.Match(class, string(r))
 	return ok || err != nil // a malformed class can't rule anything out
 }
+
+// Match reports whether the touches glob covers file, a slash-separated file path relative to the
+// repository. The glob reads as in Overlap: a whole segment ** matches any number of segments, and
+// a glob whose last segment is a plain name also covers everything under it. file is literal: its
+// *, ? and [ are plain characters.
+func Match(glob, file string) bool {
+	sg := segments(glob)
+	var sp []string
+	for s := range strings.SplitSeq(file, "/") {
+		if s != "" && s != "." {
+			sp = append(sp, s)
+		}
+	}
+	memo := map[[2]int]bool{}
+	var m func(i, j int) bool
+	m = func(i, j int) bool {
+		key := [2]int{i, j}
+		if v, ok := memo[key]; ok {
+			return v
+		}
+		var r bool
+		switch {
+		case i == len(sg):
+			r = j == len(sp)
+		case sg[i] == "**":
+			r = m(i+1, j) || (j < len(sp) && m(i, j+1))
+		case j == len(sp):
+			r = false
+		default:
+			ok, err := path.Match(sg[i], sp[j])
+			r = ok && err == nil && m(i+1, j+1)
+		}
+		memo[key] = r
+		return r
+	}
+	return m(0, 0)
+}
+
+// Outside returns the files no glob in touches covers (Match), in order.
+func Outside(touches, files []string) []string {
+	var out []string
+	for _, p := range files {
+		covered := false
+		for _, g := range touches {
+			if Match(g, p) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, p)
+		}
+	}
+	return out
+}
