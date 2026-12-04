@@ -37,6 +37,26 @@ func TestResolveSocket(t *testing.T) {
 			env:  map[string]string{"XDG_RUNTIME_DIR": "/run/u", "HC_SESSION": "test"},
 			want: "/run/u/herdr-core/test.sock",
 		},
+		"HC_SOCKET": {
+			env:  map[string]string{"HC_SOCKET": "/y/core.sock", "XDG_RUNTIME_DIR": "/run/u", "HOME": "/home/u"},
+			want: "/y/core.sock",
+		},
+		"terminal socket beats HC_SOCKET": {
+			env:  map[string]string{"HC_TERMINAL_SOCKET": "/x/core.sock", "HC_SOCKET": "/y/core.sock"},
+			want: "/x/core.sock",
+		},
+		"macOS: state dir under HOME": {
+			env:  map[string]string{"HOME": "/Users/u"},
+			want: "/Users/u/.local/state/herdr-core/default/default.sock",
+		},
+		"macOS: named session": {
+			env:  map[string]string{"HOME": "/Users/u", "HC_SESSION": "test"},
+			want: "/Users/u/.local/state/herdr-core/test/test.sock",
+		},
+		"XDG_STATE_HOME": {
+			env:  map[string]string{"HOME": "/Users/u", "XDG_STATE_HOME": "/s"},
+			want: "/s/herdr-core/default/default.sock",
+		},
 		"nothing set": {env: map[string]string{}, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
