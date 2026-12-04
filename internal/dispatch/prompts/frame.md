@@ -27,15 +27,17 @@ This feature has no tickets: the spec is the whole task.
 {{- end}}
 
 {{template "work" .}}
-{{- if .Verify}}
+{{block "verify" .}}
+{{- if .Verify -}}
 4. When {{template "finished" .}}, run the verify commands until they pass:{{range .Verify}} `{{.}}`;{{end}}
-{{- else}}
+{{- else -}}
 4. When {{template "finished" .}}, run the project's tests and linters until they pass.
+{{- end}}
 {{- end}}
 5. Write your result to $ROTOR_RESULT ({{.Result}}): {{template "result" .}}
 6. Run `rotor feature submit`.
 
-After you submit, rotor grades the feature, opens its PR and watches it until it merges. Don't open, comment on, merge or close the PR yourself, and don't push: rotor owns the PR. If the PR can't land (failing checks, a conflict with the default branch, review comments), rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, verify, update $ROTOR_RESULT and run `rotor feature submit` again. If you're no longer here, the message is passed to the next worker.
+{{block "after" .}}After you submit, rotor grades the feature, opens its PR and watches it until it merges. Don't open, comment on, merge or close the PR yourself, and don't push: rotor owns the PR. If the PR can't land (failing checks, a conflict with the default branch, review comments), rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, verify, update $ROTOR_RESULT and run `rotor feature submit` again. If you're no longer here, the message is passed to the next worker.{{end}}
 
 If you are blocked on a decision only a person can make, run `rotor feature ask "<question>"`{{if or .Tickets .Done}} (with `--ticket <NN>` when it is about one ticket){{end}} and stop. The answer will arrive here as a message.
 

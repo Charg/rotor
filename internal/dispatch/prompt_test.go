@@ -133,6 +133,29 @@ func TestRenderChorePrompt(t *testing.T) {
 	}
 }
 
+func TestRenderSpikePrompt(t *testing.T) {
+	data := promptCases()["todo"]
+	data.Kind, data.ID, data.Tickets = "spike", "00042", nil
+	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"`## Questions`", "Answer each question with evidence", "$ROTOR_RESULT", "a section per question",
+		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file", "discarded",
+		"nothing from this branch is merged", "report.md", "rotor feature submit",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("spike prompt lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"PR", "Rotor-Ticket", "rotor ticket done", "<NN>"} {
+		if strings.Contains(got, not) {
+			t.Errorf("spike prompt has %q:\n%s", not, got)
+		}
+	}
+}
+
 func TestRenderTicketlessFeaturePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Tickets = nil
@@ -149,7 +172,7 @@ func TestWorkerPromptOverrideOnlyForFeatures(t *testing.T) {
 	root := t.TempDir()
 	testutil.WriteFile(t, root, "custom.md", "custom {{.ID}}\n")
 	data := promptCases()["todo"]
-	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false, "chore": false} {
+	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false, "chore": false, "spike": false} {
 		data.Kind = kind
 		got, err := dispatch.RenderFeaturePrompt(root, "custom.md", data)
 		if err != nil {

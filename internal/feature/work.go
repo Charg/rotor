@@ -22,6 +22,20 @@ func ResultPath(root string, serial int) string {
 	return filepath.Join(root, ticket.RotorDir, "results", FormatSerial(serial)+".md")
 }
 
+// ReportPath returns where a done spike's report is kept: report.md in its spec directory, in the
+// main checkout.
+func ReportPath(f *Feature) string { return filepath.Join(f.Dir, "report.md") }
+
+// KeepReport copies feature f's result file (ResultPath) to its ReportPath, replacing any earlier
+// report. Grading calls it within the move of a spike from grading to done.
+func KeepReport(root string, f *Feature) error {
+	data, err := os.ReadFile(ResultPath(root, f.Serial))
+	if err != nil {
+		return fmt.Errorf("keep the report: %w", err)
+	}
+	return ticket.WriteAtomic(ReportPath(f), data)
+}
+
 // Touches returns the union of the feature's tickets' touches, in ticket order without repeats.
 func (f *Feature) Touches() []string {
 	var out []string

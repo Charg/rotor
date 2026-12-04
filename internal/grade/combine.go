@@ -177,3 +177,13 @@ func UnitFeedback(attempt, limit int, id ticket.ID, ticketless bool, feedback st
 		"feedback follows. Address it and commit each fix with %s. Then verify, update $ROTOR_RESULT and run "+
 		"`rotor feature submit` again.\n\n%s", attempt, limit, trailer, strings.TrimSpace(feedback))
 }
+
+// ReportFeedback is what the worker of a kind that delivers a report (a spike) is sent when its
+// grader asks for a revision, attempt of limit: there are no trailers to name, only the report to
+// update.
+func ReportFeedback(attempt, limit int, feedback string) string {
+	return fmt.Sprintf("rotor: revision attempt %d/%d. The grader judged the report and asks for a revision; its "+
+		"feedback follows. Address it (answer what is missing with evidence, and raise any follow-up not yet raised "+
+		"with `rotor concern`), update $ROTOR_RESULT and run `rotor feature submit` again.\n\n%s",
+		attempt, limit, strings.TrimSpace(feedback))
+}
