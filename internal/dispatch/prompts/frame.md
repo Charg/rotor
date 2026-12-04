@@ -27,15 +27,16 @@ This feature has no tickets: the spec is the whole task.
 {{- end}}
 
 {{template "work" .}}
+{{block "conventions" .}}4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.{{end}}
 {{block "verify" .}}
 {{- if .Verify -}}
-4. When {{template "finished" .}}, run the verify commands until they pass:{{range .Verify}} `{{.}}`;{{end}}
+5. When {{template "finished" .}}, run the verify commands until they pass:{{range .Verify}} `{{.}}`;{{end}}
 {{- else -}}
-4. When {{template "finished" .}}, run the project's tests and linters until they pass.
+5. When {{template "finished" .}}, run the project's tests and linters until they pass.
 {{- end}}
 {{- end}}
-5. Write your result to $ROTOR_RESULT ({{.Result}}): {{template "result" .}}
-6. Run `rotor feature submit`.
+6. Write your result to $ROTOR_RESULT ({{.Result}}): {{template "result" .}}
+7. Run `rotor feature submit`.
 
 {{block "after" .}}After you submit, rotor grades the feature, opens its PR and watches it until it merges. Don't open, comment on, merge or close the PR yourself, and don't push: rotor owns the PR. If the PR can't land (failing checks, a conflict with the default branch, review comments), rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, verify, update $ROTOR_RESULT and run `rotor feature submit` again. If you're no longer here, the message is passed to the next worker.{{end}}
 

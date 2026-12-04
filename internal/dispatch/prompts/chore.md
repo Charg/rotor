@@ -13,5 +13,5 @@ No agent grades a chore: after you submit, rotor runs the verify commands in thi
 {{define "finished"}}{{if or .Tickets .Done}}every ticket is done{{else}}the work is committed{{end}}{{end}}
 
 {{define "result" -}}
-a summary, {{if or .Tickets .Done}}each ticket with its commit{{else}}the commits{{end}}, the files changed, any "Outside touches", the verify output, and notes for future agents.
+a summary, {{if or .Tickets .Done}}each ticket with its commit{{else}}the commits{{end}}, the files changed, any "Outside touches", the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
 {{- end}}

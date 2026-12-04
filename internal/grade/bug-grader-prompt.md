@@ -25,13 +25,14 @@ Check each of these, in order:
 2. Find the test-only commit: the commit that adds the regression test and changes no code outside tests. It must come before the fix, and later commits must leave that test unchanged.
 3. Show the test fails without the fix and passes with it. Never check out another commit in the feature's worktree: make a temporary worktree (`git worktree add --detach <dir> <commit>`) at the test-only commit (the commit before the fix; or, if the test can't stand on its own there, the base with the test applied), run the test there and see it fail, then remove that worktree (`git worktree remove --force <dir>`). Then run the test at HEAD in the feature's worktree and see it pass. The test must fail for the bug's reason, not because it doesn't compile or something unrelated broke.
 4. Judge the root cause in the result against the spec's Reproduction: does it explain the behaviour described, and does the fix address that cause rather than the symptom? Judge the fix's scope: it fixes this bug and doesn't widen into unrelated changes.
+5. Check the agent instructions: if the fix creates or changes a convention future agents must follow (an interface to go through, a rule, a command) and the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) don't record it at HEAD, the verdict is `needs_revision`, and the feedback names the missing rule. A one-off gotcha left out of the agent instructions is not a reason to revise.
 {{- if .Verify}}
-5. Run the verify commands and use their output as evidence:{{range .Verify}} `{{.}}`;{{end}}
+6. Run the verify commands and use their output as evidence:{{range .Verify}} `{{.}}`;{{end}}
 {{- else}}
-5. Run the project's tests and linters and use their output as evidence.
+6. Run the project's tests and linters and use their output as evidence.
 {{- end}}
 
-Then write exactly one JSON object to {{.Verdict}}, with one criterion per check above (the test-only commit, fails without the fix, passes with it, the root cause, the fix's scope, verify), each with concrete evidence (a commit, a test name, command output):
+Then write exactly one JSON object to {{.Verdict}}, with one criterion per check above (the test-only commit, fails without the fix, passes with it, the root cause, the fix's scope, the agent instructions, verify), each with concrete evidence (a commit, a test name, command output):
 
 ```json
 {"verdict": "satisfied|needs_revision|failed", "criteria": [{"text": "...", "met": true, "evidence": "..."}], "feedback": "..."}

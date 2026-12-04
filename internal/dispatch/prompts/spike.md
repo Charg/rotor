@@ -6,8 +6,12 @@
 3. For each follow-up you recommend (a feature to build, a bug to fix, a decision to make), raise it with `rotor concern "<title>"`, with `--body-file <file>` for the detail and `--touches <glob>` for the files it concerns. The concerns are how your follow-ups reach the planner.
 {{- end}}
 
+{{define "conventions" -}}
+4. Leave the repo's agent instructions alone: nothing from a spike merges, so what you learn goes in the report.
+{{- end}}
+
 {{define "verify" -}}
-4. When {{template "finished" .}}, there is nothing to verify: nothing is merged, so the project's verify commands don't gate a spike.
+5. When {{template "finished" .}}, there is nothing to verify: nothing is merged, so the project's verify commands don't gate a spike.
 {{- end}}
 
 {{define "finished"}}every question is answered{{end}}

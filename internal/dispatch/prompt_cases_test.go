@@ -2,8 +2,8 @@ package dispatch_test
 
 import "github.com/Charg/rotor/internal/dispatch"
 
-// promptCases are feature worker prompts whose rendering must not change: testdata holds each one
-// as rendered by the single-file template the frame and kind sections replaced.
+// promptCases are feature worker prompts pinned by goldens: testdata holds each one as
+// feature-prompt-<name>.golden (TestWorkerPromptGoldens).
 func promptCases() map[string]dispatch.FeaturePromptData {
 	base := func() dispatch.FeaturePromptData {
 		return dispatch.FeaturePromptData{

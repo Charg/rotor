@@ -9,9 +9,10 @@ Tickets to do, in this order:
 1. Read the spec, the tickets and the repo's agent instructions.
 2. Implement the tickets, test-first where you can. Stay inside the feature's scope. You may split the work however you like, including onto subagents, but subagents must not write to this worktree at the same time.
 3. Make one commit per ticket on rotor/00001-f, with the trailer `Rotor-Ticket: 00001/<NN>` naming the ticket, then run `rotor ticket done <NN>`. rotor refuses `done` until that commit is on the branch. Never push to the default branch and never force-push.
-4. When every ticket is done, run the verify commands until they pass: `just lint`; `just test`;
-5. Write your result to $ROTOR_RESULT (/r/.rotor/results/00001.md): a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents.
-6. Run `rotor feature submit`.
+4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.
+5. When every ticket is done, run the verify commands until they pass: `just lint`; `just test`;
+6. Write your result to $ROTOR_RESULT (/r/.rotor/results/00001.md): a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
+7. Run `rotor feature submit`.
 
 After you submit, rotor grades the feature, opens its PR and watches it until it merges. Don't open, comment on, merge or close the PR yourself, and don't push: rotor owns the PR. If the PR can't land (failing checks, a conflict with the default branch, review comments), rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, verify, update $ROTOR_RESULT and run `rotor feature submit` again. If you're no longer here, the message is passed to the next worker.
 
