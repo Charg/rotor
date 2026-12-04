@@ -74,8 +74,8 @@ TUI plus a CLI that runs a project's features through agents in herdr terminals 
 Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for features.
 
 A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
-lifecycle (`feature.Rules`). Its tickets are a checklist with status `draft`, `ready` or `done`
-(`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
+lifecycle (its playbook's rules, `feature.RulesFor`). Its tickets are a checklist with status
+`draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
 trailer. A feature's `kind` chooses its playbook (`feature.PlaybookFor`): a `bug` is reproduced
 with a failing test first, may have no tickets (then its commits carry the bare serial,
 `Rotor-Ticket: <NNNNN>`) and is graded as a whole. The concern inbox is a standing `kind: inbox`
@@ -103,11 +103,18 @@ just test   # go test ./...
 - Behaviour that differs by kind comes from the feature's playbook (`feature.PlaybookFor`,
   `(*Feature).Playbook()`, `feature.Check(kind, ...)`); find the concern inbox with
   `feature.IsInbox`. Code outside `internal/feature` never compares `f.Kind`.
+- Adding a kind: register its playbook in `internal/feature/kind.go`, add a worker prompt section
+  `internal/dispatch/prompts/<kind>.md` (it falls back to `feature.md`), and, if it is graded as a
+  whole, an entry in `grade.unitPrompts`. Loops over what a feature's graders judge go through
+  `grade.Subjects(f)`, so a new grading mode changes only `Subjects`.
 - Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsFeature()`).
-- Graders carry `hc.LabelGrades` (the ticket they judge) and `hc.LabelFeature`; workers carry only
-  `hc.LabelFeature`. Find terminals by these labels, not by name.
+- Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
+  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelFeature`; workers carry only
+  `hc.LabelFeature`. Find terminals by these labels, not by name. A whole-unit grader's record is
+  `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
+  record (`grade.LoadRecord`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
@@ -158,6 +165,8 @@ just test   # go test ./...
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+- `TestFeaturePromptUnchanged` pins the feature worker prompt to goldens rendered from the old
+  single-file template. Never regenerate them to make a change pass.
 
 ### Working a feature
 
