@@ -1,6 +1,9 @@
 package reconcile
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestOverlap(t *testing.T) {
 	tests := []struct {
@@ -51,5 +54,36 @@ func TestOverlap(t *testing.T) {
 		if got := Overlap(tt.b, tt.a); got != tt.want {
 			t.Errorf("Overlap(%q, %q) = %v, want %v (swapped)", tt.b, tt.a, got, tt.want)
 		}
+	}
+}
+
+func TestMatch(t *testing.T) {
+	tests := []struct {
+		glob, file string
+		want       bool
+	}{
+		{"internal/foo/**", "internal/foo/a/b.go", true},
+		{"internal/foo/**", "internal/foobar/x.go", false},
+		{"internal/foo/**", "internal/foo/x.go", true},
+		{"internal/foo", "internal/foo/a/b.go", true}, // a plain name covers what lies under it
+		{"internal/foo", "internal/foobar/x.go", false},
+		{"**/*_test.go", "internal/tui/model_test.go", true},
+		{"**/*_test.go", "internal/tui/model.go", false},
+		{"cmd/rotor/*.go", "cmd/rotor/grade.go", true},
+		{"cmd/rotor/*.go", "cmd/rotor/sub/grade.go", false},
+		{"docs/agents/issue-tracker.md", "docs/agents/issue-tracker.md", true},
+		{"docs/*.md", "docs/agents/issue-tracker.md", false},
+		{"a/[bc]/z", "a/b/z", true},
+		{"internal/x?", "internal/[q]/f", false}, // the file's brackets are literal
+		{"**", "anything/at/all.go", true},
+	}
+	for _, tt := range tests {
+		if got := Match(tt.glob, tt.file); got != tt.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", tt.glob, tt.file, got, tt.want)
+		}
+	}
+	got := Outside([]string{"internal/foo/**", "docs/*.md"}, []string{"internal/foo/a.go", "docs/x.md", "go.mod", "internal/foobar/x.go"})
+	if want := []string{"go.mod", "internal/foobar/x.go"}; !slices.Equal(got, want) {
+		t.Errorf("Outside = %v, want %v", got, want)
 	}
 }

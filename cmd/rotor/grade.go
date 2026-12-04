@@ -71,6 +71,7 @@ func newGradeCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&wait, "wait", false, "keep stepping until the feature leaves grading")
+	cmd.AddCommand(newGradeVerifyCmd(a))
 	return cmd
 }
 

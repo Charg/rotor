@@ -239,3 +239,80 @@ func TestUnitIgnoresGraderPromptOverride(t *testing.T) {
 		t.Errorf("prompt = %q, want the built-in bug prompt", prompt)
 	}
 }
+
+// newChoreProject is newFeatureProject with feature 00002 a chore, graded by verify alone.
+func newChoreProject(t *testing.T) *fproject {
+	t.Helper()
+	p := newFeatureProject(t, 3)
+	spec := p.feature(t).Path
+	b, err := os.ReadFile(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(spec, []byte(strings.Replace(string(b), "---\n", "---\nkind: chore\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if f := p.feature(t); f.Status != ticket.Grading || f.Playbook().Grading != feature.GradeVerify {
+		t.Fatalf("chore is %s, grading %v", f.Status, f.Playbook().Grading)
+	}
+	return p
+}
+
+func TestVerifyGrade(t *testing.T) {
+	for _, tc := range []struct {
+		name, verdict, want string
+	}{
+		{"satisfied", `{"verdict":"satisfied","criteria":[{"text":"` + "`just test`" + ` passes","met":true},` +
+			`{"text":"changes stay inside touches","met":false,"advisory":true,"evidence":"outside touches: go.mod"}],` +
+			`"feedback":"Warning: outside touches: go.mod"}`, "review 01:done 02:done 03:done"},
+		{"needs revision", `{"verdict":"needs_revision","criteria":[{"text":"` + "`just test`" + ` passes","met":false}],` +
+			`"feedback":"Verify command ` + "`just test`" + ` failed"}`, "in-progress 01:done 02:done 03:done"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newChoreProject(t)
+			g := p.grader()
+			g.Rotor = "/bin/rotor"
+			detail, err := g.Grade(t.Context(), fid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gs := p.unitGraders(t)
+			if len(gs) != 1 || !strings.Contains(detail, "grader "+gs[0].Address+" for 00002") {
+				t.Fatalf("graders = %+v, detail %q", gs, detail)
+			}
+			runs := p.core.CallsTo("terminal.run")
+			rp := runs[len(runs)-1].(hc.RunParams)
+			want := []string{"/bin/rotor", "grade", "verify", "--base", "main", "00002"}
+			if !slices.Equal(rp.Argv, want) || rp.Cwd != "/wt/00002" {
+				t.Errorf("grader runs %q in %s, want %q in /wt/00002", rp.Argv, rp.Cwd, want)
+			}
+			if rp.Env[grade.EnvVerdict] != filepath.Join(p.root, ".rotor/verdicts/00002.json") {
+				t.Errorf("env = %v", rp.Env)
+			}
+			if n := len(p.core.CallsTo("terminal.send")); n != 0 {
+				t.Errorf("%d sends: the verify grader is no agent and gets no prompt", n)
+			}
+
+			// Still running: nothing to collect yet.
+			if detail, err := g.Grade(t.Context(), fid); err != nil || detail != "" || p.feature(t).Status != ticket.Grading {
+				t.Fatalf("step while running: %q, %v, %s", detail, err, p.feature(t).Status)
+			}
+			testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", tc.verdict)
+			if err := p.core.Finish(gs[0].Address, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Grade(t.Context(), fid); err != nil {
+				t.Fatal(err)
+			}
+			if got := p.statuses(t); got != tc.want {
+				t.Errorf("statuses = %q, want %q", got, tc.want)
+			}
+			if p.graderRuns() != 1 {
+				t.Errorf("%d graders started", p.graderRuns())
+			}
+			if gs := p.unitGraders(t); len(gs) != 0 {
+				t.Errorf("grader left: %+v", gs)
+			}
+		})
+	}
+}

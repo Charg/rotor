@@ -15,6 +15,10 @@ const (
 	// KindBug is a bug: reproduced with a failing test first, then fixed. Its tickets are optional,
 	// its spec needs a "## Reproduction" section, and its default commit type is fix.
 	KindBug = "bug"
+	// KindChore is mechanical work with no behaviour change (a dependency bump, a rename, a lint
+	// cleanup): its tickets are optional, its default commit type is chore, and no agent grades it:
+	// rotor runs verify and checks touches (GradeVerify).
+	KindChore = "chore"
 	// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
 	KindInbox = "inbox"
 )
@@ -51,7 +55,17 @@ const (
 	GradePerTicket Grading = iota
 	// GradeWholeUnit runs one grader for the whole feature, with the kind's own grader prompt.
 	GradeWholeUnit
+	// GradeVerify runs no agent: rotor runs the verify commands in the feature's worktree and
+	// checks its changes against touches.
+	GradeVerify
 )
+
+// WholeUnit reports whether a kind's features are graded as one subject (ticket.FeatureID), by a
+// whole-unit grader agent or by rotor running verify, rather than ticket by ticket.
+func (g Grading) WholeUnit() bool { return g == GradeWholeUnit || g == GradeVerify }
+
+// Agent reports whether grading starts an agent; GradeVerify runs a plain command instead.
+func (g Grading) Agent() bool { return g != GradeVerify }
 
 // TicketPolicy is whether a kind's features need tickets.
 type TicketPolicy int
@@ -71,6 +85,10 @@ var playbooks = []Playbook{
 	{
 		Kind: KindBug, Dispatched: true, Rules: featureRules, DefaultType: "fix", Tickets: TicketsOptional,
 		SpecSections: []string{"Reproduction"}, Grading: GradeWholeUnit,
+	},
+	{
+		Kind: KindChore, Dispatched: true, Rules: featureRules, DefaultType: "chore", Tickets: TicketsOptional,
+		Grading: GradeVerify,
 	},
 	{Kind: KindInbox, DefaultType: DefaultType},
 }

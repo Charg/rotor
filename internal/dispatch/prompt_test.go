@@ -100,6 +100,39 @@ func TestRenderBugPrompt(t *testing.T) {
 	}
 }
 
+func TestRenderChorePrompt(t *testing.T) {
+	data := promptCases()["todo"]
+	data.Kind = "chore"
+	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data.ID, data.Tickets = "00042", nil
+	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chore := []string{
+		"make no behaviour change", `"Outside touches"`, "raise it as a concern",
+		"No agent grades a chore", "rotor runs the verify commands", "rotor feature submit",
+	}
+	for _, want := range append(chore, "Stay inside the `touches` of the tickets", "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
+		if !strings.Contains(withTickets, want) {
+			t.Errorf("chore prompt with tickets lacks %q:\n%s", want, withTickets)
+		}
+	}
+	for _, want := range append(chore, "Stay inside the files the spec names", "`Rotor-Ticket: 00042`", "has no tickets") {
+		if !strings.Contains(ticketless, want) {
+			t.Errorf("ticketless chore prompt lacks %q:\n%s", want, ticketless)
+		}
+	}
+	for _, not := range []string{"rotor ticket done", "<NN>"} {
+		if strings.Contains(ticketless, not) {
+			t.Errorf("ticketless chore prompt has %q:\n%s", not, ticketless)
+		}
+	}
+}
+
 func TestRenderTicketlessFeaturePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Tickets = nil
@@ -116,7 +149,7 @@ func TestWorkerPromptOverrideOnlyForFeatures(t *testing.T) {
 	root := t.TempDir()
 	testutil.WriteFile(t, root, "custom.md", "custom {{.ID}}\n")
 	data := promptCases()["todo"]
-	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false} {
+	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false, "chore": false} {
 		data.Kind = kind
 		got, err := dispatch.RenderFeaturePrompt(root, "custom.md", data)
 		if err != nil {

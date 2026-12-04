@@ -70,7 +70,7 @@ func TestPlannerSkill(t *testing.T) {
 		"rotor ticket ready", "rotor concern ls", "rotor concern resolve",
 		"`.scratch/` is gitignored", "may lag `origin`", "only when the human says so",
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",
-		"A concern that is a bug",
+		"A concern that is a bug", "## Writing a chore", "kind: chore", "becomes a `kind: chore`",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)

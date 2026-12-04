@@ -25,6 +25,7 @@ func TestParseVerdict(t *testing.T) {
 		{name: "no criteria", json: `{"verdict":"satisfied","criteria":[]}`, err: "no criteria"},
 		{name: "criterion without text", json: `{"verdict":"satisfied","criteria":[{"met":true}]}`, err: "criterion 1 has no text"},
 		{name: "satisfied with unmet", json: `{"verdict":"satisfied","criteria":[{"text":"a","met":false}]}`, err: "unmet"},
+		{name: "satisfied with an unmet advisory", json: `{"verdict":"satisfied","criteria":[{"text":"a","met":true},{"text":"b","met":false,"advisory":true}]}`},
 		{name: "revision without feedback", json: `{"verdict":"needs_revision","criteria":[{"text":"a","met":false}]}`, err: "no feedback"},
 		{name: "failed without feedback", json: `{"verdict":"failed","criteria":[{"text":"a","met":false}]}`, err: "no feedback"},
 	} {

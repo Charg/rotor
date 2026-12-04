@@ -1,6 +1,7 @@
 // Package grade grades a submitted feature: one grader per ticket, run at once in the feature's
 // worktree, and acts on their combined verdict (see gradeFeature, Combine); or, for a kind that
-// grades the whole unit (feature.GradeWholeUnit), one grader for the whole feature.
+// grades the whole unit (feature.GradeWholeUnit), one grader for the whole feature; or, for a kind
+// graded by verify alone (feature.GradeVerify), one plain terminal running `rotor grade verify`.
 //
 // Grading takes several reconciler passes, so Grade is one idempotent step. A step starts the
 // graders the round lacks, each in a temporary tab and recorded in
@@ -62,6 +63,9 @@ func Busy(term hc.Terminal) bool {
 // space, timings and environment scrubbing.
 type Grader struct {
 	D *dispatch.Dispatcher
+	// Rotor is the rotor binary a verify-only grade runs (feature.GradeVerify); "" is this
+	// process's own executable.
+	Rotor string
 }
 
 func (g *Grader) root() string { return g.D.Config.Root }
@@ -109,6 +113,9 @@ type job struct {
 	worktree string
 	prompt   string
 	labels   map[string]string
+	// argv, when set, is a plain command run instead of the grader agent: it isn't booted or
+	// prompted, and finishes its turn by exiting.
+	argv []string
 }
 
 // launch clears any grader of j's ticket left over, removes a stale verdict, starts a grader in a
@@ -136,8 +143,12 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 		hc.LabelProject: g.D.Config.Project, hc.LabelRole: hc.RoleGrader, hc.LabelGrades: j.id.String(),
 	}
 	maps.Copy(labels, j.labels)
+	argv := j.argv
+	if argv == nil {
+		argv = g.D.Config.Grader.Command
+	}
 	term, tab, err := app.OpenTerminalTab(ctx, g.D.App, g.D.Core, space, j.tab, hc.RunParams{
-		Argv: slices.Clone(g.D.Config.Grader.Command),
+		Argv: slices.Clone(argv),
 		Cwd:  j.worktree,
 		Env: dispatch.AgentEnv(map[string]string{
 			EnvRoot: root, EnvVerdict: VerdictPath(root, j.id), EnvGrading: j.id.String(),
@@ -152,17 +163,20 @@ func (g *Grader) launch(ctx context.Context, j job, rec Record) (string, error) 
 		defer cancel()
 		return "", errors.Join(err, app.CloseTerminalTab(cleanup, g.D.App, g.D.Core, term.Address, tab.ID))
 	}
-	if err := g.D.Boot(ctx, term.Address); err != nil {
-		return undo(fmt.Errorf("grader %s: %w", term.Address, err))
+	rec.Terminal, rec.Space, rec.Tab = term.Address, space, tab.ID
+	if j.argv == nil {
+		if err := g.D.Boot(ctx, term.Address); err != nil {
+			return undo(fmt.Errorf("grader %s: %w", term.Address, err))
+		}
+		sent, err := hc.SendWhenReady(ctx, g.D.Core, hc.SendParams{Terminal: term.Address, Text: j.prompt})
+		if err == nil && sent.Outcome != hc.SendDelivered {
+			err = fmt.Errorf("it is %s", sent)
+		}
+		if err != nil {
+			return undo(fmt.Errorf("grader %s: send prompt: %w", term.Address, err))
+		}
+		rec.Turn = sent.Result.Turn
 	}
-	sent, err := hc.SendWhenReady(ctx, g.D.Core, hc.SendParams{Terminal: term.Address, Text: j.prompt})
-	if err == nil && sent.Outcome != hc.SendDelivered {
-		err = fmt.Errorf("it is %s", sent)
-	}
-	if err != nil {
-		return undo(fmt.Errorf("grader %s: send prompt: %w", term.Address, err))
-	}
-	rec.Terminal, rec.Space, rec.Tab, rec.Turn = term.Address, space, tab.ID, sent.Result.Turn
 	if tab.ID == "" {
 		rec.Space = ""
 	}
@@ -243,7 +257,7 @@ func RoundOf(evs []events.Event, id ticket.ID) int {
 // tickets when its kind grades per ticket, the feature itself (ticket.FeatureID) when it grades
 // the whole unit.
 func Subjects(f *feature.Feature) []ticket.ID {
-	if f.Playbook().Grading == feature.GradeWholeUnit {
+	if f.Playbook().Grading.WholeUnit() {
 		return []ticket.ID{ticket.FeatureID(f.Serial)}
 	}
 	ids := make([]ticket.ID, len(f.Tickets))

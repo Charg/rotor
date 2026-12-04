@@ -50,7 +50,7 @@ type PromptTicket struct {
 
 // FeaturePromptData is what the feature worker prompt uses.
 type FeaturePromptData struct {
-	// Kind is the feature's playbook kind ("feature", "bug"); it chooses the prompt's kind section.
+	// Kind is the feature's playbook kind ("feature", "bug", "chore"); it chooses the prompt's kind section.
 	Kind       string
 	ID         string // 00003
 	Title      string

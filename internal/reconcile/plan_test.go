@@ -656,6 +656,25 @@ func TestDecidePaused(t *testing.T) {
 	}
 }
 
+// A chore is graded by verify alone, with no agent, so pause doesn't hold its grading step back;
+// a bug's whole-unit grader agent still waits.
+func TestDecidePausedVerifyGrade(t *testing.T) {
+	s := fstate(5,
+		ft(t, 1, ticket.Grading, "kind: chore", ftk(t, 1, 1, ticket.Done)),
+		ft(t, 2, ticket.Grading, "kind: chore"),
+		ft(t, 3, ticket.Grading, "kind: bug"),
+	)
+	s.Paused, s.Grading, s.Reviewing = true, true, true
+	s.Config.WorktreeRoot = "/repo-wt"
+	d := Decide(s)
+	if got, want := render(d.Actions), []string{"grade 00001", "grade 00002"}; !slices.Equal(got, want) {
+		t.Errorf("actions = %q, want %q", got, want)
+	}
+	if len(d.Waiting) != 1 || d.Waiting[0].String() != "00003 paused: grade would start a grader" {
+		t.Errorf("waiting = %q", d.Waiting)
+	}
+}
+
 // TestDecideWaitKinds checks that every hold says what kind it is and, for an overlap, every active
 // feature it overlaps and the globs that matched.
 func TestDecideWaitKinds(t *testing.T) {
