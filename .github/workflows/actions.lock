@@ -10,6 +10,9 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086'
     '.github/workflows/release-please.yml':
+        - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
+        - 'cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086'
         - 'googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'

@@ -101,4 +101,13 @@ just build          # build bin/rotor (--out ~/.local/bin/rotor to install it, -
 just install-hooks  # install the prek git hooks
 ```
 
+### Releases and CI automation
+
+release-please keeps a release PR open on main; merging it creates the release and builds and
+uploads the binaries in the same run (`release.yml` re-runs a failed build by hand). Renovate's Go
+bumps get their nix `vendorHash` fixed by `vendor-hash-check` and `vendor-hash-fix`. All of it runs
+on the workflows' own `GITHUB_TOKEN`: there are no secrets to set up. The one repository setting
+it needs is Settings → Actions → General → "Allow GitHub Actions to create and approve pull
+requests", so release-please can open its PR.
+
 Generated from <https://github.com/Charg/template>. Pull template updates with `copier update`.

@@ -51,6 +51,10 @@ nix-build:
 build *args:
     hack/build.sh {{ args }}
 
+# Start ci.yaml on release-please's release PR branch (release-please.yml).
+ci-dispatch branch:
+    hack/ci-dispatch.sh {{ branch }}
+
 # Build the release binaries for <tag> and upload them to its GitHub release (--dry-run: build only).
 release tag *args:
     hack/release.sh {{ tag }} {{ args }}
