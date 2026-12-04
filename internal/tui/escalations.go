@@ -2,28 +2,34 @@ package tui
 
 import (
 	"fmt"
-	"sort"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/hc"
 )
 
 // escalationLine renders the escalations waiting for mgmt, oldest first, with what mgmt is doing:
-// one line above the reconciler's, and none when nothing waits.
-func (m *Model) escalationLine(w int) []string {
+// one line above the reconciler's, and none when nothing waits. mgmtX is the cells of the mgmt
+// state, which a click focuses; its end is 0 when there is no live mgmt to focus.
+func (m *Model) escalationLine(w int) (lines []string, mgmtX [2]int) {
 	p := m.files.Escalations
 	if len(p) == 0 {
-		return nil
+		return nil, mgmtX
 	}
 	head := stPaneTitle.Render("escalations") + " " + fmt.Sprintf("%d waiting for mgmt", len(p))
 	if s := m.mgmtState(); s != "" {
+		if _, ok := m.roleTerminal(hc.RoleMgmt); ok {
+			x0 := ansi.StringWidth(head) + 2
+			mgmtX = [2]int{x0, min(x0+ansi.StringWidth(s), w)}
+		}
 		head += " (" + s + ")"
 	}
 	parts := make([]string, len(p))
 	for i, e := range p {
 		parts[i] = e.String() + stDim.Render(" "+age(m.now.Sub(e.Queued)))
 	}
-	return []string{fit(head+stDim.Render(": ")+strings.Join(parts, stDim.Render(" · ")), w)}
+	return []string{fit(head+stDim.Render(": ")+strings.Join(parts, stDim.Render(" · ")), w)}, mgmtX
 }
 
 // mgmtState is the live state of the project's mgmt terminal, or says it is missing. It is ""
@@ -32,15 +38,9 @@ func (m *Model) mgmtState() string {
 	if m.core != coreUp {
 		return ""
 	}
-	var mgmt []hc.Terminal
-	for _, t := range m.mirror.Terminals {
-		if t.Label(hc.LabelRole) == hc.RoleMgmt && t.Live() {
-			mgmt = append(mgmt, t)
-		}
-	}
-	if len(mgmt) == 0 {
+	t, ok := m.roleTerminal(hc.RoleMgmt)
+	if !ok {
 		return stErrText.Render("no mgmt terminal: run rotor init")
 	}
-	sort.Slice(mgmt, func(i, j int) bool { return mgmt[i].Address < mgmt[j].Address })
-	return "mgmt " + phase(mgmt[0].LiveState())
+	return "mgmt " + phase(t.LiveState())
 }

@@ -28,6 +28,7 @@ const (
 	hitViewRow                     // a feature view list row (idx)
 	hitViewport                    // the feature view's viewport (wheel)
 	hitPR                          // a card's PR line: opens feature id's PR
+	hitRole                        // a project terminal's state (key is its role): focuses it
 )
 
 // target is what a hit acts on.
@@ -77,7 +78,11 @@ func (m *Model) hintHits(hints []string, x0, w, y int) {
 // hintKey is the key a footer hint names, if clicking it can act as that key: "r ready" is r,
 // "esc back" esc; "←→↑↓ move" is no single key.
 func hintKey(h string) (string, bool) {
-	k, _, _ := strings.Cut(h, " ")
+	k, rest, _ := strings.Cut(h, " ")
+	if k == "g" {
+		// "g m mgmt" shows while g is pending: clicking it is the second key.
+		k, _, _ = strings.Cut(rest, " ")
+	}
 	switch k {
 	case "enter", "esc", "tab":
 		return k, true
@@ -152,6 +157,8 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		if f := m.files.Features[t.id.Feature]; f != nil {
 			return m, m.openPR(f)
 		}
+	case hitRole:
+		return m, m.focusRole(t.key)
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)

@@ -41,6 +41,8 @@ type Config struct {
 	Worker       Agent         `toml:"worker"`
 	Grader       Agent         `toml:"grader"`
 	Mgmt         Agent         `toml:"mgmt"`
+	// Planner is the human's tab for planning features. Its command defaults to mgmt's.
+	Planner Agent `toml:"planner"`
 
 	// Root is the main checkout the config belongs to.
 	Root string `toml:"-"`
@@ -74,6 +76,7 @@ func Default(root string) Config {
 		Worker:       Agent{Command: []string{"claude"}},
 		Grader:       Agent{Command: []string{"codex"}},
 		Mgmt:         Agent{Command: []string{"claude"}},
+		Planner:      Agent{Command: []string{"claude"}},
 		Root:         root,
 	}
 }
@@ -114,6 +117,9 @@ func Load(root string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	cfg.Path = path
+	if !md.IsDefined("planner", "command") {
+		cfg.Planner.Command = cfg.Mgmt.Command
+	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, len(undecoded))
 		for i, k := range undecoded {
@@ -159,7 +165,7 @@ func (c Config) validate() error {
 	for _, a := range []struct {
 		name string
 		Agent
-	}{{"worker", c.Worker}, {"grader", c.Grader}, {"mgmt", c.Mgmt}} {
+	}{{"worker", c.Worker}, {"grader", c.Grader}, {"mgmt", c.Mgmt}, {"planner", c.Planner}} {
 		if len(a.Command) == 0 || a.Command[0] == "" {
 			errs = append(errs, fmt.Errorf("%s.command: must name a program", a.name))
 		}

@@ -44,8 +44,24 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
   feature. One grader per ticket judges it, then the feature goes to review as one PR.
 - The **concern inbox** is a standing feature marked `kind: inbox`. It collects the things agents
-  notice outside their feature as `draft` tickets. It is never readied or dispatched. The mgmt agent
-  and the human group its tickets into real features.
+  notice outside their feature as `draft` tickets. It is never readied or dispatched. The human and
+  the planner group its tickets into real features.
+
+## Project layout
+
+`rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
+checkout:
+
+- **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
+  finished features, and new concerns. rotor types escalations into it. It raises what it notices
+  as concerns rather than writing features.
+- **planner**: your tab for planning features with an agent (skill `rotor-planner`): shaping them,
+  writing specs and tickets, grouping the concern inbox, readying. rotor never types into it.
+  `[planner] command` in `rotor.toml` sets its agent (default: mgmt's command).
+- **board**: the rotor board, which also runs the dispatcher.
+
+mgmt writes concerns, the planner writes features. Re-running `rotor init` adds whichever terminal
+is missing and leaves the others; `rotor doctor` warns when the planner isn't running.
 
 ## Usage
 

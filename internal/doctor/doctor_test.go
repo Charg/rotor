@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/testutil"
@@ -22,9 +23,20 @@ type fakeCore struct {
 	helloErr  error
 	status    hc.ServerStatus
 	statusErr error
+	terms     []hc.Terminal
 }
 
 func (c fakeCore) CheckCompat(context.Context) (hc.Hello, error) { return c.hello, c.helloErr }
+func (c fakeCore) List(_ context.Context, p hc.ListParams) ([]hc.Terminal, error) {
+	var out []hc.Terminal
+	for _, t := range c.terms {
+		if t.HasLabels(p.Labels) && (p.All || t.Live()) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 func (c fakeCore) ServerStatus(context.Context) (hc.ServerStatus, error) {
 	return c.status, c.statusErr
 }
@@ -89,6 +101,8 @@ type setup struct {
 	gh       fakeGH
 	missing  []string
 	appJSON  string
+	// noPlanner leaves the project without a live planner terminal.
+	noPlanner bool
 }
 
 func run(t *testing.T, s setup) []doctor.Result {
@@ -113,6 +127,10 @@ func run(t *testing.T, s setup) []doctor.Result {
 	a.SetUnavailable(s.headless)
 	if s.core.hello.Version == "" && s.core.helloErr == nil {
 		s.core.hello.Version = "0.1.22"
+	}
+	if !s.noPlanner {
+		s.core.terms = append(s.core.terms, hc.Terminal{Address: "t9", State: hc.StateLive,
+			Labels: map[string]string{hc.LabelProject: config.Default(repo).Project, hc.LabelRole: hc.RolePlanner}})
 	}
 	d := &doctor.Doctor{
 		Dir:    testutil.Mkdir(t, repo, "sub"),
@@ -162,7 +180,19 @@ func TestDoctor(t *testing.T) {
 				"main checkout": doctor.Pass, "config": doctor.Pass, "git remote": doctor.Pass,
 				"default branch": doctor.Pass, "gh auth": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
+				"planner command": doctor.Pass, "planner terminal": doctor.Pass,
 			},
+		},
+		{
+			name:  "no planner terminal only warns",
+			setup: setup{remote: true, toml: `merge_policy = "pr"`, gh: ghOK, noPlanner: true},
+			want:  map[string]doctor.Level{"planner terminal": doctor.Warn, "planner command": doctor.Pass},
+		},
+		{
+			name: "a finished planner only warns",
+			setup: setup{remote: true, gh: ghOK, noPlanner: true, core: fakeCore{terms: []hc.Terminal{{Address: "t9", State: hc.StateFinished,
+				Labels: map[string]string{hc.LabelRole: hc.RolePlanner}}}}},
+			want: map[string]doctor.Level{"planner terminal": doctor.Warn},
 		},
 		{
 			name:  "headless app and no rotor.toml only warn",

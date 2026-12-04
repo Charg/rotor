@@ -21,7 +21,7 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	}
 	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 || cfg.StallAfter != 6*time.Hour ||
 		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"codex"}) ||
-		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) {
+		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) || !slices.Equal(cfg.Planner.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.Path != "" {
@@ -62,6 +62,29 @@ command = ["claude", "--model", "sonnet"]
 	}
 }
 
+func TestLoadPlanner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want []string
+	}{
+		"no [planner]: claude":                 {body: "project = \"home\"\n", want: []string{"claude"}},
+		"no [planner]: follows mgmt's command": {body: "[mgmt]\ncommand = [\"claude\", \"--model\", \"opus\"]\n", want: []string{"claude", "--model", "opus"}},
+		"[planner] overrides":                  {body: "[mgmt]\ncommand = [\"x\"]\n[planner]\ncommand = [\"claude\", \"--model\", \"fable\"]\n", want: []string{"claude", "--model", "fable"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			testutil.WriteFile(t, root, config.FileName, tc.body)
+			cfg, err := config.Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(cfg.Planner.Command, tc.want) {
+				t.Errorf("planner command = %q, want %q", cfg.Planner.Command, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		"syntax error has file:line": {
@@ -87,6 +110,10 @@ func TestLoadErrors(t *testing.T) {
 		"empty command": {
 			body: "[grader]\ncommand = []\n[mgmt]\ncommand = [\"\"]\n",
 			want: "grader.command: must name a program\nmgmt.command: must name a program",
+		},
+		"empty planner command": {
+			body: "[planner]\ncommand = []\n",
+			want: "planner.command: must name a program",
 		},
 		"zero PR rounds": {
 			body: "max_pr_rounds = 0\n",

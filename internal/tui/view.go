@@ -72,7 +72,8 @@ func (m *Model) Render() string {
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
 	}
-	foot := append(m.escalationLine(w), m.reconLines(w)...)
+	esc, mgmtX := m.escalationLine(w)
+	foot := append(esc, m.reconLines(w)...)
 	foot = append(foot, m.footer(w, m.height-1))
 
 	rest := m.height - len(top) - len(foot)
@@ -101,6 +102,9 @@ func (m *Model) Render() string {
 	}
 	lines := append(top, board...)
 	lines = append(lines, detail...)
+	if y := len(lines); len(esc) > 0 && mgmtX[1] > mgmtX[0] && y < m.height {
+		m.addHit(mgmtX[0], y, mgmtX[1], y+1, target{kind: hitRole, key: hc.RoleMgmt})
+	}
 	lines = append(lines, foot...)
 	if len(lines) > m.height {
 		lines = lines[:m.height]
@@ -172,6 +176,9 @@ func (m *Model) banners(w int) []string {
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
 		return []string{keys}
+	}
+	if m.goPending {
+		return goHints
 	}
 	if m.viewing != 0 {
 		return m.viewHints()

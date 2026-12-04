@@ -1,5 +1,6 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, installs the mgmt skill, and makes sure the project's herdr space and its mgmt and board terminals exist.
+// out of git, installs the mgmt and planner skills, and makes sure the project's herdr space and its mgmt,
+// board and planner terminals exist.
 // Every step is idempotent: a second run changes nothing.
 package setup
 
@@ -52,7 +53,7 @@ func (in *Init) Run(ctx context.Context) error {
 	if err := in.ignore(); err != nil {
 		return err
 	}
-	if err := in.skill(); err != nil {
+	if err := in.skills(); err != nil {
 		return err
 	}
 	ws, err := in.space(ctx, cfg)
@@ -62,7 +63,7 @@ func (in *Init) Run(ctx context.Context) error {
 	for _, r := range []struct {
 		role string
 		argv []string
-	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}} {
+	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}, {hc.RolePlanner, cfg.Planner.Command}} {
 		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}
@@ -102,15 +103,36 @@ func (in *Init) writeConfig() error {
 	return nil
 }
 
-// SkillPath is where init installs the mgmt skill, relative to the main checkout: a project skill,
-// which the mgmt Claude Code session (started in the main checkout) loads.
-var SkillPath = filepath.Join(".claude", "skills", skills.MgmtName, "SKILL.md")
+// SkillPath and PlannerSkillPath are where init installs the mgmt and planner skills, relative to
+// the main checkout: project skills, which the Claude Code sessions in the mgmt and planner tabs
+// (started in the main checkout) load.
+var (
+	SkillPath        = skillPath(skills.MgmtName)
+	PlannerSkillPath = skillPath(skills.PlannerName)
+)
 
-// skill installs the mgmt skill unless the project has one, which it leaves alone: it may be edited.
-func (in *Init) skill() error {
-	path := filepath.Join(in.Root, SkillPath)
+func skillPath(name string) string { return filepath.Join(".claude", "skills", name, "SKILL.md") }
+
+// skills installs each skill the project lacks. One already present is left alone: it may be edited.
+func (in *Init) skills() error {
+	for _, s := range []struct {
+		path, what string
+		body       []byte
+	}{
+		{SkillPath, "how mgmt handles escalations", skills.Mgmt},
+		{PlannerSkillPath, "how the planner shapes and readies features", skills.Planner},
+	} {
+		if err := in.skill(s.path, s.what, s.body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (in *Init) skill(rel, what string, body []byte) error {
+	path := filepath.Join(in.Root, rel)
 	if _, err := os.Stat(path); err == nil {
-		in.say("%s: present", SkillPath)
+		in.say("%s: present", rel)
 		return nil
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -118,10 +140,10 @@ func (in *Init) skill() error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, skills.Mgmt, 0o644); err != nil {
+	if err := os.WriteFile(path, body, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	in.say("%s: written: how mgmt handles escalations", SkillPath)
+	in.say("%s: written: %s", rel, what)
 	return nil
 }
 

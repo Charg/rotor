@@ -227,9 +227,11 @@ func TestDeliverWhenDone(t *testing.T) {
 func TestQueueWhileMgmtMissing(t *testing.T) {
 	e := newEnv(t)
 	e.fail(t, 1, t0)
-	// A mgmt of another project and an exited one don't count.
+	// A mgmt of another project, the project's planner and an exited mgmt don't count.
 	other, _ := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "other", hc.LabelRole: hc.RoleMgmt}})
 	e.status(t, other.Address, hc.StatusIdle)
+	planner, _ := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RolePlanner}})
+	e.status(t, planner.Address, hc.StatusIdle)
 	dead := e.mgmt(t, hc.StatusIdle)
 	if err := e.core.Finish(dead, 0); err != nil {
 		t.Fatal(err)
@@ -249,6 +251,9 @@ func TestQueueWhileMgmtMissing(t *testing.T) {
 	e.run(t)
 	if got := e.core.Sent(addr); len(got) != 1 {
 		t.Errorf("sent %q", got)
+	}
+	if got := e.core.Sent(planner.Address); len(got) != 0 {
+		t.Errorf("sent to the planner %q", got)
 	}
 	if p := e.pending(t); len(p) != 0 {
 		t.Errorf("still pending %v", p)

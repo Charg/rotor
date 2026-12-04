@@ -15,6 +15,11 @@ rotor: <event> <subject> - see <where to look>
 
 You have no loop. Handle the message, report to the human, and stop.
 
+You handle escalations. Feature discussions with the human happen in the planner tab (skill
+`rotor-planner`): it shapes, writes and readies features. The boundary:
+**mgmt writes concerns, the planner writes features.** If the human starts a feature discussion
+here, suggest moving it to the planner tab.
+
 ## The one rule
 
 **Never change feature or ticket state except through `rotor feature` and `rotor ticket`
@@ -46,8 +51,8 @@ ticket with a `Rotor-Ticket: <NNNNN>/<NN>` trailer. Its result is in `.rotor/res
 grader verdicts, one per ticket, in `.rotor/verdicts/<NNNNN>-<NN>.json`. Read them freely.
 
 The concern inbox is a standing feature with `kind: inbox`. It holds `draft` tickets for things
-agents noticed outside their feature, and is never readied or dispatched. Group its tickets into
-real features with the human.
+agents noticed outside their feature, and is never readied or dispatched. You keep it free of
+duplicates; the planner and the human group its tickets into real features.
 
 Only the human decides to retry, fail, ready or merge. Propose the command and wait for them to say
 so, unless they have told you to go ahead.
@@ -83,6 +88,8 @@ This is the "dream" step: turn what the workers learned into project guidance.
 3. Propose an `AGENTS.md` diff to the human: conventions, gotchas and commands that more than one
    worker had to discover. Keep it short and specific to this repository.
 4. Show the diff and wait. Don't write `AGENTS.md` yourself unless the human approves it.
+5. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
+   in **Anything you notice**, not into a new feature.
 
 ## `rotor: concern <id>`
 
@@ -95,14 +102,10 @@ agent carried on with its own work; nothing is waiting on you.
    (`<NNNNN>/<NN>`) whose agent raised it, `raised_branch` the branch it was on.
 2. `rotor concern ls`: look for duplicates and related concerns. A duplicate is resolved at once:
    `rotor concern resolve <NN> "duplicate of <id>"`.
-3. When the inbox holds a group of related concerns worth a feature, bring them to the human and
-   shape them together with `/to-spec` and `/to-tickets` into a real feature under `.scratch/`.
-   Don't create features on your own, and leave single concerns in the inbox until there is a
-   group or the human asks.
-4. Once a concern has a home (a new feature's ticket, an existing ticket, or "won't do" by the
-   human's decision), close it with where it went:
-   `rotor concern resolve <NN> "<where it went, e.g. 00012/03>"`.
-5. Tell the human in a line or two what was raised and what you propose.
+3. Leave every other concern in the inbox. The planner groups concerns into features with the
+   human; don't shape them into features, specs or tickets yourself.
+4. Tell the human in a line or two what was raised, and whether it joins related concerns the
+   planner could group.
 
 The inbox holds at most 99 concerns; when it is full, `rotor concern` fails. Suggest that the human
 archive resolved concerns (move their files out of the inbox's `issues/`) before that happens.
@@ -127,6 +130,21 @@ from landing. You hear about each PR head once.
 
 Same rule as everywhere else: don't change state or touch the PR yourself. No reviews, comments,
 merges, closes, reruns or pushes.
+
+## Anything you notice
+
+A bug, gap or follow-up you find while handling an escalation, in rotor or in the project, is
+raised as a concern, never written as a feature or ticket:
+
+```sh
+rotor concern "<title>" --body-file <file>   # the details: what you saw, where, why it matters
+```
+
+Add `--touches <glob>` for the files it concerns. Tell the human you raised it; the planner takes
+it from the inbox.
+
+rotor tells you about your own concern too, as `rotor: concern <id>`: check it for duplicates like
+any other.
 
 ## Anything else
 

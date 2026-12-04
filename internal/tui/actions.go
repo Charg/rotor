@@ -39,8 +39,9 @@ type confirmation struct {
 	run    tea.Cmd
 }
 
-// attachMsg asks the board to hand the terminal to `hc attach` (focus with no app).
-type attachMsg struct{ addr string }
+// attachMsg asks the board to hand the terminal to `hc attach` (focus with no app). what names it
+// in the notice: worker, mgmt or planner.
+type attachMsg struct{ addr, what string }
 
 func newAnswerForm() textarea.Model {
 	ta := textarea.New()
@@ -194,14 +195,14 @@ func (m *Model) focus(id ticket.ID, addr string) tea.Cmd {
 		case err != nil:
 			return NoticeMsg{Err: fmt.Errorf("focus: %w", err)}
 		case headless:
-			return attachMsg{addr: addr}
+			return attachMsg{addr: addr, what: "worker"}
 		}
 		return NoticeMsg{Text: "focused worker " + addr + " in the app"}
 	}
 }
 
 // attach suspends the board and runs `hc attach` on the terminal until the user detaches.
-func (m *Model) attach(addr string) tea.Cmd {
+func (m *Model) attach(addr, what string) tea.Cmd {
 	if m.core != coreUp {
 		// hc starts a core when it finds none: only attach to one the board is talking to.
 		m.fail(fmt.Errorf("focus: no app, and no core to attach to"))
@@ -214,7 +215,7 @@ func (m *Model) attach(addr string) tea.Cmd {
 		if err != nil {
 			return NoticeMsg{Err: fmt.Errorf("hc attach %s: %w", addr, err)}
 		}
-		return NoticeMsg{Text: "detached from worker " + addr}
+		return NoticeMsg{Text: "detached from " + what + " " + addr}
 	})
 }
 
