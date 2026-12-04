@@ -70,7 +70,9 @@ const TickInterval = 2 * time.Second
 
 // Options configure a Model.
 type Options struct {
-	Project     string
+	Project string
+	// Version is rotor's version, shown dim after the project name so an old build is visible.
+	Version     string
 	Root        string
 	MaxAttempts int
 	// ReadOnly is set when another process holds the board lock: this one only watches.

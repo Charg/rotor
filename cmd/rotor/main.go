@@ -64,6 +64,7 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
+		Version:       Version(),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, err := a.root(cmd.Context())
 			if err != nil {
@@ -73,9 +74,10 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return tui.Board(cmd.Context(), cfg)
+			return tui.Board(cmd.Context(), cfg, Version())
 		},
 	}
+	cmd.SetVersionTemplate("rotor {{.Version}}\n")
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.PersistentFlags().StringVarP(&a.dir, "dir", "C", ".", "run as if started in this directory")

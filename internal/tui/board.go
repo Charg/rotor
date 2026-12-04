@@ -24,9 +24,9 @@ import (
 // can't be reached is shown as a banner, and the board keeps working from files while the subscription retries. The board that
 // holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
 //
-// It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
+// version is rotor's, shown in the header. It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
 // (ticket.CheckLegacy), which rotor no longer runs.
-func Board(ctx context.Context, cfg config.Config) error {
+func Board(ctx context.Context, cfg config.Config, version string) error {
 	if err := ticket.CheckLegacyAt(cfg.Root); err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func Board(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
+	opts := Options{Project: cfg.Project, Version: version, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
 		Opener: action.BrowserOpener{}}
 	loops := []Loop{WatchFiles(cfg.Root)}
 	if path, err := hc.SocketPath(); err != nil {
