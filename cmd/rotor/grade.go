@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -20,14 +20,14 @@ func newGradeCmd(a *app) *cobra.Command {
 	var wait bool
 	cmd := &cobra.Command{
 		Use:   "grade <NNNNN>",
-		Short: "Take the next grading step on a submitted feature",
-		Long: "Take the next grading step on a feature in grading: start a grader per ticket, each in a tab of the\n" +
-			"feature's worktree, collect the verdicts of those that finished (" + grade.VerdictDir + "/<NNNNN>-<NN>.json),\n" +
+		Short: "Take the next grading step on a submitted job",
+		Long: "Take the next grading step on a job in grading: start a grader per ticket, each in a tab of the\n" +
+			"job's worktree, collect the verdicts of those that finished (" + grade.VerdictDir + "/<NNNNN>-<NN>.json),\n" +
 			"and once every ticket has one act on the combined verdict.\n" +
-			"The board's reconciler does this by itself; --wait keeps stepping until the feature leaves grading.",
+			"The board's reconciler does this by itself; --wait keeps stepping until the job leaves grading.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -50,7 +50,7 @@ func newGradeCmd(a *app) *cobra.Command {
 						return err
 					}
 				}
-				f, err := feature.Find(d.Config.Root, id.Feature)
+				f, err := job.Find(d.Config.Root, id.Job)
 				if err != nil {
 					return err
 				}
@@ -70,7 +70,7 @@ func newGradeCmd(a *app) *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().BoolVar(&wait, "wait", false, "keep stepping until the feature leaves grading")
+	cmd.Flags().BoolVar(&wait, "wait", false, "keep stepping until the job leaves grading")
 	cmd.AddCommand(newGradeVerifyCmd(a))
 	return cmd
 }

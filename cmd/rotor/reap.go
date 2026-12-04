@@ -12,13 +12,13 @@ func newReapCmd(a *app) *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "reap <NNNNN>",
-		Short: "Remove a feature's terminals, tabs, worktree and local branch",
-		Long: "Remove a feature's terminals (worker and graders), tabs, worktree (uncommitted changes included)\n" +
-			"and local branch. The feature's status is left as it is. An active feature is refused unless --force.\n" +
+		Short: "Remove a job's terminals, tabs, worktree and local branch",
+		Long: "Remove a job's terminals (worker and graders), tabs, worktree (uncommitted changes included)\n" +
+			"and local branch. The job's status is left as it is. An active job is refused unless --force.\n" +
 			"A running board holds the lock this needs: reap from the board instead (key D).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -27,7 +27,7 @@ func newReapCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			_, text, err := action.Reap(cmd.Context(), d, id.Feature, force)
+			_, text, err := action.Reap(cmd.Context(), d, id.Job, force)
 			if text != "" {
 				fmt.Fprintln(a.stdout, text)
 			}
@@ -37,6 +37,6 @@ func newReapCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "reap an active feature, stopping its worker")
+	cmd.Flags().BoolVar(&force, "force", false, "reap an active job, stopping its worker")
 	return cmd
 }

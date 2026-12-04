@@ -37,11 +37,11 @@ func TestPauseKey(t *testing.T) {
 		t.Errorf("paused hints %v", keys())
 	}
 
-	send(t, b.Model, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.FeatureID(4)}, Running: true})
+	send(t, b.Model, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.JobID(4)}, Running: true})
 	if s := b.screen(); !strings.Contains(s, "finishing: dispatch 00004") || strings.Contains(s, "safe to quit") {
 		t.Errorf("band while dispatching:\n%s", s)
 	}
-	send(t, b.Model, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.FeatureID(4)}})
+	send(t, b.Model, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.JobID(4)}})
 	if s := b.screen(); !strings.Contains(s, "idle: safe to quit") {
 		t.Errorf("band after the dispatch:\n%s", s)
 	}
@@ -69,7 +69,7 @@ func TestPauseKeyReadOnly(t *testing.T) {
 // q while the reconciler executes an action asks first; idle, it quits at once.
 func TestQuitDuringAction(t *testing.T) {
 	m := newModel(nil, Options{Reconciling: true})
-	send(t, m, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.FeatureID(4)}, Running: true})
+	send(t, m, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.JobID(4)}, Running: true})
 	_, cmd := m.Update(key("q"))
 	if cmd != nil || m.mode != modeConfirm || m.confirm.prompt != "dispatch 00004 is in progress; quit anyway?" {
 		t.Fatalf("q during dispatch: mode %v prompt %q", m.mode, m.confirm.prompt)
@@ -84,7 +84,7 @@ func TestQuitDuringAction(t *testing.T) {
 		t.Error("y: want tea.Quit")
 	}
 
-	send(t, m, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.FeatureID(4)}})
+	send(t, m, ProgressMsg{Action: reconcile.Action{Kind: reconcile.Dispatch, ID: ticket.JobID(4)}})
 	_, cmd = m.Update(key("q"))
 	if cmd == nil {
 		t.Fatal("q when idle: no command")

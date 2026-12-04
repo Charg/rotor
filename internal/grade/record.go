@@ -13,7 +13,7 @@ import (
 
 // Record is what rotor remembers about a grading round: the grader it started and how far acting on
 // the verdict got, so a step after a restart neither starts a second grader nor repeats an effect.
-// It lives at RecordPath in the main checkout and is removed when the feature leaves grading.
+// It lives at RecordPath in the main checkout and is removed when the job leaves grading.
 type Record struct {
 	// Round is the submission this record is for (see Round). A record for another round is stale.
 	Round    int    `json:"round"`
@@ -29,27 +29,27 @@ type Record struct {
 	// Done: the verdict was valid and the grader removed. Sent: the feedback reached the worker.
 	Done bool `json:"done,omitempty"`
 	Sent bool `json:"sent,omitempty"`
-	// Unusable, on a feature's ticket, is why its graders gave no usable verdict twice: the
+	// Unusable, on a job's ticket, is why its graders gave no usable verdict twice: the
 	// ticket counts as failed.
 	Unusable string `json:"unusable,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a feature's ticket, <NNNNN>.json for the
-// feature itself (ticket.FeatureID).
+// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a job's ticket, <NNNNN>.json for the
+// job itself (ticket.JobID).
 func RecordPath(root string, id ticket.ID) string {
-	name := fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number)
-	if id.IsFeature() {
-		name = fmt.Sprintf("%05d.json", id.Feature)
+	name := fmt.Sprintf("%05d-%02d.json", id.Job, id.Number)
+	if id.IsJob() {
+		name = fmt.Sprintf("%05d.json", id.Job)
 	}
 	return filepath.Join(root, ticket.RotorDir, "graders", name)
 }
 
 // GraderRecordPath is where the record of the grader judging id lives: RecordPath for a ticket, and
-// <root>/.rotor/graders/<NNNNN>-unit.json for a whole-unit grader judging the feature itself
-// (ticket.FeatureID), apart from the feature's own record, which tracks the round's feedback.
+// <root>/.rotor/graders/<NNNNN>-unit.json for a whole-unit grader judging the job itself
+// (ticket.JobID), apart from the job's own record, which tracks the round's feedback.
 func GraderRecordPath(root string, id ticket.ID) string {
-	if id.IsFeature() {
-		return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-unit.json", id.Feature))
+	if id.IsJob() {
+		return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-unit.json", id.Job))
 	}
 	return RecordPath(root, id)
 }

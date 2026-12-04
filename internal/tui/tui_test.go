@@ -22,9 +22,9 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -33,24 +33,24 @@ var update = flag.Bool("update", false, "rewrite golden files")
 
 var now = time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
 
-// tk parses a ticket of feature f with the given frontmatter lines and body.
-func tk(t *testing.T, f, n int, feature, title, status string, extra, body string) *ticket.Ticket {
+// tk parses a ticket of job f with the given frontmatter lines and body.
+func tk(t *testing.T, f, n int, job, title, status string, extra, body string) *ticket.Ticket {
 	t.Helper()
 	data := fmt.Sprintf("---\ntitle: %s\nstatus: %s\n%s---\n%s", title, status, extra, body)
 	slug := strings.ReplaceAll(strings.ToLower(title), " ", "-")
-	tt, err := ticket.Parse(ticket.ID{Feature: f, Number: n}, feature, slug,
-		fmt.Sprintf("/repo/.scratch/%s-%05d/issues/%02d-%s.md", feature, f, n, slug), []byte(data))
+	tt, err := ticket.Parse(ticket.ID{Job: f, Number: n}, job, slug,
+		fmt.Sprintf("/repo/.scratch/%s-%05d/issues/%02d-%s.md", job, f, n, slug), []byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return tt
 }
 
-// spec parses feature f's spec with the given frontmatter lines, title and tickets.
-func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket) *feature.Feature {
+// spec parses job f's spec with the given frontmatter lines, title and tickets.
+func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket) *job.Job {
 	t.Helper()
 	dir := fmt.Sprintf("/repo/.scratch/%s-%05d", slug, f)
-	ft, err := feature.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+title+"\n"), tickets)
+	ft, err := job.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+title+"\n"), tickets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ const body = `
 - [ ] it works
 `
 
-// mixed is a board with a feature in every status, each with done and to-do tickets, live workers
+// mixed is a board with a job in every status, each with done and to-do tickets, live workers
 // and graders in a fake core.
 func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	t.Helper()
@@ -229,12 +229,12 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		return term.Address
 	}
 	worker := func(serial string) string {
-		return run("rotor-"+serial, map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelFeature: serial})
+		return run("rotor-"+serial, map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelJob: serial})
 	}
 	w1 := worker("00001")
 	w3 := worker("00003")
-	g41 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00004", hc.LabelGrades: "00004/01"})
-	g42 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00004", hc.LabelGrades: "00004/02"})
+	g41 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelJob: "00004", hc.LabelGrades: "00004/01"})
+	g42 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelJob: "00004", hc.LabelGrades: "00004/02"})
 	_ = fake.SetStatus(w1, &hc.Status{State: hc.StatusWorking, Msg: "editing"})
 	_ = fake.SetStatus(w3, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedQuestion, Msg: "which colour?"})
 	_ = fake.SetStatus(g41, &hc.Status{State: hc.StatusWorking})
@@ -242,7 +242,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	_ = fake.SetScreen(w1, "\x1b[1mbuilding\x1b[0m\n  go test ./...\nok  internal/tui\n\n")
 
 	var all []*ticket.Ticket
-	feat := func(serial int, slug, title, fm string, tickets ...[2]string) *feature.Feature {
+	feat := func(serial int, slug, title, fm string, tickets ...[2]string) *job.Job {
 		var ts []*ticket.Ticket
 		for i, tc := range tickets {
 			ts = append(ts, tk(t, serial, i+1, slug, tc[0], tc[1], "", fmt.Sprintf(body, fmt.Sprintf("%02d", i+1))))
@@ -250,7 +250,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		all = append(all, ts...)
 		return spec(t, serial, slug, title, fm, ts...)
 	}
-	features := []*feature.Feature{
+	jobs := []*job.Job{
 		feat(1, "board", "Board shows features", "status: in-progress\nattempts: 1\nworker: "+w1+"\nbranch: rotor/00001-board\n",
 			[2]string{"Feature record", "done"}, [2]string{"Ready a feature", "done"}, [2]string{"Feature cards", "ready"}, [2]string{"Feature keys", "ready"}),
 		feat(2, "docs", "Write the docs", "status: draft\n",
@@ -268,16 +268,16 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		feat(8, "next", "Waits on the board", "status: ready\nblocked_by: [\"00001\", \"00006\"]\n",
 			[2]string{"Later", "ready"}, [2]string{"Earlier", "done"}),
 	}
-	q := features[2].Tickets[1]
+	q := jobs[2].Tickets[1]
 	q.Body = append(q.Body, "\n## Question\n\nWhich colour should the board be?\n"...)
 	f := files(all...)
-	f.Features = map[int]*feature.Feature{}
-	for i, ft := range features {
-		f.Features[ft.Serial] = ft
-		f.Since[ticket.FeatureID(ft.Serial)] = now.Add(-time.Duration(i+1) * 11 * time.Minute)
+	f.Jobs = map[int]*job.Job{}
+	for i, ft := range jobs {
+		f.Jobs[ft.Serial] = ft
+		f.Since[ticket.JobID(ft.Serial)] = now.Add(-time.Duration(i+1) * 11 * time.Minute)
 	}
-	f.Verdicts[ticket.ID{Feature: 4, Number: 1}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
-	f.Verdicts[ticket.ID{Feature: 4, Number: 2}] = Verdict{Verdict: "needs_revision", Criteria: []Criterion{{Text: "it works", Met: true}, {Text: "graders run in parallel", Met: false}}}
+	f.Verdicts[ticket.ID{Job: 4, Number: 1}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
+	f.Verdicts[ticket.ID{Job: 4, Number: 2}] = Verdict{Verdict: "needs_revision", Criteria: []Criterion{{Text: "it works", Met: true}, {Text: "graders run in parallel", Met: false}}}
 	f.Events = []events.Event{
 		{TS: now.Add(-50 * time.Minute), Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"},
 		{TS: now.Add(-40 * time.Minute), Ticket: "00001/01", From: "ready", To: "done", Actor: "worker"},
@@ -292,9 +292,9 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 	return m, fake
 }
 
-// TestColumnsPlaceFeatures checks that every feature lands in its status's column with its tickets
+// TestColumnsPlaceJobs checks that every job lands in its status's column with its tickets
 // as a checklist, and that tickets get no cards of their own.
-func TestColumnsPlaceFeatures(t *testing.T) {
+func TestColumnsPlaceJobs(t *testing.T) {
 	m, _ := mixed(t)
 	m.showDrafts, m.showDone = true, true
 	got := map[ticket.Status][]string{}
@@ -316,9 +316,9 @@ func TestColumnsPlaceFeatures(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("columns\n got %v\nwant %v", got, want)
 	}
-	// Every feature card shows its whole checklist, done and to do.
+	// Every job card shows its whole checklist, done and to do.
 	m.width = 200
-	for _, ft := range m.files.Features {
+	for _, ft := range m.files.Jobs {
 		card := cardText(m, ft)
 		for _, tc := range ft.Tickets {
 			mark := "○"
@@ -333,15 +333,15 @@ func TestColumnsPlaceFeatures(t *testing.T) {
 }
 
 // cardText is f's card as plain text, each line ending in a newline.
-func cardText(m *Model, f *feature.Feature) string {
+func cardText(m *Model, f *job.Job) string {
 	var b strings.Builder
-	for _, l := range m.featureCard(f, 60) {
+	for _, l := range m.jobCard(f, 60) {
 		b.WriteString(strings.TrimRight(ansi.Strip(l), " ") + "\n")
 	}
 	return b.String()
 }
 
-func TestFeatureCardState(t *testing.T) {
+func TestJobCardState(t *testing.T) {
 	m, _ := mixed(t)
 	for serial, want := range map[int][]string{
 		1: {"00001 Board shows features", "working · 11m · try 1"},
@@ -350,26 +350,26 @@ func TestFeatureCardState(t *testing.T) {
 		5: {"00005 One PR per feature", "55m"},
 		8: {"blocked by 00001\n"},
 	} {
-		card := cardText(m, m.files.Features[serial])
+		card := cardText(m, m.files.Jobs[serial])
 		for _, w := range want {
 			if !strings.Contains(card, w) {
 				t.Errorf("card %05d lacks %q:\n%s", serial, w, card)
 			}
 		}
 	}
-	// No worker for an active feature is worth showing; a done blocker isn't.
-	ft := m.files.Features[7]
+	// No worker for an active job is worth showing; a done blocker isn't.
+	ft := m.files.Jobs[7]
 	ft.Status = ticket.InProgress
 	if card := cardText(m, ft); !strings.Contains(card, "no worker") {
 		t.Errorf("active feature without a worker:\n%s", card)
 	}
-	m.files.Features[1].Status = ticket.Done
-	if card := cardText(m, m.files.Features[8]); strings.Contains(card, "blocked by") {
+	m.files.Jobs[1].Status = ticket.Done
+	if card := cardText(m, m.files.Jobs[8]); strings.Contains(card, "blocked by") {
 		t.Errorf("done blocker still shown:\n%s", card)
 	}
 }
 
-func TestFeatureDetail(t *testing.T) {
+func TestJobDetail(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 50})
 	for _, tc := range []struct {
@@ -377,7 +377,7 @@ func TestFeatureDetail(t *testing.T) {
 		want   []string
 	}{
 		{1, []string{"─ 00001 Board shows features", "in-progress · 11m · try 1/3 · 2/4 tickets done", "worker t1 rotor-00001 · working", "branch rotor/00001-board",
-			"✓ 01 Feature record", "○ 03 Feature cards", "events", "feature in-progress→grading worker", "01      ready→done",
+			"✓ 01 Feature record", "○ 03 Feature cards", "events", "job     in-progress→grading worker", "01      ready→done",
 			"building", "ok  internal/tui"}},
 		{3, []string{"question on 00003/02", "Which colour should the board be?", "blocked (question)"}},
 		{4, []string{"✓ 01 Combine verdicts · satisfied (1/1 met)", "○ 02 Parallel graders · needs_revision (1/2 met)",
@@ -385,7 +385,7 @@ func TestFeatureDetail(t *testing.T) {
 		{5, []string{"pr #42"}},
 		{8, []string{"blocked by", "00001 in-progress Board shows features"}},
 	} {
-		m.sel = ticket.FeatureID(tc.serial)
+		m.sel = ticket.JobID(tc.serial)
 		settle(t, m, m.readSelected())
 		out := ansi.Strip(m.Render())
 		if tc.serial == 8 && strings.Contains(out, "00006 done") {
@@ -398,10 +398,10 @@ func TestFeatureDetail(t *testing.T) {
 		}
 	}
 	// An answered question shows with its answer.
-	f := m.files.Features[3]
+	f := m.files.Jobs[3]
 	q := f.Tickets[1]
 	q.Body = append(q.Body, "\n## Answer\n\nBlue.\n"...)
-	m.sel = ticket.FeatureID(3)
+	m.sel = ticket.JobID(3)
 	out := ansi.Strip(m.Render())
 	for _, w := range []string{"question on 00003/02", "Which colour should the board be?", "answer", "Blue."} {
 		if !strings.Contains(out, w) {
@@ -429,7 +429,7 @@ func TestGoldenEmpty(t *testing.T) {
 func TestGoldenMixed(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
-	// Select 00001, the working feature, so the detail pane reads its screen.
+	// Select 00001, the working job, so the detail pane reads its screen.
 	send(t, m, key("right"))
 	if m.sel.String() != "00001" {
 		t.Fatalf("selected %s, want 00001", m.sel)
@@ -451,8 +451,8 @@ func TestGoldenBanners(t *testing.T) {
 	m := newModel(nil, Options{Project: "rotor", Version: "0.3.0", ReadOnly: true, CoreErr: fmt.Errorf("%w: no socket", hc.ErrNoCore)})
 	tc := tk(t, 1, 1, "rotor", "Ticket model", "ready", "", fmt.Sprintf(body, "01"))
 	f := files(tc)
-	f.Features = map[int]*feature.Feature{1: spec(t, 1, "rotor", "Feature model", "status: ready\n", tc)}
-	f.Since[ticket.FeatureID(1)] = now.Add(-7 * time.Minute)
+	f.Jobs = map[int]*job.Job{1: spec(t, 1, "rotor", "Feature model", "status: ready\n", tc)}
+	f.Since[ticket.JobID(1)] = now.Add(-7 * time.Minute)
 	f.Store.Problems = []ticket.Problem{{Path: "/repo/.scratch/rotor-00001/issues/02-bad.md", Err: errors.New("missing frontmatter")}}
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 20}, FilesMsg{Files: f})
 	out := m.Render()
@@ -477,8 +477,8 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	}
 	// Files keep flowing while the core is down.
 	f := m.files
-	f.Features = maps.Clone(f.Features)
-	f.Features[10] = spec(t, 10, "offline", "Added offline", "status: in-progress\n")
+	f.Jobs = maps.Clone(f.Jobs)
+	f.Jobs[10] = spec(t, 10, "offline", "Added offline", "status: in-progress\n")
 	send(t, m, FilesMsg{Files: f})
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00010 Added") {
 		t.Errorf("file update while core is down not shown:\n%s", out)
@@ -503,13 +503,15 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 func TestWorkerMapping(t *testing.T) {
 	ctx := t.Context()
 	fake := hctest.New()
-	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00001"}})
+	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00001"}})
 	byAddr, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p"}})
-	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00004"}})
+	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
 	_ = fake.Finish(old.Address, 0)
-	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00004"}})
-	// A grader carries its feature but is never the feature's worker.
-	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00002",
+	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
+	// A worker started before the rename carries only the old label.
+	legacy, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", "rotor.feature": "00006"}})
+	// A grader carries its job but is never the job's worker.
+	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00002",
 		hc.LabelGrades: "00002/01", hc.LabelRole: hc.RoleGrader}})
 
 	m := newModel(fake, Options{})
@@ -517,7 +519,7 @@ func TestWorkerMapping(t *testing.T) {
 	drain(t, m, s)
 	for _, tc := range []struct {
 		name    string
-		f       *feature.Feature
+		f       *job.Job
 		worker  string
 		graders []string
 	}{
@@ -527,14 +529,15 @@ func TestWorkerMapping(t *testing.T) {
 		{"live beats finished", spec(t, 4, "d", "D", "status: in-progress\n"), fresh.Address, nil},
 		{"worker field beats live", spec(t, 4, "d", "D", "status: in-progress\nworker: "+old.Address+"\n"), old.Address, nil},
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
+		{"by the label from before the rename", spec(t, 6, "f", "F", "status: in-progress\n"), legacy.Address, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, ok := m.featureWorker(tc.f)
+			w, ok := m.jobWorker(tc.f)
 			if got := map[bool]string{true: w.Address}[ok]; got != tc.worker {
 				t.Errorf("worker = %q, want %q", got, tc.worker)
 			}
 			var graders []string
-			for _, g := range m.featureGraders(tc.f) {
+			for _, g := range m.jobGraders(tc.f) {
 				graders = append(graders, g.Address)
 			}
 			if !reflect.DeepEqual(graders, tc.graders) {
@@ -554,7 +557,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 	if !ok {
 		t.Fatalf("Board = %v, want a *ticket.LegacyError", err)
 	}
-	if len(legacy.Tickets) != 1 || legacy.Tickets[0].ID != (ticket.ID{Feature: 1, Number: 2}) {
+	if len(legacy.Tickets) != 1 || legacy.Tickets[0].ID != (ticket.ID{Job: 1, Number: 2}) {
 		t.Errorf("legacy tickets %v", legacy.Tickets)
 	}
 	if !strings.Contains(err.Error(), "00001/02 (in-progress)") {
@@ -601,14 +604,14 @@ func TestNavigationAndToggles(t *testing.T) {
 func TestFilter(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("/"))
-	// A feature matches on its tickets too.
+	// A job matches on its tickets too.
 	for _, r := range "relay" {
 		send(t, m, key(string(r)))
 	}
 	send(t, m, key("enter"))
 	out := ansi.Strip(m.Render())
 	if !strings.Contains(out, "Ask the human") || strings.Contains(out, "Board shows") {
-		t.Errorf("filter: want only feature 00003:\n%s", out)
+		t.Errorf("filter: want only job 00003:\n%s", out)
 	}
 	if m.sel.String() != "00003" {
 		t.Errorf("filter: selected %s, want the only match", m.sel)
@@ -711,13 +714,13 @@ func TestWatchFiles(t *testing.T) {
 	title := func(id ticket.ID, want string) func(Files) bool {
 		return func(f Files) bool { tt := f.Store.Get(id); return tt != nil && tt.Title == want }
 	}
-	next("initial load", title(ticket.ID{Feature: 1, Number: 1}, "One"))
+	next("initial load", title(ticket.ID{Job: 1, Number: 1}, "One"))
 
 	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One, edited", "done")
-	next("external edit", title(ticket.ID{Feature: 1, Number: 1}, "One, edited"))
+	next("external edit", title(ticket.ID{Job: 1, Number: 1}, "One, edited"))
 
 	writeTicket(t, root, ".scratch/docs-00002/issues/01-new.md", "New feature", "draft")
-	next("new feature directory", title(ticket.ID{Feature: 2, Number: 1}, "New feature"))
+	next("new feature directory", title(ticket.ID{Job: 2, Number: 1}, "New feature"))
 
 	if err := events.Append(root, events.Event{Ticket: "00001/01", From: "ready", To: "done", Actor: "test"}); err != nil {
 		t.Fatal(err)
@@ -763,19 +766,19 @@ func TestLoadFilesSince(t *testing.T) {
 	if err != nil || f.Err != nil {
 		t.Fatalf("LoadFiles: %v / %v", err, f.Err)
 	}
-	if got := f.Since[ticket.ID{Feature: 1, Number: 1}]; !got.Equal(at.Add(2 * time.Hour)) {
+	if got := f.Since[ticket.ID{Job: 1, Number: 1}]; !got.Equal(at.Add(2 * time.Hour)) {
 		t.Errorf("since(01) = %v, want the last transition into done", got)
 	}
-	if got := f.Since[ticket.ID{Feature: 1, Number: 2}]; got.IsZero() {
+	if got := f.Since[ticket.ID{Job: 1, Number: 2}]; got.IsZero() {
 		t.Error("since(02): want the file's mtime")
 	}
-	if got := f.Since[ticket.FeatureID(2)]; !got.Equal(at) {
+	if got := f.Since[ticket.JobID(2)]; !got.Equal(at) {
 		t.Errorf("since(00002) = %v, want its transition into in-progress", got)
 	}
-	if got := f.Since[ticket.FeatureID(3)]; got.IsZero() || got.Equal(at.Add(time.Hour)) {
+	if got := f.Since[ticket.JobID(3)]; got.IsZero() || got.Equal(at.Add(time.Hour)) {
 		t.Errorf("since(00003) = %v, want the spec's mtime: the event is not into its status", got)
 	}
-	if v := f.Verdicts[ticket.ID{Feature: 1, Number: 1}]; v.Verdict != "needs_revision" || len(v.Criteria) != 1 {
+	if v := f.Verdicts[ticket.ID{Job: 1, Number: 1}]; v.Verdict != "needs_revision" || len(v.Criteria) != 1 {
 		t.Errorf("verdict = %+v", v)
 	}
 }
@@ -801,8 +804,8 @@ func TestRelevant(t *testing.T) {
 	}
 }
 
-// The inbox is its own column, after the statuses: one card per open concern, naming the feature
-// that raised it. The inbox feature has no card, and resolved concerns don't show.
+// The inbox is its own column, after the statuses: one card per open concern, naming the job
+// that raised it. The inbox job has no card, and resolved concerns don't show.
 func TestInboxColumn(t *testing.T) {
 	feat := spec(t, 1, "rotor", "Dispatch features", "status: in-progress\n", tk(t, 1, 1, "rotor", "A", "ready", "", ""))
 	c1 := tk(t, 2, 1, "inbox", "Flaky lock test", "draft", "raised_by: \"00001/01\"\nraised_branch: \"rotor/00001\"\n", "")
@@ -810,7 +813,7 @@ func TestInboxColumn(t *testing.T) {
 	c3 := tk(t, 2, 3, "inbox", "Old one", "done", "raised_by: \"00001\"\n", "")
 	inbox := spec(t, 2, "inbox", "Concern inbox", "status: draft\nkind: inbox\n", c1, c2, c3)
 	f := files(append(slices.Clone(feat.Tickets), c1, c2, c3)...)
-	f.Features = map[int]*feature.Feature{1: feat, 2: inbox}
+	f.Jobs = map[int]*job.Job{1: feat, 2: inbox}
 	m := newModel(hctest.New(), Options{})
 	send(t, m, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
 	m.showDrafts, m.showDone = true, true

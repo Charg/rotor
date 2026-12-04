@@ -9,11 +9,11 @@ import (
 	"strconv"
 )
 
-// ScratchDir is the directory under the main checkout that holds features.
+// ScratchDir is the directory under the main checkout that holds jobs.
 const ScratchDir = ".scratch"
 
 var (
-	featureDirRe = regexp.MustCompile(`^(.+)-(\d{5})$`)
+	jobDirRe     = regexp.MustCompile(`^(.+)-(\d{5})$`)
 	ticketFileRe = regexp.MustCompile(`^(\d{2})-(.+)\.md$`)
 )
 
@@ -36,15 +36,15 @@ type Store struct {
 // reported in Problems rather than failing the load.
 func Load(root string) (*Store, error) {
 	s := &Store{Root: root}
-	features, err := os.ReadDir(filepath.Join(root, ScratchDir))
+	jobs, err := os.ReadDir(filepath.Join(root, ScratchDir))
 	if os.IsNotExist(err) {
 		return s, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	for _, fd := range features {
-		fm := featureDirRe.FindStringSubmatch(fd.Name())
+	for _, fd := range jobs {
+		fm := jobDirRe.FindStringSubmatch(fd.Name())
 		if !fd.IsDir() || fm == nil {
 			continue
 		}
@@ -69,7 +69,7 @@ func Load(root string) (*Store, error) {
 				s.Problems = append(s.Problems, Problem{path, err})
 				continue
 			}
-			t, err := Parse(ID{Feature: serial, Number: num}, fm[1], tm[2], path, data)
+			t, err := Parse(ID{Job: serial, Number: num}, fm[1], tm[2], path, data)
 			if err != nil {
 				s.Problems = append(s.Problems, Problem{path, err})
 				continue
@@ -142,9 +142,9 @@ func WriteAtomic(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// ParseFeatureDir splits a feature directory name, <slug>-<NNNNN>, into its slug and serial.
-func ParseFeatureDir(name string) (slug string, serial int, ok bool) {
-	m := featureDirRe.FindStringSubmatch(name)
+// ParseJobDir splits a job directory name, <slug>-<NNNNN>, into its slug and serial.
+func ParseJobDir(name string) (slug string, serial int, ok bool) {
+	m := jobDirRe.FindStringSubmatch(name)
 	if m == nil {
 		return "", 0, false
 	}

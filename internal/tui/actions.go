@@ -12,7 +12,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -20,7 +20,7 @@ import (
 // ActionTimeout bounds one action key's work (a transition, a relay, a focus).
 const ActionTimeout = 15 * time.Second
 
-// FailReason is the event-log reason of a feature failed from the board.
+// FailReason is the event-log reason of a job failed from the board.
 const FailReason = "failed from the board"
 
 // mode is what the keyboard is driving: the board, or an open form.
@@ -51,7 +51,7 @@ func newAnswerForm() textarea.Model {
 	return ta
 }
 
-// actionKey handles an action key on the selected feature's card. ok is false for other keys.
+// actionKey handles an action key on the selected job's card. ok is false for other keys.
 func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	if key == "p" {
 		return m.togglePause(), true
@@ -63,7 +63,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 		return nil, true
 	}
-	f := m.selectedFeature()
+	f := m.selectedJob()
 	if c := m.selectedConcern(); c != nil {
 		m.fail(fmt.Errorf("%s: %s is a concern: resolve it with rotor concern resolve", key, c.ID))
 		return nil, true
@@ -72,20 +72,20 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 		m.fail(fmt.Errorf("%s: nothing selected", key))
 		return nil, true
 	}
-	return m.featureKey(key, f), true
+	return m.jobKey(key, f), true
 }
 
-// featureKey handles an action key on feature f's card, calling the same internal/action function
-// as the `rotor feature` command: r readies the feature and its draft tickets, a answers its
+// jobKey handles an action key on job f's card, calling the same internal/action function
+// as the `rotor job` command: r readies the job and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed feature, m accepts a review feature locally, o opens its PR in the browser, D reaps
+// a failed job, m accepts a review job locally, o opens its PR in the browser, D reaps
 // what its workers left behind and e opens a done spike's report.
-func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
-	root, serial, id := m.opts.Root, f.Serial, ticket.FeatureID(f.Serial)
+func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
+	root, serial, id := m.opts.Root, f.Serial, ticket.JobID(f.Serial)
 	switch key {
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
-			res, err := action.ReadyFeature(root, ticket.Human, serial)
+			res, err := action.ReadyJob(root, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -93,7 +93,7 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		})
 	case "a":
 		if f.Status != ticket.NeedsInput {
-			m.fail(fmt.Errorf("answer: feature %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
+			m.fail(fmt.Errorf("answer: job %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
 			return nil
 		}
 		m.mode, m.target, m.answerErr = modeAnswer, id, ""
@@ -102,27 +102,27 @@ func (m *Model) featureKey(key string, f *feature.Feature) tea.Cmd {
 		return m.answer.Focus()
 	case "f":
 		addr := f.Worker
-		if term, ok := m.featureWorker(f); ok {
+		if term, ok := m.jobWorker(f); ok {
 			addr = term.Address
 		}
 		return m.focus(id, addr)
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
-		if err := feature.Check(f.Kind, f.Status, ticket.Failed, ticket.Human); err != nil {
-			m.fail(fmt.Errorf("fail feature %s: %w", f.ID(), err))
+		if err := job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human); err != nil {
+			m.fail(fmt.Errorf("fail job %s: %w", f.ID(), err))
 			return nil
 		}
-		m.ask(fmt.Sprintf("fail feature %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
-			return transitionText(action.FailFeature(root, ticket.Human, serial, FailReason))
+		m.ask(fmt.Sprintf("fail job %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
+			return transitionText(action.FailJob(root, ticket.Human, serial, FailReason))
 		}))
 	case "R":
 		if f.Status != ticket.Failed {
-			m.fail(fmt.Errorf("retry: feature %s is %s, not %s", f.ID(), f.Status, ticket.Failed))
+			m.fail(fmt.Errorf("retry: job %s is %s, not %s", f.ID(), f.Status, ticket.Failed))
 			return nil
 		}
-		m.ask(fmt.Sprintf("retry feature %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
-			res, err := action.RetryFeature(root, ticket.Human, serial)
+		m.ask(fmt.Sprintf("retry job %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
+			res, err := action.RetryJob(root, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -149,7 +149,7 @@ func isActionKey(key string) bool {
 	return false
 }
 
-// mutates reports whether an action key changes a feature: a read-only board refuses those.
+// mutates reports whether an action key changes a job: a read-only board refuses those.
 func mutates(key string) bool { return key != "f" && key != "l" && key != "o" && key != "e" }
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
@@ -257,7 +257,7 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.answer.Blur()
 			root, id, api := m.opts.Root, m.target, m.opts.API
 			return m, m.run("answer", func(ctx context.Context) (string, error) {
-				res, err := action.AnswerFeature(ctx, root, api, ticket.Human, id.Feature, text)
+				res, err := action.AnswerJob(ctx, root, api, ticket.Human, id.Job, text)
 				if err != nil {
 					return "", err
 				}
@@ -283,13 +283,13 @@ func (m *Model) actionHints() []string {
 			out = append(out, hint)
 		}
 	}
-	if f := m.selectedFeature(); f != nil {
-		_, hasWorker := m.featureWorker(f)
-		add(f.Status == ticket.Draft && feature.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
+	if f := m.selectedJob(); f != nil {
+		_, hasWorker := m.jobWorker(f)
+		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
 		add(true, "l log")
-		add(feature.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
+		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
 		add(f.Status == ticket.Review, "m merge")
 		add(m.prURL(f) != "", "o open PR")
@@ -307,7 +307,7 @@ func (m *Model) modalPane(w, maxH int) []string {
 		return nil
 	}
 	title := m.target.String()
-	ft := m.files.Features[m.target.Feature]
+	ft := m.files.Jobs[m.target.Job]
 	if ft != nil {
 		title += " " + ft.Title()
 	}
@@ -364,7 +364,7 @@ func (m *Model) questionLines(q string) []string {
 // questionLines is how many lines of the question the answer form shows.
 const questionLines = 4
 
-// logLines is the target's event log (a feature's includes its tickets'), newest last, scrolled up by logOff, in at most h
+// logLines is the target's event log (a job's includes its tickets'), newest last, scrolled up by logOff, in at most h
 // lines.
 func (m *Model) logLines(h int) []string {
 	evs := action.Log(m.files.Events, m.target)

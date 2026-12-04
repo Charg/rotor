@@ -33,7 +33,7 @@ func TestDispatchBranchesFromRemote(t *testing.T) {
 	e := newEnv(t)
 	tip := withOrigin(t, e)
 	head := testutil.Git(t, e.root, "rev-parse", "HEAD")
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	plan := e.plan(t)
@@ -58,7 +58,7 @@ func TestDispatchDirtyMainNotFastForwarded(t *testing.T) {
 	testutil.Git(t, e.root, "add", "tracked.txt")
 	testutil.WriteFile(t, e.root, "tracked.txt", "v2\n")
 	head := testutil.Git(t, e.root, "rev-parse", "HEAD")
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, e.plan(t).Worktree, "rev-parse", "HEAD"); got != tip {
@@ -92,7 +92,7 @@ func TestDispatchFetchFailsFallsBackToHead(t *testing.T) {
 	e := newEnv(t)
 	testutil.Git(t, e.root, "remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
 	head := testutil.Git(t, e.root, "rev-parse", "HEAD")
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, e.plan(t).Worktree, "rev-parse", "HEAD"); got != head {
@@ -114,7 +114,7 @@ func TestDispatchFetchFailsFallsBackToHead(t *testing.T) {
 func TestDispatchNoRemoteUsesHead(t *testing.T) {
 	e := newEnv(t)
 	head := testutil.Git(t, e.root, "rev-parse", "HEAD")
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, e.plan(t).Worktree, "rev-parse", "HEAD"); got != head {
@@ -135,7 +135,7 @@ func TestDispatchReusesBranchUnchanged(t *testing.T) {
 	plan := e.plan(t)
 	testutil.Git(t, e.root, "branch", plan.Branch)
 	at := testutil.Git(t, e.root, "rev-parse", plan.Branch)
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, plan.Worktree, "rev-parse", "HEAD"); got != at {

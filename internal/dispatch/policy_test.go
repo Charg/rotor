@@ -81,7 +81,7 @@ func TestDispatchRefusesUnsafeAuto(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e, _ := policyEnv(t, config.MergeAuto, true, tt.rules)
-			_, err := e.d.DispatchFeature(t.Context(), 1)
+			_, err := e.d.DispatchJob(t.Context(), 1)
 			if err == nil {
 				t.Fatal("want error")
 			}
@@ -90,7 +90,7 @@ func TestDispatchRefusesUnsafeAuto(t *testing.T) {
 					t.Errorf("err = %v, want %q", err, want)
 				}
 			}
-			if s := e.feature(t).Status; s != ticket.Ready {
+			if s := e.job(t).Status; s != ticket.Ready {
 				t.Errorf("feature is %s, want ready", s)
 			}
 			e.assertClean(t)
@@ -117,10 +117,10 @@ func TestDispatchAllowsSafePolicy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e, gh := policyEnv(t, tt.policy, tt.remote, tt.rules)
-			if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+			if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
 				t.Fatal(err)
 			}
-			if s := e.feature(t).Status; s != ticket.InProgress {
+			if s := e.job(t).Status; s != ticket.InProgress {
 				t.Errorf("feature is %s, want in-progress", s)
 			}
 			if got := len(gh.calls) > 0; got != tt.wantGH {
@@ -133,7 +133,7 @@ func TestDispatchAllowsSafePolicy(t *testing.T) {
 func TestDispatchAutoNeedsGH(t *testing.T) {
 	e, _ := policyEnv(t, config.MergeAuto, true, ghReply{out: withChecks})
 	e.d.GH = nil
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err == nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err == nil {
 		t.Fatal("want error")
 	}
 	e.assertClean(t)
@@ -141,15 +141,15 @@ func TestDispatchAutoNeedsGH(t *testing.T) {
 
 func TestRedispatchNotGatedByAuto(t *testing.T) {
 	e, gh := policyEnv(t, config.MergeAuto, true, ghReply{out: withChecks})
-	first, err := e.d.DispatchFeature(t.Context(), 1)
+	first, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.must(e.core.Finish(first.Terminal, 1))
-	// The checks went away after the feature started: carrying it on is still allowed.
+	// The checks went away after the job started: carrying it on is still allowed.
 	gh.set(rulesCall, ghReply{out: noChecks})
 	calls := len(gh.calls)
-	if _, err := e.d.RedispatchFeature(t.Context(), 1, "worker exited 1"); err != nil {
+	if _, err := e.d.RedispatchJob(t.Context(), 1, "worker exited 1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(gh.calls) != calls {

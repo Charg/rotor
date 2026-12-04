@@ -1,4 +1,4 @@
-package feature
+package job
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// KindFeature is the default kind: a spec with no kind, or kind: feature, is a feature that is
+	// KindFeature is the default kind: a spec with no kind, or kind: feature, is a job that is
 	// readied, dispatched to a worker, graded and reviewed.
 	KindFeature = "feature"
 	// KindBug is a bug: reproduced with a failing test first, then fixed. Its tickets are optional,
@@ -23,26 +23,26 @@ const (
 	// section and has no tickets, its worker writes a report (the result file) and its commits are
 	// prototypes. It is graded as a whole and goes from grading straight to done: no review, no PR.
 	KindSpike = "spike"
-	// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
+	// KindInbox marks the concern inbox: a standing job that is never readied or dispatched.
 	KindInbox = "inbox"
 )
 
-// Playbook is what differs by kind. Code outside this package asks a feature's playbook (or Check)
+// Playbook is what differs by kind. Code outside this package asks a job's playbook (or Check)
 // how it behaves instead of comparing kinds.
 type Playbook struct {
 	// Kind is the canonical kind name ("feature", never "").
 	Kind string
-	// Dispatched reports whether rotor plans for and dispatches features of this kind.
+	// Dispatched reports whether rotor plans for and dispatches jobs of this kind.
 	Dispatched bool
 	// Rules is the kind's state machine: every allowed transition. Anything not listed is rejected.
 	// A kind with no rules never moves.
 	Rules []ticket.Rule
 	// DefaultType is the conventional-commit type of a spec of this kind without a type field.
 	DefaultType string
-	// Tickets says whether a feature of this kind needs tickets to be readied. A ticketless
-	// feature's worker commits with the bare-serial trailer "Rotor-Ticket: <NNNNN>".
+	// Tickets says whether a job of this kind needs tickets to be readied. A ticketless
+	// job's worker commits with the bare-serial trailer "Rotor-Ticket: <NNNNN>".
 	Tickets TicketPolicy
-	// NeedsTouches says a feature of this kind with no tickets must declare touches in its spec
+	// NeedsTouches says a job of this kind with no tickets must declare touches in its spec
 	// before it is readied: its changes are checked against them (a chore, GradeVerify).
 	NeedsTouches bool
 	// SpecSections are the "## " headings a spec of this kind must have before it is readied.
@@ -50,24 +50,24 @@ type Playbook struct {
 	// PromptOverride reports whether [worker] prompt and [grader] prompt in rotor.toml replace this
 	// kind's built-in prompts. Other kinds always use the built-in ones.
 	PromptOverride bool
-	// Grading is how a submitted feature of this kind is graded.
+	// Grading is how a submitted job of this kind is graded.
 	Grading Grading
 	// Deliverable is what a satisfied grade hands over: a PR to review, or a report.
 	Deliverable Deliverable
 }
 
-// Deliverable is what a kind's features produce once graded.
+// Deliverable is what a kind's jobs produce once graded.
 type Deliverable int
 
 const (
-	// DeliverPR: a satisfied feature moves to review, where rotor opens and watches its PR.
+	// DeliverPR: a satisfied job moves to review, where rotor opens and watches its PR.
 	DeliverPR Deliverable = iota
-	// DeliverReport: a satisfied feature moves straight to done and its result is kept as the
+	// DeliverReport: a satisfied job moves straight to done and its result is kept as the
 	// report; nothing is merged and nothing goes through review.
 	DeliverReport
 )
 
-// Satisfied is the status a satisfied grade moves a feature of this kind to: review for a PR,
+// Satisfied is the status a satisfied grade moves a job of this kind to: review for a PR,
 // done for a report.
 func (p Playbook) Satisfied() ticket.Status {
 	if p.Deliverable == DeliverReport {
@@ -76,50 +76,50 @@ func (p Playbook) Satisfied() ticket.Status {
 	return ticket.Review
 }
 
-// Grading is how a kind's features are graded.
+// Grading is how a kind's jobs are graded.
 type Grading int
 
 const (
 	// GradePerTicket runs one grader per ticket, each judging its ticket's acceptance criteria.
 	GradePerTicket Grading = iota
-	// GradeWholeUnit runs one grader for the whole feature, with the kind's own grader prompt.
+	// GradeWholeUnit runs one grader for the whole job, with the kind's own grader prompt.
 	GradeWholeUnit
-	// GradeVerify runs no agent: rotor runs the verify commands in the feature's worktree and
+	// GradeVerify runs no agent: rotor runs the verify commands in the job's worktree and
 	// checks its changes against touches.
 	GradeVerify
 )
 
-// WholeUnit reports whether a kind's features are graded as one subject (ticket.FeatureID), by a
+// WholeUnit reports whether a kind's jobs are graded as one subject (ticket.JobID), by a
 // whole-unit grader agent or by rotor running verify, rather than ticket by ticket.
 func (g Grading) WholeUnit() bool { return g == GradeWholeUnit || g == GradeVerify }
 
 // Agent reports whether grading starts an agent; GradeVerify runs a plain command instead.
 func (g Grading) Agent() bool { return g != GradeVerify }
 
-// TicketPolicy is whether a kind's features need tickets.
+// TicketPolicy is whether a kind's jobs need tickets.
 type TicketPolicy int
 
 const (
-	// TicketsRequired: a feature with no tickets is not readied.
+	// TicketsRequired: a job with no tickets is not readied.
 	TicketsRequired TicketPolicy = iota
-	// TicketsOptional: a feature may be readied with no tickets; its worker commits with the
+	// TicketsOptional: a job may be readied with no tickets; its worker commits with the
 	// bare-serial trailer and submits.
 	TicketsOptional
-	// TicketsNone: a feature must have no tickets to be readied, and its worker submits with the
+	// TicketsNone: a job must have no tickets to be readied, and its worker submits with the
 	// result file alone, without a trailer commit.
 	TicketsNone
 )
 
 // playbooks are the registered kinds, in the order Kinds lists them.
 var playbooks = []Playbook{
-	{Kind: KindFeature, Dispatched: true, Rules: featureRules, DefaultType: DefaultType, Tickets: TicketsRequired,
+	{Kind: KindFeature, Dispatched: true, Rules: jobRules, DefaultType: DefaultType, Tickets: TicketsRequired,
 		PromptOverride: true},
 	{
-		Kind: KindBug, Dispatched: true, Rules: featureRules, DefaultType: "fix", Tickets: TicketsOptional,
+		Kind: KindBug, Dispatched: true, Rules: jobRules, DefaultType: "fix", Tickets: TicketsOptional,
 		SpecSections: []string{"Reproduction"}, Grading: GradeWholeUnit,
 	},
 	{
-		Kind: KindChore, Dispatched: true, Rules: featureRules, DefaultType: "chore", Tickets: TicketsOptional,
+		Kind: KindChore, Dispatched: true, Rules: jobRules, DefaultType: "chore", Tickets: TicketsOptional,
 		NeedsTouches: true, Grading: GradeVerify,
 	},
 	{
@@ -138,8 +138,8 @@ var Kinds = func() []string {
 	return kinds
 }()
 
-// featureRules is a feature's state machine.
-var featureRules = []ticket.Rule{
+// jobRules is a job's state machine.
+var jobRules = []ticket.Rule{
 	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human}},
 	{From: ticket.Ready, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.InProgress, To: ticket.NeedsInput, Actors: []ticket.Actor{ticket.Worker}},
@@ -149,7 +149,7 @@ var featureRules = []ticket.Rule{
 	{From: ticket.Grading, To: ticket.Review, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.Review, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.Review, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // the PR's required checks failed twice
-	// Any queued or active feature can be failed; failed features go back to ready.
+	// Any queued or active job can be failed; failed jobs go back to ready.
 	{From: ticket.Ready, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.InProgress, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.NeedsInput, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
@@ -161,7 +161,7 @@ var featureRules = []ticket.Rule{
 // spikeRules is a spike's state machine: a feature's without review, and with grading → done.
 var spikeRules = func() []ticket.Rule {
 	var rules []ticket.Rule
-	for _, r := range featureRules {
+	for _, r := range jobRules {
 		if r.From == ticket.Review || r.To == ticket.Review {
 			continue
 		}
@@ -173,13 +173,13 @@ var spikeRules = func() []ticket.Rule {
 	return rules
 }()
 
-// ErrNeverMoves is Check's refusal for a kind with no rules: the feature is the concern inbox. Its
-// text follows the feature's ID: "feature 00001 is the concern inbox: ...".
+// ErrNeverMoves is Check's refusal for a kind with no rules: the job is the concern inbox. Its
+// text follows the job's ID: "job 00001 is the concern inbox: ...".
 var ErrNeverMoves = errors.New("is the concern inbox: it is never readied, dispatched or failed")
 
 // IsInbox reports whether f is the concern inbox. Use it where code needs the inbox itself (to file
-// or list concerns); ask the playbook or Check for how a feature behaves.
-func IsInbox(f *Feature) bool { return f.Playbook().Kind == KindInbox }
+// or list concerns); ask the playbook or Check for how a job behaves.
+func IsInbox(f *Job) bool { return f.Playbook().Kind == KindInbox }
 
 // PlaybookFor returns the playbook of a kind; "" is a feature. ok is false for an unknown kind.
 func PlaybookFor(kind string) (Playbook, bool) {
@@ -194,9 +194,9 @@ func PlaybookFor(kind string) (Playbook, bool) {
 	return Playbook{}, false
 }
 
-// Playbook returns the feature's playbook. Parse rejects unknown kinds, so a parsed feature always
+// Playbook returns the job's playbook. Parse rejects unknown kinds, so a parsed job always
 // has one; an unknown kind gets a playbook with no rules that is never dispatched.
-func (f *Feature) Playbook() Playbook {
+func (f *Job) Playbook() Playbook {
 	p, ok := PlaybookFor(f.Kind)
 	if !ok {
 		return Playbook{Kind: f.Kind}
@@ -210,9 +210,9 @@ func RulesFor(kind string) []ticket.Rule {
 	return p.Rules
 }
 
-// MissingSections returns the playbook's SpecSections that the feature's spec lacks as a
+// MissingSections returns the playbook's SpecSections that the job's spec lacks as a
 // "## <name>" heading, in playbook order.
-func MissingSections(f *Feature) []string {
+func MissingSections(f *Job) []string {
 	var missing []string
 	for _, name := range f.Playbook().SpecSections {
 		re := regexp.MustCompile(`(?m)^## +` + regexp.QuoteMeta(name) + `\s*$`)
@@ -223,7 +223,7 @@ func MissingSections(f *Feature) []string {
 	return missing
 }
 
-// Check reports whether actor may move a feature of the given kind from one status to another,
+// Check reports whether actor may move a job of the given kind from one status to another,
 // following the kind's rules (RulesFor).
 func Check(kind string, from, to ticket.Status, actor ticket.Actor) error {
 	p, ok := PlaybookFor(kind)

@@ -6,17 +6,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 )
 
-func newFeatureReportCmd(a *app) *cobra.Command {
+func newJobReportCmd(a *app) *cobra.Command {
 	var open bool
 	cmd := &cobra.Command{
 		Use:   "report <NNNNN>",
 		Short: "Print a done spike's report path, or open it in $EDITOR with --open",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := feature.ParseSerial(args[0])
+			serial, err := job.ParseSerial(args[0])
 			if err != nil {
 				return err
 			}

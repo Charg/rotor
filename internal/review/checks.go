@@ -64,7 +64,7 @@ func (c prCheck) runID() string {
 	return ""
 }
 
-// ChecksRecord is what rotor remembers about a review feature's PR checks, so a restart never
+// ChecksRecord is what rotor remembers about a review job's PR checks, so a restart never
 // reruns a head commit's checks twice nor sends one round's bounce twice. It lives at
 // ChecksRecordPath in the main checkout.
 type ChecksRecord struct {
@@ -82,7 +82,7 @@ type ChecksRecord struct {
 
 // ChecksRecordPath is <root>/.rotor/checks/<NNNNN>-<NN>.json.
 func ChecksRecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "checks", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	return filepath.Join(root, ticket.RotorDir, "checks", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 func loadChecksRecord(root string, id ticket.ID) (ChecksRecord, error) {
@@ -97,7 +97,7 @@ func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
 //
 //   - any pending, or none failed: nothing.
 //   - failed, and head's failed jobs not rerun yet: rerun them once, in case it was a flake.
-//   - failed again after the rerun (or not rerunnable): bounce the feature to in-progress with the
+//   - failed again after the rerun (or not rerunnable): bounce the job to in-progress with the
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
 //     once attempts run out.
 func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head string) (string, error) {
@@ -158,7 +158,7 @@ func (w *Watcher) requiredChecks(ctx context.Context, url string) ([]prCheck, er
 }
 
 // rerun reruns the failed jobs of the failed checks' runs and records that it did, for head. It
-// returns "" when nothing could be rerun: the caller bounces the feature straight away.
+// returns "" when nothing could be rerun: the caller bounces the job straight away.
 func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []prCheck) (string, error) {
 	rec := ChecksRecord{Head: head}
 	var reran, problems []string
@@ -213,7 +213,7 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 	n := t.Attempts + 1
 	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
-		text := grade.FeatureChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target)
+		text := grade.JobChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target)
 		sent, err := w.send(ctx, t, text)
 		if err != nil {
 			return err

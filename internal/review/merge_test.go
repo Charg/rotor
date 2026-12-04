@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -28,7 +28,7 @@ func (p *checksProject) noChecks() {
 	p.gh.replies[checksCmd] = ghReply{err: errors.New("no checks reported on the '" + branch + "' branch")}
 }
 
-// conflictOnMain makes origin/main change work.txt, which the feature's branch also adds.
+// conflictOnMain makes origin/main change work.txt, which the job's branch also adds.
 func conflictOnMain(t *testing.T, repo string) {
 	t.Helper()
 	testutil.WriteFile(t, repo, "work.txt", "main's version\n")
@@ -37,7 +37,7 @@ func conflictOnMain(t *testing.T, repo string) {
 	testutil.Git(t, repo, "push", "-q", "origin", "main")
 }
 
-// resubmit takes the bounced feature back to review with its PR, as the worker's next submit and a
+// resubmit takes the bounced job back to review with its PR, as the worker's next submit and a
 // satisfied grading would.
 func resubmit(t *testing.T, root string) {
 	t.Helper()
@@ -45,8 +45,8 @@ func resubmit(t *testing.T, root string) {
 		to    ticket.Status
 		actor ticket.Actor
 	}{{ticket.Grading, ticket.Worker}, {ticket.Review, ticket.Rotor}} {
-		if _, _, err := feature.Transition(root, feature.Request{Serial: id1.Feature, To: step.to, Actor: step.actor,
-			Edit: func(f *feature.Feature) error {
+		if _, _, err := job.Transition(root, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
+			Edit: func(f *job.Job) error {
 				f.SetPR(prURL)
 				return nil
 			}}); err != nil {
@@ -78,7 +78,7 @@ func TestConflictBouncesToWorker(t *testing.T) {
 		"rotor: PR " + prURL + " conflicts with main and can't merge (PR round 1/3).",
 		"conflicting files: work.txt.",
 		"`git merge origin/main` into " + branch,
-		"rotor feature submit",
+		"rotor job submit",
 	} {
 		if !strings.Contains(sent[0], want) {
 			t.Errorf("message lacks %q:\n%s", want, sent[0])
@@ -152,7 +152,7 @@ func TestBehindUpdateFailsOnce(t *testing.T) {
 	}
 }
 
-// The board dies after the message is sent but before the feature moves: the restart moves it
+// The board dies after the message is sent but before the job moves: the restart moves it
 // without sending again.
 func TestConflictRestartAfterSend(t *testing.T) {
 	p := newChecksProject(t, 0)
@@ -196,7 +196,7 @@ func TestConflictWorkerGoneParksFeedback(t *testing.T) {
 	}
 }
 
-// Each resubmission that still conflicts is a new PR round; past max_pr_rounds the feature fails,
+// Each resubmission that still conflicts is a new PR round; past max_pr_rounds the job fails,
 // and max_attempts is never touched.
 func TestConflictRoundsCapped(t *testing.T) {
 	p := newChecksProject(t, 0)
@@ -248,7 +248,7 @@ func TestBounceAfterUpdateTellsWorkerToSync(t *testing.T) {
 	}
 }
 
-// writeRecord writes feature 00001's merge record.
+// writeRecord writes job 00001's merge record.
 func writeRecord(t *testing.T, root, body string) {
 	t.Helper()
 	path := review.MergeRecordPath(root, id1)

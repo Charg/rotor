@@ -10,20 +10,20 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// The feature view: enter on a card opens a full-screen view of its feature, the spec and tickets
+// The job view: enter on a card opens a full-screen view of its job, the spec and tickets
 // listed on the left and the selected one shown on the right in a scrolling viewport. The board's
 // selection (m.sel) is left alone, so esc returns to the same card.
 
-// openView opens the feature view on the selected card: a feature at its spec, a concern at its
+// openView opens the job view on the selected card: a job at its spec, a concern at its
 // ticket in the inbox.
 func (m *Model) openView() {
-	if f := m.selectedFeature(); f != nil {
+	if f := m.selectedJob(); f != nil {
 		m.openAt(f.Serial, 0)
 		return
 	}
@@ -34,7 +34,7 @@ func (m *Model) openView() {
 	}
 }
 
-// openAt opens the feature view on feature serial at entry idx (0 the spec, i the i-th ticket).
+// openAt opens the job view on job serial at entry idx (0 the spec, i the i-th ticket).
 func (m *Model) openAt(serial, idx int) {
 	m.viewing, m.viewIdx = serial, max(idx, 0)
 	m.vp.GotoTop()
@@ -43,29 +43,29 @@ func (m *Model) openAt(serial, idx int) {
 // closeView returns to the board.
 func (m *Model) closeView() { m.viewing, m.viewIdx = 0, 0 }
 
-// viewFeature is the feature the view shows, or nil on the board.
-func (m *Model) viewFeature() *feature.Feature {
+// viewJob is the job the view shows, or nil on the board.
+func (m *Model) viewJob() *job.Job {
 	if m.viewing == 0 {
 		return nil
 	}
-	return m.files.Features[m.viewing]
+	return m.files.Jobs[m.viewing]
 }
 
 // viewTicket is the ticket selected in the view, or nil when the spec is.
 func (m *Model) viewTicket() *ticket.Ticket {
-	f := m.viewFeature()
+	f := m.viewJob()
 	if f == nil || m.viewIdx < 1 || m.viewIdx > len(f.Tickets) {
 		return nil
 	}
 	return f.Tickets[m.viewIdx-1]
 }
 
-// fixView keeps the view on a feature that still exists after a reload, else returns to the board.
+// fixView keeps the view on a job that still exists after a reload, else returns to the board.
 func (m *Model) fixView() {
 	if m.viewing == 0 {
 		return
 	}
-	f := m.viewFeature()
+	f := m.viewJob()
 	if f == nil {
 		m.closeView()
 		return
@@ -75,7 +75,7 @@ func (m *Model) fixView() {
 
 // moveView moves the view's cursor by d entries.
 func (m *Model) moveView(d int) {
-	f := m.viewFeature()
+	f := m.viewJob()
 	if f == nil {
 		return
 	}
@@ -86,7 +86,7 @@ func (m *Model) moveView(d int) {
 	}
 }
 
-// viewKey handles a key in the feature view. ok is false for keys it leaves to the board.
+// viewKey handles a key in the job view. ok is false for keys it leaves to the board.
 func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 	switch key {
 	case "esc":
@@ -108,7 +108,7 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 	case "ctrl+u":
 		m.vp.HalfPageUp()
 	case "r":
-		// A draft ticket readies on its own; otherwise r readies the feature.
+		// A draft ticket readies on its own; otherwise r readies the job.
 		t := m.viewTicket()
 		if t == nil || t.Status != ticket.Draft {
 			return nil, false
@@ -130,7 +130,7 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 	return nil, true
 }
 
-// viewHints are the footer's keys in the feature view.
+// viewHints are the footer's keys in the job view.
 func (m *Model) viewHints() []string {
 	var out []string
 	if t := m.viewTicket(); t != nil && t.Status == ticket.Draft {
@@ -139,14 +139,14 @@ func (m *Model) viewHints() []string {
 	return slices.Concat(out, m.actionHints(), []string{"↑↓ select", "pgup/pgdn scroll", "esc back", m.mouseHint(), "q quit"})
 }
 
-// featureView renders the open feature in h lines from row y0: a title rule, then the entry list
+// jobView renders the open job in h lines from row y0: a title rule, then the entry list
 // beside (or, narrow, above) the selected entry. It records the list rows' and viewport's hits.
-func (m *Model) featureView(w, h, y0 int) []string {
-	f := m.viewFeature()
+func (m *Model) jobView(w, h, y0 int) []string {
+	f := m.viewJob()
 	if f == nil || h <= 0 {
 		return nil
 	}
-	title := ansi.Truncate(fmt.Sprintf("─ %s · %s ", featureTitle(f), f.Status), w-1, "… ")
+	title := ansi.Truncate(fmt.Sprintf("─ %s · %s ", jobTitle(f), f.Status), w-1, "… ")
 	out := []string{stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", max(w-ansi.StringWidth(title), 0)))}
 	body := h - 1
 	if body <= 0 {
@@ -186,7 +186,7 @@ func (m *Model) featureView(w, h, y0 int) []string {
 
 // viewList is the view's left side: the spec, then each ticket with its status mark and verdict,
 // in h lines at (x0, y0).
-func (m *Model) viewList(f *feature.Feature, w, h, x0, y0 int) []string {
+func (m *Model) viewList(f *job.Job, w, h, x0, y0 int) []string {
 	row := func(idx int, text, meta string) block {
 		mark := " "
 		if idx == m.viewIdx {
@@ -222,7 +222,7 @@ func (m *Model) viewList(f *feature.Feature, w, h, x0, y0 int) []string {
 }
 
 // viewContent is the selected entry, wrapped to w and scrolled by the viewport, in h lines.
-func (m *Model) viewContent(f *feature.Feature, w, h int) []string {
+func (m *Model) viewContent(f *job.Job, w, h int) []string {
 	var lines []string
 	if t := m.viewTicket(); t != nil {
 		lines = m.ticketLines(f, t, w)
@@ -241,8 +241,8 @@ func (m *Model) viewContent(f *feature.Feature, w, h int) []string {
 
 // specLines is the spec as the view shows it: the facts, a done spike's report path and first
 // lines, its question and answer, then its body.
-func (m *Model) specLines(f *feature.Feature, w int) []string {
-	facts, _ := m.featureInfo(f)
+func (m *Model) specLines(f *job.Job, w int) []string {
+	facts, _ := m.jobInfo(f)
 	lines := slices.Clone(facts)
 	if r, ok := m.report(f); ok {
 		lines = append(lines, "", stBold.Render("report")+" "+r.Path+stDim.Render(" · e opens it"))
@@ -259,7 +259,7 @@ func (m *Model) specLines(f *feature.Feature, w int) []string {
 
 // ticketLines is a ticket as the view shows it: its status, touches and blockers, its acceptance
 // criteria as graded, its question and answer, its last events, then its body.
-func (m *Model) ticketLines(f *feature.Feature, t *ticket.Ticket, w int) []string {
+func (m *Model) ticketLines(f *job.Job, t *ticket.Ticket, w int) []string {
 	sep := stDim.Render(" · ")
 	head := []string{stBold.Render(string(t.Status)), t.ID.String()}
 	if since, ok := m.files.Since[t.ID]; ok {
@@ -273,14 +273,14 @@ func (m *Model) ticketLines(f *feature.Feature, t *ticket.Ticket, w int) []strin
 		var ids []string
 		for _, b := range t.BlockedBy {
 			s := b.String()
-			if b.Feature == f.Serial {
+			if b.Job == f.Serial {
 				s = fmt.Sprintf("%02d", b.Number)
 			}
 			ids = append(ids, s)
 		}
 		lines = append(lines, stDim.Render("blocked by ")+strings.Join(ids, ", "))
 	}
-	if t.RaisedBy != "" || feature.IsInbox(f) {
+	if t.RaisedBy != "" || job.IsInbox(f) {
 		lines = append(lines, stDim.Render(m.raisedBy(t)))
 	}
 	if v, ok := m.files.Verdicts[t.ID]; ok {
@@ -306,7 +306,7 @@ func (m *Model) ticketLines(f *feature.Feature, t *ticket.Ticket, w int) []strin
 // qaLines is the last question and answer recorded in body, in full, as markdown.
 func (m *Model) qaLines(body []byte, w int) []string {
 	var out []string
-	for _, sec := range []string{feature.QuestionHeading, feature.AnswerHeading} {
+	for _, sec := range []string{job.QuestionHeading, job.AnswerHeading} {
 		text := section(body, sec)
 		if text == "" {
 			continue

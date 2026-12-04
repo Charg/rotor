@@ -43,7 +43,7 @@ func TestParseVerdict(t *testing.T) {
 
 func TestReadVerdict(t *testing.T) {
 	root := t.TempDir()
-	id := ticket.ID{Feature: 1, Number: 9}
+	id := ticket.ID{Job: 1, Number: 9}
 	if _, err := grade.ReadVerdict(root, id); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing: err = %v", err)
 	}

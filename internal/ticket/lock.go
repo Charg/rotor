@@ -42,22 +42,22 @@ func Lock(root string) (unlock func(), err error) {
 
 // Find reads the single ticket with id under root, straight from disk.
 func Find(root string, id ID) (*Ticket, error) {
-	pattern := filepath.Join(root, ScratchDir, fmt.Sprintf("*-%05d", id.Feature), "issues",
+	pattern := filepath.Join(root, ScratchDir, fmt.Sprintf("*-%05d", id.Job), "issues",
 		fmt.Sprintf("%02d-*.md", id.Number))
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return nil, err
 	}
 	var found []string
-	var featureSlug, slug string
+	var jobSlug, slug string
 	for _, m := range matches {
-		fm := featureDirRe.FindStringSubmatch(filepath.Base(filepath.Dir(filepath.Dir(m))))
+		fm := jobDirRe.FindStringSubmatch(filepath.Base(filepath.Dir(filepath.Dir(m))))
 		tm := ticketFileRe.FindStringSubmatch(filepath.Base(m))
 		if fm == nil || tm == nil {
 			continue
 		}
 		found = append(found, m)
-		featureSlug, slug = fm[1], tm[2]
+		jobSlug, slug = fm[1], tm[2]
 	}
 	switch len(found) {
 	case 0:
@@ -70,7 +70,7 @@ func Find(root string, id ID) (*Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := Parse(id, featureSlug, slug, found[0], data)
+	t, err := Parse(id, jobSlug, slug, found[0], data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", found[0], err)
 	}

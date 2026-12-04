@@ -9,19 +9,19 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// newBugProject is newFeatureProject with feature 00002 a bug, graded as a whole; withTickets
+// newBugProject is newJobProject with job 00002 a bug, graded as a whole; withTickets
 // keeps its three done tickets, else it has none.
 func newBugProject(t *testing.T, maxAttempts int, withTickets bool) *fproject {
 	t.Helper()
-	p := newFeatureProject(t, maxAttempts)
-	spec := p.feature(t).Path
+	p := newJobProject(t, maxAttempts)
+	spec := p.job(t).Path
 	b, err := os.ReadFile(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func newBugProject(t *testing.T, maxAttempts int, withTickets bool) *fproject {
 			t.Fatal(err)
 		}
 	}
-	if f := p.feature(t); f.Status != ticket.Grading || f.Playbook().Grading != feature.GradeWholeUnit {
+	if f := p.job(t); f.Status != ticket.Grading || f.Playbook().Grading != job.GradeWholeUnit {
 		t.Fatalf("bug is %s, grading %v", f.Status, f.Playbook().Grading)
 	}
 	return p
@@ -87,7 +87,7 @@ func TestUnitGrade(t *testing.T) {
 				if !strings.Contains(detail, "grader "+g.Address+" for 00002") {
 					t.Errorf("detail = %q", detail)
 				}
-				if g.Label(hc.LabelFeature) != "00002" || g.Label(hc.LabelProject) != "proj" || g.Label(app.LabelTab) == "" {
+				if g.Label(hc.LabelJob) != "00002" || g.Label(hc.LabelProject) != "proj" || g.Label(app.LabelTab) == "" {
 					t.Errorf("labels = %v", g.Labels)
 				}
 				if !slices.Contains(p.tabs(), "g-00002") {
@@ -98,9 +98,9 @@ func TestUnitGrade(t *testing.T) {
 					t.Fatalf("grader got %q", prompt)
 				}
 				for _, want := range []string{
-					"bug 00002: Feature two", p.feature(t).Path, "Reproduction", "test-only commit", "fails without the fix",
+					"bug 00002: Feature two", p.job(t).Path, "Reproduction", "test-only commit", "fails without the fix",
 					"git worktree add --detach", "git worktree remove", "root cause", "`just test`", p.commits[1][:7] + " feat: 1",
-					grade.VerdictPath(p.root, fid), feature.ResultPath(p.root, fserial), "/wt/00002", `rotor concern "<title>"`,
+					grade.VerdictPath(p.root, fid), job.ResultPath(p.root, fserial), "/wt/00002", `rotor concern "<title>"`,
 				} {
 					if !strings.Contains(prompt[0], want) {
 						t.Errorf("prompt lacks %q:\n%s", want, prompt[0])
@@ -144,7 +144,7 @@ func TestUnitGrade(t *testing.T) {
 				if got := p.statuses(t); got != "in-progress"+wantTickets {
 					t.Fatalf("statuses = %s, want in-progress with no ticket reopened", got)
 				}
-				f := p.feature(t)
+				f := p.job(t)
 				if f.Attempts != 1 {
 					t.Errorf("attempts = %d", f.Attempts)
 				}
@@ -240,11 +240,11 @@ func TestUnitIgnoresGraderPromptOverride(t *testing.T) {
 	}
 }
 
-// newChoreProject is newFeatureProject with feature 00002 a chore, graded by verify alone.
+// newChoreProject is newJobProject with job 00002 a chore, graded by verify alone.
 func newChoreProject(t *testing.T) *fproject {
 	t.Helper()
-	p := newFeatureProject(t, 3)
-	spec := p.feature(t).Path
+	p := newJobProject(t, 3)
+	spec := p.job(t).Path
 	b, err := os.ReadFile(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func newChoreProject(t *testing.T) *fproject {
 	if err := os.WriteFile(spec, []byte(strings.Replace(string(b), "---\n", "---\nkind: chore\n", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if f := p.feature(t); f.Status != ticket.Grading || f.Playbook().Grading != feature.GradeVerify {
+	if f := p.job(t); f.Status != ticket.Grading || f.Playbook().Grading != job.GradeVerify {
 		t.Fatalf("chore is %s, grading %v", f.Status, f.Playbook().Grading)
 	}
 	return p
@@ -294,8 +294,8 @@ func TestVerifyGrade(t *testing.T) {
 			}
 
 			// Still running: nothing to collect yet.
-			if detail, err := g.Grade(t.Context(), fid); err != nil || detail != "" || p.feature(t).Status != ticket.Grading {
-				t.Fatalf("step while running: %q, %v, %s", detail, err, p.feature(t).Status)
+			if detail, err := g.Grade(t.Context(), fid); err != nil || detail != "" || p.job(t).Status != ticket.Grading {
+				t.Fatalf("step while running: %q, %v, %s", detail, err, p.job(t).Status)
 			}
 			testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", tc.verdict)
 			if err := p.core.Finish(gs[0].Address, 0); err != nil {

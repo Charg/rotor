@@ -10,20 +10,20 @@ import (
 	"sync"
 )
 
-// TouchesCriterion is the text of a verify-only verdict's touches criterion (feature.GradeVerify).
+// TouchesCriterion is the text of a verify-only verdict's touches criterion (job.GradeVerify).
 const TouchesCriterion = "changes stay inside touches"
 
 // tailLines is how many of a verify command's last output lines a verdict quotes.
 const tailLines = 20
 
-// VerifyCheck is what a verify-only grade (feature.GradeVerify) checks: the project's verify
-// commands, run in Dir, and the branch's changed files against the feature's touches.
+// VerifyCheck is what a verify-only grade (job.GradeVerify) checks: the project's verify
+// commands, run in Dir, and the branch's changed files against the job's touches.
 type VerifyCheck struct {
-	// Dir is the feature's worktree.
+	// Dir is the job's worktree.
 	Dir string
 	// Commands are the verify commands, run in order through sh -c until one fails.
 	Commands []string
-	// Touches says whether the feature declares any touches; Outside are the changed files none of
+	// Touches says whether the job declares any touches; Outside are the changed files none of
 	// them covers.
 	Touches bool
 	Outside []string

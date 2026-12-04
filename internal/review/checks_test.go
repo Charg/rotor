@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -26,7 +26,7 @@ const (
 	laterFail = "2026-12-01T10:20:00Z"
 )
 
-// checksProject is a review feature with an open PR, worked by a live, idle worker in a fake core.
+// checksProject is a review job with an open PR, worked by a live, idle worker in a fake core.
 type checksProject struct {
 	cfg    config.Config
 	core   *hctest.Fake
@@ -189,7 +189,7 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 		"rotor: revision attempt 2/3.",
 		"test",
 		"build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)",
-		"rotor feature submit",
+		"rotor job submit",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
@@ -290,8 +290,8 @@ func TestChecksBounceEachRound(t *testing.T) {
 		to    ticket.Status
 		actor ticket.Actor
 	}{{ticket.Grading, ticket.Worker}, {ticket.Review, ticket.Rotor}} {
-		if _, _, err := feature.Transition(p.cfg.Root, feature.Request{Serial: id1.Feature, To: step.to, Actor: step.actor,
-			Edit: func(f *feature.Feature) error {
+		if _, _, err := job.Transition(p.cfg.Root, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
+			Edit: func(f *job.Job) error {
 				f.SetPR(prURL)
 				return nil
 			}}); err != nil {

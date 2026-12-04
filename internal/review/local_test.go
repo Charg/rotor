@@ -42,7 +42,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 		!strings.Contains(ev.Detail, "fast-forwarded main") || ev != res.Event {
 		t.Fatalf("event %+v (result %+v)", ev, res.Event)
 	}
-	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "feature 00001 is done, not review") {
+	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "job 00001 is done, not review") {
 		t.Errorf("PrepareLocal on a done feature: %v", err)
 	}
 }
@@ -112,7 +112,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 		t.Fatalf("HEAD parents %v, want main %s and the branch", parents, head)
 	}
 	if msg := testutil.Git(t, cfg.Root, "log", "-1", "--format=%B"); !strings.HasPrefix(msg, "feat(feat): Do the thing\n\n") ||
-		!strings.Contains(msg, "rotor feature 00001") {
+		!strings.Contains(msg, "rotor job 00001") {
 		t.Fatalf("merge message %q", msg)
 	}
 	if !strings.Contains(res.String(), "merge commit") || status(t, cfg.Root).Status != ticket.Done {
@@ -197,7 +197,7 @@ func TestPrepareLocalRefusals(t *testing.T) {
 			cfg := tc.setup(t)
 			id := id1
 			if tc.name == "a ticket" {
-				id = ticket.ID{Feature: 1, Number: 1}
+				id = ticket.ID{Job: 1, Number: 1}
 			}
 			_, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

@@ -17,7 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// launch is what a ticket's and a feature's worker start share, from the worktree to the first
+// launch is what a ticket's and a job's worker start share, from the worktree to the first
 // prompt. res.Plan says where the worker lives.
 type launch struct {
 	// reuse carries on in an existing worktree (a redispatch); otherwise one must not exist yet.
@@ -129,7 +129,7 @@ const FetchTimeout = 30 * time.Second
 // base is what plan's branch starts from if it doesn't exist yet: d.Base when set, else the
 // remote's default branch, fetched first, so a new branch has every PR merged so far. An existing
 // branch is checked out as it is, so base doesn't matter (and nothing is fetched). With no remote
-// it is HEAD; when the fetch fails (offline) it is HEAD too, with a warning in the feature's log.
+// it is HEAD; when the fetch fails (offline) it is HEAD too, with a warning in the job's log.
 func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 	if d.Base != "" {
 		return d.Base, nil

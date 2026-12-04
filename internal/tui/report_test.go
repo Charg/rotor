@@ -9,25 +9,25 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 const reportPath = "/repo/.scratch/why-00009/report.md"
 
-// spikeBoard is the mixed board with feature 00009, a done spike with a report, selected.
+// spikeBoard is the mixed board with job 00009, a done spike with a report, selected.
 func spikeBoard(t *testing.T) *Model {
 	t.Helper()
 	m, _ := mixed(t)
 	f := m.files
-	f.Features[9] = spec(t, 9, "why", "Why is the board slow?", "status: done\nkind: spike\n")
-	f.Since[ticket.FeatureID(9)] = now.Add(-2 * time.Hour)
+	f.Jobs[9] = spec(t, 9, "why", "Why is the board slow?", "status: done\nkind: spike\n")
+	f.Since[ticket.JobID(9)] = now.Add(-2 * time.Hour)
 	f.Reports = map[int]Report{9: {Path: reportPath, Preview: []string{
 		"# Why is the board slow?", "", "## Q1: where does the time go?", "", "Reloading every file on each event: files.go:61.",
 	}}}
 	send(t, m, FilesMsg{Files: f})
 	m.showDone = true
-	m.sel = ticket.FeatureID(9)
+	m.sel = ticket.JobID(9)
 	return m
 }
 
@@ -65,9 +65,9 @@ func TestReportKeyOpensReport(t *testing.T) {
 		t.Fatalf("view e opened %q, want the report", opened)
 	}
 
-	// A feature with no report refuses the key and shows no hint.
+	// A job with no report refuses the key and shows no hint.
 	send(t, m, key("esc"))
-	m.sel = ticket.FeatureID(6)
+	m.sel = ticket.JobID(6)
 	if hints := strings.Join(m.actionHints(), " "); strings.Contains(hints, "e report") {
 		t.Errorf("hints %q offer a report for a feature", hints)
 	}
@@ -94,9 +94,9 @@ func TestReportKeyRefusesMissingReport(t *testing.T) {
 
 func TestReadReport(t *testing.T) {
 	dir := t.TempDir()
-	write := func(kind string) *feature.Feature {
+	write := func(kind string) *job.Job {
 		t.Helper()
-		f, err := feature.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: done\nkind: "+kind+"\n---\n# Why\n"), nil)
+		f, err := job.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: done\nkind: "+kind+"\n---\n# Why\n"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestReadReport(t *testing.T) {
 	if _, ok := readReport(write("chore")); ok {
 		t.Error("a chore has a report")
 	}
-	unfinished, err := feature.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: in-progress\nkind: spike\n---\n# Why\n"), nil)
+	unfinished, err := job.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: in-progress\nkind: spike\n---\n# Why\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

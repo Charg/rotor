@@ -8,9 +8,9 @@ import (
 
 	herdrapp "github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -37,7 +37,7 @@ func fakeCore(t *testing.T) *hctest.Fake {
 	return core
 }
 
-// readyProject is project() with feature 00001 ready.
+// readyProject is project() with job 00001 ready.
 func readyProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo, wt = project(t)
@@ -59,12 +59,12 @@ func TestDispatchAndReapCmd(t *testing.T) {
 	if !strings.Contains(out, "00001: ready → in-progress, worker t1") || !strings.Contains(out, "headless:") {
 		t.Errorf("dispatch output:\n%s", out)
 	}
-	f, err := feature.Find(repo, 1)
+	f, err := job.Find(repo, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.InProgress || f.Worker != "t1" {
-		t.Fatalf("feature %s worker %q", f.Status, f.Worker)
+		t.Fatalf("job %s worker %q", f.Status, f.Worker)
 	}
 	if len(core.Sent("t1")) != 1 {
 		t.Errorf("sent %v", core.Sent("t1"))

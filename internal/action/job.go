@@ -1,0 +1,169 @@
+package action
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// ReadyJobResult says what ReadyJob moved.
+type ReadyJobResult struct {
+	// Event is the job's transition to ready.
+	Event events.Event
+	// Tickets are the draft tickets readied with it.
+	Tickets []ticket.ID
+}
+
+func (r ReadyJobResult) String() string {
+	s := "s"
+	if len(r.Tickets) == 1 {
+		s = ""
+	}
+	return fmt.Sprintf("%s: %s → %s (%d draft ticket%s readied)", r.Event.Ticket, r.Event.From, r.Event.To, len(r.Tickets), s)
+}
+
+// ReadyJob moves a draft or failed job to ready together with every draft ticket in it,
+// in one update under the ticket lock (`rotor job ready`, board key r on a job row). Done
+// and already ready tickets are left alone. The concern inbox is never readied. Each readied
+// ticket and the job get an event in the log.
+func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+	// Check here for a clear refusal; Transition checks the move again under the lock.
+	f, err := job.Find(root, serial)
+	if err != nil {
+		return ReadyJobResult{}, err
+	}
+	if err := readiable(f, actor); err != nil {
+		return ReadyJobResult{}, err
+	}
+	var res ReadyJobResult
+	_, ev, err := job.Transition(root, job.Request{
+		Serial: serial, To: ticket.Ready, Actor: actor,
+		Edit: func(f *job.Job) error {
+			var drafts []*ticket.Ticket
+			for _, t := range f.Tickets {
+				if t.Status != ticket.Draft {
+					continue
+				}
+				if err := ticket.Check(t.Status, ticket.Ready, actor); err != nil {
+					return fmt.Errorf("ticket %s: %w", t.ID, err)
+				}
+				drafts = append(drafts, t)
+			}
+			for _, t := range drafts {
+				t.SetStatus(ticket.Ready)
+				if err := ticket.WriteFile(t); err != nil {
+					return err
+				}
+				res.Tickets = append(res.Tickets, t.ID)
+				if err := events.Append(root, events.Event{
+					TS: time.Now().UTC(), Ticket: t.ID.String(), From: string(ticket.Draft),
+					To: string(ticket.Ready), Actor: string(actor), Detail: "readied with job " + f.ID(),
+				}); err != nil {
+					return fmt.Errorf("ticket %s written but event not logged: %w", t.ID, err)
+				}
+			}
+			return nil
+		},
+	})
+	res.Event = ev
+	return res, err
+}
+
+// readiable refuses a job ReadyJob must not move, saying why.
+// The actor is checked by Transition, under the lock.
+func readiable(f *job.Job, actor ticket.Actor) error {
+	if err := job.Check(f.Kind, f.Status, ticket.Ready, actor); errors.Is(err, job.ErrNeverMoves) {
+		return fmt.Errorf("job %s %w", f.ID(), err)
+	}
+	if f.Status != ticket.Draft && f.Status != ticket.Failed {
+		return fmt.Errorf("job %s is %s: only a draft or failed job can be readied", f.ID(), f.Status)
+	}
+	p := f.Playbook()
+	if missing := job.MissingSections(f); len(missing) > 0 {
+		heads := make([]string, len(missing))
+		for i, m := range missing {
+			heads[i] = `"## ` + m + `"`
+		}
+		return fmt.Errorf("job %s is a %s and its spec has no %s section: add it before readying",
+			f.ID(), p.Kind, strings.Join(heads, ", "))
+	}
+	if p.Tickets == job.TicketsRequired && len(f.Tickets) == 0 {
+		return fmt.Errorf("job %s has no tickets: a %s needs at least one before it can be readied", f.ID(), p.Kind)
+	}
+	if p.Tickets == job.TicketsNone && len(f.Tickets) > 0 {
+		return fmt.Errorf("job %s is a %s and has ticket files: a %s has questions, not tickets; remove its issues/ before readying",
+			f.ID(), p.Kind, p.Kind)
+	}
+	if len(f.SpecTouches) > 0 && len(f.Tickets) > 0 {
+		return fmt.Errorf("job %s has tickets and touches in its spec: touches belong on its tickets; remove them from the spec before readying",
+			f.ID())
+	}
+	if p.NeedsTouches && len(f.Tickets) == 0 && len(f.SpecTouches) == 0 {
+		return fmt.Errorf("job %s is a %s with no tickets and no touches, so its changes would go unchecked: add touches to its spec or write a ticket before readying",
+			f.ID(), p.Kind)
+	}
+	return nil
+}
+
+// AnswerJob records text as the answer to a needs-input job's question, beside the question
+// (in the ticket it was asked on, else in the spec), moves the job back to in-progress
+// (`rotor job answer`, board key a on a job row) and relays the answer to its worker as
+// Answer does for a ticket: at once if the worker is idle, else saved under ticket.AnswerPath for
+// the job's ticket.JobID, for DeliverAnswers or a redispatch. Only the transition can fail
+// AnswerJob; what happened to the relay is in the result.
+func AnswerJob(ctx context.Context, root string, core hc.API, actor ticket.Actor, serial int, text string) (AnswerResult, error) {
+	text, err := AnswerText(text)
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	f, ev, err := job.Transition(root, job.Request{
+		Serial: serial, From: ticket.NeedsInput, To: ticket.InProgress, Actor: actor, Detail: text,
+		Edit: func(f *job.Job) error {
+			_, err := job.RecordAnswer(f, text)
+			return err
+		},
+	})
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	return relayAnswer(ctx, root, core, actor, jobRecipient(f), text, ev)
+}
+
+// JobRelayMessage is what job serial's worker is sent when its question is answered.
+func JobRelayMessage(serial int, answer string) string {
+	return fmt.Sprintf("rotor: your question on job %s was answered (it is also under ## Answer in the ticket you asked it on, or in the spec):\n\n%s\n\nThe job is in progress again: carry on.",
+		job.FormatSerial(serial), answer)
+}
+
+func jobRecipient(f *job.Job) recipient {
+	return recipient{id: ticket.JobID(f.Serial), worker: f.Worker, what: "the job",
+		message: func(a string) string { return JobRelayMessage(f.Serial, a) }}
+}
+
+// FailJob moves a job to failed (`rotor job fail`, board key x on a job card),
+// recording reason in the event log.
+func FailJob(root string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
+	_, ev, err := job.Transition(root, job.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})
+	return ev, err
+}
+
+// RetryJob sends a failed job back to ready with its attempts reset, readying its draft
+// tickets with it as ReadyJob does (board key R on a job card). It refuses a job that
+// isn't failed: a draft one is readied, not retried.
+func RetryJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+	f, err := job.Find(root, serial)
+	if err != nil {
+		return ReadyJobResult{}, err
+	}
+	if f.Status != ticket.Failed {
+		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
+	}
+	return ReadyJob(root, actor, serial)
+}

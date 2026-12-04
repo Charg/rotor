@@ -61,7 +61,7 @@ type MergeRecord struct {
 
 // MergeRecordPath is <root>/.rotor/merge/<NNNNN>-<NN>.json.
 func MergeRecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "merge", fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	return filepath.Join(root, ticket.RotorDir, "merge", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // loadRecord reads the JSON record at path into a T; a missing file is the zero T.
@@ -98,11 +98,11 @@ func saveRecord(path string, r any) error {
 
 // watchOpen acts on t's open PR p, after timing how long it has sat unchanged (watchStall):
 //
-//   - conflicting (DIRTY / CONFLICTING): bounce the feature to its worker with the conflicting
+//   - conflicting (DIRTY / CONFLICTING): bounce the job to its worker with the conflicting
 //     files and how to merge the base in (a PR round, see prBounce).
 //   - UNKNOWN: nothing; GitHub is still working it out.
 //   - BEHIND: `gh pr update-branch` once per head, then on to the rest.
-//   - changes requested in a review not yet sent: bounce the feature to its worker with the review
+//   - changes requested in a review not yet sent: bounce the job to its worker with the review
 //     (a PR round, see changesRequested). It comes before the checks so that a checks bounce, which
 //     moves the head on, never strands a review.
 //   - otherwise its required checks (checkPR).
@@ -151,7 +151,7 @@ func (w *Watcher) updateBranch(ctx context.Context, t subject, head string) (str
 func (w *Watcher) conflict(ctx context.Context, t subject, target Target) error {
 	what := fmt.Sprintf("PR %s conflicts with %s", t.PR, target.Base)
 	return w.prBounce(ctx, t, target, reasonConflict, what, nil, func(n, limit int) string {
-		return grade.FeatureConflictFeedback(grade.PRConflict{
+		return grade.JobConflictFeedback(grade.PRConflict{
 			URL: t.PR, Remote: target.Remote, Base: target.Base, Branch: t.Branch,
 			Files: w.conflictFiles(ctx, target, t.Branch), Verify: w.Config.Verify, Round: n, Limit: limit,
 		})
@@ -178,7 +178,7 @@ func (w *Watcher) conflictFiles(ctx context.Context, target Target, branch strin
 // prBounce is a PR round: it sends t back to in-progress with the message text builds (for round n
 // of limit) sent to its worker, or saved for the next one, and forgets the PR so the next review
 // pushes the fix and adopts the PR again. PR rounds don't count against max_attempts; once
-// max_pr_rounds are used up the feature fails instead. what names the PR and the reason; mark, if
+// max_pr_rounds are used up the job fails instead. what names the PR and the reason; mark, if
 // set, notes in the record what was sent, saved with it.
 func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason, what string,
 	mark func(*MergeRecord), text func(n, limit int) string,

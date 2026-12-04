@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -24,7 +24,7 @@ func RecordPath(root string) string { return filepath.Join(root, RecordDir, "las
 // anyway, so a board can tell a reconciler that has nothing new to say from one that stopped.
 const RecordHeartbeat = 30 * time.Second
 
-// Record is the reconciler's last decision, as every board reads it: the features it holds back and
+// Record is the reconciler's last decision, as every board reads it: the jobs it holds back and
 // what it will do next.
 type Record struct {
 	// At is when the reconciler first made this decision.
@@ -153,7 +153,7 @@ func writeRecord(root string, rec Record) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// UnmarshalJSON reads a wait as Record writes it: ids as "<NNNNN>" for a feature or
+// UnmarshalJSON reads a wait as Record writes it: ids as "<NNNNN>" for a job or
 // "<NNNNN>/<NN>" for a ticket.
 func (w *Wait) UnmarshalJSON(b []byte) error {
 	var raw struct {
@@ -183,10 +183,10 @@ func (w *Wait) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// parseUnit parses a feature id (<NNNNN>) or a ticket id (<NNNNN>/<NN>).
+// parseUnit parses a job id (<NNNNN>) or a ticket id (<NNNNN>/<NN>).
 func parseUnit(s string) (ticket.ID, error) {
-	if serial, err := feature.ParseSerial(s); err == nil {
-		return ticket.FeatureID(serial), nil
+	if serial, err := job.ParseSerial(s); err == nil {
+		return ticket.JobID(serial), nil
 	}
 	return ticket.ParseID(s)
 }

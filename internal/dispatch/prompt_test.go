@@ -11,19 +11,19 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-func TestRenderFeaturePrompt(t *testing.T) {
-	data := dispatch.FeaturePromptData{
+func TestRenderJobPrompt(t *testing.T) {
+	data := dispatch.JobPromptData{
 		ID: "00001", Title: "Dispatch", SpecPath: "/r/.scratch/f-00001/spec.md", Branch: "rotor/00001-f",
 		Worktree: "/wt/00001", Root: "/r", Result: "/r/.rotor/results/00001.md", Verify: []string{"just lint", "just test"},
 		Project: "proj", Tickets: []dispatch.PromptTicket{{ID: "00001/02", Title: "Wire up", Path: "/r/.scratch/f-00001/issues/02-w.md"}},
 	}
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"feature 00001: Dispatch", data.SpecPath, data.Branch, data.Worktree, data.Result,
-		"- 00001/02 Wire up: " + data.Tickets[0].Path, "`just lint`; `just test`;", "rotor feature submit", "rotor feature ask", `rotor concern "<title>"`,
+		"job 00001: Dispatch", data.SpecPath, data.Branch, data.Worktree, data.Result,
+		"- 00001/02 Wire up: " + data.Tickets[0].Path, "`just lint`; `just test`;", "rotor job submit", "rotor job ask", `rotor concern "<title>"`,
 		"rotor owns the PR", "Don't open, comment on, merge or close the PR yourself, and don't push",
 		"rotor sends you a message starting `rotor:`", "Treat it as a new round", "passed to the next worker",
 	} {
@@ -34,16 +34,16 @@ func TestRenderFeaturePrompt(t *testing.T) {
 
 	root := t.TempDir()
 	testutil.WriteFile(t, root, ".rotor/worker-prompt.md", "work on {{.ID}} in {{.Worktree}}\n")
-	got, err = dispatch.RenderFeaturePrompt(root, ".rotor/worker-prompt.md", data)
+	got, err = dispatch.RenderJobPrompt(root, ".rotor/worker-prompt.md", data)
 	if err != nil || got != "work on 00001 in /wt/00001" {
 		t.Errorf("override = %q, %v", got, err)
 	}
 
 	testutil.WriteFile(t, root, "bad.md", "{{.Nope}}")
-	if _, err := dispatch.RenderFeaturePrompt(root, "bad.md", data); err == nil {
+	if _, err := dispatch.RenderJobPrompt(root, "bad.md", data); err == nil {
 		t.Error("unknown field: want error")
 	}
-	if _, err := dispatch.RenderFeaturePrompt(root, "missing.md", data); err == nil || !strings.Contains(err.Error(), "worker prompt") {
+	if _, err := dispatch.RenderJobPrompt(root, "missing.md", data); err == nil || !strings.Contains(err.Error(), "worker prompt") {
 		t.Errorf("missing override: err = %v", err)
 	}
 }
@@ -53,7 +53,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 // TestWorkerPromptGoldens pins the feature and bug worker prompts to testdata. Regenerate with
 // go test ./internal/dispatch -update.
 func TestWorkerPromptGoldens(t *testing.T) {
-	cases := map[string]dispatch.FeaturePromptData{}
+	cases := map[string]dispatch.JobPromptData{}
 	for name, data := range promptCases() {
 		cases["feature-prompt-"+name] = data
 	}
@@ -64,7 +64,7 @@ func TestWorkerPromptGoldens(t *testing.T) {
 	cases["bug-prompt-ticketless"] = bug
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+			got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,13 +92,13 @@ const agentInstructionsStep = "4. If the work creates or changes a convention fu
 // conventions their work creates in the agent instructions, and a spike's worker isn't.
 func TestWorkerPromptAgentInstructions(t *testing.T) {
 	for kind, want := range map[string]bool{"": true, "feature": true, "bug": true, "chore": true, "spike": false} {
-		for name, data := range map[string]dispatch.FeaturePromptData{"tickets": promptCases()["todo"], "ticketless": {}} {
+		for name, data := range map[string]dispatch.JobPromptData{"tickets": promptCases()["todo"], "ticketless": {}} {
 			if name == "ticketless" {
 				data = promptCases()["todo"]
 				data.Tickets = nil
 			}
 			data.Kind = kind
-			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+			got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestWorkerPromptAgentInstructions(t *testing.T) {
 			if want && !strings.Contains(got, "notes for future agents on anything the repo's agent instructions don't already record") {
 				t.Errorf("kind %q %s: result step doesn't scope notes to what the agent instructions lack:\n%s", kind, name, got)
 			}
-			for _, step := range []string{"\n5. ", "\n6. Write your result", "\n7. Run `rotor feature submit`"} {
+			for _, step := range []string{"\n5. ", "\n6. Write your result", "\n7. Run `rotor job submit`"} {
 				if !strings.Contains(got, step) {
 					t.Errorf("kind %q %s: prompt lacks step %q:\n%s", kind, name, step, got)
 				}
@@ -120,18 +120,18 @@ func TestWorkerPromptAgentInstructions(t *testing.T) {
 func TestRenderBugPrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind = "bug"
-	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	withTickets, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data.ID, data.Tickets = "00042", nil
-	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	ticketless, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	testFirst := []string{
 		"reproduce the bug", "Reproduction", "commit it on its own, before any fix", "Leave that test unchanged",
-		"Commit the fix", "Fix only this bug", "root cause", "the SHA of the test-only commit", "rotor feature submit",
+		"Commit the fix", "Fix only this bug", "root cause", "the SHA of the test-only commit", "rotor job submit",
 	}
 	for _, want := range append(testFirst, "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
 		if !strings.Contains(withTickets, want) {
@@ -153,18 +153,18 @@ func TestRenderBugPrompt(t *testing.T) {
 func TestRenderChorePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind = "chore"
-	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	withTickets, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data.ID, data.Tickets = "00042", nil
-	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	ticketless, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	chore := []string{
 		"make no behaviour change", `"Outside touches"`, "raise it as a concern",
-		"No agent grades a chore", "rotor runs the verify commands", "rotor feature submit",
+		"No agent grades a chore", "rotor runs the verify commands", "rotor job submit",
 	}
 	for _, want := range append(chore, "Stay inside the `touches` of the tickets", "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
 		if !strings.Contains(withTickets, want) {
@@ -186,14 +186,14 @@ func TestRenderChorePrompt(t *testing.T) {
 func TestRenderSpikePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind, data.ID, data.Tickets = "spike", "00042", nil
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"`## Questions`", "Answer each question with evidence", "$ROTOR_RESULT", "a section per question",
 		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file", "discarded",
-		"nothing from this branch is merged", "report.md", "rotor feature submit",
+		"nothing from this branch is merged", "report.md", "rotor job submit",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("spike prompt lacks %q:\n%s", want, got)
@@ -206,10 +206,10 @@ func TestRenderSpikePrompt(t *testing.T) {
 	}
 }
 
-func TestRenderTicketlessFeaturePrompt(t *testing.T) {
+func TestRenderTicketlessJobPrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Tickets = nil
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestWorkerPromptOverrideOnlyForFeatures(t *testing.T) {
 	data := promptCases()["todo"]
 	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false, "chore": false, "spike": false} {
 		data.Kind = kind
-		got, err := dispatch.RenderFeaturePrompt(root, "custom.md", data)
+		got, err := dispatch.RenderJobPrompt(root, "custom.md", data)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 )
 
@@ -32,7 +32,7 @@ func TestPRURL(t *testing.T) {
 		{"", true, "https://github.com/o/r/pull/2"},
 		{"", false, ""},
 	} {
-		f := &feature.Feature{Serial: 1, PR: tc.recorded}
+		f := &job.Job{Serial: 1, PR: tc.recorded}
 		if got := action.PRURL(f, snap, tc.ok); got != tc.want {
 			t.Errorf("PRURL(%q, ok %v) = %q, want %q", tc.recorded, tc.ok, got, tc.want)
 		}
@@ -40,7 +40,7 @@ func TestPRURL(t *testing.T) {
 }
 
 func TestOpenPR(t *testing.T) {
-	f := &feature.Feature{Serial: 1}
+	f := &job.Job{Serial: 1}
 	o := &recordOpener{}
 	if _, err := action.OpenPR(t.Context(), o, f, ""); err == nil || !strings.Contains(err.Error(), "has no PR") || len(o.urls) != 0 {
 		t.Fatalf("no PR: err %v, opened %q", err, o.urls)

@@ -10,8 +10,8 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -23,45 +23,45 @@ func cfg(maxWorkers int) config.Config {
 	return c
 }
 
-func fid(serial int) ticket.ID { return ticket.FeatureID(serial) }
+func fid(serial int) ticket.ID { return ticket.JobID(serial) }
 
 // ftk is ticket <serial>/<n> in status with optional extra frontmatter lines.
 func ftk(t *testing.T, serial, n int, status ticket.Status, extra ...string) *ticket.Ticket {
 	t.Helper()
 	data := fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\nbody\n", n, status, strings.Join(extra, "\n"))
 	path := fmt.Sprintf("/repo/.scratch/f-%05d/issues/%02d-t%d.md", serial, n, n)
-	tt, err := ticket.Parse(ticket.ID{Feature: serial, Number: n}, "f", fmt.Sprintf("t%d", n), path, []byte(data))
+	tt, err := ticket.Parse(ticket.ID{Job: serial, Number: n}, "f", fmt.Sprintf("t%d", n), path, []byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return tt
 }
 
-// ft is feature <serial> with spec frontmatter (no frontmatter at all when status is "") and its
+// ft is job <serial> with spec frontmatter (no frontmatter at all when status is "") and its
 // tickets.
-func ft(t *testing.T, serial int, status ticket.Status, frontmatter string, tickets ...*ticket.Ticket) *feature.Feature {
+func ft(t *testing.T, serial int, status ticket.Status, frontmatter string, tickets ...*ticket.Ticket) *job.Job {
 	t.Helper()
 	data := "# F\n"
 	if status != "" {
 		data = fmt.Sprintf("---\nstatus: %s\n%s\n---\n# F\n", status, frontmatter)
 	}
-	f, err := feature.Parse(serial, "f", "/repo/.scratch/f", "/repo/.scratch/f/spec.md", []byte(data), tickets)
+	f, err := job.Parse(serial, "f", "/repo/.scratch/f", "/repo/.scratch/f/spec.md", []byte(data), tickets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
 
-// touching is feature serial in status with one done ticket that touches the given globs (a
+// touching is job serial in status with one done ticket that touches the given globs (a
 // comma-separated YAML list body, "" for none).
-func touching(t *testing.T, serial int, status ticket.Status, frontmatter, touches string) *feature.Feature {
+func touching(t *testing.T, serial int, status ticket.Status, frontmatter, touches string) *job.Job {
 	t.Helper()
 	return ft(t, serial, status, frontmatter, ftk(t, serial, 1, ticket.Done, "touches: ["+touches+"]"))
 }
 
-// fstate is a State with features fs.
-func fstate(maxWorkers int, fs ...*feature.Feature) State {
-	return State{Config: cfg(maxWorkers), Features: fs, Now: now}
+// fstate is a State with jobs fs.
+func fstate(maxWorkers int, fs ...*job.Job) State {
+	return State{Config: cfg(maxWorkers), Jobs: fs, Now: now}
 }
 
 // alive adds a live, unlabelled terminal at each of addrs, the recorded workers' addresses.
@@ -72,10 +72,10 @@ func alive(s State, addrs ...string) State {
 	return s
 }
 
-// featureWorker is a terminal labelled as feature serial's worker.
-func featureWorker(addr string, serial int, live bool) hc.Terminal {
+// jobWorker is a terminal labelled as job serial's worker.
+func jobWorker(addr string, serial int, live bool) hc.Terminal {
 	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: feature.FormatSerial(serial),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: job.FormatSerial(serial),
 	}}
 	if !live {
 		code := 1
@@ -84,11 +84,11 @@ func featureWorker(addr string, serial int, live bool) hc.Terminal {
 	return term
 }
 
-// featureGrader is a terminal labelled as the grader of ticket n of feature serial.
-func featureGrader(addr string, serial, n int, phase string) hc.Terminal {
+// jobGrader is a terminal labelled as the grader of ticket n of job serial.
+func jobGrader(addr string, serial, n int, phase string) hc.Terminal {
 	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: feature.FormatSerial(serial),
-		hc.LabelGrades: ticket.ID{Feature: serial, Number: n}.String(),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelJob: job.FormatSerial(serial),
+		hc.LabelGrades: ticket.ID{Job: serial, Number: n}.String(),
 	}}
 	switch phase {
 	case "working":
@@ -105,7 +105,7 @@ func featureGrader(addr string, serial, n int, phase string) hc.Terminal {
 }
 
 func TestPlan(t *testing.T) {
-	ready := func(t *testing.T, serial int, frontmatter string, touches string) *feature.Feature {
+	ready := func(t *testing.T, serial int, frontmatter string, touches string) *job.Job {
 		return ft(t, serial, ticket.Ready, frontmatter,
 			ftk(t, serial, 1, ticket.Done, "touches: ["+touches+"]"),
 			ftk(t, serial, 2, ticket.Ready, `blocked_by: ["01"]`),
@@ -256,7 +256,7 @@ func TestPlan(t *testing.T) {
 			name: "restart mid-dispatch: a ready feature whose worker already started waits, no second worker",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, "", ""), ready(t, 2, "", ""))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
 				s.Worktrees = []string{"/repo-wt/00002"}
 				s.Git = map[ticket.ID]GitFacts{fid(2): {Branch: "rotor/00002-f", Dirty: true}}
 				return s
@@ -270,7 +270,7 @@ func TestPlan(t *testing.T) {
 			name: "the 00004 case: a ready feature's exited worker is reaped, not waited on",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, "", ""))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false)}
 				return s
 			},
 			want: []string{"reap 00001"},
@@ -289,7 +289,7 @@ func TestPlan(t *testing.T) {
 			name: "commits on the branch wait for a person",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, "", ""))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false)}
 				s.Worktrees = []string{"/repo-wt/00001"}
 				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 3}}
 				return s
@@ -300,7 +300,7 @@ func TestPlan(t *testing.T) {
 			name: "commits on a branch whose worktree is gone wait too: reaping deletes the branch",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, "", ""))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false)}
 				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 2}}
 				return s
 			},
@@ -320,7 +320,7 @@ func TestPlan(t *testing.T) {
 			name: "only ready features' leftovers are reaped on their own: a failed feature's are kept to look at",
 			state: func(t *testing.T) State {
 				s := fstate(3, ft(t, 1, ticket.Failed, ""), ft(t, 2, ticket.Draft, ""))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false), featureWorker("w2", 2, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false), jobWorker("w2", 2, false)}
 				return s
 			},
 		},
@@ -330,7 +330,7 @@ func TestPlan(t *testing.T) {
 			name: "an in-progress feature with a live worker: nothing to do",
 			state: func(t *testing.T) State {
 				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w1"`))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
 				return s
 			},
 		},
@@ -342,7 +342,7 @@ func TestPlan(t *testing.T) {
 					ft(t, 2, ticket.InProgress, `worker: "w2"`),
 					ft(t, 3, ticket.InProgress, ""),
 				)
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false)}
 				s.Redispatches = map[ticket.ID]int{fid(2): 1}
 				return s
 			},
@@ -352,7 +352,7 @@ func TestPlan(t *testing.T) {
 			name: "a live replacement next to the dead worker is alive",
 			state: func(t *testing.T) State {
 				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w2"`))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false), featureWorker("w2", 1, true)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false), jobWorker("w2", 1, true)}
 				return s
 			},
 		},
@@ -366,7 +366,7 @@ func TestPlan(t *testing.T) {
 			name: "a grader is not the worker",
 			state: func(t *testing.T) State {
 				s := fstate(3, ft(t, 1, ticket.InProgress, `worker: "w1"`, ftk(t, 1, 1, ticket.Done)))
-				s.Terminals = []hc.Terminal{featureGrader("g1", 1, 1, "working")}
+				s.Terminals = []hc.Terminal{jobGrader("g1", 1, 1, "working")}
 				return s
 			},
 			want: []string{"redispatch 00001"},
@@ -410,7 +410,7 @@ func TestPlan(t *testing.T) {
 					ft(t, 5, ticket.Done, `worker: "w5"`),
 				)
 				s.Grading, s.Reviewing = true, true
-				s.Terminals = []hc.Terminal{featureWorker("w5", 5, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w5", 5, false)}
 				return s
 			},
 			want: []string{"reap 00005", "watch-review 00004", "grade 00003", "redispatch 00002", "dispatch 00001"},
@@ -469,7 +469,7 @@ func TestPlanReasons(t *testing.T) {
 		ft(t, 2, ticket.InProgress, `worker: "w2"`),
 		ft(t, 3, ticket.InProgress, ""),
 	)
-	s.Terminals = []hc.Terminal{featureWorker("w2", 2, false)}
+	s.Terminals = []hc.Terminal{jobWorker("w2", 2, false)}
 	s.Redispatches = map[ticket.ID]int{fid(2): 1}
 	got := Plan(s)
 	want := []Action{
@@ -506,8 +506,8 @@ func TestRedispatches(t *testing.T) {
 	}
 }
 
-func TestPlanFeatureGradeReviewReap(t *testing.T) {
-	grading := func(t *testing.T) *feature.Feature {
+func TestPlanJobGradeReviewReap(t *testing.T) {
+	grading := func(t *testing.T) *job.Job {
 		return ft(t, 1, ticket.Grading, `worker: "w1"`,
 			ftk(t, 1, 1, ticket.Done), ftk(t, 1, 2, ticket.Done), ftk(t, 1, 3, ticket.Done))
 	}
@@ -527,8 +527,8 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "every ticket's grader working or blocked: nothing to do",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"),
-					featureGrader("g2", 1, 2, "blocked"), featureGrader("g3", 1, 3, "working"))
+				s.Terminals = append(s.Terminals, jobGrader("g1", 1, 1, "working"),
+					jobGrader("g2", 1, 2, "blocked"), jobGrader("g3", 1, 3, "working"))
 				return s
 			},
 		},
@@ -536,8 +536,8 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "graders working or graded this round: nothing to do",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Terminals = append(s.Terminals, featureGrader("g2", 1, 2, "working"))
-				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 3}: true}
+				s.Terminals = append(s.Terminals, jobGrader("g2", 1, 2, "working"))
+				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
 				return s
 			},
 		},
@@ -545,8 +545,8 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "one grader idle, the others working: collect its verdict",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "idle"),
-					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working"))
+				s.Terminals = append(s.Terminals, jobGrader("g1", 1, 1, "idle"),
+					jobGrader("g2", 1, 2, "working"), jobGrader("g3", 1, 3, "working"))
 				return s
 			},
 			want: []string{"grade 00001"},
@@ -555,7 +555,7 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "a ticket with no grader and none graded (restart mid-start): start the missing one",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Terminals = append(s.Terminals, featureGrader("g1", 1, 1, "working"), featureGrader("g2", 1, 2, "working"))
+				s.Terminals = append(s.Terminals, jobGrader("g1", 1, 1, "working"), jobGrader("g2", 1, 2, "working"))
 				return s
 			},
 			want: []string{"grade 00001"},
@@ -564,7 +564,7 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "every ticket graded (an earlier step stopped short of acting): grade it",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Graded = map[ticket.ID]bool{{Feature: 1, Number: 1}: true, {Feature: 1, Number: 2}: true, {Feature: 1, Number: 3}: true}
+				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 2}: true, {Job: 1, Number: 3}: true}
 				return s
 			},
 			want: []string{"grade 00001"},
@@ -573,8 +573,8 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 			name: "a feature's graders are not a done ticket's leftovers, nor a dead worker's replacement",
 			state: func(t *testing.T) State {
 				s := fstate(3, grading(t))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true), featureGrader("g1", 1, 1, "exited"),
-					featureGrader("g2", 1, 2, "working"), featureGrader("g3", 1, 3, "working")}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true), jobGrader("g1", 1, 1, "exited"),
+					jobGrader("g2", 1, 2, "working"), jobGrader("g3", 1, 3, "working")}
 				return s
 			},
 			want: []string{"grade 00001"},
@@ -594,7 +594,7 @@ func TestPlanFeatureGradeReviewReap(t *testing.T) {
 					ft(t, 2, ticket.Done, `worktree: "/repo-wt/00002"`, ftk(t, 2, 1, ticket.Done)),
 					ft(t, 3, ticket.Done, "", ftk(t, 3, 1, ticket.Done)),
 				)
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, false)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, false)}
 				s.Worktrees = []string{"/repo-wt/00002"}
 				return s
 			},
@@ -627,8 +627,8 @@ func TestDecidePaused(t *testing.T) {
 	)
 	s.Paused, s.Grading, s.Reviewing = true, true, true
 	s.Config.WorktreeRoot, s.Worktrees = "/repo-wt", []string{"/repo-wt/00003"}
-	s.Terminals = []hc.Terminal{featureWorker("w2", 2, false), featureGrader("g6", 6, 1, "idle"), featureWorker("w7", 7, false)}
-	s.GraderStarted = map[ticket.ID]bool{{Feature: 6, Number: 1}: true}
+	s.Terminals = []hc.Terminal{jobWorker("w2", 2, false), jobGrader("g6", 6, 1, "idle"), jobWorker("w7", 7, false)}
+	s.GraderStarted = map[ticket.ID]bool{{Job: 6, Number: 1}: true}
 
 	d := Decide(s)
 	if got, want := render(d.Actions), []string{"reap 00003", "watch-review 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {
@@ -676,12 +676,12 @@ func TestDecidePausedVerifyGrade(t *testing.T) {
 }
 
 // TestDecideWaitKinds checks that every hold says what kind it is and, for an overlap, every active
-// feature it overlaps and the globs that matched.
+// job it overlaps and the globs that matched.
 func TestDecideWaitKinds(t *testing.T) {
-	ready := func(t *testing.T, serial int, touches string) *feature.Feature {
+	ready := func(t *testing.T, serial int, touches string) *job.Job {
 		return ft(t, serial, ticket.Ready, "", ftk(t, serial, 1, ticket.Ready, "touches: ["+touches+"]"))
 	}
-	busy := func(t *testing.T, serial int, touches string) *feature.Feature {
+	busy := func(t *testing.T, serial int, touches string) *job.Job {
 		return ft(t, serial, ticket.InProgress, fmt.Sprintf(`worker: "w%d"`, serial),
 			ftk(t, serial, 1, ticket.Ready, "touches: ["+touches+"]"))
 	}
@@ -726,7 +726,7 @@ func TestDecideWaitKinds(t *testing.T) {
 			name: "leftover",
 			state: func(t *testing.T) State {
 				s := fstate(3, ready(t, 1, `"a"`))
-				s.Terminals = []hc.Terminal{featureWorker("w1", 1, true)}
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
 				return s
 			},
 			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1; terminal w1 is live (reap it)"},
@@ -773,10 +773,10 @@ func TestRelevant(t *testing.T) {
 	}
 }
 
-// A bug is graded as a whole: one grader labelled with the feature's serial, whatever its tickets.
+// A bug is graded as a whole: one grader labelled with the job's serial, whatever its tickets.
 func TestPlanWholeUnitGrade(t *testing.T) {
 	unitGrader := func(phase string) hc.Terminal {
-		term := featureGrader("g1", 1, 0, phase)
+		term := jobGrader("g1", 1, 0, phase)
 		if term.Label(hc.LabelGrades) != "00001" {
 			t.Fatalf("whole-unit grader label = %q", term.Label(hc.LabelGrades))
 		}

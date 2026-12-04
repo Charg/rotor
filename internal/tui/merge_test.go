@@ -10,9 +10,9 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-const featureBranch = "rotor/00001-rotor"
+const jobBranch = "rotor/00001-rotor"
 
-// mergeBoard is an action board whose root is a git repository with merge_policy local, feature
+// mergeBoard is an action board whose root is a git repository with merge_policy local, job
 // 00001 in review and its branch one commit ahead of main; diverged adds a commit to main too.
 func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	t.Helper()
@@ -28,8 +28,8 @@ func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	testutil.WriteFile(t, b.root, "README", "hi\n")
 	testutil.Git(t, b.root, "add", "README")
 	testutil.Git(t, b.root, "commit", "-q", "-m", "init")
-	testutil.Git(t, b.root, "branch", featureBranch)
-	testutil.Git(t, b.root, "checkout", "-q", featureBranch)
+	testutil.Git(t, b.root, "branch", jobBranch)
+	testutil.Git(t, b.root, "checkout", "-q", jobBranch)
 	testutil.Git(t, b.root, "commit", "-q", "--allow-empty", "-m", "feature work")
 	testutil.Git(t, b.root, "checkout", "-q", "main")
 	if diverged {
@@ -40,11 +40,11 @@ func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	cfg.MergePolicy = config.MergeLocal
 	b.opts.Config = cfg
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	return b
 }
 
-// m on a review feature is action.Merge for the feature: its branch merged locally, the feature
+// m on a review job is action.Merge for the job: its branch merged locally, the job
 // done.
 func TestActionMergeFastForward(t *testing.T) {
 	b := mergeBoard(t, false)
@@ -52,18 +52,18 @@ func TestActionMergeFastForward(t *testing.T) {
 		t.Errorf("hints %v", b.actionHints())
 	}
 	b.press(t, "m")
-	if b.mode != modeConfirm || !strings.Contains(b.confirm.prompt, "merge 00001: fast-forward main to "+featureBranch) {
+	if b.mode != modeConfirm || !strings.Contains(b.confirm.prompt, "merge 00001: fast-forward main to "+jobBranch) {
 		t.Fatalf("mode %v, prompt %q", b.mode, b.confirm.prompt)
 	}
 	if !strings.Contains(b.screen(), "fast-forward main") {
 		t.Error("prompt not on screen")
 	}
 	b.press(t, "y")
-	b.wantNotice(t, "00001 → done: fast-forwarded main "+featureBranch, false)
-	if f := b.feature(t); f.Status != ticket.Done {
-		t.Errorf("feature %s", f.Status)
+	b.wantNotice(t, "00001 → done: fast-forwarded main "+jobBranch, false)
+	if f := b.job(t); f.Status != ticket.Done {
+		t.Errorf("job %s", f.Status)
 	}
-	if head, tip := testutil.Git(t, b.root, "rev-parse", "main"), testutil.Git(t, b.root, "rev-parse", featureBranch); head != tip {
+	if head, tip := testutil.Git(t, b.root, "rev-parse", "main"), testutil.Git(t, b.root, "rev-parse", jobBranch); head != tip {
 		t.Errorf("main %s, branch %s", head, tip)
 	}
 }
@@ -77,14 +77,14 @@ func TestActionMergeDivergedNeedsConfirmation(t *testing.T) {
 	}
 	b.press(t, "n")
 	b.wantNotice(t, "cancelled", false)
-	if f := b.feature(t); f.Status != ticket.Review || testutil.Git(t, b.root, "rev-parse", "main") != head {
+	if f := b.job(t); f.Status != ticket.Review || testutil.Git(t, b.root, "rev-parse", "main") != head {
 		t.Fatalf("cancelled merge changed something: status %s", f.Status)
 	}
 
 	b.press(t, "m", "y")
 	b.wantNotice(t, "merge commit", false)
-	if f := b.feature(t); f.Status != ticket.Done {
-		t.Errorf("feature %s", f.Status)
+	if f := b.job(t); f.Status != ticket.Done {
+		t.Errorf("job %s", f.Status)
 	}
 	if n := testutil.Git(t, b.root, "rev-list", "--count", "--merges", "main"); n != "1" {
 		t.Errorf("merge commits %s", n)
@@ -99,8 +99,8 @@ func TestActionMergeRefusesDirtyCheckout(t *testing.T) {
 		t.Fatalf("asked to confirm a merge into a dirty checkout: %q", b.confirm.prompt)
 	}
 	b.wantNotice(t, "merge: the main checkout has uncommitted changes (1 file: M README): commit or stash them", true)
-	if f := b.feature(t); f.Status != ticket.Review {
-		t.Errorf("feature %s", f.Status)
+	if f := b.job(t); f.Status != ticket.Review {
+		t.Errorf("job %s", f.Status)
 	}
 }
 

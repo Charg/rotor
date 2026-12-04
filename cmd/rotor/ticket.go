@@ -14,7 +14,7 @@ import (
 func newTicketCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ticket",
-		Short: "Inspect tickets, the items of a feature's checklist",
+		Short: "Inspect tickets, the items of a job's checklist",
 	}
 	group(cmd)
 	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a))
@@ -32,7 +32,7 @@ func group(cmd *cobra.Command) {
 // ticketJSON is the stable machine-readable form of a ticket.
 type ticketJSON struct {
 	ID        ticket.ID     `json:"id"`
-	Feature   string        `json:"feature"`
+	Job       string        `json:"feature"`
 	Slug      string        `json:"slug"`
 	Title     string        `json:"title"`
 	Status    ticket.Status `json:"status"`
@@ -46,7 +46,7 @@ type ticketJSON struct {
 
 func toJSON(t *ticket.Ticket) ticketJSON {
 	return ticketJSON{
-		ID: t.ID, Feature: t.FeatureSlug, Slug: t.Slug, Title: t.Title, Status: t.Status,
+		ID: t.ID, Job: t.JobSlug, Slug: t.Slug, Title: t.Title, Status: t.Status,
 		BlockedBy: nonNil(t.BlockedBy), Touches: nonNil(t.Touches), Path: t.Path,
 		RaisedBy: t.RaisedBy, RaisedBranch: t.RaisedBranch,
 	}
@@ -128,7 +128,7 @@ func newTicketShowCmd(a *app) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(a.stdout, "# %s\n", t.Path)
-			if pr := prText(store.Root, id.Feature, ""); pr != "" {
+			if pr := prText(store.Root, id.Job, ""); pr != "" {
 				fmt.Fprintf(a.stdout, "# pr: %s\n", pr)
 			}
 			_, err = a.stdout.Write(data)

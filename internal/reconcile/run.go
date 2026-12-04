@@ -77,8 +77,8 @@ func watchFiles(ctx context.Context, root string, trigger func()) {
 	defer func() { _ = w.Close() }()
 	add := func() {
 		dirs := []string{root, filepath.Join(root, ticket.ScratchDir), filepath.Join(root, ticket.RotorDir)}
-		features, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
-		for _, f := range features {
+		jobs, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
+		for _, f := range jobs {
 			dirs = append(dirs, f, filepath.Join(f, "issues"))
 		}
 		sub, _ := filepath.Glob(filepath.Join(root, ticket.RotorDir, "*"))

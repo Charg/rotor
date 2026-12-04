@@ -35,10 +35,10 @@ tickets                                                                         
   ○ 03 Feature cards                                                                    │
   ○ 04 Feature keys                                                                     │
 events                                                                                  │
-  10m ago  feature grading→in-progress rotor: needs_revision: add tests                 │
-  20m ago  feature in-progress→grading worker                                           │
+  10m ago  job     grading→in-progress rotor: needs_revision: add tests                 │
+  20m ago  job     in-progress→grading worker                                           │
   40m ago  01      ready→done worker                                                    │
-  50m ago  feature ready→in-progress rotor                                              │
+  50m ago  job     ready→in-progress rotor                                              │
                                                                                         │
                                                                                         │
 f focus · l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit

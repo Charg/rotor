@@ -10,8 +10,8 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-// workProject is a repo with feature 00001 in progress on branch feat (tickets 01 and 02 ready) and
-// feature 00002 with ticket 01 ready, and a linked worktree on feat to run from.
+// workProject is a repo with job 00001 in progress on branch feat (tickets 01 and 02 ready) and
+// job 00002 with ticket 01 ready, and a linked worktree on feat to run from.
 func workProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
@@ -29,16 +29,16 @@ func workProject(t *testing.T) (repo, wt string) {
 
 func TestTicketDoneCommand(t *testing.T) {
 	repo, wt := workProject(t)
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	for _, tc := range []struct {
 		name string
 		args []string
 		want string
 	}{
 		{"no trailer", []string{"done", "02"}, `no commit on feat has the trailer "Rotor-Ticket: 00001/02"`},
-		{"another feature's ticket", []string{"done", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
+		{"another feature's ticket", []string{"done", "00002/01"}, "worker for job 00001 may not act on ticket 00002/01"},
 		{"bad number", []string{"done", "x"}, "invalid ticket number"},
-		{"another feature's ticket by another command", []string{"ready", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
+		{"another feature's ticket by another command", []string{"ready", "00002/01"}, "worker for job 00001 may not act on ticket 00002/01"},
 		{"ready own ticket", []string{"ready", "00001/02"}, "ticket 00001/02 is ready, not draft"},
 	} {
 		if _, _, err := run(t, append([]string{"-C", wt, "ticket"}, tc.args...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -63,32 +63,32 @@ func TestTicketDoneCommand(t *testing.T) {
 		t.Errorf("done twice: err = %v", err)
 	}
 
-	t.Setenv(envFeature, "")
-	if _, _, err := run(t, "-C", wt, "ticket", "done", "02"); err == nil || !strings.Contains(err.Error(), "$ROTOR_FEATURE is not set") {
+	t.Setenv(envJob, "")
+	if _, _, err := run(t, "-C", wt, "ticket", "done", "02"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
 		t.Errorf("done by a human: err = %v", err)
 	}
 }
 
-func TestFeatureSubmitCommand(t *testing.T) {
+func TestJobSubmitCommand(t *testing.T) {
 	repo, wt := workProject(t)
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_FEATURE is not set") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
 		t.Errorf("submit by a human: err = %v", err)
 	}
-	t.Setenv(envFeature, "00001")
-	if _, _, err := run(t, "-C", wt, "feature", "submit", "00002"); err == nil || !strings.Contains(err.Error(), "may not act on feature 00002") {
+	t.Setenv(envJob, "00001")
+	if _, _, err := run(t, "-C", wt, "job", "submit", "00002"); err == nil || !strings.Contains(err.Error(), "may not act on job 00002") {
 		t.Errorf("submit another feature: err = %v", err)
 	}
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "write the result to") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "write the result to") {
 		t.Errorf("submit without a result: err = %v", err)
 	}
 	testutil.WriteFile(t, repo, ".rotor/results/00001.md", "result\n")
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "01 is ready, 02 is ready") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "01 is ready, 02 is ready") {
 		t.Errorf("submit with open tickets: err = %v", err)
 	}
 	for _, f := range []string{"01-a", "02-b"} {
 		testutil.WriteFile(t, repo, ".scratch/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
 	}
-	out, _, err := run(t, "-C", wt, "feature", "submit", "00001")
+	out, _, err := run(t, "-C", wt, "feature", "submit", "00001") // the deprecated alias, as workers started before the rename call it
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,8 +38,8 @@ type PRChecks struct {
 	FailedNames []string `json:"failed_names,omitempty"`
 }
 
-// PRSnapshot is what the review watcher last learned about a feature's PR, for the board and
-// `rotor feature show` (which never call gh themselves). It lives at PRSnapshotPath in the main
+// PRSnapshot is what the review watcher last learned about a job's PR, for the board and
+// `rotor job show` (which never call gh themselves). It lives at PRSnapshotPath in the main
 // checkout and is written only when it changes (see SnapshotRefresh).
 type PRSnapshot struct {
 	URL            string   `json:"url"`
@@ -53,8 +53,8 @@ type PRSnapshot struct {
 	Checks         PRChecks `json:"checks"`
 	// Rerun: a rerun of Head's failed checks is in flight (ChecksRecord).
 	Rerun bool `json:"rerun,omitempty"`
-	// Bounced is why the PR sent its feature back to the worker (a Status label, e.g. "has
-	// conflicts"); "" while the feature is still in review. The next submit replaces the snapshot.
+	// Bounced is why the PR sent its job back to the worker (a Status label, e.g. "has
+	// conflicts"); "" while the job is still in review. The next submit replaces the snapshot.
 	Bounced string `json:"bounced,omitempty"`
 	// CheckedAt is when the watcher last read the PR; ChangedAt when anything else last changed.
 	CheckedAt time.Time `json:"checked_at"`
@@ -75,7 +75,7 @@ func (s PRSnapshot) Number() string {
 	return n
 }
 
-// Summary is the snapshot in one line, as `rotor feature show` prints it: the URL and its status
+// Summary is the snapshot in one line, as `rotor job show` prints it: the URL and its status
 // ("https://github.com/o/r/pull/33 · tests failed: test"), or why it bounced, marked stale at now
 // if the watcher has stopped reading an open PR.
 func (s PRSnapshot) Summary(now time.Time) string {
@@ -94,7 +94,7 @@ const PRDir = ticket.RotorDir + "/pr"
 
 // PRSnapshotPath is <root>/.rotor/pr/<NNNNN>-<NN>.json.
 func PRSnapshotPath(root string, id ticket.ID) string {
-	return filepath.Join(root, filepath.FromSlash(PRDir), fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	return filepath.Join(root, filepath.FromSlash(PRDir), fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // LoadPRSnapshot reads id's snapshot. ok is false when there is none.
@@ -107,7 +107,7 @@ func LoadPRSnapshot(root string, id ticket.ID) (s PRSnapshot, ok bool, err error
 	return s, err == nil, err
 }
 
-// LoadPRSnapshots reads every snapshot under root's .rotor/pr, by feature serial. Unreadable ones
+// LoadPRSnapshots reads every snapshot under root's .rotor/pr, by job serial. Unreadable ones
 // are skipped: the board shows what it can.
 func LoadPRSnapshots(root string) map[int]PRSnapshot {
 	paths, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(PRDir), "*.json"))
@@ -145,7 +145,7 @@ func SavePRSnapshot(root string, id ticket.ID, s PRSnapshot, now time.Time) (boo
 	return true, saveRecord(PRSnapshotPath(root, id), s)
 }
 
-// RemovePRSnapshot removes id's snapshot, if any: a reaped feature has no PR to show.
+// RemovePRSnapshot removes id's snapshot, if any: a reaped job has no PR to show.
 func RemovePRSnapshot(root string, id ticket.ID) error {
 	err := os.Remove(PRSnapshotPath(root, id))
 	if errors.Is(err, fs.ErrNotExist) {

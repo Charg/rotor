@@ -120,7 +120,7 @@ func (in *Init) skills() error {
 		body       []byte
 	}{
 		{SkillPath, "how mgmt handles escalations", skills.Mgmt},
-		{PlannerSkillPath, "how the planner shapes and readies features", skills.Planner},
+		{PlannerSkillPath, "how the planner shapes and readies jobs", skills.Planner},
 	} {
 		if err := in.skill(s.path, s.what, s.body); err != nil {
 			return err

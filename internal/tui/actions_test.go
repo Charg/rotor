@@ -11,16 +11,16 @@ import (
 
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// actionBoard is a board on a real main checkout whose feature 00001 has no spec yet (it is
+// actionBoard is a board on a real main checkout whose job 00001 has no spec yet (it is
 // draft) and three tickets: a draft (01), a ready one (02) and a done one (03). A worker terminal,
-// w, idles in a fake core for tests that give the feature a spec naming it.
+// w, idles in a fake core for tests that give the job a spec naming it.
 type actionBoard struct {
 	*Model
 	root string
@@ -91,7 +91,7 @@ func (b *actionBoard) typeText(t *testing.T, s string) {
 
 func (b *actionBoard) status(t *testing.T, n int) ticket.Status {
 	t.Helper()
-	tk, err := ticket.Find(b.root, ticket.ID{Feature: 1, Number: n})
+	tk, err := ticket.Find(b.root, ticket.ID{Job: 1, Number: n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,19 +107,19 @@ func (b *actionBoard) wantNotice(t *testing.T, want string, isErr bool) {
 	}
 }
 
-// pickFeature selects feature serial's card.
-func (b *actionBoard) pickFeature(t *testing.T, serial int) {
+// pickJob selects job serial's card.
+func (b *actionBoard) pickJob(t *testing.T, serial int) {
 	t.Helper()
-	b.sel = ticket.FeatureID(serial)
-	if f := b.selectedFeature(); f == nil || f.Serial != serial {
-		t.Fatalf("can't select feature %05d", serial)
+	b.sel = ticket.JobID(serial)
+	if f := b.selectedJob(); f == nil || f.Serial != serial {
+		t.Fatalf("can't select job %05d", serial)
 	}
 }
 
-func TestActionReadyFeature(t *testing.T) {
+func TestActionReadyJob(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	b.keys(t, "b")
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("hints %v", hints)
 	}
@@ -127,7 +127,7 @@ func TestActionReadyFeature(t *testing.T) {
 		t.Errorf("card not selected:\n%s", b.screen())
 	}
 	b.keys(t, "x")
-	b.wantNotice(t, "fail feature 00001: cannot move from draft to failed", true)
+	b.wantNotice(t, "fail job 00001: cannot move from draft to failed", true)
 
 	b.keys(t, "r")
 	b.wantNotice(t, "00001: draft → ready (1 draft ticket readied)", false)
@@ -137,28 +137,28 @@ func TestActionReadyFeature(t *testing.T) {
 		}
 	}
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log", "x fail"}) {
 		t.Errorf("ready feature hints %v", hints)
 	}
 	b.keys(t, "r")
-	b.wantNotice(t, "ready: feature 00001 is ready: only a draft or failed feature can be readied", true)
+	b.wantNotice(t, "ready: job 00001 is ready: only a draft or failed job can be readied", true)
 
 	// The inbox is never readied.
 	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	if hints := b.actionHints(); slices.Contains(hints, "r ready") {
 		t.Errorf("inbox hints %v", hints)
 	}
 	b.keys(t, "r")
-	b.wantNotice(t, "ready: feature 00001 is the concern inbox: it is never readied", true)
+	b.wantNotice(t, "ready: job 00001 is the concern inbox: it is never readied", true)
 }
 
-func TestActionReadyFeatureReadOnly(t *testing.T) {
+func TestActionReadyJobReadOnly(t *testing.T) {
 	b := newActionBoard(t, Options{ReadOnly: true})
 	b.keys(t, "b")
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	// The hints are the same as on a writable board; using one is refused.
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("read-only hints %v", hints)
@@ -170,23 +170,23 @@ func TestActionReadyFeatureReadOnly(t *testing.T) {
 	}
 }
 
-// askBoard is an action board whose feature 00001 is in progress with worker w and has asked a
+// askBoard is an action board whose job 00001 is in progress with worker w and has asked a
 // question on ticket 01, so it is needs-input.
 func askBoard(t *testing.T) *actionBoard {
 	t.Helper()
 	b := newActionBoard(t, Options{})
 	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
 		"---\nstatus: in-progress\nworker: "+b.w+"\n---\n# The feature\n")
-	if _, err := feature.Ask(b.root, 1, 1, "Which lock should the board take?\nflock or a pid file?"); err != nil {
+	if _, err := job.Ask(b.root, 1, 1, "Which lock should the board take?\nflock or a pid file?"); err != nil {
 		t.Fatal(err)
 	}
 	b.reload(t)
 	b.keys(t, "b")
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	return b
 }
 
-func TestActionAnswerFeature(t *testing.T) {
+func TestActionAnswerJob(t *testing.T) {
 	b := askBoard(t)
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"a answer", "f focus", "l log", "x fail"}) {
 		t.Errorf("hints %v", hints)
@@ -213,22 +213,22 @@ func TestActionAnswerFeature(t *testing.T) {
 	if sent := b.core.Sent(b.w); len(sent) != 1 || !strings.Contains(sent[0], "Use flock.\nTake it before reading. q") {
 		t.Errorf("sent %q", sent)
 	}
-	f := b.feature(t)
+	f := b.job(t)
 	if f.Status != ticket.InProgress || !strings.HasSuffix(string(f.Ticket(1).Body), "## Answer\n\nUse flock.\nTake it before reading. q\n") {
-		t.Errorf("feature %s, ticket 01:\n%s", f.Status, f.Ticket(1).Body)
+		t.Errorf("job %s, ticket 01:\n%s", f.Status, f.Ticket(1).Body)
 	}
 
-	// Only a feature with a question takes an answer.
+	// Only a job with a question takes an answer.
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	b.keys(t, "a")
 	if b.mode != modeBoard {
 		t.Error("answer form for an in-progress feature")
 	}
-	b.wantNotice(t, "answer: feature 00001 is in-progress, not needs-input", true)
+	b.wantNotice(t, "answer: job 00001 is in-progress, not needs-input", true)
 }
 
-func TestActionAnswerFeatureBusyWorker(t *testing.T) {
+func TestActionAnswerJobBusyWorker(t *testing.T) {
 	b := askBoard(t)
 	_ = b.core.SetStatus(b.w, &hc.Status{State: hc.StatusWorking})
 	b.keys(t, "a")
@@ -238,12 +238,12 @@ func TestActionAnswerFeatureBusyWorker(t *testing.T) {
 	if len(b.core.Sent(b.w)) != 0 {
 		t.Error("sent to a busy worker")
 	}
-	if waiting, _ := ticket.PendingAnswer(b.root, ticket.FeatureID(1)); waiting != "Use flock." {
+	if waiting, _ := ticket.PendingAnswer(b.root, ticket.JobID(1)); waiting != "Use flock." {
 		t.Errorf("waiting %q", waiting)
 	}
 }
 
-func TestActionAnswerFeatureValidation(t *testing.T) {
+func TestActionAnswerJobValidation(t *testing.T) {
 	b := askBoard(t)
 	b.keys(t, "a")
 	b.typeText(t, "  \n ")
@@ -256,7 +256,7 @@ func TestActionAnswerFeatureValidation(t *testing.T) {
 		t.Fatal("esc: form still open")
 	}
 	b.wantNotice(t, "answer cancelled", false)
-	if f := b.feature(t); f.Status != ticket.NeedsInput || len(b.core.Sent(b.w)) != 0 {
+	if f := b.job(t); f.Status != ticket.NeedsInput || len(b.core.Sent(b.w)) != 0 {
 		t.Errorf("a cancelled answer changed something: %s, sent %q", f.Status, b.core.Sent(b.w))
 	}
 }
@@ -273,13 +273,13 @@ func TestActionModalQuit(t *testing.T) {
 	}
 }
 
-// featureBoard is an action board whose feature 00001 has a spec in status and a worker labelled
-// with the feature in the fake core.
-func featureBoard(t *testing.T, opts Options, status string) (*actionBoard, string) {
+// jobBoard is an action board whose job 00001 has a spec in status and a worker labelled
+// with the job in the fake core.
+func jobBoard(t *testing.T, opts Options, status string) (*actionBoard, string) {
 	t.Helper()
 	b := newActionBoard(t, opts)
 	term, err := b.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,29 +289,29 @@ func featureBoard(t *testing.T, opts Options, status string) (*actionBoard, stri
 		"---\nstatus: "+status+"\nattempts: 2\nworker: "+term.Address+"\n---\n# The feature\n")
 	b.reload(t)
 	b.keys(t, "b", "d")
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	return b, term.Address
 }
 
-func (b *actionBoard) feature(t *testing.T) *feature.Feature {
+func (b *actionBoard) job(t *testing.T) *job.Job {
 	t.Helper()
-	f, err := feature.Find(b.root, 1)
+	f, err := job.Find(b.root, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f
 }
 
-func TestActionFeatureFocusAndLog(t *testing.T) {
+func TestActionJobFocusAndLog(t *testing.T) {
 	var attached []string
-	b, w := featureBoard(t, Options{Attach: func(addr string) tea.Cmd {
+	b, w := jobBoard(t, Options{Attach: func(addr string) tea.Cmd {
 		attached = append(attached, addr)
 		return nil
 	}}, "in-progress")
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "x fail"}) {
 		t.Errorf("hints %v", hints)
 	}
-	// f focuses the feature's worker, as action.Focus does for `rotor feature focus`.
+	// f focuses the job's worker, as action.Focus does for `rotor job focus`.
 	b.keys(t, "f")
 	if got := b.app.Focused(); !slices.Equal(got, []string{w}) || len(attached) != 0 {
 		t.Errorf("focused %v, attached %v, want the feature's worker %s", got, attached, w)
@@ -325,7 +325,7 @@ func TestActionFeatureFocusAndLog(t *testing.T) {
 		t.Errorf("attached %v", attached)
 	}
 
-	// l shows the feature's log with its tickets' events: action.Log for the feature.
+	// l shows the job's log with its tickets' events: action.Log for the job.
 	for i, e := range []events.Event{
 		{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor", Detail: "worker " + w},
 		{Ticket: "00002", From: "ready", To: "in-progress", Actor: "rotor"},
@@ -367,19 +367,19 @@ func TestActionFeatureFocusAndLog(t *testing.T) {
 	b.wantNotice(t, "no core to attach to", true)
 }
 
-func TestActionFeatureFocusNoWorker(t *testing.T) {
+func TestActionJobFocusNoWorker(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: failed\n---\n# The feature\n")
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	b.keys(t, "f")
 	b.wantNotice(t, "focus: 00001 has no worker", true)
 }
 
-func TestActionFeatureFailAndRetry(t *testing.T) {
-	b, _ := featureBoard(t, Options{}, "in-progress")
+func TestActionJobFailAndRetry(t *testing.T) {
+	b, _ := jobBoard(t, Options{}, "in-progress")
 	b.keys(t, "x")
-	if b.mode != modeConfirm || !strings.Contains(b.screen(), "fail feature 00001 (in-progress)?") {
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "fail job 00001 (in-progress)?") {
 		t.Fatalf("x: no confirmation:\n%s", b.screen())
 	}
 	out := b.Render()
@@ -387,13 +387,13 @@ func TestActionFeatureFailAndRetry(t *testing.T) {
 	golden(t, "confirm", out)
 	b.keys(t, "n")
 	b.wantNotice(t, "cancelled", false)
-	if f := b.feature(t); f.Status != ticket.InProgress {
+	if f := b.job(t); f.Status != ticket.InProgress {
 		t.Fatalf("cancelled fail moved the feature to %s", f.Status)
 	}
-	// x is action.FailFeature, with the board's reason.
+	// x is action.FailJob, with the board's reason.
 	b.keys(t, "x", "y")
 	b.wantNotice(t, "00001: in-progress → failed", false)
-	if f := b.feature(t); f.Status != ticket.Failed {
+	if f := b.job(t); f.Status != ticket.Failed {
 		t.Fatalf("status %s", f.Status)
 	}
 	evs, _ := events.Read(b.root)
@@ -402,7 +402,7 @@ func TestActionFeatureFailAndRetry(t *testing.T) {
 	}
 
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "R retry"}) {
 		t.Errorf("failed hints %v", hints)
 	}
@@ -410,29 +410,29 @@ func TestActionFeatureFailAndRetry(t *testing.T) {
 	if b.mode != modeBoard {
 		t.Error("confirmation to fail a failed feature")
 	}
-	b.wantNotice(t, "fail feature 00001: cannot move from failed to failed", true)
+	b.wantNotice(t, "fail job 00001: cannot move from failed to failed", true)
 
-	// R is action.RetryFeature: back to ready, attempts reset, draft tickets readied.
+	// R is action.RetryJob: back to ready, attempts reset, draft tickets readied.
 	b.keys(t, "R")
-	if b.mode != modeConfirm || !strings.Contains(b.screen(), "retry feature 00001 (back to ready, attempts reset)?") {
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "retry job 00001 (back to ready, attempts reset)?") {
 		t.Fatalf("R: no confirmation:\n%s", b.screen())
 	}
 	b.keys(t, "y")
 	b.wantNotice(t, "00001: failed → ready (1 draft ticket readied)", false)
-	if f := b.feature(t); f.Status != ticket.Ready || f.Attempts != 0 {
-		t.Errorf("feature %s attempts %d", f.Status, f.Attempts)
+	if f := b.job(t); f.Status != ticket.Ready || f.Attempts != 0 {
+		t.Errorf("job %s attempts %d", f.Status, f.Attempts)
 	}
 	b.reload(t)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	b.keys(t, "R")
-	b.wantNotice(t, "retry: feature 00001 is ready, not failed", true)
+	b.wantNotice(t, "retry: job 00001 is ready, not failed", true)
 	b.keys(t, "m")
 	b.wantNotice(t, "merge: 00001 is ready, not review", true)
 }
 
-func TestActionFeatureReadOnly(t *testing.T) {
+func TestActionJobReadOnly(t *testing.T) {
 	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "review"} {
-		b, w := featureBoard(t, Options{ReadOnly: true}, status)
+		b, w := jobBoard(t, Options{ReadOnly: true}, status)
 		for _, k := range []string{"r", "a", "x", "R", "m", "D"} {
 			b.keys(t, k)
 			if b.mode != modeBoard {
@@ -441,7 +441,7 @@ func TestActionFeatureReadOnly(t *testing.T) {
 			}
 			b.wantNotice(t, k+": read-only board", true)
 		}
-		if f := b.feature(t); string(f.Status) != status {
+		if f := b.job(t); string(f.Status) != status {
 			t.Errorf("feature moved to %s on a read-only board", f.Status)
 		}
 		// Mutating hints show struck through.
@@ -459,13 +459,13 @@ func TestActionFeatureReadOnly(t *testing.T) {
 	}
 }
 
-// In the feature view, r on a draft ticket readies just that ticket; on a read-only board it is
+// In the job view, r on a draft ticket readies just that ticket; on a read-only board it is
 // refused like the board's key.
 func TestActionViewReadiesTicket(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	b.showDrafts, b.showDone = true, true
 	b.fixSelection()
-	if b.sel != ticket.FeatureID(1) {
+	if b.sel != ticket.JobID(1) {
 		t.Fatalf("selected %s", b.sel)
 	}
 	b.keys(t, "enter", "j")

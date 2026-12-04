@@ -45,7 +45,7 @@ func TestReport(t *testing.T) {
 		})
 	}
 
-	if _, err := Report(t.TempDir(), 9); err == nil || !strings.Contains(err.Error(), "no feature 00009") {
+	if _, err := Report(t.TempDir(), 9); err == nil || !strings.Contains(err.Error(), "no job 00009") {
 		t.Errorf("missing feature: err = %v", err)
 	}
 }

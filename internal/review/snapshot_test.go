@@ -111,7 +111,7 @@ func TestSavePRSnapshotOnlyOnChange(t *testing.T) {
 	if got := loadSnapshot(t, root); !got.CheckedAt.Equal(t2) || !got.ChangedAt.Equal(t2) {
 		t.Fatalf("checked %s changed %s, want both %s", got.CheckedAt, got.ChangedAt, t2)
 	}
-	if snaps := review.LoadPRSnapshots(root); len(snaps) != 1 || snaps[id1.Feature].Checks.Passed != 1 {
+	if snaps := review.LoadPRSnapshots(root); len(snaps) != 1 || snaps[id1.Job].Checks.Passed != 1 {
 		t.Fatalf("LoadPRSnapshots = %+v", snaps)
 	}
 	if err := review.RemovePRSnapshot(root, id1); err != nil {

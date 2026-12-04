@@ -62,12 +62,12 @@ func (v Verdict) unmetRequired() int {
 }
 
 // VerdictPath is <root>/.rotor/verdicts/<NNNNN>-<NN>.json for a ticket's grader, and
-// <NNNNN>.json for a whole-unit grader judging the feature itself (ticket.FeatureID).
+// <NNNNN>.json for a whole-unit grader judging the job itself (ticket.JobID).
 func VerdictPath(root string, id ticket.ID) string {
-	if id.IsFeature() {
-		return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d.json", id.Feature))
+	if id.IsJob() {
+		return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d.json", id.Job))
 	}
-	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Feature, id.Number))
+	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // ReadVerdict reads and validates id's verdict. A missing file is an fs.ErrNotExist error.

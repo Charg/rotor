@@ -7,17 +7,17 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// phaseOrder is the order a feature card counts its graders' phases in.
+// phaseOrder is the order a job card counts its graders' phases in.
 var phaseOrder = []hc.Phase{hc.PhaseWorking, hc.PhaseBooting, hc.PhaseBlocked, hc.PhaseIdle, hc.PhaseError, hc.PhaseExited, hc.PhaseUnknown}
 
-// featureTitle is a feature's card title: its serial and title, and its kind when it has one.
-func featureTitle(f *feature.Feature) string {
+// jobTitle is a job's card title: its serial and title, and its kind when it has one.
+func jobTitle(f *job.Job) string {
 	title := f.ID() + " " + f.Title()
 	if f.Kind != "" {
 		title += " (" + f.Kind + ")"
@@ -25,18 +25,18 @@ func featureTitle(f *feature.Feature) string {
 	return title
 }
 
-// featureCard renders a feature for a column w cells wide: its title, its one-line state, its PR's
+// jobCard renders a job for a column w cells wide: its title, its one-line state, its PR's
 // status, its unfinished blockers and its tickets as a checklist.
-func (m *Model) featureCard(f *feature.Feature, w int) []string {
-	lines, _ := m.featureCardHits(f, w)
+func (m *Model) jobCard(f *job.Job, w int) []string {
+	lines, _ := m.jobCardHits(f, w)
 	return lines
 }
 
-// featureCardHits is featureCard with each line's hits: the card, each blocker and held id, the PR
+// jobCardHits is jobCard with each line's hits: the card, each blocker and held id, the PR
 // line, and each checklist row.
-func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
-	id := ticket.FeatureID(f.Serial)
-	mark, title := " ", featureTitle(f)
+func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
+	id := ticket.JobID(f.Serial)
+	mark, title := " ", jobTitle(f)
 	if id == m.sel {
 		mark = stCursor.Render("▌")
 		title = stCursor.Render(title)
@@ -64,7 +64,7 @@ func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
 		}
 		hits = append(hits, refs(1+ansi.StringWidth("⏸ held: touches overlap "), on))
 	}
-	if s := m.featureStatus(f); s != "" {
+	if s := m.jobStatus(f); s != "" {
 		lines = append(lines, mark+fit(s, w-1))
 		hits = append(hits, card)
 	}
@@ -72,12 +72,12 @@ func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
 		lines = append(lines, mark+fit(p, w-1))
 		hits = append(hits, append(slices.Clone(card), hit{x0: 1, x1: w, t: target{kind: hitPR, id: id}}))
 	}
-	if b := m.featureBlockers(f); b != "" {
+	if b := m.jobBlockers(f); b != "" {
 		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
 		var ids []ticket.ID
 		for s := range strings.FieldsSeq(b) {
-			if n, err := feature.ParseSerial(s); err == nil {
-				ids = append(ids, ticket.FeatureID(n))
+			if n, err := job.ParseSerial(s); err == nil {
+				ids = append(ids, ticket.JobID(n))
 			}
 		}
 		hits = append(hits, refs(1+ansi.StringWidth("blocked by "), ids))
@@ -89,7 +89,7 @@ func (m *Model) featureCardHits(f *feature.Feature, w int) ([]string, [][]hit) {
 	return lines, hits
 }
 
-// checkItem renders one ticket of a feature's checklist: done or to do, its number and title.
+// checkItem renders one ticket of a job's checklist: done or to do, its number and title.
 func checkItem(t *ticket.Ticket) string {
 	text := fmt.Sprintf("%02d %s", t.ID.Number, t.Title)
 	if t.Status == ticket.Done {
@@ -98,22 +98,22 @@ func checkItem(t *ticket.Ticket) string {
 	return "○ " + text
 }
 
-// featureLine renders a feature as one line of the narrow layout, with its ticket progress.
-func (m *Model) featureLine(f *feature.Feature, w int) string {
-	mark, title := "  ", featureTitle(f)
-	if ticket.FeatureID(f.Serial) == m.sel {
+// jobLine renders a job as one line of the narrow layout, with its ticket progress.
+func (m *Model) jobLine(f *job.Job, w int) string {
+	mark, title := "  ", jobTitle(f)
+	if ticket.JobID(f.Serial) == m.sel {
 		mark = stCursor.Render("▌ ")
 		title = stCursor.Render(title)
 	}
 	sep := stDim.Render(" · ")
 	meta := stDim.Render(fmt.Sprintf("%d/%d done", f.DoneTickets(), len(f.Tickets)))
-	if s := m.featureStatus(f); s != "" {
+	if s := m.jobStatus(f); s != "" {
 		meta += sep + s
 	}
 	if p := m.prLine(f); p != "" {
 		meta += sep + p
 	}
-	if b := m.featureBlockers(f); b != "" {
+	if b := m.jobBlockers(f); b != "" {
 		meta += sep + stBlocker.Render("blocked by "+b)
 	}
 	if h := m.heldLine(f); h != "" {
@@ -122,13 +122,13 @@ func (m *Model) featureLine(f *feature.Feature, w int) string {
 	return line(mark, title, meta, w)
 }
 
-// featureStatus is a feature's one-line state: live agent state, time in status, attempts.
-func (m *Model) featureStatus(f *feature.Feature) string {
+// jobStatus is a job's one-line state: live agent state, time in status, attempts.
+func (m *Model) jobStatus(f *job.Job) string {
 	var parts []string
-	if live := m.featureLive(f); live != "" {
+	if live := m.jobLive(f); live != "" {
 		parts = append(parts, live)
 	}
-	if since, ok := m.files.Since[ticket.FeatureID(f.Serial)]; ok {
+	if since, ok := m.files.Since[ticket.JobID(f.Serial)]; ok {
 		parts = append(parts, stDim.Render(age(m.now.Sub(since))))
 	}
 	if f.Attempts > 0 {
@@ -137,15 +137,15 @@ func (m *Model) featureStatus(f *feature.Feature) string {
 	return strings.Join(parts, stDim.Render(" · "))
 }
 
-// featureLive renders the agent state shown on a feature card: its graders' while grading, else
+// jobLive renders the agent state shown on a job card: its graders' while grading, else
 // its worker's.
-func (m *Model) featureLive(f *feature.Feature) string {
+func (m *Model) jobLive(f *job.Job) string {
 	if f.Status == ticket.Grading {
-		if gs := m.featureGraders(f); len(gs) > 0 {
+		if gs := m.jobGraders(f); len(gs) > 0 {
 			return "graders " + phaseCounts(gs)
 		}
 	}
-	if term, ok := m.featureWorker(f); ok {
+	if term, ok := m.jobWorker(f); ok {
 		return phase(term.LiveState())
 	}
 	if active(f.Status) && m.core == coreUp {
@@ -169,22 +169,22 @@ func phaseCounts(terms []hc.Terminal) string {
 	return strings.Join(out, " ")
 }
 
-// featureBlockers lists the features blocking f that aren't done.
-func (m *Model) featureBlockers(f *feature.Feature) string {
+// jobBlockers lists the jobs blocking f that aren't done.
+func (m *Model) jobBlockers(f *job.Job) string {
 	var out []string
 	for _, b := range f.BlockedBy {
-		if bf := m.files.Features[b]; bf == nil || bf.Status != ticket.Done {
-			out = append(out, feature.FormatSerial(b))
+		if bf := m.files.Jobs[b]; bf == nil || bf.Status != ticket.Done {
+			out = append(out, job.FormatSerial(b))
 		}
 	}
 	return strings.Join(out, " ")
 }
 
-// featureInfo is the detail pane's text about f: the facts (status, worker, branch, blockers, PR),
+// jobInfo is the detail pane's text about f: the facts (status, worker, branch, blockers, PR),
 // then the sections (question and answer, the tickets with their verdicts, recent events).
-func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
+func (m *Model) jobInfo(f *job.Job) (facts, sections []string) {
 	sep := stDim.Render(" · ")
-	id := ticket.FeatureID(f.Serial)
+	id := ticket.JobID(f.Serial)
 	head := []string{stBold.Render(string(f.Status))}
 	if since, ok := m.files.Since[id]; ok {
 		head = append(head, age(m.now.Sub(since)))
@@ -193,11 +193,11 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	if m.opts.MaxAttempts > 0 {
 		attempts += fmt.Sprintf("/%d", m.opts.MaxAttempts)
 	}
-	head = append(head, attempts, stFeature.Render(fmt.Sprintf("%d/%d tickets done", f.DoneTickets(), len(f.Tickets))))
+	head = append(head, attempts, stJob.Render(fmt.Sprintf("%d/%d tickets done", f.DoneTickets(), len(f.Tickets))))
 	facts = []string{strings.Join(head, sep)}
 
 	worker := "worker: none"
-	if term, ok := m.featureWorker(f); ok {
+	if term, ok := m.jobWorker(f); ok {
 		worker = "worker " + term.Address
 		if term.Name != "" {
 			worker += " " + stDim.Render(term.Name)
@@ -206,7 +206,7 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	} else if f.Worker != "" {
 		worker = "worker " + f.Worker + sep + stDim.Render("not seen")
 	}
-	if gs := m.featureGraders(f); len(gs) > 0 {
+	if gs := m.jobGraders(f); len(gs) > 0 {
 		worker += sep + "graders " + phaseCounts(gs)
 	}
 	facts = append(facts, worker)
@@ -221,13 +221,13 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	if len(refs) > 0 {
 		facts = append(facts, strings.Join(refs, sep))
 	}
-	if len(f.BlockedBy) > 0 && m.featureBlockers(f) != "" {
+	if len(f.BlockedBy) > 0 && m.jobBlockers(f) != "" {
 		facts = append(facts, stBlocker.Render("blocked by"))
 		for _, b := range f.BlockedBy {
-			bf := m.files.Features[b]
+			bf := m.files.Jobs[b]
 			switch {
 			case bf == nil:
-				facts = append(facts, "  "+stBlocker.Render(feature.FormatSerial(b)+" missing"))
+				facts = append(facts, "  "+stBlocker.Render(job.FormatSerial(b)+" missing"))
 			case bf.Status != ticket.Done:
 				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s %s %s", bf.ID(), bf.Status, bf.Title())))
 			}
@@ -237,7 +237,7 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	facts = append(facts, m.heldInfo(f)...)
 	facts = append(facts, m.prInfo(f)...)
 
-	sections = m.featureQA(f)
+	sections = m.jobQA(f)
 	if v, ok := m.files.Verdicts[id]; ok {
 		sections = append(sections, stBold.Render("verdict")+stDim.Render(" · ")+v.Verdict+
 			stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria))))
@@ -266,9 +266,9 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	return facts, sections
 }
 
-// featureQA is the feature's question and its answer, from the spec or the ticket it was asked
+// jobQA is the job's question and its answer, from the spec or the ticket it was asked
 // on: the open question if there is one, else the last one answered.
-func (m *Model) featureQA(f *feature.Feature) []string {
+func (m *Model) jobQA(f *job.Job) []string {
 	q, on := f.Question()
 	body, where := f.Body, ""
 	switch {
@@ -276,18 +276,18 @@ func (m *Model) featureQA(f *feature.Feature) []string {
 		body, where = on.Body, on.ID.String()
 	case q == "":
 		// No open question: the last one recorded, in the spec, else in a ticket.
-		for i := len(f.Tickets) - 1; i >= 0 && section(body, feature.QuestionHeading) == ""; i-- {
+		for i := len(f.Tickets) - 1; i >= 0 && section(body, job.QuestionHeading) == ""; i-- {
 			body, where = f.Tickets[i].Body, f.Tickets[i].ID.String()
 		}
 	}
 	var out []string
-	for _, sec := range []string{feature.QuestionHeading, feature.AnswerHeading} {
+	for _, sec := range []string{job.QuestionHeading, job.AnswerHeading} {
 		text := section(body, sec)
 		if text == "" {
 			continue
 		}
 		head := stBold.Render(strings.ToLower(sec))
-		if sec == feature.QuestionHeading && where != "" {
+		if sec == job.QuestionHeading && where != "" {
 			head += stDim.Render(" on " + where)
 		}
 		out = append(out, head)

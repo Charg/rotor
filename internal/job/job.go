@@ -1,7 +1,7 @@
-// Package feature parses, edits and stores rotor features: the .scratch/<slug>-<NNNNN>/ directories
-// whose spec.md carries the feature's state in YAML frontmatter. Features use the ticket statuses
+// Package job parses, edits and stores rotor jobs: the .scratch/<slug>-<NNNNN>/ directories
+// whose spec.md carries the job's state in YAML frontmatter. Jobs use the ticket statuses
 // and a state machine per kind (Playbook, Check).
-package feature
+package job
 
 import (
 	"fmt"
@@ -13,35 +13,35 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// SpecFile is the feature's spec, relative to its directory.
+// SpecFile is the job's spec, relative to its directory.
 const SpecFile = "spec.md"
 
 // DefaultType is the conventional-commit type of a feature-kind spec without a type field; other
 // kinds have their own (Playbook.DefaultType).
 const DefaultType = "feat"
 
-// Types lists the valid values of type: the conventional-commit types a feature's PR title and
+// Types lists the valid values of type: the conventional-commit types a job's PR title and
 // merge commit can carry.
 var Types = []string{"feat", "fix", "docs", "chore", "refactor", "ci", "test", "perf"}
 
 var serialRe = regexp.MustCompile(`^\d{1,5}$`)
 
-// ParseSerial parses a feature serial such as "00003" or "3".
+// ParseSerial parses a job serial such as "00003" or "3".
 func ParseSerial(s string) (int, error) {
 	if !serialRe.MatchString(s) {
-		return 0, fmt.Errorf("invalid feature serial %q: want <NNNNN>", s)
+		return 0, fmt.Errorf("invalid job serial %q: want <NNNNN>", s)
 	}
 	n, _ := strconv.Atoi(s)
 	return n, nil
 }
 
-// FormatSerial formats a feature serial as five digits.
+// FormatSerial formats a job serial as five digits.
 func FormatSerial(n int) string { return fmt.Sprintf("%05d", n) }
 
-// Feature is one feature directory: the state in its spec's frontmatter and its tickets. Edits go
+// Job is one job directory: the state in its spec's frontmatter and its tickets. Edits go
 // through the setters, which keep the frontmatter's order, styles and comments; the body is never
 // touched.
-type Feature struct {
+type Job struct {
 	Serial int
 	Slug   string
 	Dir    string
@@ -55,20 +55,20 @@ type Feature struct {
 	Worktree  string
 	PR        string
 	Kind      string
-	// Type is the conventional-commit type of the feature's PR title and merge commit: "" when the
+	// Type is the conventional-commit type of the job's PR title and merge commit: "" when the
 	// spec has none, which means the playbook's DefaultType.
 	Type string
-	// Breaking marks the feature's PR title and merge commit as a breaking change ("!").
+	// Breaking marks the job's PR title and merge commit as a breaking change ("!").
 	Breaking bool
-	// SpecTouches are the touches globs in the spec's frontmatter. Only a feature with no tickets
-	// may set them (readying refuses both); Touches is what the feature declares.
+	// SpecTouches are the touches globs in the spec's frontmatter. Only a job with no tickets
+	// may set them (readying refuses both); Touches is what the job declares.
 	SpecTouches []string
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
 	// Body is the spec after the frontmatter, or all of it when there is none.
 	Body []byte
-	// Tickets are the feature's tickets, sorted by number.
+	// Tickets are the job's tickets, sorted by number.
 	Tickets []*ticket.Ticket
 
 	fm    *ticket.Frontmatter
@@ -90,11 +90,11 @@ type fields struct {
 	Touches   []string `yaml:"touches"`
 }
 
-// ID returns the feature's serial as five digits.
-func (f *Feature) ID() string { return FormatSerial(f.Serial) }
+// ID returns the job's serial as five digits.
+func (f *Job) ID() string { return FormatSerial(f.Serial) }
 
 // Title returns the spec's first "# " heading, or the slug.
-func (f *Feature) Title() string {
+func (f *Job) Title() string {
 	if m := titleRe.FindSubmatch(f.Body); m != nil {
 		return string(m[1])
 	}
@@ -103,11 +103,11 @@ func (f *Feature) Title() string {
 
 var titleRe = regexp.MustCompile(`(?m)^# +(.+?)\s*$`)
 
-// CommitTitle is the feature's PR title and merge commit subject, a conventional commit:
+// CommitTitle is the job's PR title and merge commit subject, a conventional commit:
 // "<type>[!](<slug>): <title>", where <type> is the spec's type or else the playbook's DefaultType,
 // and <title> is the spec's heading without a leading
 // "<slug>-<NNNNN> - ".
-func CommitTitle(f *Feature) string {
+func CommitTitle(f *Job) string {
 	typ := f.Type
 	if typ == "" {
 		typ = f.Playbook().DefaultType
@@ -122,8 +122,8 @@ func CommitTitle(f *Feature) string {
 	return fmt.Sprintf("%s(%s): %s", typ, f.Slug, title)
 }
 
-// DoneTickets counts the feature's done tickets.
-func (f *Feature) DoneTickets() int {
+// DoneTickets counts the job's done tickets.
+func (f *Job) DoneTickets() int {
 	n := 0
 	for _, t := range f.Tickets {
 		if t.Status == ticket.Done {
@@ -133,7 +133,7 @@ func (f *Feature) DoneTickets() int {
 	return n
 }
 
-// DeriveStatus is the status of a feature with no frontmatter: done when it has tickets and every
+// DeriveStatus is the status of a job with no frontmatter: done when it has tickets and every
 // one is done, else draft.
 func DeriveStatus(tickets []*ticket.Ticket) ticket.Status {
 	if len(tickets) == 0 {
@@ -147,10 +147,10 @@ func DeriveStatus(tickets []*ticket.Ticket) ticket.Status {
 	return ticket.Done
 }
 
-// Parse parses spec data for the feature serial/slug at dir. tickets are the feature's tickets,
+// Parse parses spec data for the job serial/slug at dir. tickets are the job's tickets,
 // used to derive the status of a spec with no frontmatter.
-func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ticket) (*Feature, error) {
-	f := &Feature{Serial: serial, Slug: slug, Dir: dir, Path: path, Tickets: tickets, raw: data}
+func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ticket) (*Job, error) {
+	f := &Job{Serial: serial, Slug: slug, Dir: dir, Path: path, Tickets: tickets, raw: data}
 	if !ticket.HasFrontmatter(data) {
 		f.Derived = true
 		f.Body = data
@@ -196,7 +196,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 
 // Marshal returns the spec file's bytes. An unedited spec with frontmatter marshals to its
 // original bytes; a derived one gains frontmatter, with the body unchanged.
-func (f *Feature) Marshal() ([]byte, error) {
+func (f *Job) Marshal() ([]byte, error) {
 	if !f.dirty {
 		return f.raw, nil
 	}
@@ -204,14 +204,14 @@ func (f *Feature) Marshal() ([]byte, error) {
 }
 
 // SetStatus sets the status field.
-func (f *Feature) SetStatus(s ticket.Status) {
+func (f *Job) SetStatus(s ticket.Status) {
 	f.Status = s
 	f.fm.SetPlain("status", string(s))
 	f.dirty = true
 }
 
 // SetBlockedBy sets the blocked_by field.
-func (f *Feature) SetBlockedBy(serials []int) {
+func (f *Job) SetBlockedBy(serials []int) {
 	f.BlockedBy = serials
 	refs := make([]string, len(serials))
 	for i, n := range serials {
@@ -222,34 +222,34 @@ func (f *Feature) SetBlockedBy(serials []int) {
 }
 
 // SetAttempts sets the attempts field.
-func (f *Feature) SetAttempts(n int) { f.Attempts = n; f.fm.SetInt("attempts", n); f.dirty = true }
+func (f *Job) SetAttempts(n int) { f.Attempts = n; f.fm.SetInt("attempts", n); f.dirty = true }
 
 // SetWorker sets the worker field.
-func (f *Feature) SetWorker(s string) { f.Worker = s; f.setString("worker", s) }
+func (f *Job) SetWorker(s string) { f.Worker = s; f.setString("worker", s) }
 
 // SetBranch sets the branch field.
-func (f *Feature) SetBranch(s string) { f.Branch = s; f.setString("branch", s) }
+func (f *Job) SetBranch(s string) { f.Branch = s; f.setString("branch", s) }
 
 // SetWorktree sets the worktree field.
-func (f *Feature) SetWorktree(s string) { f.Worktree = s; f.setString("worktree", s) }
+func (f *Job) SetWorktree(s string) { f.Worktree = s; f.setString("worktree", s) }
 
 // SetPR sets the pr field.
-func (f *Feature) SetPR(s string) { f.PR = s; f.setString("pr", s) }
+func (f *Job) SetPR(s string) { f.PR = s; f.setString("pr", s) }
 
 // SetKind sets the kind field.
-func (f *Feature) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
+func (f *Job) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
 
 // SetType sets the type field.
-func (f *Feature) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }
+func (f *Job) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }
 
 // SetBreaking sets the breaking field.
-func (f *Feature) SetBreaking(b bool) {
+func (f *Job) SetBreaking(b bool) {
 	f.Breaking = b
 	f.fm.SetBool("breaking", b)
 	f.dirty = true
 }
 
-func (f *Feature) setString(key, value string) {
+func (f *Job) setString(key, value string) {
 	f.fm.SetString(key, value)
 	f.dirty = true
 }

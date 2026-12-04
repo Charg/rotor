@@ -21,5 +21,5 @@ the report: a section per question with its answer and the evidence for it, a re
 {{- end}}
 
 {{define "after" -}}
-After you submit, a grader checks that every question is answered with evidence and that each follow-up was raised as a concern. If it isn't satisfied, rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, update $ROTOR_RESULT and run `rotor feature submit` again. If you're no longer here, the message is passed to the next worker.
+After you submit, a grader checks that every question is answered with evidence and that each follow-up was raised as a concern. If it isn't satisfied, rotor sends you a message starting `rotor:`. Treat it as a new round: do what it says, update $ROTOR_RESULT and run `rotor job submit` again. If you're no longer here, the message is passed to the next worker.
 {{- end}}
