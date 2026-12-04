@@ -29,3 +29,11 @@ install-hooks:
 versions:
     @nix eval --raw ".#devShells.$(nix eval --impure --raw --expr builtins.currentSystem).default.nativeBuildInputs" \
       --apply 'ps: builtins.concatStringsSep "" (map (p: "${p.pname or p.name} ${p.version or "-"}\n") ps)'
+
+# Recompute the nix package's vendorHash after go.mod or go.sum changed (--push <branch>: commit and push it).
+vendor-hash *args:
+    hack/vendor-hash.sh {{ args }}
+
+# Build the nix package (what CI's nix-build job runs).
+nix-build:
+    nix build --print-build-logs .#rotor

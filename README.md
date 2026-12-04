@@ -6,6 +6,34 @@ output, and moves features from ready to done.
 
 Status: usable, early. rotor runs its own features; expect rough edges.
 
+## Install
+
+With nix:
+
+```sh
+nix run github:Charg/rotor                      # run the latest main
+nix profile install github:Charg/rotor/v0.0.0   # install a release
+```
+
+or as a flake input, which also gives an overlay (`overlays.default` adds `pkgs.rotor`):
+
+```nix
+{
+  inputs.rotor.url = "github:Charg/rotor";
+  inputs.rotor.inputs.nixpkgs.follows = "nixpkgs";
+  # then use rotor.packages.${system}.default
+}
+```
+
+With Go:
+
+```sh
+go install github.com/Charg/rotor/cmd/rotor@latest
+```
+
+rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor doctor` checks them, and
+`rotor --version` says which build you are running.
+
 ## How work is organised
 
 - A **feature** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
