@@ -16,8 +16,8 @@
 
 {{define "result" -}}
 {{if or .Tickets .Done -}}
-a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents.
+a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
 {{- else -}}
-a summary, the commits, the files changed, the verify output, and notes for future agents.
+a summary, the commits, the files changed, the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
 {{- end}}
 {{- end}}

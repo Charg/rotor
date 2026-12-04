@@ -632,3 +632,19 @@ func maps(got, want map[int]int) bool {
 	}
 	return true
 }
+
+// TestGraderPromptsCheckAgentInstructions checks that the feature and bug graders revise work that
+// creates a convention without recording it in the agent instructions, but not for missing gotchas.
+func TestGraderPromptsCheckAgentInstructions(t *testing.T) {
+	for name, prompt := range map[string]string{"feature": grade.FeaturePrompt, "bug": grade.BugPrompt} {
+		for _, want := range []string{
+			"creates or changes a convention future agents must follow", "`AGENTS.md`, or whichever file the repo uses",
+			"the verdict is `needs_revision`", "feedback names the missing rule",
+			"A one-off gotcha left out of the agent instructions is not a reason to revise",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s grader prompt lacks %q", name, want)
+			}
+		}
+	}
+}

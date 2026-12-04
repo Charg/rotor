@@ -1,6 +1,7 @@
 package dispatch_test
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,23 +48,72 @@ func TestRenderFeaturePrompt(t *testing.T) {
 	}
 }
 
-// TestFeaturePromptUnchanged pins the feature kind's prompt to what the single-file template
-// rendered before the prompt was split into a frame and kind sections.
-func TestFeaturePromptUnchanged(t *testing.T) {
+var update = flag.Bool("update", false, "rewrite golden files")
+
+// TestWorkerPromptGoldens pins the feature and bug worker prompts to testdata. Regenerate with
+// go test ./internal/dispatch -update.
+func TestWorkerPromptGoldens(t *testing.T) {
+	cases := map[string]dispatch.FeaturePromptData{}
 	for name, data := range promptCases() {
+		cases["feature-prompt-"+name] = data
+	}
+	bug := promptCases()["todo"]
+	bug.Kind = "bug"
+	cases["bug-prompt-todo"] = bug
+	bug.ID, bug.Tickets = "00042", nil
+	cases["bug-prompt-ticketless"] = bug
+	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile(filepath.Join("testdata", "feature-prompt-"+name+".golden"))
+			path := filepath.Join("testdata", name+".golden")
+			if *update {
+				if err := os.WriteFile(path, []byte(got+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("%v (run go test -update)", err)
+			}
+			if got+"\n" != string(want) {
+				t.Errorf("prompt changed (run go test -update if intended):\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// agentInstructionsStep is the worker prompt's step on recording conventions.
+const agentInstructionsStep = "4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents."
+
+// TestWorkerPromptAgentInstructions checks that workers whose commits merge are told to record the
+// conventions their work creates in the agent instructions, and a spike's worker isn't.
+func TestWorkerPromptAgentInstructions(t *testing.T) {
+	for kind, want := range map[string]bool{"": true, "feature": true, "bug": true, "chore": true, "spike": false} {
+		for name, data := range map[string]dispatch.FeaturePromptData{"tickets": promptCases()["todo"], "ticketless": {}} {
+			if name == "ticketless" {
+				data = promptCases()["todo"]
+				data.Tickets = nil
+			}
+			data.Kind = kind
+			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got+"\n" != string(want) {
-				t.Errorf("prompt changed:\n%s\nwant:\n%s", got, want)
+			if strings.Contains(got, agentInstructionsStep) != want {
+				t.Errorf("kind %q %s: has the agent-instructions step = %v, want %v:\n%s", kind, name, !want, want, got)
 			}
-		})
+			if want && !strings.Contains(got, "notes for future agents on anything the repo's agent instructions don't already record") {
+				t.Errorf("kind %q %s: result step doesn't scope notes to what the agent instructions lack:\n%s", kind, name, got)
+			}
+			for _, step := range []string{"\n5. ", "\n6. Write your result", "\n7. Run `rotor feature submit`"} {
+				if !strings.Contains(got, step) {
+					t.Errorf("kind %q %s: prompt lacks step %q:\n%s", kind, name, step, got)
+				}
+			}
+		}
 	}
 }
 

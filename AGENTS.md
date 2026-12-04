@@ -158,11 +158,20 @@ just test   # go test ./...
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+- Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
+  `go test ./internal/dispatch -update`.
 
 ### Working a feature
 
 - If a ticket needs a change outside its `touches`, keep it minimal and list it under
   "Outside touches" in `$ROTOR_RESULT`.
+- If the work creates or changes a convention future agents must follow (an interface to go
+  through, a rule, a command), record it in this file in the commit that introduces it; graders
+  send the work back when it's missing. One-off discoveries go in the result's notes for future
+  agents, not here. Spikes don't get this step: their commits never merge.
+- The worker prompt's steps live in `internal/dispatch/prompts/`: `frame.md` holds what every
+  kind shares (steps 4-7, with the blocks `conventions`, `verify` and `after` a kind may
+  override) and `<kind>.md` each kind's own.
 
 ### Issue tracker
 

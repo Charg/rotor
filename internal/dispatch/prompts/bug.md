@@ -12,5 +12,5 @@
 {{define "finished"}}{{if or .Tickets .Done}}every ticket is done{{else}}the fix is committed{{end}}{{end}}
 
 {{define "result" -}}
-a summary, the root cause, the SHA of the test-only commit, the fix{{if or .Tickets .Done}} with each ticket's commit{{end}}, the files changed, the verify output, and notes for future agents.
+a summary, the root cause, the SHA of the test-only commit, the fix{{if or .Tickets .Done}} with each ticket's commit{{end}}, the files changed, the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
 {{- end}}

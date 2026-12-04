@@ -22,7 +22,8 @@ const EnvFeature = "ROTOR_FEATURE"
 
 // prompts are the built-in worker prompt templates: frame.md, the part every kind shares, and
 // <kind>.md, each kind's section, which defines the templates "work" (steps 1-3), "finished" (when
-// to verify) and "result" (what the result holds). A kind with no section of its own uses
+// to verify) and "result" (what the result holds), and may override the frame's blocks
+// "conventions" (step 4), "verify" (step 5) and "after". A kind with no section of its own uses
 // feature.md.
 //
 //go:embed prompts/*.md
