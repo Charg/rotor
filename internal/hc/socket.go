@@ -15,21 +15,33 @@ var ErrNoCore = errors.New("herdr-core is not running")
 // SocketPath resolves the core's socket the way hc does, from the process environment.
 func SocketPath() (string, error) { return ResolveSocket(os.Getenv) }
 
-// ResolveSocket resolves the core's socket from getenv: $HC_TERMINAL_SOCKET when rotor runs inside an
-// hc terminal, else $XDG_RUNTIME_DIR/herdr-core/${HC_SESSION:-default}.sock.
+// ResolveSocket resolves the core's socket from getenv, in hc's order: $HC_TERMINAL_SOCKET when rotor
+// runs inside an hc terminal, else $HC_SOCKET, else $XDG_RUNTIME_DIR/herdr-core/<session>.sock when
+// XDG_RUNTIME_DIR is set (Linux), else ${XDG_STATE_HOME:-$HOME/.local/state}/herdr-core/<session>/<session>.sock
+// (macOS, which sets no XDG_RUNTIME_DIR). <session> is ${HC_SESSION:-default}.
 func ResolveSocket(getenv func(string) string) (string, error) {
-	if p := getenv("HC_TERMINAL_SOCKET"); p != "" {
-		return p, nil
-	}
-	dir := getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		return "", errors.New("herdr-core socket: neither $HC_TERMINAL_SOCKET nor $XDG_RUNTIME_DIR is set")
+	for _, k := range []string{"HC_TERMINAL_SOCKET", "HC_SOCKET"} {
+		if p := getenv(k); p != "" {
+			return p, nil
+		}
 	}
 	session := getenv("HC_SESSION")
 	if session == "" {
 		session = "default"
 	}
-	return filepath.Join(dir, "herdr-core", session+".sock"), nil
+	if dir := getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, "herdr-core", session+".sock"), nil
+	}
+	state := getenv("XDG_STATE_HOME")
+	if state == "" {
+		home := getenv("HOME")
+		if home == "" {
+			return "", errors.New(
+				"herdr-core socket: none of $HC_TERMINAL_SOCKET, $HC_SOCKET, $XDG_RUNTIME_DIR, $XDG_STATE_HOME or $HOME is set")
+		}
+		state = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(state, "herdr-core", session, session+".sock"), nil
 }
 
 // checkSocket returns an error wrapping ErrNoCore unless path is a unix socket.
