@@ -75,11 +75,13 @@ Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spe
 
 A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
 lifecycle (its playbook's rules, `feature.RulesFor`). Its tickets are a checklist with status
-`draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
-trailer. A feature's `kind` chooses its playbook (`feature.PlaybookFor`): a `bug` is reproduced
-with a failing test first, may have no tickets (then its commits carry the bare serial,
-`Rotor-Ticket: <NNNNN>`) and is graded as a whole. The concern inbox is a standing `kind: inbox`
-feature that is never dispatched. No code path dispatches, grades or reviews a single ticket.
+`draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a
+`Rotor-Ticket: <NNNNN>/<NN>` trailer. A feature's `kind` chooses its playbook
+(`feature.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
+its commits carry the bare serial, `Rotor-Ticket: <NNNNN>`) and is graded as a whole; a `chore` may
+also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. The concern
+inbox is a standing `kind: inbox` feature that is never dispatched. No code path dispatches, grades
+or reviews a single ticket.
 
 ### How to verify
 
@@ -105,8 +107,11 @@ just test   # go test ./...
   `feature.IsInbox`. Code outside `internal/feature` never compares `f.Kind`.
 - Adding a kind: register its playbook in `internal/feature/kind.go`, add a worker prompt section
   `internal/dispatch/prompts/<kind>.md` (it falls back to `feature.md`), and, if it is graded as a
-  whole, an entry in `grade.unitPrompts`. Loops over what a feature's graders judge go through
-  `grade.Subjects(f)`, so a new grading mode changes only `Subjects`.
+  whole by an agent, an entry in `grade.unitPrompts`. Loops over what a feature's graders judge go
+  through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
+  `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
+- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers (e.g. the
+  touches glob matcher): compute the input in `cmd/rotor` and pass it in.
 - Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsFeature()`).
