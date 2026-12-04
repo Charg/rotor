@@ -65,7 +65,7 @@ func newDebugHcCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&socket, "socket", "", "herdr-core socket (default: $HC_TERMINAL_SOCKET, else the session socket)")
+	cmd.Flags().StringVar(&socket, "socket", "", "herdr-core socket (default: $HC_TERMINAL_SOCKET, else $HC_SOCKET, else the session socket)")
 	return cmd
 }
 
