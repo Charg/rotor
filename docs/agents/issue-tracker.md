@@ -5,7 +5,7 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
 - One feature per directory: `.scratch/<feature-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
 - Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
 - A feature is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
-  `kind`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
+  `kind`, `touches`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
 - `kind` chooses the feature's playbook. It is `feature` (the default; a spec without `kind` is a
   feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
@@ -14,7 +14,7 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   |---|---|---|---|---|
   | `feature` | `feat` | at least one | | ticket by ticket |
   | `bug` | `fix` | optional | `## Reproduction` | as a whole |
-  | `chore` | `chore` | optional | | by verify alone, no grader agent |
+  | `chore` | `chore` | optional | `touches` when it has no tickets | by verify alone, no grader agent |
   | `spike` | (no PR) | none | `## Questions` | as a whole; delivers a report, not a PR |
   | `inbox` | | never dispatched | | |
 
@@ -26,8 +26,10 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
 - A `chore` is mechanical work that changes no behaviour: a dependency bump, a rename, a lint
   cleanup, a CI tweak. Its worker stays inside `touches` and raises any behaviour change it finds
   it needs as a concern instead of making it. No agent grades a chore: rotor runs the `verify`
-  commands in its worktree and checks the branch's changed files against its tickets' `touches`.
-  A failing command sends it back to the worker; files outside `touches` are only a warning.
+  commands in its worktree and checks the branch's changed files against its `touches` (its
+  tickets', or its spec's when it has none). A failing command sends it back to the worker; files
+  outside `touches` are only a warning. rotor refuses to ready a chore with no tickets and no spec
+  `touches`.
 - A `spike` is a question to answer, not a change to make: "can we do X?", "why is Y slow?",
   "which of A or B?". Its spec's `## Questions` lists the questions; it has no tickets, and rotor
   refuses to ready one without the section or with ticket files. Its worker answers each question
@@ -45,6 +47,12 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   release a merged feature makes, so set them when the feature is written.
 - Tickets are the feature's checklist. Their YAML frontmatter is `title`, `status` (`draft`, `ready`
   or `done`), `blocked_by` (an ordering hint within the feature) and `touches`.
+- `touches` lists, as globs, the paths the work may change. A feature's touches are its tickets'
+  touches. A feature with no tickets (a `bug` or `chore`) declares them in its spec's frontmatter
+  instead: `touches: ["go.mod", "go.sum"]`. rotor checks a chore's changes against them and holds
+  back a feature whose touches overlap a running one's; a ticketless feature without them overlaps
+  nothing. rotor refuses to ready a feature that has both tickets and spec `touches` (they belong
+  on the tickets), and a ticketless chore without spec `touches`. A ticketless bug may omit them.
 - New features and tickets start as `status: draft`. The planner readies a feature as soon as it
   is written, unless the human asks for it to stay a draft; readying a feature readies its draft
   tickets.
