@@ -186,6 +186,9 @@ just test   # go test ./...
 
 - If a ticket needs a change outside its `touches`, keep it minimal and list it under
   "Outside touches" in `$ROTOR_RESULT`.
+- The feature branch is cut from `origin/<default>`, and the main checkout's local `main` can lag
+  it. To list the feature's own changes, diff against `git merge-base origin/main HEAD`, not
+  `main`.
 - If the work creates or changes a convention future agents must follow (an interface to go
   through, a rule, a command), record it in this file in the commit that introduces it; graders
   send the work back when it's missing. One-off discoveries go in the result's notes for future
