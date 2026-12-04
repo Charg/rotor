@@ -80,6 +80,8 @@ The toolchain is a nix flake. [direnv](https://direnv.net/) loads it through `.e
 ```sh
 just                # list recipes
 just lint           # run every linter (what CI runs)
+just test           # run the Go tests
+just build          # build bin/rotor (--out ~/.local/bin/rotor to install it, --version <v>)
 just install-hooks  # install the prek git hooks
 ```
 

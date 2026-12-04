@@ -37,3 +37,11 @@ vendor-hash *args:
 # Build the nix package (what CI's nix-build job runs).
 nix-build:
     nix build --print-build-logs .#rotor
+
+# Build the host binary into bin/rotor (or --out <path>), as releases are: --version <v> sets its version.
+build *args:
+    hack/build.sh {{ args }}
+
+# Build the release binaries for <tag> and upload them to its GitHub release (--dry-run: build only).
+release tag *args:
+    hack/release.sh {{ tag }} {{ args }}
