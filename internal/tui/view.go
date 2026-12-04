@@ -186,7 +186,7 @@ func (m *Model) footerHints() []string {
 	// The selected ticket's actions first: they matter most on a narrow screen.
 	return slices.Concat(m.actionHints(),
 		[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint()},
-		m.boardHints(), []string{"q quit"})
+		m.boardHints(), []string{"g go to", "q quit"})
 }
 
 // footer renders the notice and key hints on row y, recording each clickable hint's hit.
