@@ -29,7 +29,7 @@ var serialRe = regexp.MustCompile(`^\d{1,5}$`)
 // ParseSerial parses a job serial such as "00003" or "3".
 func ParseSerial(s string) (int, error) {
 	if !serialRe.MatchString(s) {
-		return 0, fmt.Errorf("invalid feature serial %q: want <NNNNN>", s)
+		return 0, fmt.Errorf("invalid job serial %q: want <NNNNN>", s)
 	}
 	n, _ := strconv.Atoi(s)
 	return n, nil

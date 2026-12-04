@@ -233,7 +233,7 @@ func deliverWaiting(ctx context.Context, root string, core hc.API, id ticket.ID)
 // its status.
 func findRecipient(root string, id ticket.ID) (recipient, ticket.Status, error) {
 	if !id.IsJob() {
-		return recipient{}, "", fmt.Errorf("%s is a ticket: answers go to features", id)
+		return recipient{}, "", fmt.Errorf("%s is a ticket: answers go to jobs", id)
 	}
 	f, err := job.Find(root, id.Job)
 	if err != nil {

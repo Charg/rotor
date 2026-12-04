@@ -14,7 +14,7 @@ import (
 func newTicketCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ticket",
-		Short: "Inspect tickets, the items of a feature's checklist",
+		Short: "Inspect tickets, the items of a job's checklist",
 	}
 	group(cmd)
 	cmd.AddCommand(newTicketLsCmd(a), newTicketShowCmd(a))

@@ -44,7 +44,7 @@ func PRURL(f *job.Job, snap review.PRSnapshot, ok bool) string {
 // OpenPR opens url, job f's PR, with o. It refuses a job with no PR.
 func OpenPR(ctx context.Context, o Opener, f *job.Job, url string) (string, error) {
 	if url == "" {
-		return "", fmt.Errorf("feature %s has no PR", f.ID())
+		return "", fmt.Errorf("job %s has no PR", f.ID())
 	}
 	if err := o.Open(ctx, url); err != nil {
 		return "", err

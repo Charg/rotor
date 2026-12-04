@@ -173,7 +173,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	case !mergeCommit:
 		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
 	default:
-		msg := fmt.Sprintf("%s\n\nMerge %s, rotor feature %s", m.CommitTitle, m.Branch, m.ID)
+		msg := fmt.Sprintf("%s\n\nMerge %s, rotor job %s", m.CommitTitle, m.Branch, m.ID)
 		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
 			_, abortErr := git.Run(ctx, root, "merge", "--abort")
 			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)

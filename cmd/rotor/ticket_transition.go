@@ -49,7 +49,7 @@ func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor t
 	if serial, err := jobScope(); err != nil {
 		return err
 	} else if serial != 0 && serial != id.Job {
-		return fmt.Errorf("worker for feature %s may not act on ticket %s", job.FormatSerial(serial), id)
+		return fmt.Errorf("worker for job %s may not act on ticket %s", job.FormatSerial(serial), id)
 	}
 	root, err := a.root(cmd.Context())
 	if err != nil {
@@ -68,7 +68,7 @@ func idArg(args []string) (ticket.ID, error) { return ticket.ParseID(args[0]) }
 func newTicketReadyCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ready <id>",
-		Short: "Mark one draft ticket ready (rotor feature ready readies a feature with all its draft tickets)",
+		Short: "Mark one draft ticket ready (rotor job ready readies a job with all its draft tickets)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := idArg(args)
@@ -85,9 +85,9 @@ func newTicketReadyCmd(a *app) *cobra.Command {
 func newTicketDoneCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "done <NN>",
-		Short: "Feature worker only: check off a ticket of $ROTOR_JOB once its commit is on the feature branch",
-		Long: `Check off ticket <NN> of the feature in $ROTOR_JOB: move it from ready to done. rotor refuses
-unless the feature is in progress and a commit on the feature's branch carries the trailer
+		Short: "Job worker only: check off a ticket of $ROTOR_JOB once its commit is on the job branch",
+		Long: `Check off ticket <NN> of the job in $ROTOR_JOB: move it from ready to done. rotor refuses
+unless the job is in progress and a commit on the job's branch carries the trailer
 "Rotor-Ticket: <NNNNN>/<NN>".`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -142,7 +142,7 @@ func jobTicket(serial int, arg string) (int, error) {
 			return 0, err
 		}
 		if id.Job != serial {
-			return 0, fmt.Errorf("worker for feature %s may not act on ticket %s", job.FormatSerial(serial), id)
+			return 0, fmt.Errorf("worker for job %s may not act on ticket %s", job.FormatSerial(serial), id)
 		}
 		return id.Number, nil
 	}

@@ -50,7 +50,7 @@ func done(p reconcile.Pass) []string {
 func TestGradeRejectsTicket(t *testing.T) {
 	p := newJobProject(t, 3)
 	_, err := p.grader().Grade(t.Context(), ftid(1))
-	if err == nil || !strings.Contains(err.Error(), "00002/01 is a ticket: rotor grades features") {
+	if err == nil || !strings.Contains(err.Error(), "00002/01 is a ticket: rotor grades jobs") {
 		t.Fatalf("err = %v", err)
 	}
 	if p.graderRuns() != 0 {

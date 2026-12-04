@@ -51,7 +51,7 @@ func TestJobAnswerRelays(t *testing.T) {
 			withCore(t, core, apptest.New())
 			repo := askingProject(t, term.Address)
 
-			out, _, err := run(t, "-C", repo, "feature", "answer", "00001", "Use flock.\nWith a timeout.")
+			out, _, err := run(t, "-C", repo, "job", "answer", "00001", "Use flock.\nWith a timeout.")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,14 +91,14 @@ func TestJobLogAndFocus(t *testing.T) {
 	a := apptest.New()
 	withCore(t, core, a)
 	repo := askingProject(t, "t7")
-	if _, _, err := run(t, "-C", repo, "feature", "fail", "00001", "--reason", "stuck\nfor good"); err != nil {
+	if _, _, err := run(t, "-C", repo, "job", "fail", "00001", "--reason", "stuck\nfor good"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00001/01"); err != nil {
 		t.Fatal(err)
 	}
 	// The job's log has its tickets' events too, each naming what it is about.
-	out, _, err := run(t, "-C", repo, "feature", "log", "00001")
+	out, _, err := run(t, "-C", repo, "job", "log", "00001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +107,11 @@ func TestJobLogAndFocus(t *testing.T) {
 		!strings.HasSuffix(lines[1], "  00001/01  draft → ready  human") {
 		t.Errorf("log = %q", out)
 	}
-	if _, _, err := run(t, "-C", repo, "feature", "log", "00009"); err == nil {
+	if _, _, err := run(t, "-C", repo, "job", "log", "00009"); err == nil {
 		t.Error("log of an unknown feature")
 	}
 
-	if _, _, err := run(t, "-C", repo, "feature", "focus", "00001"); err != nil {
+	if _, _, err := run(t, "-C", repo, "job", "focus", "00001"); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.Focused(); !slices.Equal(got, []string{"t7"}) {
@@ -124,7 +124,7 @@ func TestJobLogAndFocus(t *testing.T) {
 	old := runAttach
 	runAttach = func(c *exec.Cmd) error { attached = c.Args; return nil }
 	t.Cleanup(func() { runAttach = old })
-	if _, _, err := run(t, "-C", repo, "feature", "focus", "00001"); err != nil {
+	if _, _, err := run(t, "-C", repo, "job", "focus", "00001"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(attached, []string{"hc", "attach", "t7"}) {

@@ -32,7 +32,7 @@ func mergeProject(t *testing.T) string {
 func TestJobMerge(t *testing.T) {
 	repo := mergeProject(t)
 
-	_, stderr, err := run(t, "-C", repo, "feature", "merge", "00001")
+	_, stderr, err := run(t, "-C", repo, "job", "merge", "00001")
 	if err == nil || !strings.Contains(err.Error(), "diverged from main") || !strings.Contains(err.Error(), "--merge-commit") {
 		t.Fatalf("merge without --merge-commit = %v", err)
 	}
@@ -40,7 +40,7 @@ func TestJobMerge(t *testing.T) {
 		t.Fatalf("stderr %q", stderr)
 	}
 
-	out, _, err := run(t, "-C", repo, "feature", "merge", "00001", "--merge-commit")
+	out, _, err := run(t, "-C", repo, "job", "merge", "00001", "--merge-commit")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestJobMerge(t *testing.T) {
 	if got := testutil.Git(t, repo, "rev-list", "--count", "--merges", "HEAD"); got != "1" {
 		t.Fatalf("merge commits on main: %s", got)
 	}
-	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.Contains(msg, "rotor feature 00001") {
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.Contains(msg, "rotor job 00001") {
 		t.Errorf("merge commit message %q", msg)
 	}
 }
@@ -58,7 +58,7 @@ func TestJobMerge(t *testing.T) {
 func TestJobMergeRefusesWorker(t *testing.T) {
 	repo := mergeProject(t)
 	t.Setenv(envJob, "00001")
-	if _, _, err := run(t, "-C", repo, "feature", "merge", "00001"); err == nil || !strings.Contains(err.Error(), "workers may not merge") {
+	if _, _, err := run(t, "-C", repo, "job", "merge", "00001"); err == nil || !strings.Contains(err.Error(), "workers may not merge") {
 		t.Fatalf("merge as a worker = %v", err)
 	}
 }

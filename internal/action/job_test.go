@@ -45,7 +45,7 @@ func TestReadyJob(t *testing.T) {
 				t.Fatal(err)
 			}
 			if f.Status != ticket.Ready || f.Derived || f.Attempts != 0 {
-				t.Errorf("feature %s derived=%v attempts=%d, want ready", f.Status, f.Derived, f.Attempts)
+				t.Errorf("job %s derived=%v attempts=%d, want ready", f.Status, f.Derived, f.Attempts)
 			}
 			want := map[int]ticket.Status{1: ticket.Ready, 2: ticket.Ready, 3: ticket.Done, 4: ticket.Ready}
 			for _, tk := range f.Tickets {
@@ -77,10 +77,10 @@ func TestReadyJobRejects(t *testing.T) {
 		actor    ticket.Actor
 		want     string
 	}{
-		{"inbox", "status: draft\nkind: inbox\n", ticket.Human, "feature 00004 is the concern inbox: it is never readied"},
-		{"in progress", "status: in-progress\n", ticket.Human, "feature 00004 is in-progress: only a draft or failed feature can be readied"},
-		{"already ready", "status: ready\n", ticket.Human, "feature 00004 is ready: only a draft or failed feature can be readied"},
-		{"done", "status: done\n", ticket.Human, "feature 00004 is done: only a draft or failed feature can be readied"},
+		{"inbox", "status: draft\nkind: inbox\n", ticket.Human, "job 00004 is the concern inbox: it is never readied"},
+		{"in progress", "status: in-progress\n", ticket.Human, "job 00004 is in-progress: only a draft or failed job can be readied"},
+		{"already ready", "status: ready\n", ticket.Human, "job 00004 is ready: only a draft or failed job can be readied"},
+		{"done", "status: done\n", ticket.Human, "job 00004 is done: only a draft or failed job can be readied"},
 		{"worker", "status: draft\n", ticket.Worker, "draft → ready is for human, not worker"},
 	}
 	for _, tt := range tests {
@@ -104,7 +104,7 @@ func TestReadyJobRejects(t *testing.T) {
 			}
 		})
 	}
-	if _, err := ReadyJob(t.TempDir(), ticket.Human, 9); err == nil || !strings.Contains(err.Error(), "no feature 00009") {
+	if _, err := ReadyJob(t.TempDir(), ticket.Human, 9); err == nil || !strings.Contains(err.Error(), "no job 00009") {
 		t.Errorf("missing feature: err = %v", err)
 	}
 }
@@ -139,7 +139,7 @@ func TestReadyBug(t *testing.T) {
 	t.Run("ticketless feature", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\n---\n# Thing\n")
 		_, err := ReadyJob(root, ticket.Human, 6)
-		if err == nil || !strings.Contains(err.Error(), "feature 00006 has no tickets") {
+		if err == nil || !strings.Contains(err.Error(), "job 00006 has no tickets") {
 			t.Fatalf("err = %v", err)
 		}
 	})
@@ -155,7 +155,7 @@ func TestReadyTicketlessChore(t *testing.T) {
 	t.Run("without touches", func(t *testing.T) {
 		root := write(t, "")
 		_, err := ReadyJob(root, ticket.Human, 7)
-		if err == nil || !strings.Contains(err.Error(), "feature 00007 is a chore with no tickets and no touches") ||
+		if err == nil || !strings.Contains(err.Error(), "job 00007 is a chore with no tickets and no touches") ||
 			!strings.Contains(err.Error(), "add touches to its spec or write a ticket") {
 			t.Fatalf("err = %v", err)
 		}
@@ -179,7 +179,7 @@ func TestReadyTicketlessChore(t *testing.T) {
 func TestReadyRefusesSpecTouchesWithTickets(t *testing.T) {
 	root := jobProject(t, "status: draft\ntouches: [\"a/**\"]\n")
 	_, err := ReadyJob(root, ticket.Human, 4)
-	if err == nil || !strings.Contains(err.Error(), "feature 00004 has tickets and touches in its spec") ||
+	if err == nil || !strings.Contains(err.Error(), "job 00004 has tickets and touches in its spec") ||
 		!strings.Contains(err.Error(), "belong on its tickets") {
 		t.Fatalf("err = %v", err)
 	}
@@ -255,14 +255,14 @@ func TestRetryJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.Ready || f.Attempts != 0 || len(res.Tickets) != 2 {
-		t.Errorf("feature %s attempts %d, readied %v", f.Status, f.Attempts, res.Tickets)
+		t.Errorf("job %s attempts %d, readied %v", f.Status, f.Attempts, res.Tickets)
 	}
-	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is ready, not failed" {
+	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "job 00004 is ready, not failed" {
 		t.Errorf("retrying a ready feature: %v", err)
 	}
 	// A draft job is readied, not retried.
 	root = jobProject(t, "status: draft\n")
-	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is draft, not failed" {
+	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "job 00004 is draft, not failed" {
 		t.Errorf("retrying a draft feature: %v", err)
 	}
 }

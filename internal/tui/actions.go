@@ -93,7 +93,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		})
 	case "a":
 		if f.Status != ticket.NeedsInput {
-			m.fail(fmt.Errorf("answer: feature %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
+			m.fail(fmt.Errorf("answer: job %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
 			return nil
 		}
 		m.mode, m.target, m.answerErr = modeAnswer, id, ""
@@ -110,18 +110,18 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
 		if err := job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human); err != nil {
-			m.fail(fmt.Errorf("fail feature %s: %w", f.ID(), err))
+			m.fail(fmt.Errorf("fail job %s: %w", f.ID(), err))
 			return nil
 		}
-		m.ask(fmt.Sprintf("fail feature %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
+		m.ask(fmt.Sprintf("fail job %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
 			return transitionText(action.FailJob(root, ticket.Human, serial, FailReason))
 		}))
 	case "R":
 		if f.Status != ticket.Failed {
-			m.fail(fmt.Errorf("retry: feature %s is %s, not %s", f.ID(), f.Status, ticket.Failed))
+			m.fail(fmt.Errorf("retry: job %s is %s, not %s", f.ID(), f.Status, ticket.Failed))
 			return nil
 		}
-		m.ask(fmt.Sprintf("retry feature %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
+		m.ask(fmt.Sprintf("retry job %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
 			res, err := action.RetryJob(root, ticket.Human, serial)
 			if err != nil {
 				return "", err

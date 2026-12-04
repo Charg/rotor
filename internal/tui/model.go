@@ -188,7 +188,7 @@ func New(opts Options) *Model {
 	}
 	ti := textinput.New()
 	ti.Prompt = "/"
-	ti.Placeholder = "filter by id, title or feature"
+	ti.Placeholder = "filter by id, title or job"
 	m := &Model{
 		opts:       opts,
 		now:        opts.Now(),

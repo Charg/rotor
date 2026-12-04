@@ -88,25 +88,25 @@ type subject struct {
 }
 
 // mergeCmd is the command that accepts the subject locally.
-func (s subject) mergeCmd() string { return "rotor feature merge " + s.ID.String() }
+func (s subject) mergeCmd() string { return "rotor job merge " + s.ID.String() }
 
 // find loads a job and checks it is in review. A kind that delivers a report (a spike) never
 // reaches review, and is refused here so no PR is opened or merged for it.
 func find(cfg config.Config, id ticket.ID) (subject, error) {
 	if !id.IsJob() {
-		return subject{}, fmt.Errorf("%s is a ticket: features go through review, not tickets", id)
+		return subject{}, fmt.Errorf("%s is a ticket: jobs go through review, not tickets", id)
 	}
 	f, err := job.Find(cfg.Root, id.Job)
 	if err != nil {
 		return subject{}, err
 	}
 	if p := f.Playbook(); p.Deliverable != job.DeliverPR {
-		return subject{}, fmt.Errorf("feature %s is a %s: it delivers a report, not a PR, and never goes through review", f.ID(), p.Kind)
+		return subject{}, fmt.Errorf("job %s is a %s: it delivers a report, not a PR, and never goes through review", f.ID(), p.Kind)
 	}
 	s := subject{ID: id, Title: f.Title(), CommitTitle: job.CommitTitle(f), Branch: or(f.Branch, dispatch.JobPlanFor(cfg, f).Branch),
 		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Job: f}
 	if f.Status != ticket.Review {
-		return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
+		return s, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Review)
 	}
 	return s, nil
 }

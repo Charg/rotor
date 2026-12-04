@@ -62,9 +62,9 @@ func TestConcernRefuses(t *testing.T) {
 		want string
 	}{
 		{"feature worker naming another feature's ticket", map[string]string{envJob: "00001"},
-			[]string{"x", "--ticket", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
+			[]string{"x", "--ticket", "00002/01"}, "worker for job 00001 may not act on ticket 00002/01"},
 		{"feature worker naming a missing ticket", map[string]string{envJob: "00001"},
-			[]string{"x", "--ticket", "09"}, "feature 00001: no ticket 09"},
+			[]string{"x", "--ticket", "09"}, "job 00001: no ticket 09"},
 		{"grader naming another ticket", map[string]string{envGrading: "00002/01"},
 			[]string{"x", "--ticket", "00002/02"}, "grader for 00002/01 may not raise a concern for ticket 00002/02"},
 		{"empty title", nil, []string{" "}, "empty concern title"},
@@ -118,7 +118,7 @@ func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 	if !strings.Contains(out, "00003/01  draft   00001      Flaky") || !strings.Contains(out, "00003/02") {
 		t.Errorf("ls:\n%s", out)
 	}
-	out, _, err = run(t, "-C", repo, "concern", "resolve", "00003/01", "Went to feature 00009")
+	out, _, err = run(t, "-C", repo, "concern", "resolve", "00003/01", "Went to job 00009")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 		t.Errorf("ls after resolve:\n%s", out)
 	}
 	// The inbox can't be readied as a job or ticket by ticket.
-	if _, _, err := run(t, "-C", repo, "feature", "ready", "00003"); err == nil {
+	if _, _, err := run(t, "-C", repo, "job", "ready", "00003"); err == nil {
 		t.Error("inbox readied")
 	}
 	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00003/02"); err == nil {

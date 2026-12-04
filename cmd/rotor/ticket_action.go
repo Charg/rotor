@@ -52,7 +52,7 @@ func newTicketLogCmd(a *app) *cobra.Command {
 func newJobLogCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "log <NNNNN>",
-		Short: "Print a feature's event log, its tickets' included",
+		Short: "Print a job's event log, its tickets' included",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
@@ -81,7 +81,7 @@ func newJobLogCmd(a *app) *cobra.Command {
 func newJobFocusCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "focus <NNNNN>",
-		Short: "Show a feature's worker in the herdr app, or attach to it here when there is no app",
+		Short: "Show a job's worker in the herdr app, or attach to it here when there is no app",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])

@@ -15,10 +15,10 @@ import (
 // that isn't done or whose kind delivers no report. It doesn't look for the file: Report does.
 func ReportPath(f *job.Job) (string, error) {
 	if f.Playbook().Deliverable != job.DeliverReport {
-		return "", fmt.Errorf("feature %s has no report: kind %s delivers none", f.ID(), f.Playbook().Kind)
+		return "", fmt.Errorf("job %s has no report: kind %s delivers none", f.ID(), f.Playbook().Kind)
 	}
 	if f.Status != ticket.Done {
-		return "", fmt.Errorf("feature %s has no report yet: it is %s, not %s", f.ID(), f.Status, ticket.Done)
+		return "", fmt.Errorf("job %s has no report yet: it is %s, not %s", f.ID(), f.Status, ticket.Done)
 	}
 	return job.ReportPath(f), nil
 }
@@ -35,7 +35,7 @@ func Report(root string, serial int) (string, error) {
 		return "", err
 	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("feature %s has no report: %s is missing", f.ID(), path)
+		return "", fmt.Errorf("job %s has no report: %s is missing", f.ID(), path)
 	} else if err != nil {
 		return "", err
 	}

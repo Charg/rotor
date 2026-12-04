@@ -60,7 +60,7 @@ func TestJobBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := review.JobBody("## Summary\nAll done.\n", f, map[int][]string{1: {"aaa"}, 2: {"ccc", "bbb"}})
-	want := "## Summary\nAll done.\n\n---\nrotor feature 00003: Feature three\n\nTickets:\n" +
+	want := "## Summary\nAll done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n" +
 		"- 00003/01: First - aaa\n" +
 		"- 00003/02: Second - ccc, bbb\n" +
 		"- 00003/03: Third (no commit)\n"
@@ -111,7 +111,7 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 		t.Fatalf("gh pr create %v", create)
 	}
 	body := flag("--body")
-	for _, want := range []string{"Built the feature.", "rotor feature 00002: The feature",
+	for _, want := range []string{"Built the feature.", "rotor job 00002: The feature",
 		"- 00002/01: One - " + commits[1], "- 00002/02: Two - " + commits[2]} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
@@ -129,7 +129,7 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
-		t.Fatalf("feature %s, want done", f.Status)
+		t.Fatalf("job %s, want done", f.Status)
 	}
 	if ev := lastEvent(t, cfg.Root); ev.From != "review" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
 		t.Fatalf("event %+v", ev)
@@ -144,7 +144,7 @@ func TestWatchReviewJobClosedFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Failed {
-		t.Fatalf("feature %s, want failed", f.Status)
+		t.Fatalf("job %s, want failed", f.Status)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 	}
 	f := jobOf(t, cfg.Root)
 	if f.Status != ticket.InProgress || f.Attempts != 1 || f.PR != "" {
-		t.Fatalf("feature %s attempts %d pr %q", f.Status, f.Attempts, f.PR)
+		t.Fatalf("job %s attempts %d pr %q", f.Status, f.Attempts, f.PR)
 	}
 	sent := core.Sent(w.Address)
 	if len(sent) != 1 || !strings.Contains(sent[0], "rotor feature submit") || !strings.Contains(sent[0], "test: https://x/checks") {
@@ -183,7 +183,7 @@ func TestJobMergeLocal(t *testing.T) {
 	cfg, commits := jobProject(t, config.MergeLocal, ticket.Review)
 	gh := &fakeGH{}
 	detail, err := watcher(cfg, gh).WatchReview(t.Context(), fid2)
-	if err != nil || !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor feature merge 00002") {
+	if err != nil || !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00002") {
 		t.Fatalf("WatchReview = %q, %v", detail, err)
 	}
 	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, fid2)
@@ -198,7 +198,7 @@ func TestJobMergeLocal(t *testing.T) {
 		t.Fatalf("main at %s, want %s", head, commits[2])
 	}
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
-		t.Fatalf("feature %s, want done", f.Status)
+		t.Fatalf("job %s, want done", f.Status)
 	}
 	if res.Event.Ticket != "00002" || res.Event.To != "done" {
 		t.Errorf("event %+v", res.Event)

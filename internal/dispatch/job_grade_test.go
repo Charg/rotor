@@ -74,7 +74,7 @@ func TestReapJob(t *testing.T) {
 	}})
 	e.must(err)
 
-	if _, err := e.d.Reap(t.Context(), 1, false); err == nil || !strings.Contains(err.Error(), "feature 00001 is in-progress") {
+	if _, err := e.d.Reap(t.Context(), 1, false); err == nil || !strings.Contains(err.Error(), "job 00001 is in-progress") {
 		t.Fatalf("reap of an in-progress feature without force: %v", err)
 	}
 

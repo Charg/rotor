@@ -181,7 +181,7 @@ func TestWorkerEnvOldName(t *testing.T) {
 		name, job, feature, wantErr string
 	}{
 		{"old name alone", "", "00001", "draft → ready is for human, not worker"},
-		{"new name wins", "00002", "00001", "worker for feature 00002 may not act on ticket 00001/01"},
+		{"new name wins", "00002", "00001", "worker for job 00002 may not act on ticket 00001/01"},
 		{"new name wins over a bad old one", "00001", "nope", "draft → ready is for human, not worker"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

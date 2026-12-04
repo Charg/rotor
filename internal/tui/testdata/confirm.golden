@@ -33,4 +33,4 @@ tickets                                                                      │
                                                                              │
                                                                              │
                                                                              │
-fail feature 00001 (in-progress)?                                                                          y confirm · any other key cancels
+fail job 00001 (in-progress)?                                                                              y confirm · any other key cancels

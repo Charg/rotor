@@ -112,7 +112,7 @@ func (b *actionBoard) pickJob(t *testing.T, serial int) {
 	t.Helper()
 	b.sel = ticket.JobID(serial)
 	if f := b.selectedJob(); f == nil || f.Serial != serial {
-		t.Fatalf("can't select feature %05d", serial)
+		t.Fatalf("can't select job %05d", serial)
 	}
 }
 
@@ -127,7 +127,7 @@ func TestActionReadyJob(t *testing.T) {
 		t.Errorf("card not selected:\n%s", b.screen())
 	}
 	b.keys(t, "x")
-	b.wantNotice(t, "fail feature 00001: cannot move from draft to failed", true)
+	b.wantNotice(t, "fail job 00001: cannot move from draft to failed", true)
 
 	b.keys(t, "r")
 	b.wantNotice(t, "00001: draft → ready (1 draft ticket readied)", false)
@@ -142,7 +142,7 @@ func TestActionReadyJob(t *testing.T) {
 		t.Errorf("ready feature hints %v", hints)
 	}
 	b.keys(t, "r")
-	b.wantNotice(t, "ready: feature 00001 is ready: only a draft or failed feature can be readied", true)
+	b.wantNotice(t, "ready: job 00001 is ready: only a draft or failed job can be readied", true)
 
 	// The inbox is never readied.
 	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
@@ -152,7 +152,7 @@ func TestActionReadyJob(t *testing.T) {
 		t.Errorf("inbox hints %v", hints)
 	}
 	b.keys(t, "r")
-	b.wantNotice(t, "ready: feature 00001 is the concern inbox: it is never readied", true)
+	b.wantNotice(t, "ready: job 00001 is the concern inbox: it is never readied", true)
 }
 
 func TestActionReadyJobReadOnly(t *testing.T) {
@@ -215,7 +215,7 @@ func TestActionAnswerJob(t *testing.T) {
 	}
 	f := b.job(t)
 	if f.Status != ticket.InProgress || !strings.HasSuffix(string(f.Ticket(1).Body), "## Answer\n\nUse flock.\nTake it before reading. q\n") {
-		t.Errorf("feature %s, ticket 01:\n%s", f.Status, f.Ticket(1).Body)
+		t.Errorf("job %s, ticket 01:\n%s", f.Status, f.Ticket(1).Body)
 	}
 
 	// Only a job with a question takes an answer.
@@ -225,7 +225,7 @@ func TestActionAnswerJob(t *testing.T) {
 	if b.mode != modeBoard {
 		t.Error("answer form for an in-progress feature")
 	}
-	b.wantNotice(t, "answer: feature 00001 is in-progress, not needs-input", true)
+	b.wantNotice(t, "answer: job 00001 is in-progress, not needs-input", true)
 }
 
 func TestActionAnswerJobBusyWorker(t *testing.T) {
@@ -311,7 +311,7 @@ func TestActionJobFocusAndLog(t *testing.T) {
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "x fail"}) {
 		t.Errorf("hints %v", hints)
 	}
-	// f focuses the job's worker, as action.Focus does for `rotor feature focus`.
+	// f focuses the job's worker, as action.Focus does for `rotor job focus`.
 	b.keys(t, "f")
 	if got := b.app.Focused(); !slices.Equal(got, []string{w}) || len(attached) != 0 {
 		t.Errorf("focused %v, attached %v, want the feature's worker %s", got, attached, w)
@@ -379,7 +379,7 @@ func TestActionJobFocusNoWorker(t *testing.T) {
 func TestActionJobFailAndRetry(t *testing.T) {
 	b, _ := jobBoard(t, Options{}, "in-progress")
 	b.keys(t, "x")
-	if b.mode != modeConfirm || !strings.Contains(b.screen(), "fail feature 00001 (in-progress)?") {
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "fail job 00001 (in-progress)?") {
 		t.Fatalf("x: no confirmation:\n%s", b.screen())
 	}
 	out := b.Render()
@@ -410,22 +410,22 @@ func TestActionJobFailAndRetry(t *testing.T) {
 	if b.mode != modeBoard {
 		t.Error("confirmation to fail a failed feature")
 	}
-	b.wantNotice(t, "fail feature 00001: cannot move from failed to failed", true)
+	b.wantNotice(t, "fail job 00001: cannot move from failed to failed", true)
 
 	// R is action.RetryJob: back to ready, attempts reset, draft tickets readied.
 	b.keys(t, "R")
-	if b.mode != modeConfirm || !strings.Contains(b.screen(), "retry feature 00001 (back to ready, attempts reset)?") {
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "retry job 00001 (back to ready, attempts reset)?") {
 		t.Fatalf("R: no confirmation:\n%s", b.screen())
 	}
 	b.keys(t, "y")
 	b.wantNotice(t, "00001: failed → ready (1 draft ticket readied)", false)
 	if f := b.job(t); f.Status != ticket.Ready || f.Attempts != 0 {
-		t.Errorf("feature %s attempts %d", f.Status, f.Attempts)
+		t.Errorf("job %s attempts %d", f.Status, f.Attempts)
 	}
 	b.reload(t)
 	b.pickJob(t, 1)
 	b.keys(t, "R")
-	b.wantNotice(t, "retry: feature 00001 is ready, not failed", true)
+	b.wantNotice(t, "retry: job 00001 is ready, not failed", true)
 	b.keys(t, "m")
 	b.wantNotice(t, "merge: 00001 is ready, not review", true)
 }

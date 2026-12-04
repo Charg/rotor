@@ -171,7 +171,7 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 func (m *Model) jumpTo(id ticket.ID) {
 	f := m.files.Jobs[id.Job]
 	if f == nil {
-		m.fail(fmt.Errorf("%s: no such feature", id))
+		m.fail(fmt.Errorf("%s: no such job", id))
 		return
 	}
 	switch f.Status {

@@ -34,7 +34,7 @@ func TestGoldenLayout(t *testing.T) {
 	at := now.Add(-11*time.Minute - 10*time.Second)
 	for i, tc := range ts {
 		f.Events = append(f.Events, events.Event{TS: at.Add(time.Duration(i) * time.Second), Ticket: tc.ID.String(),
-			From: "draft", To: "ready", Actor: "human", Detail: "readied with feature 00004"})
+			From: "draft", To: "ready", Actor: "human", Detail: "readied with job 00004"})
 	}
 	f.Events = append(f.Events, events.Event{TS: at.Add(5 * time.Second), Ticket: "00004", From: "draft", To: "ready", Actor: "human"})
 
@@ -64,17 +64,17 @@ func TestGoldenLayout(t *testing.T) {
 		}
 	}
 	got := strings.Join(detail, "\n")
-	if !strings.Contains(got, "11m ago  01–03   draft→ready human: readied with feature 00004") {
+	if !strings.Contains(got, "11m ago  01–03   draft→ready human: readied with job 00004") {
 		t.Errorf("events not collapsed:\n%s", got)
 	}
-	if strings.Count(got, "readied with feature") != 1 {
+	if strings.Count(got, "readied with job") != 1 {
 		t.Errorf("readied events shown more than once:\n%s", got)
 	}
 }
 
 func TestTicketRange(t *testing.T) {
 	for want, nums := range map[string][]int{
-		"feature": nil, "02": {2}, "01–03": {3, 1, 2}, "01,03": {1, 3}, "04–05": {5, 4, 5},
+		"job": nil, "02": {2}, "01–03": {3, 1, 2}, "01,03": {1, 3}, "04–05": {5, 4, 5},
 	} {
 		if got := ticketRange(nums); got != want {
 			t.Errorf("ticketRange(%v) = %q, want %q", nums, got, want)

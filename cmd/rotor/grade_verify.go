@@ -21,9 +21,9 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 	var base string
 	cmd := &cobra.Command{
 		Use:   "verify <NNNNN>",
-		Short: "Grade a feature by running verify in its worktree (run by rotor, not by hand)",
+		Short: "Grade a job by running verify in its worktree (run by rotor, not by hand)",
 		Long: "Run each verify command from rotor.toml, in order, in the worktree this runs in, check the files the\n" +
-			"branch changes since --base against the feature's touches, and write the verdict to $" + grade.EnvVerdict + "\n" +
+			"branch changes since --base against the job's touches, and write the verdict to $" + grade.EnvVerdict + "\n" +
 			"(else " + grade.VerdictDir + "/<NNNNN>.json): satisfied when every command passes, else needs_revision.\n" +
 			"Files outside touches are a warning, not a failure.",
 		Hidden: true,
@@ -82,7 +82,7 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", "the branch the feature's changes are diffed against (default: the main checkout's branch)")
+	cmd.Flags().StringVar(&base, "base", "", "the branch the job's changes are diffed against (default: the main checkout's branch)")
 	return cmd
 }
 

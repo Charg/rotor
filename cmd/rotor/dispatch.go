@@ -68,7 +68,7 @@ func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release f
 func newDispatchCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "dispatch <NNNNN>",
-		Short: "Start a worker on a ready feature: worktree, terminal in a new tab, first prompt",
+		Short: "Start a worker on a ready job: worktree, terminal in a new tab, first prompt",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := jobArg(args)

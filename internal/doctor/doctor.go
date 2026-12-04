@@ -265,7 +265,7 @@ func planner(ctx context.Context, core Core, cfg config.Config) Result {
 	case err != nil:
 		r.Level, r.Detail, r.Fix = Warn, err.Error(), "check the core is healthy: `hc server status`"
 	case len(ts) == 0:
-		r.Level, r.Detail, r.Fix = Warn, "none running: no tab to plan features in", "run `rotor init`"
+		r.Level, r.Detail, r.Fix = Warn, "none running: no tab to plan jobs in", "run `rotor init`"
 	default:
 		r.Level, r.Detail = Pass, ts[0].Address
 	}

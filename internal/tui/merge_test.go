@@ -61,7 +61,7 @@ func TestActionMergeFastForward(t *testing.T) {
 	b.press(t, "y")
 	b.wantNotice(t, "00001 → done: fast-forwarded main "+jobBranch, false)
 	if f := b.job(t); f.Status != ticket.Done {
-		t.Errorf("feature %s", f.Status)
+		t.Errorf("job %s", f.Status)
 	}
 	if head, tip := testutil.Git(t, b.root, "rev-parse", "main"), testutil.Git(t, b.root, "rev-parse", jobBranch); head != tip {
 		t.Errorf("main %s, branch %s", head, tip)
@@ -84,7 +84,7 @@ func TestActionMergeDivergedNeedsConfirmation(t *testing.T) {
 	b.press(t, "m", "y")
 	b.wantNotice(t, "merge commit", false)
 	if f := b.job(t); f.Status != ticket.Done {
-		t.Errorf("feature %s", f.Status)
+		t.Errorf("job %s", f.Status)
 	}
 	if n := testutil.Git(t, b.root, "rev-list", "--count", "--merges", "main"); n != "1" {
 		t.Errorf("merge commits %s", n)
@@ -100,7 +100,7 @@ func TestActionMergeRefusesDirtyCheckout(t *testing.T) {
 	}
 	b.wantNotice(t, "merge: the main checkout has uncommitted changes (1 file: M README): commit or stash them", true)
 	if f := b.job(t); f.Status != ticket.Review {
-		t.Errorf("feature %s", f.Status)
+		t.Errorf("job %s", f.Status)
 	}
 }
 

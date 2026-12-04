@@ -54,7 +54,7 @@ func Load(root string) (*Store, error) {
 	for i := 1; i < len(s.Jobs); i++ {
 		if s.Jobs[i].Serial == s.Jobs[i-1].Serial {
 			s.Problems = append(s.Problems, ticket.Problem{Path: s.Jobs[i].Dir,
-				Err: fmt.Errorf("duplicate feature serial %s (also %s)", s.Jobs[i].ID(), s.Jobs[i-1].Dir)})
+				Err: fmt.Errorf("duplicate job serial %s (also %s)", s.Jobs[i].ID(), s.Jobs[i-1].Dir)})
 		}
 	}
 	return s, nil
@@ -98,10 +98,10 @@ func Find(root string, serial int) (*Job, error) {
 	}
 	switch len(found) {
 	case 0:
-		return nil, fmt.Errorf("no feature %s", FormatSerial(serial))
+		return nil, fmt.Errorf("no job %s", FormatSerial(serial))
 	case 1:
 	default:
-		return nil, fmt.Errorf("duplicate feature serial %s: %v", FormatSerial(serial), found)
+		return nil, fmt.Errorf("duplicate job serial %s: %v", FormatSerial(serial), found)
 	}
 	tickets, err := ticket.Load(root)
 	if err != nil {

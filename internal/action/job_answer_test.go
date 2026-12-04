@@ -71,7 +71,7 @@ func TestAnswerJobRelay(t *testing.T) {
 			}},
 		{name: "worker gone", wantWaiting: "worker t9 is gone",
 			setup: func(*testing.T, *hctest.Fake) string { return "t9" }},
-		{name: "no worker recorded", wantWaiting: "the feature has no worker",
+		{name: "no worker recorded", wantWaiting: "the job has no worker",
 			setup: func(*testing.T, *hctest.Fake) string { return "" }},
 		{name: "no core", noCore: true, wantWaiting: "herdr-core is not reachable",
 			setup: func(*testing.T, *hctest.Fake) string { return "t1" }},
@@ -104,7 +104,7 @@ func TestAnswerJobRelay(t *testing.T) {
 				if f.Status != ticket.InProgress ||
 					(n == 0 && (!strings.HasSuffix(spec, answered) || strings.Contains(tk, "## Answer"))) ||
 					(n == 2 && (!strings.HasSuffix(tk, answered) || strings.Contains(spec, "## Answer"))) {
-					t.Errorf("feature %s\nspec:\n%s\nticket:\n%s", f.Status, spec, tk)
+					t.Errorf("job %s\nspec:\n%s\nticket:\n%s", f.Status, spec, tk)
 				}
 				sent := core.Sent(addr)
 				if tt.wantSent {
@@ -150,7 +150,7 @@ func TestAnswerJobRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := AnswerJob(t.Context(), root, core, ticket.Human, 5, "again"); err == nil ||
-		err.Error() != "feature 00005 is in-progress, not needs-input" {
+		err.Error() != "job 00005 is in-progress, not needs-input" {
 		t.Errorf("answered twice: %v", err)
 	}
 	if sent := core.Sent(addr); len(sent) != 1 {
@@ -210,7 +210,7 @@ func TestDeliverJobAnswersDropsStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := DeliverAnswers(t.Context(), root, core)
-	if len(got) != 1 || got[0].Detail != "waiting answer dropped: the feature is failed" || got[0].Err != nil {
+	if len(got) != 1 || got[0].Detail != "waiting answer dropped: the job is failed" || got[0].Err != nil {
 		t.Fatalf("%+v", got)
 	}
 	assertNotWaiting(t, root, askingJob)
@@ -253,7 +253,7 @@ func TestDeliverAnswersDropsTicketAnswer(t *testing.T) {
 	unlock()
 	got := DeliverAnswers(t.Context(), root, core)
 	if len(got) != 1 || got[0].ID != old || got[0].Err != nil ||
-		got[0].Detail != "waiting answer dropped: 00005/02 is a ticket: answers go to features" {
+		got[0].Detail != "waiting answer dropped: 00005/02 is a ticket: answers go to jobs" {
 		t.Fatalf("%+v", got)
 	}
 	if len(core.Sent(addr)) != 0 {

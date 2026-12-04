@@ -156,7 +156,7 @@ func (m *Model) banners(w int) []string {
 		if m.coreErr != nil {
 			msg = firstLine(m.coreErr.Error())
 		}
-		band(stErrBand, "CORE UNAVAILABLE", msg+" · showing features from files")
+		band(stErrBand, "CORE UNAVAILABLE", msg+" · showing jobs from files")
 	}
 	if m.filesErr != nil {
 		band(stErrBand, "FILES", firstLine(m.filesErr.Error()))
@@ -436,9 +436,9 @@ func (m *Model) emptyText() string {
 		return "  nothing matches the filter (esc clears it)"
 	}
 	if !m.loaded {
-		return "  loading features…"
+		return "  loading jobs…"
 	}
-	return "  no tickets yet: plan a feature with mgmt (/to-spec, /to-tickets)"
+	return "  no tickets yet: plan a job with mgmt (/to-spec, /to-tickets)"
 }
 
 // line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
@@ -608,11 +608,11 @@ func sameEvent(a, b events.Event) bool {
 		d <= time.Minute && d >= -time.Minute
 }
 
-// ticketRange names tickets by number: "feature" for none, "02", "01–03" for a run, else
+// ticketRange names tickets by number: "job" for none, "02", "01–03" for a run, else
 // "01,03,04".
 func ticketRange(nums []int) string {
 	if len(nums) == 0 {
-		return "feature"
+		return "job"
 	}
 	slices.Sort(nums)
 	nums = slices.Compact(nums)

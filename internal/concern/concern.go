@@ -73,7 +73,7 @@ func Raise(root string, req Request) (*ticket.Ticket, error) {
 		return nil, err
 	}
 	if n > Max {
-		return nil, fmt.Errorf("the concern inbox (feature %s) is full: it holds %d concerns, the most it can; "+
+		return nil, fmt.Errorf("the concern inbox (job %s) is full: it holds %d concerns, the most it can; "+
 			"ask mgmt or a person to archive resolved ones", job.FormatSerial(serial), Max)
 	}
 	id := ticket.ID{Job: serial, Number: n}
@@ -221,8 +221,8 @@ func createInbox(root string) (string, int, error) {
 	}
 	spec := "---\nstatus: draft\nkind: " + job.KindInbox + "\n---\n\n# Concern inbox\n\n" +
 		"Concerns agents raised with `rotor concern`: things worth doing outside the scope of the work\n" +
-		"they were on. rotor never readies or dispatches this feature. The planner groups concerns into\n" +
-		"real features with the human and closes each with `rotor concern resolve <NN> \"<where it went>\"`;\n" +
+		"they were on. rotor never readies or dispatches this job. The planner groups concerns into\n" +
+		"real jobs with the human and closes each with `rotor concern resolve <NN> \"<where it went>\"`;\n" +
 		"mgmt only removes duplicates.\n"
 	if err := ticket.WriteAtomic(filepath.Join(dir, job.SpecFile), []byte(spec)); err != nil {
 		return "", 0, err

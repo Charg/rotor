@@ -28,7 +28,7 @@ func (m *Model) openReport(f *job.Job) tea.Cmd {
 		return nil
 	}
 	if _, ok := m.files.Reports[f.Serial]; !ok {
-		m.fail(fmt.Errorf("report: feature %s has no report: %s is missing", f.ID(), path))
+		m.fail(fmt.Errorf("report: job %s has no report: %s is missing", f.ID(), path))
 		return nil
 	}
 	if m.opts.Edit != nil {

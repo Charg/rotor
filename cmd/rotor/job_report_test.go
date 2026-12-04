@@ -33,7 +33,7 @@ func reportProject(t *testing.T) (repo, report string) {
 func TestJobReport(t *testing.T) {
 	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
-	out, _, err := run(t, "-C", repo, "feature", "report", "00009")
+	out, _, err := run(t, "-C", repo, "job", "report", "00009")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +41,8 @@ func TestJobReport(t *testing.T) {
 		t.Errorf("out = %q, want %q", out, report)
 	}
 
-	out, _, err = run(t, "-C", repo, "feature", "report", "00004")
-	if err == nil || !strings.Contains(err.Error(), "feature 00004 has no report") {
+	out, _, err = run(t, "-C", repo, "job", "report", "00004")
+	if err == nil || !strings.Contains(err.Error(), "job 00004 has no report") {
 		t.Errorf("err = %v, want the action's error", err)
 	}
 	if out != "" {
@@ -60,7 +60,7 @@ func TestJobReportOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("EDITOR", editor)
-	out, _, err := run(t, "-C", repo, "feature", "report", "--open", "00009")
+	out, _, err := run(t, "-C", repo, "job", "report", "--open", "00009")
 	if err != nil {
 		t.Fatal(err)
 	}

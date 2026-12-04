@@ -75,7 +75,7 @@ func (g *Grader) root() string { return g.D.Config.Root }
 // step was a transition, which logs itself).
 func (g *Grader) Grade(ctx context.Context, id ticket.ID) (string, error) {
 	if !id.IsJob() {
-		return "", fmt.Errorf("%s is a ticket: rotor grades features", id)
+		return "", fmt.Errorf("%s is a ticket: rotor grades jobs", id)
 	}
 	return g.gradeJob(ctx, id.Job)
 }

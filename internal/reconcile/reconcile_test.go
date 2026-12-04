@@ -395,7 +395,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Fatalf("second death: %q", got)
 	}
 	if s := status(t, p.root, 1); s != ticket.Failed {
-		t.Errorf("feature 00001 is %s", s)
+		t.Errorf("job 00001 is %s", s)
 	}
 	if got := done(p.board().Pass(t.Context())); len(got) != 0 {
 		t.Fatalf("restart after fail did %q", got)
@@ -537,7 +537,7 @@ func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
 				t.Errorf("worker runs = %d, want 1", p.workerRuns())
 			}
 			if s := status(t, p.root, 1); s != ticket.InProgress {
-				t.Errorf("feature 00001 is %s", s)
+				t.Errorf("job 00001 is %s", s)
 			}
 		})
 	}

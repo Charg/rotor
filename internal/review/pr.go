@@ -314,7 +314,7 @@ func JobBody(result string, f *job.Job, commits map[int][]string) string {
 		result = "(the worker left no result notes)"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n---\nrotor feature %s: %s\n\nTickets:\n", result, f.ID(), f.Title())
+	fmt.Fprintf(&b, "%s\n\n---\nrotor job %s: %s\n\nTickets:\n", result, f.ID(), f.Title())
 	for _, t := range f.Tickets {
 		fmt.Fprintf(&b, "- %s: %s", t.ID, t.Title)
 		shas := commits[t.ID.Number]

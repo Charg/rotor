@@ -292,7 +292,7 @@ func TestDispatchHeadless(t *testing.T) {
 				t.Error("tab.new called headless")
 			}
 			if s := e.job(t).Status; s != ticket.InProgress {
-				t.Errorf("feature %s", s)
+				t.Errorf("job %s", s)
 			}
 		})
 	}
@@ -385,7 +385,7 @@ func TestDispatchFailureUndoes(t *testing.T) {
 				t.Errorf("keys sent to a prompt rotor must not answer: %v", e.keys())
 			}
 			if tt.name != "feature changed meanwhile" && e.job(t).Status != ticket.Ready {
-				t.Errorf("feature %s, want ready", e.job(t).Status)
+				t.Errorf("job %s, want ready", e.job(t).Status)
 			}
 		})
 	}
@@ -422,7 +422,7 @@ func TestDispatchCancelledUndoes(t *testing.T) {
 			}
 			e.assertClean(t)
 			if s := e.job(t).Status; s != ticket.Ready {
-				t.Errorf("feature %s, want ready", s)
+				t.Errorf("job %s, want ready", s)
 			}
 		})
 	}

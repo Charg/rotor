@@ -147,13 +147,13 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 	t := f.Ticket(n)
 	switch {
 	case t == nil:
-		return events.Event{}, fmt.Errorf("feature %s has no ticket %02d", f.ID(), n)
+		return events.Event{}, fmt.Errorf("job %s has no ticket %02d", f.ID(), n)
 	case f.Status != ticket.InProgress:
-		return events.Event{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.InProgress)
+		return events.Event{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.InProgress)
 	case t.Status != ticket.Ready:
 		return events.Event{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Ready)
 	case f.Branch == "":
-		return events.Event{}, fmt.Errorf("feature %s has no branch", f.ID())
+		return events.Event{}, fmt.Errorf("job %s has no branch", f.ID())
 	}
 	sha, err := TicketCommit(ctx, git, root, f.Branch, id)
 	if err != nil {
@@ -215,7 +215,7 @@ func ticketlessCommit(ctx context.Context, git Git, root string, f *Job) error {
 	id := ticket.JobID(f.Serial)
 	shas, err := TicketCommits(ctx, git, root, f.Branch, id)
 	if err != nil {
-		return fmt.Errorf("look for the feature's commit: %w", err)
+		return fmt.Errorf("look for the job's commit: %w", err)
 	}
 	if len(shas) == 0 {
 		return fmt.Errorf("it has no tickets and no commit on %s has the trailer \"%s: %s\": commit the work with it first",

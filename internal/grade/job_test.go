@@ -364,8 +364,8 @@ func TestJobRevisionGroupsFeedbackAndReopens(t *testing.T) {
 	}
 	got := moves(t, p.root)
 	wantTail := []string{
-		"done>ready needs revision: feature 00002 attempt 1/3",
-		"done>ready needs revision: feature 00002 attempt 1/3",
+		"done>ready needs revision: job 00002 attempt 1/3",
+		"done>ready needs revision: job 00002 attempt 1/3",
 		"grading>in-progress needs revision (1/3 criteria met), attempt 1/3: tickets 02, 03 back to ready",
 	}
 	if len(got) < 3 || !slices.Equal(got[len(got)-3:], wantTail) {

@@ -64,7 +64,7 @@ func TestDispatchAndReapCmd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.InProgress || f.Worker != "t1" {
-		t.Fatalf("feature %s worker %q", f.Status, f.Worker)
+		t.Fatalf("job %s worker %q", f.Status, f.Worker)
 	}
 	if len(core.Sent("t1")) != 1 {
 		t.Errorf("sent %v", core.Sent("t1"))

@@ -82,7 +82,7 @@ func TestTicketLsJSON(t *testing.T) {
 			t.Errorf("missing key %q", key)
 		}
 	}
-	// A ticket's run is its job's: rotor feature ls --json has it.
+	// A ticket's run is its job's: rotor job ls --json has it.
 	for _, key := range []string{"attempts", "worker", "branch", "worktree", "pr"} {
 		if _, ok := first[key]; ok {
 			t.Errorf("ticket JSON has %q", key)

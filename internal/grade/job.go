@@ -142,7 +142,7 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 		return "", err
 	}
 	if f.Status != ticket.Grading {
-		return "", fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Grading)
+		return "", fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Grading)
 	}
 	fid := ticket.JobID(serial)
 	round, err := Round(root, fid)
@@ -306,7 +306,7 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	}
 	out, err := g.D.Git.Run(ctx, root, "log", "--reverse", "--format=%h %s", base+".."+branch, "--")
 	if err != nil {
-		return "", fmt.Errorf("list the feature's commits: %w", err)
+		return "", fmt.Errorf("list the job's commits: %w", err)
 	}
 	var commits []string
 	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
@@ -397,7 +397,7 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 			})
 		}
 		if whole {
-			return g.finishJob(f, satisfied, "satisfied: whole feature, "+criteria, nil)
+			return g.finishJob(f, satisfied, "satisfied: whole job, "+criteria, nil)
 		}
 		return g.finishJob(f, satisfied,
 			fmt.Sprintf("satisfied: %d ticket%s, %s", len(f.Tickets), plural(len(f.Tickets), "s"), criteria), nil)
@@ -460,7 +460,7 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		}
 		if _, _, err := ticket.Transition(root, ticket.Request{
 			ID: t.ID, From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor,
-			Detail: fmt.Sprintf("needs revision: feature %s attempt %d/%d", f.ID(), n, limit),
+			Detail: fmt.Sprintf("needs revision: job %s attempt %d/%d", f.ID(), n, limit),
 		}); err != nil {
 			return err
 		}

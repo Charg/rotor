@@ -141,7 +141,7 @@ func shortSHA(sha string) string {
 func (m *Model) openPR(f *job.Job) tea.Cmd {
 	url, o := m.prURL(f), m.opts.Opener
 	if url == "" {
-		m.fail(fmt.Errorf("open: feature %s has no PR", f.ID()))
+		m.fail(fmt.Errorf("open: job %s has no PR", f.ID()))
 		return nil
 	}
 	if o == nil {

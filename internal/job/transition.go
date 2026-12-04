@@ -41,12 +41,12 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 	}
 	from := f.Status
 	if req.From != "" && from != req.From {
-		return nil, events.Event{}, fmt.Errorf("feature %s is %s, not %s", id, from, req.From)
+		return nil, events.Event{}, fmt.Errorf("job %s is %s, not %s", id, from, req.From)
 	}
 	if err := Check(f.Kind, from, req.To, req.Actor); errors.Is(err, ErrNeverMoves) {
-		return nil, events.Event{}, fmt.Errorf("feature %s %w", id, err)
+		return nil, events.Event{}, fmt.Errorf("job %s %w", id, err)
 	} else if err != nil {
-		return nil, events.Event{}, fmt.Errorf("feature %s: %w", id, err)
+		return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 	}
 	f.SetStatus(req.To)
 	if from == ticket.Failed && req.To == ticket.Ready {
@@ -54,7 +54,7 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 	}
 	if req.Edit != nil {
 		if err := req.Edit(f); err != nil {
-			return nil, events.Event{}, fmt.Errorf("feature %s: %w", id, err)
+			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
 	return write(root, f, from, req.To, req.Actor, req.Detail)
@@ -76,11 +76,11 @@ func Update(root string, serial int, from ticket.Status, actor ticket.Actor, det
 		return nil, events.Event{}, err
 	}
 	if f.Status != from {
-		return nil, events.Event{}, fmt.Errorf("feature %s is %s, not %s", id, f.Status, from)
+		return nil, events.Event{}, fmt.Errorf("job %s is %s, not %s", id, f.Status, from)
 	}
 	if edit != nil {
 		if err := edit(f); err != nil {
-			return nil, events.Event{}, fmt.Errorf("feature %s: %w", id, err)
+			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
 	return write(root, f, from, from, actor, detail)
@@ -95,7 +95,7 @@ func write(root string, f *Job, from, to ticket.Status, actor ticket.Actor, deta
 		Actor: string(actor), Detail: detail,
 	}
 	if err := events.Append(root, ev); err != nil {
-		return f, ev, fmt.Errorf("feature %s written but event not logged: %w", f.ID(), err)
+		return f, ev, fmt.Errorf("job %s written but event not logged: %w", f.ID(), err)
 	}
 	return f, ev, nil
 }

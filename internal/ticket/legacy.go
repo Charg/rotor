@@ -17,7 +17,7 @@ func (e *LegacyError) Error() string {
 		names[i] = fmt.Sprintf("%s (%s)", t.ID, t.Status)
 	}
 	return fmt.Sprintf("%d ticket%s still in the per-ticket lifecycle, which rotor no longer runs: %s. "+
-		"Features are the unit of work now: finish those tickets with the rotor release that started them, "+
+		"Jobs are the unit of work now: finish those tickets with the rotor release that started them, "+
 		"or set their status to ready or done by hand",
 		len(e.Tickets), plural(len(e.Tickets)), strings.Join(names, ", "))
 }

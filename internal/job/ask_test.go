@@ -33,7 +33,7 @@ func TestAskOnSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.NeedsInput || !strings.HasSuffix(string(f.Body), "# Demo\n\n## Question\n\nWhich lock?\n") {
-		t.Errorf("feature %s:\n%s", f.Status, f.Body)
+		t.Errorf("job %s:\n%s", f.Status, f.Body)
 	}
 	if q, tk := f.Question(); q != "Which lock?" || tk != nil {
 		t.Errorf("question %q on %v", q, tk)
@@ -56,7 +56,7 @@ func TestAskOnTicket(t *testing.T) {
 	}
 	f, _ := job.Find(root, 3)
 	if f.Status != ticket.NeedsInput || strings.Contains(string(f.Body), "Question") {
-		t.Errorf("feature %s:\n%s", f.Status, f.Body)
+		t.Errorf("job %s:\n%s", f.Status, f.Body)
 	}
 	tk := f.Ticket(2)
 	if tk.Status != ticket.Ready || !strings.HasSuffix(string(tk.Body), "## Question\n\nWhich lock?\n") {
@@ -88,8 +88,8 @@ func TestAskRejects(t *testing.T) {
 		q      string
 		want   string
 	}{
-		{"not in progress", ticket.Ready, 0, "q", "feature 00003 is ready, not in-progress"},
-		{"no such ticket", ticket.InProgress, 7, "q", "feature 00003: no ticket 07"},
+		{"not in progress", ticket.Ready, 0, "q", "job 00003 is ready, not in-progress"},
+		{"no such ticket", ticket.InProgress, 7, "q", "job 00003: no ticket 07"},
 		{"empty", ticket.InProgress, 0, " \n", "empty question"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

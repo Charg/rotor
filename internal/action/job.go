@@ -64,7 +64,7 @@ func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 				res.Tickets = append(res.Tickets, t.ID)
 				if err := events.Append(root, events.Event{
 					TS: time.Now().UTC(), Ticket: t.ID.String(), From: string(ticket.Draft),
-					To: string(ticket.Ready), Actor: string(actor), Detail: "readied with feature " + f.ID(),
+					To: string(ticket.Ready), Actor: string(actor), Detail: "readied with job " + f.ID(),
 				}); err != nil {
 					return fmt.Errorf("ticket %s written but event not logged: %w", t.ID, err)
 				}
@@ -80,10 +80,10 @@ func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 // The actor is checked by Transition, under the lock.
 func readiable(f *job.Job, actor ticket.Actor) error {
 	if err := job.Check(f.Kind, f.Status, ticket.Ready, actor); errors.Is(err, job.ErrNeverMoves) {
-		return fmt.Errorf("feature %s %w", f.ID(), err)
+		return fmt.Errorf("job %s %w", f.ID(), err)
 	}
 	if f.Status != ticket.Draft && f.Status != ticket.Failed {
-		return fmt.Errorf("feature %s is %s: only a draft or failed feature can be readied", f.ID(), f.Status)
+		return fmt.Errorf("job %s is %s: only a draft or failed job can be readied", f.ID(), f.Status)
 	}
 	p := f.Playbook()
 	if missing := job.MissingSections(f); len(missing) > 0 {
@@ -91,22 +91,22 @@ func readiable(f *job.Job, actor ticket.Actor) error {
 		for i, m := range missing {
 			heads[i] = `"## ` + m + `"`
 		}
-		return fmt.Errorf("feature %s is a %s and its spec has no %s section: add it before readying",
+		return fmt.Errorf("job %s is a %s and its spec has no %s section: add it before readying",
 			f.ID(), p.Kind, strings.Join(heads, ", "))
 	}
 	if p.Tickets == job.TicketsRequired && len(f.Tickets) == 0 {
-		return fmt.Errorf("feature %s has no tickets: a %s needs at least one before it can be readied", f.ID(), p.Kind)
+		return fmt.Errorf("job %s has no tickets: a %s needs at least one before it can be readied", f.ID(), p.Kind)
 	}
 	if p.Tickets == job.TicketsNone && len(f.Tickets) > 0 {
-		return fmt.Errorf("feature %s is a %s and has ticket files: a %s has questions, not tickets; remove its issues/ before readying",
+		return fmt.Errorf("job %s is a %s and has ticket files: a %s has questions, not tickets; remove its issues/ before readying",
 			f.ID(), p.Kind, p.Kind)
 	}
 	if len(f.SpecTouches) > 0 && len(f.Tickets) > 0 {
-		return fmt.Errorf("feature %s has tickets and touches in its spec: touches belong on its tickets; remove them from the spec before readying",
+		return fmt.Errorf("job %s has tickets and touches in its spec: touches belong on its tickets; remove them from the spec before readying",
 			f.ID())
 	}
 	if p.NeedsTouches && len(f.Tickets) == 0 && len(f.SpecTouches) == 0 {
-		return fmt.Errorf("feature %s is a %s with no tickets and no touches, so its changes would go unchecked: add touches to its spec or write a ticket before readying",
+		return fmt.Errorf("job %s is a %s with no tickets and no touches, so its changes would go unchecked: add touches to its spec or write a ticket before readying",
 			f.ID(), p.Kind)
 	}
 	return nil
@@ -138,12 +138,12 @@ func AnswerJob(ctx context.Context, root string, core hc.API, actor ticket.Actor
 
 // JobRelayMessage is what job serial's worker is sent when its question is answered.
 func JobRelayMessage(serial int, answer string) string {
-	return fmt.Sprintf("rotor: your question on feature %s was answered (it is also under ## Answer in the ticket you asked it on, or in the spec):\n\n%s\n\nThe feature is in progress again: carry on.",
+	return fmt.Sprintf("rotor: your question on job %s was answered (it is also under ## Answer in the ticket you asked it on, or in the spec):\n\n%s\n\nThe job is in progress again: carry on.",
 		job.FormatSerial(serial), answer)
 }
 
 func jobRecipient(f *job.Job) recipient {
-	return recipient{id: ticket.JobID(f.Serial), worker: f.Worker, what: "the feature",
+	return recipient{id: ticket.JobID(f.Serial), worker: f.Worker, what: "the job",
 		message: func(a string) string { return JobRelayMessage(f.Serial, a) }}
 }
 
@@ -163,7 +163,7 @@ func RetryJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 		return ReadyJobResult{}, err
 	}
 	if f.Status != ticket.Failed {
-		return ReadyJobResult{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
+		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
 	return ReadyJob(root, actor, serial)
 }

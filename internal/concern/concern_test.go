@@ -134,7 +134,7 @@ func TestRaiseFullInbox(t *testing.T) {
 	testutil.WriteFile(t, root, ".scratch/inbox-00007/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	testutil.WriteFile(t, root, ".scratch/inbox-00007/issues/99-last.md", "---\ntitle: Last\nstatus: done\n---\n")
 	_, err := concern.Raise(root, concern.Request{Title: "One more", Actor: ticket.Worker})
-	if err == nil || !strings.Contains(err.Error(), "concern inbox (feature 00007) is full") {
+	if err == nil || !strings.Contains(err.Error(), "concern inbox (job 00007) is full") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -159,18 +159,18 @@ func TestResolve(t *testing.T) {
 	if _, err := concern.Resolve(root, ticket.Human, 1, " "); err == nil {
 		t.Error("resolved with an empty note")
 	}
-	ev, err := concern.Resolve(root, ticket.Human, 1, "Went to feature 00009.")
+	ev, err := concern.Resolve(root, ticket.Human, 1, "Went to job 00009.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev.Ticket != "00005/01" || ev.From != "draft" || ev.To != "done" || ev.Detail != "concern resolved: Went to feature 00009." {
+	if ev.Ticket != "00005/01" || ev.From != "draft" || ev.To != "done" || ev.Detail != "concern resolved: Went to job 00009." {
 		t.Errorf("event %+v", ev)
 	}
 	c, err := ticket.Find(root, ticket.ID{Job: 5, Number: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Status != ticket.Done || !strings.HasSuffix(string(c.Body), "## Resolution\n\nWent to feature 00009.\n") {
+	if c.Status != ticket.Done || !strings.HasSuffix(string(c.Body), "## Resolution\n\nWent to job 00009.\n") {
 		t.Errorf("concern %s:\n%s", c.Status, c.Body)
 	}
 	if _, err := concern.Resolve(root, ticket.Human, 1, "again"); err == nil {

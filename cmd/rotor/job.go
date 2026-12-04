@@ -17,11 +17,20 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func newJobCmd(a *app) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "feature",
-		Short: "Inspect and move features",
-	}
+func newJobCmd(a *app) *cobra.Command { return jobCmd(a, "job", "Inspect and move jobs") }
+
+// newFeatureAliasCmd is `rotor feature`, the job command under its name from before the unit was
+// called a job: a hidden, deprecated alias that runs the same subcommands, so workers and scripts
+// that still call it keep working.
+func newFeatureAliasCmd(a *app) *cobra.Command {
+	cmd := jobCmd(a, "feature", "Deprecated alias of rotor job")
+	cmd.Hidden = true
+	return cmd
+}
+
+// jobCmd is the job command group under name.
+func jobCmd(a *app, name, short string) *cobra.Command {
+	cmd := &cobra.Command{Use: name, Short: short}
 	group(cmd)
 	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a))
@@ -92,7 +101,7 @@ func newJobLsCmd(a *app) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List features",
+		Short: "List jobs",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			store, err := a.jobs(cmd.Context())
@@ -107,7 +116,7 @@ func newJobLsCmd(a *app) *cobra.Command {
 				return a.printJSON(out)
 			}
 			if len(store.Jobs) == 0 {
-				fmt.Fprintln(a.stderr, "no features under", store.Root+"/"+ticket.ScratchDir)
+				fmt.Fprintln(a.stderr, "no jobs under", store.Root+"/"+ticket.ScratchDir)
 				return nil
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
@@ -150,7 +159,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "show <NNNNN>",
-		Short: "Print one feature and its tickets",
+		Short: "Print one job and its tickets",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
@@ -163,13 +172,13 @@ func newJobShowCmd(a *app) *cobra.Command {
 			}
 			f := store.Get(serial)
 			if f == nil {
-				return fmt.Errorf("no feature %s", job.FormatSerial(serial))
+				return fmt.Errorf("no job %s", job.FormatSerial(serial))
 			}
 			if asJSON {
 				return a.printJSON(jobToJSON(f))
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintf(w, "feature:\t%s %s\n", f.ID(), f.Slug)
+			fmt.Fprintf(w, "job:\t%s %s\n", f.ID(), f.Slug)
 			fmt.Fprintf(w, "title:\t%s\n", f.Title())
 			fmt.Fprintf(w, "status:\t%s\n", statusText(f))
 			fmt.Fprintf(w, "spec:\t%s\n", f.Path)
@@ -207,7 +216,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 func newJobReadyCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ready <NNNNN>",
-		Short: "Mark a draft or failed feature, and every draft ticket in it, ready for dispatch",
+		Short: "Mark a draft or failed job, and every draft ticket in it, ready for dispatch",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
@@ -236,7 +245,7 @@ func newJobFailCmd(a *app) *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
 		Use:   "fail <NNNNN>",
-		Short: "Mark a feature failed",
+		Short: "Mark a job failed",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
@@ -259,14 +268,14 @@ func newJobFailCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&reason, "reason", "", "why the feature failed (recorded in the event log)")
+	cmd.Flags().StringVar(&reason, "reason", "", "why the job failed (recorded in the event log)")
 	return cmd
 }
 
 func newJobSubmitCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "submit [<NNNNN>]",
-		Short: "Feature worker only: submit the feature for grading once every ticket is done (or, with no tickets, once a \"Rotor-Ticket: <NNNNN>\" commit is on its branch)",
+		Short: "Job worker only: submit the job for grading once every ticket is done (or, with no tickets, once a \"Rotor-Ticket: <NNNNN>\" commit is on its branch)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := workerJob(args)
@@ -303,7 +312,7 @@ func workerJob(args []string) (int, error) {
 			return 0, err
 		}
 		if n != serial {
-			return 0, fmt.Errorf("worker for feature %s may not act on feature %s",
+			return 0, fmt.Errorf("worker for job %s may not act on job %s",
 				job.FormatSerial(serial), job.FormatSerial(n))
 		}
 	}
@@ -314,8 +323,8 @@ func newJobAskCmd(a *app) *cobra.Command {
 	var on string
 	cmd := &cobra.Command{
 		Use:   "ask <question>",
-		Short: "Feature worker only: ask the human a question and wait for the answer",
-		Long: `Ask the human a question about the feature in $ROTOR_JOB and move the feature to needs-input.
+		Short: "Job worker only: ask the human a question and wait for the answer",
+		Long: `Ask the human a question about the job in $ROTOR_JOB and move the job to needs-input.
 The question is recorded under ## Question in the ticket named with --ticket, else in the spec.
 Stop after asking: the answer arrives as a message.`,
 		Args: cobra.ExactArgs(1),
@@ -353,9 +362,9 @@ Stop after asking: the answer arrives as a message.`,
 func newJobAnswerCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "answer <NNNNN> <answer>",
-		Short: "Answer a feature worker's question, resume the feature and relay the answer to the worker",
-		Long: `Answer a feature worker's question: record the answer beside the question (in the ticket it was
-asked on, else in the spec), move the feature back to in-progress and send the answer to the
+		Short: "Answer a job worker's question, resume the job and relay the answer to the worker",
+		Long: `Answer a job worker's question: record the answer beside the question (in the ticket it was
+asked on, else in the spec), move the job back to in-progress and send the answer to the
 worker. If the worker is busy or gone, the answer waits and the board's reconciler delivers it (or
 hands it to the worker that replaces a dead one).`,
 		Args: cobra.ExactArgs(2),

@@ -38,7 +38,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	id := plan.ID
 	worker, worktree, branch := f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
 	if Active(f.Status) && !force {
-		return ReapResult{}, fmt.Errorf("feature %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
+		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
 	rec, err := LoadRecord(root, id)

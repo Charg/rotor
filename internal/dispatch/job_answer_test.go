@@ -100,6 +100,6 @@ func TestRedispatchJobFailureKeepsAnswer(t *testing.T) {
 		t.Errorf("answer still marked for %s", to)
 	}
 	if f := e.job(t); f.Status != ticket.InProgress {
-		t.Errorf("feature %s", f.Status)
+		t.Errorf("job %s", f.Status)
 	}
 }

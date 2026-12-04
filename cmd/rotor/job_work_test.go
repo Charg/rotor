@@ -36,9 +36,9 @@ func TestTicketDoneCommand(t *testing.T) {
 		want string
 	}{
 		{"no trailer", []string{"done", "02"}, `no commit on feat has the trailer "Rotor-Ticket: 00001/02"`},
-		{"another feature's ticket", []string{"done", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
+		{"another feature's ticket", []string{"done", "00002/01"}, "worker for job 00001 may not act on ticket 00002/01"},
 		{"bad number", []string{"done", "x"}, "invalid ticket number"},
-		{"another feature's ticket by another command", []string{"ready", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
+		{"another feature's ticket by another command", []string{"ready", "00002/01"}, "worker for job 00001 may not act on ticket 00002/01"},
 		{"ready own ticket", []string{"ready", "00001/02"}, "ticket 00001/02 is ready, not draft"},
 	} {
 		if _, _, err := run(t, append([]string{"-C", wt, "ticket"}, tc.args...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -71,24 +71,24 @@ func TestTicketDoneCommand(t *testing.T) {
 
 func TestJobSubmitCommand(t *testing.T) {
 	repo, wt := workProject(t)
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
 		t.Errorf("submit by a human: err = %v", err)
 	}
 	t.Setenv(envJob, "00001")
-	if _, _, err := run(t, "-C", wt, "feature", "submit", "00002"); err == nil || !strings.Contains(err.Error(), "may not act on feature 00002") {
+	if _, _, err := run(t, "-C", wt, "job", "submit", "00002"); err == nil || !strings.Contains(err.Error(), "may not act on job 00002") {
 		t.Errorf("submit another feature: err = %v", err)
 	}
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "write the result to") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "write the result to") {
 		t.Errorf("submit without a result: err = %v", err)
 	}
 	testutil.WriteFile(t, repo, ".rotor/results/00001.md", "result\n")
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "01 is ready, 02 is ready") {
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "01 is ready, 02 is ready") {
 		t.Errorf("submit with open tickets: err = %v", err)
 	}
 	for _, f := range []string{"01-a", "02-b"} {
 		testutil.WriteFile(t, repo, ".scratch/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
 	}
-	out, _, err := run(t, "-C", wt, "feature", "submit", "00001")
+	out, _, err := run(t, "-C", wt, "feature", "submit", "00001") // the deprecated alias, as workers started before the rename call it
 	if err != nil {
 		t.Fatal(err)
 	}

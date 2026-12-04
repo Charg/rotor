@@ -31,12 +31,12 @@ func newConcernCmd(a *app) *cobra.Command {
 		Short: "Raise a concern outside your scope into the project's inbox, and carry on",
 		Long: `Raise something worth doing outside the scope of your work (a bug, debt, a missing piece) as a
 draft ticket in the project's concern inbox, and carry on with your work. rotor creates the inbox
-feature on first use, records who raised the concern from $ROTOR_JOB or $ROTOR_GRADING
+job on first use, records who raised the concern from $ROTOR_JOB or $ROTOR_GRADING
 (never from arguments) with their branch, and tells mgmt. The inbox is never readied
-or dispatched: the planner groups concerns into features with the human and resolves them, and
+or dispatched: the planner groups concerns into jobs with the human and resolves them, and
 mgmt only removes duplicates.
 
-Use rotor feature ask instead when you can't continue without a decision.`,
+Use rotor job ask instead when you can't continue without a decision.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := a.root(cmd.Context())
@@ -65,7 +65,7 @@ Use rotor feature ask instead when you can't continue without a decision.`,
 		},
 	}
 	cmd.Flags().StringVar(&bodyFile, "body-file", "", "a file holding the concern's description (- for stdin)")
-	cmd.Flags().StringVar(&on, "ticket", "", "the ticket (<NN> of your feature) you were on when you found it")
+	cmd.Flags().StringVar(&on, "ticket", "", "the ticket (<NN> of your job) you were on when you found it")
 	cmd.Flags().StringArrayVar(&touches, "touches", nil, "a glob of the files the concern touches (repeatable)")
 	cmd.AddCommand(newConcernLsCmd(a), newConcernResolveCmd(a))
 	return cmd
@@ -104,7 +104,7 @@ func raiser(root, on string) (concern.Request, error) {
 				return concern.Request{}, err
 			}
 			if f.Ticket(n) == nil {
-				return concern.Request{}, fmt.Errorf("feature %s: no ticket %02d", f.ID(), n)
+				return concern.Request{}, fmt.Errorf("job %s: no ticket %02d", f.ID(), n)
 			}
 			req.RaisedBy = ticket.ID{Job: serial, Number: n}.String()
 		}

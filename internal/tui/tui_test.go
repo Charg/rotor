@@ -377,7 +377,7 @@ func TestJobDetail(t *testing.T) {
 		want   []string
 	}{
 		{1, []string{"─ 00001 Board shows features", "in-progress · 11m · try 1/3 · 2/4 tickets done", "worker t1 rotor-00001 · working", "branch rotor/00001-board",
-			"✓ 01 Feature record", "○ 03 Feature cards", "events", "feature in-progress→grading worker", "01      ready→done",
+			"✓ 01 Feature record", "○ 03 Feature cards", "events", "job     in-progress→grading worker", "01      ready→done",
 			"building", "ok  internal/tui"}},
 		{3, []string{"question on 00003/02", "Which colour should the board be?", "blocked (question)"}},
 		{4, []string{"✓ 01 Combine verdicts · satisfied (1/1 met)", "○ 02 Parallel graders · needs_revision (1/2 met)",
@@ -611,7 +611,7 @@ func TestFilter(t *testing.T) {
 	send(t, m, key("enter"))
 	out := ansi.Strip(m.Render())
 	if !strings.Contains(out, "Ask the human") || strings.Contains(out, "Board shows") {
-		t.Errorf("filter: want only feature 00003:\n%s", out)
+		t.Errorf("filter: want only job 00003:\n%s", out)
 	}
 	if m.sel.String() != "00003" {
 		t.Errorf("filter: selected %s, want the only match", m.sel)
