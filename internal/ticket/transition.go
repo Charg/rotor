@@ -26,14 +26,14 @@ type Rule struct {
 }
 
 // Rules is a ticket's state machine: every allowed transition. Anything not listed is rejected.
-// A ticket is an item of its feature's checklist; the feature carries the lifecycle (see
-// internal/feature).
+// A ticket is an item of its job's checklist; the job carries the lifecycle (see
+// internal/job).
 var Rules = []Rule{
-	// A person readies a draft ticket, alone or with its feature.
+	// A person readies a draft ticket, alone or with its job.
 	{Draft, Ready, []Actor{Human}},
-	// The feature's worker checks off one of its tickets (rotor ticket done).
+	// The job's worker checks off one of its tickets (rotor ticket done).
 	{Ready, Done, []Actor{Worker}},
-	// The feature's graders send a checked-off ticket back for revision.
+	// The job's graders send a checked-off ticket back for revision.
 	{Done, Ready, []Actor{Rotor}},
 }
 

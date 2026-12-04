@@ -124,7 +124,7 @@ func TestChangesRequestedOlderHead(t *testing.T) {
 	}
 }
 
-// The board stops after the review is sent, before the feature moves: the restart moves it without
+// The board stops after the review is sent, before the job moves: the restart moves it without
 // sending the review again.
 func TestChangesRequestedRestartAfterSend(t *testing.T) {
 	p := newChecksProject(t, 0)

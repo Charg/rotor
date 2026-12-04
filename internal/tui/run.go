@@ -115,7 +115,7 @@ func WatchFiles(root string) Loop {
 }
 
 // watchDirs adds every directory the board reads to w: the root (to see .scratch and .rotor
-// appear), .scratch, each feature and its issues, .rotor, its verdicts, the reconciler's record and
+// appear), .scratch, each job and its issues, .rotor, its verdicts, the reconciler's record and
 // the PR snapshots.
 // Adding is idempotent, so it runs again whenever something is created.
 func watchDirs(w *fsnotify.Watcher, root string) {
@@ -127,8 +127,8 @@ func watchDirs(w *fsnotify.Watcher, root string) {
 		filepath.Join(root, reconcile.RecordDir),
 		filepath.Join(root, PRDir),
 	}
-	features, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
-	for _, f := range features {
+	jobs, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
+	for _, f := range jobs {
 		dirs = append(dirs, f, filepath.Join(f, "issues"))
 	}
 	for _, d := range dirs {

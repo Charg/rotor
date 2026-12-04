@@ -10,11 +10,11 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// deadFeatureWorker dispatches feature 00001, parks an answer for it as a busy or gone worker's
+// deadJobWorker dispatches job 00001, parks an answer for it as a busy or gone worker's
 // answer is parked, and kills the worker. It returns the dead worker's address.
-func deadFeatureWorker(t *testing.T, e *env) string {
+func deadJobWorker(t *testing.T, e *env) string {
 	t.Helper()
-	first, err := e.d.DispatchFeature(t.Context(), 1)
+	first, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func deadFeatureWorker(t *testing.T, e *env) string {
 	return first.Terminal
 }
 
-func assertFeatureAnswerGone(t *testing.T, root string) {
+func assertJobAnswerGone(t *testing.T, root string) {
 	t.Helper()
 	if a, _ := ticket.PendingAnswer(root, feat1); a != "" {
 		t.Errorf("answer still waiting: %q", a)
@@ -33,23 +33,23 @@ func assertFeatureAnswerGone(t *testing.T, root string) {
 	}
 }
 
-// A feature's answer its dead worker never got goes into the next worker's first prompt, once.
-func TestRedispatchFeatureHandsOverWaitingAnswer(t *testing.T) {
+// A job's answer its dead worker never got goes into the next worker's first prompt, once.
+func TestRedispatchJobHandsOverWaitingAnswer(t *testing.T) {
 	e := newEnv(t)
-	deadFeatureWorker(t, e)
+	deadJobWorker(t, e)
 
-	res, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	res, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sent := e.core.Sent(res.Terminal); len(sent) != 1 ||
-		!strings.HasSuffix(sent[0], dispatch.WaitingFeatureAnswerNote+"\n\nUse flock.") {
+		!strings.HasSuffix(sent[0], dispatch.WaitingJobAnswerNote+"\n\nUse flock.") {
 		t.Errorf("first prompt = %q", sent)
 	}
-	assertFeatureAnswerGone(t, e.root)
+	assertJobAnswerGone(t, e.root)
 
 	e.must(e.core.Finish(res.Terminal, 1))
-	again, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	again, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,23 +58,23 @@ func TestRedispatchFeatureHandsOverWaitingAnswer(t *testing.T) {
 	}
 }
 
-// Rotor dies after the new worker got its first prompt, before the feature names it and the answer
+// Rotor dies after the new worker got its first prompt, before the job names it and the answer
 // is cleared: when that worker dies too, its successor doesn't get the answer a second time.
-func TestRedispatchFeatureCrashAfterSendCarriesOverOnce(t *testing.T) {
+func TestRedispatchJobCrashAfterSendCarriesOverOnce(t *testing.T) {
 	e := newEnv(t)
-	dead := deadFeatureWorker(t, e)
+	dead := deadJobWorker(t, e)
 
 	e.core.After("terminal.send", func(hctest.Call) { panic("rotor dies") })
-	crash(t, func() { _, _ = e.d.RedispatchFeature(t.Context(), 1, "") })
+	crash(t, func() { _, _ = e.d.RedispatchJob(t.Context(), 1, "") })
 	e.core.After("terminal.send", nil)
-	if f := e.feature(t); f.Worker != dead {
+	if f := e.job(t); f.Worker != dead {
 		t.Fatalf("feature worker = %q, want still the dead %s", f.Worker, dead)
 	}
-	second, err := e.core.Get(t.Context(), dispatch.FeaturePlanFor(e.d.Config, e.feature(t)).Name)
+	second, err := e.core.Get(t.Context(), dispatch.JobPlanFor(e.d.Config, e.job(t)).Name)
 	e.must(err)
 
 	e.must(e.core.Finish(second.Address, 1))
-	third, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	third, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +82,15 @@ func TestRedispatchFeatureCrashAfterSendCarriesOverOnce(t *testing.T) {
 	if n := strings.Count(all, "Use flock."); n != 1 {
 		t.Errorf("answer sent %d times", n)
 	}
-	assertFeatureAnswerGone(t, e.root)
+	assertJobAnswerGone(t, e.root)
 }
 
 // A failed redispatch keeps the answer, unmarked, for the next try.
-func TestRedispatchFeatureFailureKeepsAnswer(t *testing.T) {
+func TestRedispatchJobFailureKeepsAnswer(t *testing.T) {
 	e := newEnv(t)
-	deadFeatureWorker(t, e)
+	deadJobWorker(t, e)
 	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
-	if _, err := e.d.RedispatchFeature(t.Context(), 1, ""); err == nil {
+	if _, err := e.d.RedispatchJob(t.Context(), 1, ""); err == nil {
 		t.Fatal("want error")
 	}
 	if a, _ := ticket.PendingAnswer(e.root, feat1); a != "Use flock." {
@@ -99,7 +99,7 @@ func TestRedispatchFeatureFailureKeepsAnswer(t *testing.T) {
 	if to, _ := ticket.SendingTo(ticket.AnswerPath(e.root, feat1)); to != "" {
 		t.Errorf("answer still marked for %s", to)
 	}
-	if f := e.feature(t); f.Status != ticket.InProgress {
+	if f := e.job(t); f.Status != ticket.InProgress {
 		t.Errorf("feature %s", f.Status)
 	}
 }

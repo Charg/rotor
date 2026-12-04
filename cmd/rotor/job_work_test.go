@@ -10,8 +10,8 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-// workProject is a repo with feature 00001 in progress on branch feat (tickets 01 and 02 ready) and
-// feature 00002 with ticket 01 ready, and a linked worktree on feat to run from.
+// workProject is a repo with job 00001 in progress on branch feat (tickets 01 and 02 ready) and
+// job 00002 with ticket 01 ready, and a linked worktree on feat to run from.
 func workProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
@@ -69,7 +69,7 @@ func TestTicketDoneCommand(t *testing.T) {
 	}
 }
 
-func TestFeatureSubmitCommand(t *testing.T) {
+func TestJobSubmitCommand(t *testing.T) {
 	repo, wt := workProject(t)
 	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_FEATURE is not set") {
 		t.Errorf("submit by a human: err = %v", err)

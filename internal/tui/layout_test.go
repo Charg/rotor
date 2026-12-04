@@ -10,9 +10,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -25,12 +25,12 @@ func TestGoldenLayout(t *testing.T) {
 	}
 	busy := tk(t, 3, 1, "agents", "Raise concerns into the inbox", "ready", "", fmt.Sprintf(body, "01"))
 	f := files(append(ts, busy)...)
-	f.Features = map[int]*feature.Feature{
+	f.Jobs = map[int]*job.Job{
 		3: spec(t, 3, "agents", "Agents raise concerns into an inbox", "status: in-progress\n", busy),
 		4: spec(t, 4, "board-ux", "The board explains held work and opens features", "status: ready\n", ts...),
 	}
-	f.Since[ticket.FeatureID(3)] = now.Add(-30 * time.Minute)
-	f.Since[ticket.FeatureID(4)] = now.Add(-11 * time.Minute)
+	f.Since[ticket.JobID(3)] = now.Add(-30 * time.Minute)
+	f.Since[ticket.JobID(4)] = now.Add(-11 * time.Minute)
 	at := now.Add(-11*time.Minute - 10*time.Second)
 	for i, tc := range ts {
 		f.Events = append(f.Events, events.Event{TS: at.Add(time.Duration(i) * time.Second), Ticket: tc.ID.String(),
@@ -40,7 +40,7 @@ func TestGoldenLayout(t *testing.T) {
 
 	m := newModel(hctest.New(), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 30}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
-	if m.sel != ticket.FeatureID(4) {
+	if m.sel != ticket.JobID(4) {
 		t.Fatalf("selected %s", m.sel)
 	}
 	out := m.Render()

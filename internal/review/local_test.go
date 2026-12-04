@@ -197,7 +197,7 @@ func TestPrepareLocalRefusals(t *testing.T) {
 			cfg := tc.setup(t)
 			id := id1
 			if tc.name == "a ticket" {
-				id = ticket.ID{Feature: 1, Number: 1}
+				id = ticket.ID{Job: 1, Number: 1}
 			}
 			_, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

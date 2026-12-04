@@ -10,8 +10,8 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
@@ -19,7 +19,7 @@ import (
 )
 
 // reapBoard is an action board on a git repository, holding the lock (it has a dispatcher), whose
-// feature 00001 is in status with worker terminal w, labelled into tab in the app. exited finishes
+// job 00001 is in status with worker terminal w, labelled into tab in the app. exited finishes
 // w.
 func reapBoard(t *testing.T, opts Options, status string, exited bool) (b *actionBoard, w, tab string) {
 	t.Helper()
@@ -60,14 +60,14 @@ func reapBoard(t *testing.T, opts Options, status string, exited bool) (b *actio
 	}
 	b.reload(t)
 	b.keys(t, "b", "d")
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	return b, term.Address, cr.Tab
 }
 
-// leftoverPass is a reconcile pass that holds feature 00001 back over a leftover.
+// leftoverPass is a reconcile pass that holds job 00001 back over a leftover.
 func leftoverPass() ReconcileMsg {
 	return ReconcileMsg{Pass: reconcile.Pass{Waiting: []reconcile.Wait{{
-		ID: ticket.FeatureID(1), Kind: reconcile.WaitLeftover, Reason: "left over from an earlier worker: terminal t1 (reap it)",
+		ID: ticket.JobID(1), Kind: reconcile.WaitLeftover, Reason: "left over from an earlier worker: terminal t1 (reap it)",
 	}}}}
 }
 
@@ -82,7 +82,7 @@ func (b *actionBoard) terminalExists(t *testing.T, addr string) bool {
 	return err == nil
 }
 
-// D on a ready feature an exited worker left behind lists what goes, then reaps it: the board's
+// D on a ready job an exited worker left behind lists what goes, then reaps it: the board's
 // own dispatcher, through action.Reap as rotor reap does.
 func TestActionReapLeftover(t *testing.T) {
 	b, w, tab := reapBoard(t, Options{}, "ready", true)
@@ -105,7 +105,7 @@ func TestActionReapLeftover(t *testing.T) {
 	}
 
 	// An earlier run's PR snapshot goes with the rest, as rotor reap and the reconciler's reap do.
-	if _, err := review.SavePRSnapshot(b.root, ticket.FeatureID(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9"}, time.Now()); err != nil {
+	if _, err := review.SavePRSnapshot(b.root, ticket.JobID(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	b.keys(t, "D", "y")
@@ -113,10 +113,10 @@ func TestActionReapLeftover(t *testing.T) {
 	if b.terminalExists(t, w) || b.tabOpen(tab) {
 		t.Errorf("terminal %s or tab %s still there", w, tab)
 	}
-	if _, ok, err := review.LoadPRSnapshot(b.root, ticket.FeatureID(1)); ok || err != nil {
+	if _, ok, err := review.LoadPRSnapshot(b.root, ticket.JobID(1)); ok || err != nil {
 		t.Errorf("PR snapshot left after reap: ok %v, %v", ok, err)
 	}
-	if f := b.feature(t); f.Status != ticket.Ready {
+	if f := b.job(t); f.Status != ticket.Ready {
 		t.Errorf("reap moved the feature to %s", f.Status)
 	}
 
@@ -127,7 +127,7 @@ func TestActionReapLeftover(t *testing.T) {
 	b.wantNotice(t, "00001: nothing to reap", false)
 }
 
-// D on an active feature warns that its worker stops and its uncommitted work is lost, then forces
+// D on an active job warns that its worker stops and its uncommitted work is lost, then forces
 // the reap.
 func TestActionReapActiveForces(t *testing.T) {
 	b, w, _ := reapBoard(t, Options{}, "in-progress", false)
@@ -153,12 +153,12 @@ func TestActionReapActiveForces(t *testing.T) {
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
 		t.Errorf("worktree %s still there: %v", wt, err)
 	}
-	if f := b.feature(t); f.Status != ticket.InProgress {
+	if f := b.job(t); f.Status != ticket.InProgress {
 		t.Errorf("reap moved the feature to %s", f.Status)
 	}
 }
 
-// D on a ready feature whose worktree holds work says what is lost.
+// D on a ready job whose worktree holds work says what is lost.
 func TestActionReapNamesUnsafe(t *testing.T) {
 	b, w, _ := reapBoard(t, Options{}, "ready", true)
 	wt := dispatchWorktree(b, t)
@@ -174,7 +174,7 @@ func TestActionReapNamesUnsafe(t *testing.T) {
 
 func dispatchWorktree(b *actionBoard, t *testing.T) string {
 	t.Helper()
-	f, err := feature.Find(b.root, 1)
+	f, err := job.Find(b.root, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

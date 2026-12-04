@@ -14,9 +14,9 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -27,7 +27,7 @@ const (
 	StateMerged = "MERGED"
 )
 
-// AwaitingLocal starts the event-log notice that a review feature waits for a person to accept it.
+// AwaitingLocal starts the event-log notice that a review job waits for a person to accept it.
 const AwaitingLocal = "awaiting local merge"
 
 // Watcher is the reconciler's review hook (reconcile.ReviewWatcher).
@@ -42,17 +42,17 @@ type Watcher struct {
 	Now func() time.Time
 }
 
-// WatchReview takes the next review step for a review feature and describes it for the event log
-// ("" when nothing changed, or the step was a transition or feature update, which log themselves).
+// WatchReview takes the next review step for a review job and describes it for the event log
+// ("" when nothing changed, or the step was a transition or job update, which log themselves).
 //
 //   - local (configured, or pr/auto with no remote): once per stay in review, a notice that the
-//     feature waits for a person to accept it (board key m, `rotor feature merge`).
+//     job waits for a person to accept it (board key m, `rotor feature merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a
-//     conflict with the base sends the feature back to its worker (a PR round, capped by
+//     conflict with the base sends the job back to its worker (a PR round, capped by
 //     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
-//     are rerun once per head commit, a second failure sending the feature back to in-progress with
+//     are rerun once per head commit, a second failure sending the job back to in-progress with
 //     the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
 	t, err := find(w.Config, id)
@@ -116,7 +116,7 @@ type pr struct {
 const prViewFields = "state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
-// the feature. Every step is safe to repeat: until the PR is recorded, the next pass does
+// the job. Every step is safe to repeat: until the PR is recorded, the next pass does
 // it again and adopts the PR it opened.
 func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	root := w.Config.Root
@@ -208,7 +208,7 @@ func squashSubject(title, url string) string {
 }
 
 // poll moves t on when its PR is merged or closed, and watches it while it is open (watchOpen). It
-// records what it read in the PR's snapshot (PRSnapshot): before moving the feature when the PR
+// records what it read in the PR's snapshot (PRSnapshot): before moving the job when the PR
 // is merged or closed, after watching it while it is open, and marked bounced by a bounce.
 func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, error) {
 	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", prViewFields)
@@ -287,28 +287,28 @@ func (w *Watcher) markBounced(t subject, why string) error {
 	return w.saveSnapshot(t)
 }
 
-// body is t's PR body (FeatureBody).
+// body is t's PR body (JobBody).
 func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
 	root := w.Config.Root
-	result, err := os.ReadFile(feature.ResultPath(root, t.ID.Feature))
+	result, err := os.ReadFile(job.ResultPath(root, t.ID.Job))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	commits := map[int][]string{}
-	for _, tk := range t.Feature.Tickets {
-		shas, err := feature.TicketCommits(ctx, w.Git, root, t.Branch, tk.ID)
+	for _, tk := range t.Job.Tickets {
+		shas, err := job.TicketCommits(ctx, w.Git, root, t.Branch, tk.ID)
 		if err != nil {
 			return "", fmt.Errorf("find %s's commits: %w", tk.ID, err)
 		}
 		commits[tk.ID.Number] = shas
 	}
-	return FeatureBody(string(result), t.Feature, commits), nil
+	return JobBody(string(result), t.Job, commits), nil
 }
 
-// FeatureBody is a feature's PR body: the worker's result notes, then a line naming the feature and
+// JobBody is a job's PR body: the worker's result notes, then a line naming the job and
 // a list of its tickets, each with its commits (newest first, as commits gives them by ticket
 // number).
-func FeatureBody(result string, f *feature.Feature, commits map[int][]string) string {
+func JobBody(result string, f *job.Job, commits map[int][]string) string {
 	result = strings.TrimSpace(result)
 	if result == "" {
 		result = "(the worker left no result notes)"

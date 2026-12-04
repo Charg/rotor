@@ -15,7 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// askingProject is a repo whose feature 00001 asks a question in its spec; its worker is at addr.
+// askingProject is a repo whose job 00001 asks a question in its spec; its worker is at addr.
 // Its ticket 01 is a draft.
 func askingProject(t *testing.T, addr string) string {
 	t.Helper()
@@ -34,7 +34,7 @@ func withCore(t *testing.T, core hc.API, a herdrapp.App) {
 	t.Cleanup(func() { newCore, newApp = oldCore, oldApp })
 }
 
-func TestFeatureAnswerRelays(t *testing.T) {
+func TestJobAnswerRelays(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		state   string
@@ -61,7 +61,7 @@ func TestFeatureAnswerRelays(t *testing.T) {
 			if got := len(core.Sent(term.Address)) == 1; got != tc.sent {
 				t.Errorf("sent %q", core.Sent(term.Address))
 			}
-			waiting, _ := ticket.PendingAnswer(repo, ticket.FeatureID(1))
+			waiting, _ := ticket.PendingAnswer(repo, ticket.JobID(1))
 			if (waiting == "") != tc.sent {
 				t.Errorf("waiting %q", waiting)
 			}
@@ -86,7 +86,7 @@ func TestTicketLog(t *testing.T) {
 	}
 }
 
-func TestFeatureLogAndFocus(t *testing.T) {
+func TestJobLogAndFocus(t *testing.T) {
 	core := hctest.New()
 	a := apptest.New()
 	withCore(t, core, a)
@@ -97,7 +97,7 @@ func TestFeatureLogAndFocus(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00001/01"); err != nil {
 		t.Fatal(err)
 	}
-	// The feature's log has its tickets' events too, each naming what it is about.
+	// The job's log has its tickets' events too, each naming what it is about.
 	out, _, err := run(t, "-C", repo, "feature", "log", "00001")
 	if err != nil {
 		t.Fatal(err)

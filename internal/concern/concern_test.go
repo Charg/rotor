@@ -10,12 +10,12 @@ import (
 
 	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// project returns a main checkout with features 00001 and 00004 (and a stray 00002 dir without a
+// project returns a main checkout with jobs 00001 and 00004 (and a stray 00002 dir without a
 // spec), so the inbox's serial is 00005.
 func project(t *testing.T) string {
 	t.Helper()
@@ -27,9 +27,9 @@ func project(t *testing.T) string {
 	return root
 }
 
-func load(t *testing.T, root string) *feature.Feature {
+func load(t *testing.T, root string) *job.Job {
 	t.Helper()
-	s, err := feature.Load(root)
+	s, err := job.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRaiseCreatesInboxThenAppends(t *testing.T) {
 	if inbox == nil || inbox.Serial != 5 || inbox.Slug != concern.Slug || inbox.Status != ticket.Draft {
 		t.Fatalf("inbox %+v", inbox)
 	}
-	spec, err := os.ReadFile(filepath.Join(inbox.Dir, feature.SpecFile))
+	spec, err := os.ReadFile(filepath.Join(inbox.Dir, job.SpecFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestResolve(t *testing.T) {
 	if ev.Ticket != "00005/01" || ev.From != "draft" || ev.To != "done" || ev.Detail != "concern resolved: Went to feature 00009." {
 		t.Errorf("event %+v", ev)
 	}
-	c, err := ticket.Find(root, ticket.ID{Feature: 5, Number: 1})
+	c, err := ticket.Find(root, ticket.ID{Job: 5, Number: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,21 +9,21 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// reapMsg carries what feature f left behind, for the user to confirm reaping it.
+// reapMsg carries what job f left behind, for the user to confirm reaping it.
 type reapMsg struct {
-	f    *feature.Feature
+	f    *job.Job
 	left reconcile.Leftovers
 }
 
-// reap looks up, off the update loop, what feature f's workers left behind (the reconciler's own
+// reap looks up, off the update loop, what job f's workers left behind (the reconciler's own
 // leftovers check), then asks to confirm reaping it.
-func (m *Model) reap(f *feature.Feature) tea.Cmd {
+func (m *Model) reap(f *job.Job) tea.Cmd {
 	d := m.opts.Dispatcher
 	if d == nil {
 		m.fail(fmt.Errorf("reap: this board has no dispatcher (no core, or it doesn't hold %s)", lock.Board))
@@ -32,7 +32,7 @@ func (m *Model) reap(f *feature.Feature) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
 		defer cancel()
-		left, err := reconcile.FeatureLeftovers(ctx, d.Config, d.Core, d.Git, f)
+		left, err := reconcile.JobLeftovers(ctx, d.Config, d.Core, d.Git, f)
 		if err != nil {
 			return NoticeMsg{Err: fmt.Errorf("reap: %w", err)}
 		}
@@ -40,7 +40,7 @@ func (m *Model) reap(f *feature.Feature) tea.Cmd {
 	}
 }
 
-// confirmReap asks to confirm reaping msg's feature, listing what goes. An active feature's
+// confirmReap asks to confirm reaping msg's job, listing what goes. An active job's
 // worker is stopped and its uncommitted changes are lost, so the prompt warns and the reap is
 // forced.
 func (m *Model) confirmReap(msg reapMsg) {
@@ -68,7 +68,7 @@ func (m *Model) confirmReap(msg reapMsg) {
 	}))
 }
 
-// leftover reports whether the reconciler's last pass held feature id back over something an
+// leftover reports whether the reconciler's last pass held job id back over something an
 // earlier worker left behind, which D reaps.
 func (m *Model) leftover(id ticket.ID) bool {
 	if m.recon == nil {

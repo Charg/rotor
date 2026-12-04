@@ -12,9 +12,9 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -31,13 +31,13 @@ func TestGoldenEscalations(t *testing.T) {
 	t1 := tk(t, 1, 1, "rotor", "Ticket model", "ready", "", fmt.Sprintf(body, "01"))
 	t2 := tk(t, 2, 1, "docs", "Write the README", "done", "", fmt.Sprintf(body, "01"))
 	f := files(t1, t2)
-	f.Features = map[int]*feature.Feature{
+	f.Jobs = map[int]*job.Job{
 		1: spec(t, 1, "rotor", "Ticket model", "status: failed\n", t1),
 		2: spec(t, 2, "docs", "Write the docs", "status: done\n", t2),
 	}
 	f.Escalations = []escalate.Pending{
 		{Event: escalate.Failed, Subject: "00001", Queued: now.Add(-4 * time.Minute)},
-		{Event: escalate.FeatureDone, Subject: "docs-00002", Queued: now.Add(-time.Minute)},
+		{Event: escalate.JobDone, Subject: "docs-00002", Queued: now.Add(-time.Minute)},
 	}
 	stream := fake.Subscribe(t.Context(), hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 12}, FilesMsg{Files: f})
@@ -77,7 +77,7 @@ func TestLoadFilesEscalations(t *testing.T) {
 	}
 }
 
-// The board's reconciler escalates through the real relay: a failed feature reaches an idle mgmt
+// The board's reconciler escalates through the real relay: a failed job reaches an idle mgmt
 // once, and the pass reports it.
 func TestReconcilerEscalates(t *testing.T) {
 	root := testutil.GitRepo(t)
@@ -100,7 +100,7 @@ func TestReconcilerEscalates(t *testing.T) {
 			}
 		}
 	}
-	if len(got) != 1 || got[0].ID != ticket.FeatureID(1) || got[0].Err != nil ||
+	if len(got) != 1 || got[0].ID != ticket.JobID(1) || got[0].Err != nil ||
 		got[0].Reason != "failed 00001 delivered" {
 		t.Errorf("escalations %+v", got)
 	}
@@ -109,7 +109,7 @@ func TestReconcilerEscalates(t *testing.T) {
 	}
 }
 
-// A bug's whole-unit verdict loads under the feature's own ID; a feature's never does.
+// A bug's whole-unit verdict loads under the job's own ID; a feature's never does.
 func TestLoadFilesUnitVerdict(t *testing.T) {
 	root := t.TempDir()
 	testutil.WriteFile(t, root, ".scratch/crash-00001/spec.md", "---\nstatus: grading\nkind: bug\n---\n# Crash\n")
@@ -121,10 +121,10 @@ func TestLoadFilesUnitVerdict(t *testing.T) {
 	if err != nil || f.Err != nil {
 		t.Fatal(err, f.Err)
 	}
-	if got, ok := f.Verdicts[ticket.FeatureID(1)]; !ok || got.Verdict != "needs_revision" {
+	if got, ok := f.Verdicts[ticket.JobID(1)]; !ok || got.Verdict != "needs_revision" {
 		t.Errorf("bug verdict = %+v, %v", got, ok)
 	}
-	if _, ok := f.Verdicts[ticket.FeatureID(2)]; ok {
+	if _, ok := f.Verdicts[ticket.JobID(2)]; ok {
 		t.Error("a per-ticket feature got a whole-unit verdict")
 	}
 }

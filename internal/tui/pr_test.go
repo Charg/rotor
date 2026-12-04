@@ -11,9 +11,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -39,7 +39,7 @@ func (o *fakeOpener) opened() []string {
 
 func prURLFor(n int) string { return fmt.Sprintf("https://github.com/o/r/pull/%d", n) }
 
-// prBoard has review features whose PRs have conflicts (00001), run tests (00002), wait for review
+// prBoard has review jobs whose PRs have conflicts (00001), run tests (00002), wait for review
 // (00003) and are all green with auto-merge (00004); 00005's snapshot is stale; in-progress 00006
 // was bounced by its PR; ready 00007 has no PR.
 func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
@@ -66,7 +66,7 @@ func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 			Bounced: review.StatusChangesRequested}),
 	}
 	var all []*ticket.Ticket
-	fs := map[int]*feature.Feature{}
+	fs := map[int]*job.Job{}
 	for n, title := range []string{"Conflicted", "Testing", "Reviewing", "Green", "Quiet", "Bounced", "Unsubmitted"} {
 		serial := n + 1
 		tt := tk(t, serial, 1, "f", "Only", "ready", "", fmt.Sprintf(body, "01"))
@@ -81,9 +81,9 @@ func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 		fs[serial] = spec(t, serial, "f", title, fm, tt)
 	}
 	f := files(all...)
-	f.Features = fs
+	f.Jobs = fs
 	for serial := range fs {
-		f.Since[ticket.FeatureID(serial)] = now.Add(-time.Duration(serial) * 5 * time.Minute)
+		f.Since[ticket.JobID(serial)] = now.Add(-time.Duration(serial) * 5 * time.Minute)
 	}
 	f.PRs = snaps
 	o := &fakeOpener{}
@@ -108,11 +108,11 @@ func TestGoldenPRStatus(t *testing.T) {
 		5: "PR #35 · waiting for review (stale)",
 		6: "PR bounced: changes requested",
 	} {
-		if card := cardText(m, m.files.Features[serial]); !strings.Contains(card, want) {
+		if card := cardText(m, m.files.Jobs[serial]); !strings.Contains(card, want) {
 			t.Errorf("card %05d lacks %q:\n%s", serial, want, card)
 		}
 	}
-	if card := cardText(m, m.files.Features[7]); strings.Contains(card, "PR") {
+	if card := cardText(m, m.files.Jobs[7]); strings.Contains(card, "PR") {
 		t.Errorf("card without a PR shows one:\n%s", card)
 	}
 	// Tones: conflicts red, running blue, waiting amber, green green, stale dim.
@@ -121,7 +121,7 @@ func TestGoldenPRStatus(t *testing.T) {
 		4: phaseStyles[hc.PhaseIdle].Render("x"), 5: stDim.Render("x"), 6: stErrText.Render("x"),
 	} {
 		prefix, _, _ := strings.Cut(st, "x")
-		if line := m.prLine(m.files.Features[serial]); !strings.HasPrefix(line, prefix) {
+		if line := m.prLine(m.files.Jobs[serial]); !strings.HasPrefix(line, prefix) {
 			t.Errorf("%05d PR line %q isn't styled %q", serial, line, prefix)
 		}
 	}
@@ -141,7 +141,7 @@ func TestPRStatusTestsFailedDetail(t *testing.T) {
 	s.Mergeable, s.MergeState = "MERGEABLE", "BLOCKED"
 	s.Checks.FailedNames = []string{"test", "lint"}
 	m.files.PRs[1] = s
-	if card := cardText(m, m.files.Features[1]); !strings.Contains(card, "PR #31 · tests failed: test, lint") {
+	if card := cardText(m, m.files.Jobs[1]); !strings.Contains(card, "PR #31 · tests failed: test, lint") {
 		t.Errorf("card:\n%s", card)
 	}
 }
@@ -149,7 +149,7 @@ func TestPRStatusTestsFailedDetail(t *testing.T) {
 func TestPRSectionInDetailAndView(t *testing.T) {
 	m, _ := prBoard(t, Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 50})
-	m.sel = ticket.FeatureID(1)
+	m.sel = ticket.JobID(1)
 	want := []string{
 		"pr https://github.com/o/r/pull/31", "has conflicts", "checks 3 passed · 1 failed (test) · 0 pending",
 		"review none", "base main · head abc0001", "checked 7s ago · unchanged for 2h",
@@ -160,7 +160,7 @@ func TestPRSectionInDetailAndView(t *testing.T) {
 			t.Errorf("detail lacks %q:\n%s", w, out)
 		}
 	}
-	// The feature view's spec entry has the same section.
+	// The job view's spec entry has the same section.
 	send(t, m, key("enter"))
 	if m.viewing != 1 {
 		t.Fatalf("viewing %d", m.viewing)
@@ -173,18 +173,18 @@ func TestPRSectionInDetailAndView(t *testing.T) {
 		}
 	}
 	send(t, m, key("esc"))
-	m.sel = ticket.FeatureID(3)
+	m.sel = ticket.JobID(3)
 	out = ansi.Strip(m.Render())
 	for _, w := range []string{"review review required", "checks 4 passed · 0 failed · 0 pending"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("detail of 00003 lacks %q:\n%s", w, out)
 		}
 	}
-	m.sel = ticket.FeatureID(5)
+	m.sel = ticket.JobID(5)
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "checked 10m ago · unchanged for 2h (stale)") {
 		t.Errorf("stale detail:\n%s", out)
 	}
-	m.sel = ticket.FeatureID(6)
+	m.sel = ticket.JobID(6)
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "bounced: changes requested") {
 		t.Errorf("bounced detail:\n%s", out)
 	}
@@ -194,7 +194,7 @@ func TestOpenPRKey(t *testing.T) {
 	// A read-only board allows it: it changes nothing.
 	m, o := prBoard(t, Options{ReadOnly: true})
 	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 30})
-	m.sel = ticket.FeatureID(3)
+	m.sel = ticket.JobID(3)
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "o open PR") {
 		t.Errorf("footer lacks the o hint:\n%s", out)
 	}
@@ -205,14 +205,14 @@ func TestOpenPRKey(t *testing.T) {
 	if m.noticeErr || m.notice != "opened "+prURLFor(33) {
 		t.Fatalf("notice %q (err %v)", m.notice, m.noticeErr)
 	}
-	// A bounced feature has forgotten its PR: o opens the snapshot's.
-	m.sel = ticket.FeatureID(6)
+	// A bounced job has forgotten its PR: o opens the snapshot's.
+	m.sel = ticket.JobID(6)
 	send(t, m, key("o"))
 	if got := o.opened(); len(got) != 2 || got[1] != prURLFor(36) {
 		t.Fatalf("opened %q", got)
 	}
 	// No PR: a notice, and nothing opened.
-	m.sel = ticket.FeatureID(7)
+	m.sel = ticket.JobID(7)
 	if out := ansi.Strip(m.Render()); strings.Contains(out, "o open PR") {
 		t.Errorf("o hint on a feature with no PR")
 	}
@@ -223,8 +223,8 @@ func TestOpenPRKey(t *testing.T) {
 	if !m.noticeErr || !strings.Contains(m.notice, "has no PR") {
 		t.Fatalf("notice %q (err %v)", m.notice, m.noticeErr)
 	}
-	// In the feature view too.
-	m.sel = ticket.FeatureID(4)
+	// In the job view too.
+	m.sel = ticket.JobID(4)
 	send(t, m, key("enter"), key("o"))
 	if got := o.opened(); len(got) != 3 || got[2] != prURLFor(34) {
 		t.Fatalf("opened %q from the feature view", got)
@@ -239,7 +239,7 @@ func TestClickPRLineOpensPR(t *testing.T) {
 	if got := o.opened(); len(got) != 1 || got[0] != prURLFor(32) {
 		t.Fatalf("opened %q", got)
 	}
-	if m.sel != ticket.FeatureID(2) {
+	if m.sel != ticket.JobID(2) {
 		t.Errorf("selected %s, want 00002", m.sel)
 	}
 }
@@ -247,7 +247,7 @@ func TestClickPRLineOpensPR(t *testing.T) {
 func TestLoadFilesReadsPRSnapshots(t *testing.T) {
 	root := t.TempDir()
 	writeTicket(t, root, ".scratch/f-00001/issues/01-a.md", "A", "ready")
-	if _, err := review.SavePRSnapshot(root, ticket.FeatureID(1), review.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
+	if _, err := review.SavePRSnapshot(root, ticket.JobID(1), review.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
 		t.Fatal(err)
 	}
 	f, err := LoadFiles(root)

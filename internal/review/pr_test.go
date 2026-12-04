@@ -250,7 +250,7 @@ func TestWatchReviewBodyWithoutResult(t *testing.T) {
 func TestWatchReviewRejectsTicket(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Review)
 	gh := &fakeGH{}
-	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Feature: 1, Number: 1})
+	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Job: 1, Number: 1})
 	if err == nil || !strings.Contains(err.Error(), "00001/01 is a ticket") {
 		t.Fatalf("WatchReview = %v, want a ticket refusal", err)
 	}

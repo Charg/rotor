@@ -48,7 +48,7 @@ func done(p reconcile.Pass) []string {
 }
 
 func TestGradeRejectsTicket(t *testing.T) {
-	p := newFeatureProject(t, 3)
+	p := newJobProject(t, 3)
 	_, err := p.grader().Grade(t.Context(), ftid(1))
 	if err == nil || !strings.Contains(err.Error(), "00002/01 is a ticket: rotor grades features") {
 		t.Fatalf("err = %v", err)
@@ -58,8 +58,8 @@ func TestGradeRejectsTicket(t *testing.T) {
 	}
 }
 
-func TestFeatureGraderRun(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobGraderRun(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	for _, c := range p.core.CallsTo("terminal.run") {
 		rp := c.(hc.RunParams)
@@ -83,21 +83,21 @@ func TestFeatureGraderRun(t *testing.T) {
 	}
 }
 
-func TestFeaturePromptOverride(t *testing.T) {
-	p := newFeatureProject(t, 3)
-	testutil.WriteFile(t, p.root, "prompts/grader.md", "judge {{.ID}} of {{.Feature}}, verdict to {{.Verdict}}\n")
+func TestJobPromptOverride(t *testing.T) {
+	p := newJobProject(t, 3)
+	testutil.WriteFile(t, p.root, "prompts/grader.md", "judge {{.ID}} of {{.Job}} ({{.Feature}}, {{.FeatureTitle}} as before the rename), verdict to {{.Verdict}}\n")
 	p.cfg.Grader.Prompt = "prompts/grader.md"
 	p.step(t)
 	for n, g := range p.graders(t) {
-		want := fmt.Sprintf("judge 00002/%02d of 00002, verdict to %s", n, grade.VerdictPath(p.root, ftid(n)))
+		want := fmt.Sprintf("judge 00002/%02d of 00002 (00002, Feature two as before the rename), verdict to %s", n, grade.VerdictPath(p.root, ftid(n)))
 		if got := p.core.Sent(g.Address); len(got) != 1 || got[0] != want {
 			t.Errorf("grader %02d got %q, want %q", n, got, want)
 		}
 	}
 }
 
-func TestFeaturePromptOverrideMissing(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobPromptOverrideMissing(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.cfg.Grader.Prompt = "prompts/missing.md"
 	if _, err := p.grader().Grade(t.Context(), fid); err == nil || !strings.Contains(err.Error(), "grader prompt") {
 		t.Fatalf("err = %v", err)
@@ -107,8 +107,8 @@ func TestFeaturePromptOverrideMissing(t *testing.T) {
 	}
 }
 
-func TestFeatureStaleIdleWaits(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobStaleIdleWaits(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.core.After("terminal.send", nil) // the graders never take up their prompts
 	p.step(t)
 	if d := p.step(t); d != "" || p.graderRuns() != 3 {
@@ -128,8 +128,8 @@ func TestFeatureStaleIdleWaits(t *testing.T) {
 	}
 }
 
-func TestFeatureFeedbackToWorkerDoneUnseen(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobFeedbackToWorkerDoneUnseen(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, satisfied)
@@ -146,8 +146,8 @@ func TestFeatureFeedbackToWorkerDoneUnseen(t *testing.T) {
 	}
 }
 
-func TestFeatureWorkerSentFeedbackSavesNothing(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobWorkerSentFeedbackSavesNothing(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, satisfied)
@@ -161,8 +161,8 @@ func TestFeatureWorkerSentFeedbackSavesNothing(t *testing.T) {
 	}
 }
 
-func TestFeatureRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
+	p := newJobProject(t, 3)
 	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"grade 00002"}) {
 		t.Fatalf("board 1 did %q", got)
 	}
@@ -181,7 +181,7 @@ func TestFeatureRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 	if got := p.statuses(t); got != "in-progress 01:ready 02:done 03:done" {
 		t.Fatalf("statuses = %s", got)
 	}
-	// The feature is back in progress with a live worker: nothing more to do, however often the
+	// The job is back in progress with a live worker: nothing more to do, however often the
 	// board restarts.
 	for i := range 2 {
 		if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 || len(pass.Next) != 0 {
@@ -204,10 +204,10 @@ func TestFeatureRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 	if want := map[int]int{1: 2, 2: 2, 3: 2}; !maps(p.runs(), want) || len(p.core.Sent(p.worker)) != 1 {
 		t.Errorf("runs %v, worker sends %d", p.runs(), len(p.core.Sent(p.worker)))
 	}
-	var features []string
+	var jobs []string
 	for _, m := range moves(t, p.root) {
 		if strings.HasPrefix(m, "in-progress>") || strings.HasPrefix(m, "grading>") {
-			features = append(features, m)
+			jobs = append(jobs, m)
 		}
 	}
 	want := []string{
@@ -216,7 +216,7 @@ func TestFeatureRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 		"in-progress>grading ",
 		"grading>review satisfied: 3 tickets, 3/3 criteria met",
 	}
-	if !slices.Equal(features, want) {
-		t.Errorf("feature moves = %q\nwant %q", features, want)
+	if !slices.Equal(jobs, want) {
+		t.Errorf("feature moves = %q\nwant %q", jobs, want)
 	}
 }

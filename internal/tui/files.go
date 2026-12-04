@@ -12,8 +12,8 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
@@ -27,7 +27,7 @@ const VerdictDir = grade.VerdictDir
 const PRDir = review.PRDir
 
 // Verdict is a grader's verdict file (grade.VerdictPath): a ticket's, or a whole-unit grader's
-// under the feature's ticket.FeatureID. The board shows whatever decodes, valid or not.
+// under the job's ticket.JobID. The board shows whatever decodes, valid or not.
 type Verdict = grade.Verdict
 
 // Criterion is one acceptance criterion as the grader judged it.
@@ -38,12 +38,12 @@ type Criterion = grade.Criterion
 // board never holds half an update.
 type Files struct {
 	Store *ticket.Store
-	// Features are the features the tickets belong to, by serial. A feature whose spec failed to
+	// Jobs are the jobs the tickets belong to, by serial. A job whose spec failed to
 	// load is missing, and Err says why.
-	Features map[int]*feature.Feature
+	Jobs     map[int]*job.Job
 	Events   []events.Event
 	Verdicts map[ticket.ID]Verdict
-	// Since is when each ticket, and each feature (under its ticket.FeatureID), entered its current
+	// Since is when each ticket, and each job (under its ticket.JobID), entered its current
 	// status: its last transition into it in the event log, else the file's modification time.
 	Since map[ticket.ID]time.Time
 	// Escalations are the escalations waiting for mgmt, oldest first.
@@ -53,9 +53,9 @@ type Files struct {
 	// Decision is the reconciler's last decision (reconcile.Record), whichever board hosts it; nil
 	// when there is none.
 	Decision *reconcile.Record
-	// PRs are the review watcher's PR snapshots, by feature serial.
+	// PRs are the review watcher's PR snapshots, by job serial.
 	PRs map[int]review.PRSnapshot
-	// Reports are the reports of done features whose kind delivers one (a spike), by feature
+	// Reports are the reports of done jobs whose kind delivers one (a spike), by job
 	// serial: only those with a report.md.
 	Reports map[int]Report
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
@@ -66,15 +66,15 @@ type Files struct {
 // LoadFiles reads the board's files under the main checkout root. Only a failure to list the
 // tickets is an error; a bad event log or verdict lands in Files.Err.
 func LoadFiles(root string) (Files, error) {
-	features, err := feature.Load(root)
+	jobs, err := job.Load(root)
 	if err != nil {
 		return Files{}, err
 	}
-	store := features.Tickets
-	f := Files{Store: store, Features: map[int]*feature.Feature{}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
+	store := jobs.Tickets
+	f := Files{Store: store, Jobs: map[int]*job.Job{}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
 	var errs []error
-	for _, ft := range features.Features {
-		f.Features[ft.Serial] = ft
+	for _, ft := range jobs.Jobs {
+		f.Jobs[ft.Serial] = ft
 		if r, ok := readReport(ft); ok {
 			if f.Reports == nil {
 				f.Reports = map[int]Report{}
@@ -82,13 +82,13 @@ func LoadFiles(root string) (Files, error) {
 			f.Reports[ft.Serial] = r
 		}
 		if info, err := os.Stat(ft.Path); err == nil {
-			f.Since[ticket.FeatureID(ft.Serial)] = info.ModTime()
+			f.Since[ticket.JobID(ft.Serial)] = info.ModTime()
 		}
 		if !ft.Playbook().Grading.WholeUnit() {
 			continue
 		}
-		// A whole-unit grader's verdict, under the feature's ticket.FeatureID.
-		id := ticket.FeatureID(ft.Serial)
+		// A whole-unit grader's verdict, under the job's ticket.JobID.
+		id := ticket.JobID(ft.Serial)
 		switch v, err := readVerdict(root, id); {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
@@ -98,7 +98,7 @@ func LoadFiles(root string) (Files, error) {
 		}
 	}
 	// The ticket problems are in store.Problems; report only the specs' here.
-	for _, p := range features.Problems[len(store.Problems):] {
+	for _, p := range jobs.Problems[len(store.Problems):] {
 		errs = append(errs, p)
 	}
 	f.Events, err = events.Read(root)
@@ -134,9 +134,9 @@ func LoadFiles(root string) (Files, error) {
 		if e.To == "" {
 			continue
 		}
-		if serial, err := feature.ParseSerial(e.Ticket); err == nil {
-			if ft := f.Features[serial]; ft != nil && string(ft.Status) == e.To {
-				f.Since[ticket.FeatureID(serial)] = e.TS
+		if serial, err := job.ParseSerial(e.Ticket); err == nil {
+			if ft := f.Jobs[serial]; ft != nil && string(ft.Status) == e.To {
+				f.Since[ticket.JobID(serial)] = e.TS
 			}
 			continue
 		}
@@ -152,7 +152,7 @@ func LoadFiles(root string) (Files, error) {
 	return f, nil
 }
 
-// Report is a feature's report.md (feature.ReportPath): its path and its first lines.
+// Report is a job's report.md (job.ReportPath): its path and its first lines.
 type Report struct {
 	Path    string
 	Preview []string
@@ -161,9 +161,9 @@ type Report struct {
 // ReportPreview is how many of a report's first lines the board keeps.
 const ReportPreview = 8
 
-// readReport reads feature f's report, if it has one (action.ReportPath: it is done and its kind
+// readReport reads job f's report, if it has one (action.ReportPath: it is done and its kind
 // delivers one) and it has been written.
-func readReport(f *feature.Feature) (Report, bool) {
+func readReport(f *job.Job) (Report, bool) {
 	path, err := action.ReportPath(f)
 	if err != nil {
 		return Report{}, false

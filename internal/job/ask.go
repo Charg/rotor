@@ -1,4 +1,4 @@
-package feature
+package job
 
 import (
 	"bufio"
@@ -18,12 +18,12 @@ const (
 )
 
 // AppendSection appends a "## heading" section holding text to the end of the spec's body.
-func (f *Feature) AppendSection(heading, text string) {
+func (f *Job) AppendSection(heading, text string) {
 	f.Body = ticket.WithSection(f.Body, heading, text)
 	f.dirty = true
 }
 
-// Ask moves feature serial from in-progress to needs-input for its worker (`rotor feature ask`)
+// Ask moves job serial from in-progress to needs-input for its worker (`rotor feature ask`)
 // and records question under ## Question: in ticket n's file when n is set, else in the spec.
 func Ask(root string, serial, n int, question string) (events.Event, error) {
 	question = strings.TrimSpace(question)
@@ -36,7 +36,7 @@ func Ask(root string, serial, n int, question string) (events.Event, error) {
 	}
 	_, ev, err := Transition(root, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.NeedsInput, Actor: ticket.Worker, Detail: detail,
-		Edit: func(f *Feature) error {
+		Edit: func(f *Job) error {
 			if n == 0 {
 				f.AppendSection(QuestionHeading, question)
 				return nil
@@ -52,10 +52,10 @@ func Ask(root string, serial, n int, question string) (events.Event, error) {
 	return ev, err
 }
 
-// Question returns the feature's open question and the ticket it is on (nil for the spec): the
+// Question returns the job's open question and the ticket it is on (nil for the spec): the
 // last section of the spec or of a ticket when that section is a ## Question, which no ## Answer
 // has followed yet. It returns "" and nil when no question is open.
-func (f *Feature) Question() (string, *ticket.Ticket) {
+func (f *Job) Question() (string, *ticket.Ticket) {
 	if h, text := lastSection(f.Body); h == QuestionHeading {
 		return text, nil
 	}
@@ -70,7 +70,7 @@ func (f *Feature) Question() (string, *ticket.Ticket) {
 // RecordAnswer appends answer under ## Answer where the open question is (Question): in its
 // ticket's file, which it writes, or in the spec, which the caller writes. With no open question
 // it goes in the spec. Run it in a Transition's Edit, under the ticket lock.
-func RecordAnswer(f *Feature, answer string) (*ticket.Ticket, error) {
+func RecordAnswer(f *Job, answer string) (*ticket.Ticket, error) {
 	if _, t := f.Question(); t != nil {
 		t.AppendSection(AnswerHeading, answer)
 		return t, ticket.WriteFile(t)

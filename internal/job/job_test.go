@@ -1,4 +1,4 @@
-package feature_test
+package job_test
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -17,7 +17,7 @@ const body = "# demo-00007 - A demo\n\nSome text.\n\n---\n\nA rule above, traili
 
 func tk(t *testing.T, s ticket.Status) *ticket.Ticket {
 	t.Helper()
-	tt, err := ticket.Parse(ticket.ID{Feature: 7, Number: 1}, "demo", "x", "x.md",
+	tt, err := ticket.Parse(ticket.ID{Job: 7, Number: 1}, "demo", "x", "x.md",
 		[]byte("---\nstatus: "+string(s)+"\n---\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -27,12 +27,12 @@ func tk(t *testing.T, s ticket.Status) *ticket.Ticket {
 
 func TestRoundTripUnedited(t *testing.T) {
 	data := "---\n# state\nstatus: in-progress # live\nblocked_by: [\"00001\", \"2\"]\nattempts: 1\nworker: 'w1'\nbranch: \"b\"\nworktree: \"\"\npr: \"\"\nkind: inbox\n---\n" + body
-	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.InProgress || f.Attempts != 1 || f.Worker != "w1" || f.Branch != "b" ||
-		f.Kind != feature.KindInbox || f.Derived {
+		f.Kind != job.KindInbox || f.Derived {
 		t.Errorf("parsed %+v", f)
 	}
 	if len(f.BlockedBy) != 2 || f.BlockedBy[0] != 1 || f.BlockedBy[1] != 2 {
@@ -52,7 +52,7 @@ func TestRoundTripUnedited(t *testing.T) {
 
 func TestEditKeepsBodyAndComments(t *testing.T) {
 	data := "---\n# state\nstatus: ready # live\nattempts: 0\n---\n" + body
-	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestNoFrontmatterDerivesStatus(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(body), c.tickets)
+			f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(body), c.tickets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestNoFrontmatterDerivesStatus(t *testing.T) {
 				t.Errorf("saved:\n%s\nwant:\n%s", out, want)
 			}
 			// Saving and re-reading round-trips the body byte for byte.
-			again, err := feature.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
+			again, err := job.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
 			if err != nil || again.Derived || again.Status != c.want || string(again.Body) != body {
 				t.Errorf("re-read: %+v, %v", again, err)
 			}
@@ -113,7 +113,7 @@ func TestParseRejects(t *testing.T) {
 		"blocked_by": "---\nstatus: draft\nblocked_by: [\"00001/02\"]\n---\n",
 		"unclosed":   "---\nstatus: draft\n",
 	} {
-		if _, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil); err == nil {
+		if _, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
@@ -121,18 +121,18 @@ func TestParseRejects(t *testing.T) {
 
 func TestParseSerial(t *testing.T) {
 	for in, want := range map[string]int{"00003": 3, "3": 3, "12345": 12345} {
-		if got, err := feature.ParseSerial(in); err != nil || got != want {
+		if got, err := job.ParseSerial(in); err != nil || got != want {
 			t.Errorf("ParseSerial(%q) = %d, %v", in, got, err)
 		}
 	}
 	for _, in := range []string{"", "00001/02", "123456", "x"} {
-		if _, err := feature.ParseSerial(in); err == nil {
+		if _, err := job.ParseSerial(in); err == nil {
 			t.Errorf("ParseSerial(%q): want error", in)
 		}
 	}
 }
 
-// root lays out three features: one with frontmatter, one derived, one with a broken spec.
+// root lays out three jobs: one with frontmatter, one derived, one with a broken spec.
 func root(t *testing.T) string {
 	t.Helper()
 	r := t.TempDir()
@@ -148,12 +148,12 @@ func root(t *testing.T) string {
 
 func TestLoad(t *testing.T) {
 	r := root(t)
-	s, err := feature.Load(r)
+	s, err := job.Load(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Features) != 2 || len(s.Problems) != 1 {
-		t.Fatalf("features=%d problems=%v", len(s.Features), s.Problems)
+	if len(s.Jobs) != 2 || len(s.Problems) != 1 {
+		t.Fatalf("features=%d problems=%v", len(s.Jobs), s.Problems)
 	}
 	a, b := s.Get(1), s.Get(2)
 	if a.Slug != "alpha" || !a.Derived || a.Status != ticket.Done || len(a.Tickets) != 2 || a.DoneTickets() != 2 {
@@ -170,11 +170,11 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestLoadFinishedLegacyFeatures loads features shaped like rotor-00001 and hardening-00002, run
+// TestLoadFinishedLegacyJobs loads jobs shaped like rotor-00001 and hardening-00002, run
 // under the per-ticket lifecycle: specs without frontmatter, done tickets that still carry the
 // legacy fields (attempts, worker, branch, worktree, pr), one of them failed. They show as done
-// features once the failed ticket counts as ready and is checked off.
-func TestLoadFinishedLegacyFeatures(t *testing.T) {
+// jobs once the failed ticket counts as ready and is checked off.
+func TestLoadFinishedLegacyJobs(t *testing.T) {
 	r := t.TempDir()
 	legacy := func(status string) string {
 		return "---\ntitle: T\nstatus: " + status + "\nblocked_by: []\nattempts: 1\nworker: \"\"\nbranch: \"\"\n" +
@@ -187,7 +187,7 @@ func TestLoadFinishedLegacyFeatures(t *testing.T) {
 	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/01-a.md", legacy("done"))
 	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/02-b.md", legacy("failed"))
 
-	s, err := feature.Load(r)
+	s, err := job.Load(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,17 +207,17 @@ func TestLoadFinishedLegacyFeatures(t *testing.T) {
 }
 
 func TestLoadNoScratch(t *testing.T) {
-	s, err := feature.Load(t.TempDir())
-	if err != nil || len(s.Features) != 0 {
+	s, err := job.Load(t.TempDir())
+	if err != nil || len(s.Jobs) != 0 {
 		t.Fatalf("Load = %+v, %v", s, err)
 	}
 }
 
 func TestTransitionDerivedWritesFrontmatterAndEvent(t *testing.T) {
 	r := root(t)
-	// beta's sibling: a derived draft feature.
+	// beta's sibling: a derived draft job.
 	testutil.WriteFile(t, r, ".scratch/gamma-00004/spec.md", body)
-	f, ev, err := feature.Transition(r, feature.Request{Serial: 4, To: ticket.Ready, Actor: ticket.Human, Detail: "go"})
+	f, ev, err := job.Transition(r, job.Request{Serial: 4, To: ticket.Ready, Actor: ticket.Human, Detail: "go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,18 +239,18 @@ func TestTransitionDerivedWritesFrontmatterAndEvent(t *testing.T) {
 
 func TestTransitionRejects(t *testing.T) {
 	r := root(t)
-	_, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Worker})
+	_, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Worker})
 	var te *ticket.TransitionError
 	if !errors.As(err, &te) {
 		t.Fatalf("worker draft → ready: %v", err)
 	}
-	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Done, Actor: ticket.Rotor}); !errors.As(err, &te) {
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Done, Actor: ticket.Rotor}); !errors.As(err, &te) {
 		t.Fatalf("draft → done: %v", err)
 	}
-	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, From: ticket.Failed, To: ticket.Ready, Actor: ticket.Human}); err == nil {
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, From: ticket.Failed, To: ticket.Ready, Actor: ticket.Human}); err == nil {
 		t.Fatal("From mismatch accepted")
 	}
-	if _, _, err := feature.Transition(r, feature.Request{Serial: 9, To: ticket.Ready, Actor: ticket.Human}); err == nil {
+	if _, _, err := job.Transition(r, job.Request{Serial: 9, To: ticket.Ready, Actor: ticket.Human}); err == nil {
 		t.Fatal("missing feature accepted")
 	}
 	if evs, _ := events.Read(r); len(evs) != 0 {
@@ -263,7 +263,7 @@ func TestTransitionRejects(t *testing.T) {
 }
 
 // TestTransitionFollowsRules drives every (from, to, actor) through Transition: exactly the moves in
-// feature.Check (ticket.Rules less ready → done and done → ready) succeed.
+// job.Check (ticket.Rules less ready → done and done → ready) succeed.
 func TestTransitionFollowsRules(t *testing.T) {
 	r := t.TempDir()
 	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
@@ -271,8 +271,8 @@ func TestTransitionFollowsRules(t *testing.T) {
 		for _, to := range ticket.Statuses {
 			for _, actor := range actors {
 				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
-				f, _, err := feature.Transition(r, feature.Request{Serial: 1, To: to, Actor: actor})
-				want := feature.Check("", from, to, actor) == nil
+				f, _, err := job.Transition(r, job.Request{Serial: 1, To: to, Actor: actor})
+				want := job.Check("", from, to, actor) == nil
 				if want != (err == nil) {
 					t.Errorf("%s → %s by %s: allowed=%v err=%v", from, to, actor, want, err)
 					continue
@@ -293,14 +293,14 @@ func TestTransitionFollowsRules(t *testing.T) {
 
 func TestTransitionEditAndUpdate(t *testing.T) {
 	r := root(t)
-	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human,
-		Edit: func(*feature.Feature) error { return errors.New("boom") }}); err == nil {
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human,
+		Edit: func(*job.Job) error { return errors.New("boom") }}); err == nil {
 		t.Fatal("edit error ignored")
 	}
-	if _, _, err := feature.Transition(r, feature.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human}); err != nil {
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Ready, Actor: ticket.Human}); err != nil {
 		t.Fatal(err)
 	}
-	f, ev, err := feature.Update(r, 2, ticket.Ready, ticket.Rotor, "note", func(f *feature.Feature) error {
+	f, ev, err := job.Update(r, 2, ticket.Ready, ticket.Rotor, "note", func(f *job.Job) error {
 		f.SetBranch("rotor/00002-beta")
 		return nil
 	})
@@ -310,10 +310,10 @@ func TestTransitionEditAndUpdate(t *testing.T) {
 	if f.Branch != "rotor/00002-beta" || ev.From != "ready" || ev.To != "ready" {
 		t.Errorf("f=%+v ev=%+v", f, ev)
 	}
-	if _, _, err := feature.Update(r, 2, ticket.Draft, ticket.Rotor, "", nil); err == nil {
+	if _, _, err := job.Update(r, 2, ticket.Draft, ticket.Rotor, "", nil); err == nil {
 		t.Fatal("Update from wrong status accepted")
 	}
-	again, err := feature.Find(r, 2)
+	again, err := job.Find(r, 2)
 	if err != nil || again.Branch != "rotor/00002-beta" || string(again.Body) != "# Beta\n" {
 		t.Errorf("re-read: %+v, %v", again, err)
 	}
@@ -336,11 +336,11 @@ func TestCommitTitle(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := "---\nstatus: draft\n" + tc.fm + "---\n" + tc.heading + "\n"
-			f, err := feature.Parse(5, "board-ux", "/d", "/d/spec.md", []byte(data), nil)
+			f, err := job.Parse(5, "board-ux", "/d", "/d/spec.md", []byte(data), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := feature.CommitTitle(f); got != tc.want {
+			if got := job.CommitTitle(f); got != tc.want {
 				t.Errorf("CommitTitle = %q, want %q", got, tc.want)
 			}
 		})
@@ -355,11 +355,11 @@ func TestCommitTitleBug(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := "---\nstatus: draft\n" + tc.fm + "---\n# crash-00006 - The board crashes\n"
-			f, err := feature.Parse(6, "crash", "/d", "/d/spec.md", []byte(data), nil)
+			f, err := job.Parse(6, "crash", "/d", "/d/spec.md", []byte(data), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := feature.CommitTitle(f); got != tc.want {
+			if got := job.CommitTitle(f); got != tc.want {
 				t.Errorf("CommitTitle = %q, want %q", got, tc.want)
 			}
 		})
@@ -373,11 +373,11 @@ func TestCommitTitleChore(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := "---\nstatus: draft\n" + tc.fm + "---\n# deps-00007 - Bump the Go modules\n"
-			f, err := feature.Parse(7, "deps", "/d", "/d/spec.md", []byte(data), nil)
+			f, err := job.Parse(7, "deps", "/d", "/d/spec.md", []byte(data), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := feature.CommitTitle(f); got != tc.want {
+			if got := job.CommitTitle(f); got != tc.want {
 				t.Errorf("CommitTitle = %q, want %q", got, tc.want)
 			}
 		})
@@ -387,7 +387,7 @@ func TestCommitTitleChore(t *testing.T) {
 func TestLoadRejectsInvalidType(t *testing.T) {
 	r := t.TempDir()
 	testutil.WriteFile(t, r, ".scratch/demo-00001/spec.md", "---\nstatus: draft\ntype: feature\n---\n# Demo\n")
-	s, err := feature.Load(r)
+	s, err := job.Load(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +398,7 @@ func TestLoadRejectsInvalidType(t *testing.T) {
 
 func TestTypeAndBreakingSetters(t *testing.T) {
 	data := "---\nstatus: draft\n---\n" + body
-	f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+	f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestTypeAndBreakingSetters(t *testing.T) {
 	if want := "---\nstatus: draft\ntype: fix\nbreaking: true\n---\n" + body; string(out) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 	}
-	g, err := feature.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
+	g, err := job.Parse(7, "demo", "/d", "/d/spec.md", out, nil)
 	if err != nil || g.Type != "fix" || !g.Breaking {
 		t.Fatalf("reparsed %+v, %v", g, err)
 	}

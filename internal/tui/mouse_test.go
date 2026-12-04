@@ -49,13 +49,13 @@ func wheel(t *testing.T, m *Model, x, y int, down bool) {
 func TestMouseCardsAndView(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
-	if m.sel != ticket.FeatureID(8) {
+	if m.sel != ticket.JobID(8) {
 		t.Fatalf("selected %s", m.sel)
 	}
-	// Click a card selects it; click it again opens the feature view.
+	// Click a card selects it; click it again opens the job view.
 	x, y := at(t, m, "00003 Ask the human", 0)
 	click(t, m, x+3, y)
-	if m.sel != ticket.FeatureID(3) || m.viewing != 0 {
+	if m.sel != ticket.JobID(3) || m.viewing != 0 {
 		t.Fatalf("first click: sel %s, viewing %d", m.sel, m.viewing)
 	}
 	click(t, m, x+3, y+1) // the card's status line is the card too
@@ -72,7 +72,7 @@ func TestMouseCardsAndView(t *testing.T) {
 	if m.viewIdx != 1 {
 		t.Errorf("wheel up on the list: at %d, want 1", m.viewIdx)
 	}
-	f := m.files.Features[3]
+	f := m.files.Jobs[3]
 	f.Tickets[0].Body = []byte(strings.Repeat("line\n\n", 80))
 	_ = m.Render()
 	wheel(t, m, 120, 10, true)
@@ -82,14 +82,14 @@ func TestMouseCardsAndView(t *testing.T) {
 	// Footer hint "esc back" acts as esc.
 	x, y = at(t, m, "esc back", 0)
 	click(t, m, x, y)
-	if m.viewing != 0 || m.sel != ticket.FeatureID(3) {
+	if m.viewing != 0 || m.sel != ticket.JobID(3) {
 		t.Errorf("esc hint: viewing %d, sel %s", m.viewing, m.sel)
 	}
 
 	// A checklist row opens the view on that ticket.
 	x, y = at(t, m, "02 Parallel grade", 0)
 	click(t, m, x, y)
-	if m.viewing != 4 || m.viewIdx != 2 || m.sel != ticket.FeatureID(4) {
+	if m.viewing != 4 || m.viewIdx != 2 || m.sel != ticket.JobID(4) {
 		t.Errorf("checklist click: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
 	}
 	send(t, m, key("esc"))
@@ -113,22 +113,22 @@ func TestMouseReferences(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 240, Height: 30})
 	x, y := at(t, m, "⏸ held: touches overlap 00001", 0)
 	click(t, m, x+ansi.StringWidth("⏸ held: touches overlap ")+2, y)
-	if m.sel != ticket.FeatureID(1) {
+	if m.sel != ticket.JobID(1) {
 		t.Errorf("held reference: selected %s, want 00001", m.sel)
 	}
 
 	// A blocker hidden in the drafts shows them.
 	mx, _ := mixed(t)
-	mx.files.Features[8].BlockedBy = []int{1, 2}
+	mx.files.Jobs[8].BlockedBy = []int{1, 2}
 	send(t, mx, tea.WindowSizeMsg{Width: 240, Height: 44})
 	x, y = at(t, mx, "blocked by 00001 00002", 0)
 	click(t, mx, x+len("blocked by 00001 "), y)
-	if mx.sel != ticket.FeatureID(2) || !mx.showDrafts {
+	if mx.sel != ticket.JobID(2) || !mx.showDrafts {
 		t.Errorf("draft blocker: selected %s, showDrafts %v", mx.sel, mx.showDrafts)
 	}
 	x, y = at(t, mx, "blocked by 00001 00002", 0)
 	click(t, mx, x+len("blocked by "), y)
-	if mx.sel != ticket.FeatureID(1) {
+	if mx.sel != ticket.JobID(1) {
 		t.Errorf("blocker: selected %s", mx.sel)
 	}
 }
@@ -138,21 +138,21 @@ func TestMouseWheelColumn(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24})
 	x, y := at(t, m, "READY", 0)
 	wheel(t, m, x+2, y+10, true)
-	if m.sel != ticket.FeatureID(3) {
+	if m.sel != ticket.JobID(3) {
 		t.Errorf("wheel down: selected %s, want 00003", m.sel)
 	}
 	wheel(t, m, x+2, y+10, true)
-	if m.sel != ticket.FeatureID(3) {
+	if m.sel != ticket.JobID(3) {
 		t.Errorf("wheel past the end: selected %s, want 00003", m.sel)
 	}
 	wheel(t, m, x+2, y+10, false)
-	if m.sel != ticket.FeatureID(2) {
+	if m.sel != ticket.JobID(2) {
 		t.Errorf("wheel up: selected %s, want 00002", m.sel)
 	}
 	// The wheel over another column lands on its card.
 	x, _ = at(t, m, "IN-PROGRESS", 0)
 	wheel(t, m, x+2, y+10, true)
-	if m.sel != ticket.FeatureID(1) {
+	if m.sel != ticket.JobID(1) {
 		t.Errorf("wheel over in-progress: selected %s", m.sel)
 	}
 }

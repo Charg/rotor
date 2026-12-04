@@ -6,12 +6,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 )
 
-// report returns done feature f's report (a spike's report.md), if it has one: LoadFiles keeps
+// report returns done job f's report (a spike's report.md), if it has one: LoadFiles keeps
 // only the reports action.ReportPath allows.
-func (m *Model) report(f *feature.Feature) (Report, bool) {
+func (m *Model) report(f *job.Job) (Report, bool) {
 	if _, err := action.ReportPath(f); err != nil {
 		return Report{}, false
 	}
@@ -19,9 +19,9 @@ func (m *Model) report(f *feature.Feature) (Report, bool) {
 	return r, ok
 }
 
-// openReport opens done feature f's report in $EDITOR (else vi), suspending the board until the
+// openReport opens done job f's report in $EDITOR (else vi), suspending the board until the
 // editor exits.
-func (m *Model) openReport(f *feature.Feature) tea.Cmd {
+func (m *Model) openReport(f *job.Job) tea.Cmd {
 	path, err := action.ReportPath(f)
 	if err != nil {
 		m.fail(fmt.Errorf("report: %w", err))

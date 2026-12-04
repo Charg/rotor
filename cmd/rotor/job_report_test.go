@@ -19,8 +19,8 @@ func unsetWorkerEnv(t *testing.T) {
 	}
 }
 
-// reportProject is a repo with feature 00009, a done spike with a report, and feature 00004, a
-// done feature.
+// reportProject is a repo with job 00009, a done spike with a report, and job 00004, a
+// done job.
 func reportProject(t *testing.T) (repo, report string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
@@ -30,7 +30,7 @@ func reportProject(t *testing.T) (repo, report string) {
 	return repo, filepath.Join(repo, ".scratch/why-00009/report.md")
 }
 
-func TestFeatureReport(t *testing.T) {
+func TestJobReport(t *testing.T) {
 	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
 	out, _, err := run(t, "-C", repo, "feature", "report", "00009")
@@ -50,7 +50,7 @@ func TestFeatureReport(t *testing.T) {
 	}
 }
 
-func TestFeatureReportOpen(t *testing.T) {
+func TestJobReportOpen(t *testing.T) {
 	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
 	dir := t.TempDir()

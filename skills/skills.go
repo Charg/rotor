@@ -12,7 +12,7 @@ const MgmtName = "rotor-mgmt"
 //go:embed rotor-mgmt/SKILL.md
 var Mgmt []byte
 
-// PlannerName is the planner's skill: how to shape, write and ready features with the human.
+// PlannerName is the planner's skill: how to shape, write and ready jobs with the human.
 const PlannerName = "rotor-planner"
 
 // Planner is skills/rotor-planner/SKILL.md.

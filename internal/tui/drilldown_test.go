@@ -11,10 +11,10 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func TestFeatureViewKeys(t *testing.T) {
+func TestJobViewKeys(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("right"), key("right"), key("right"))
-	if m.sel != ticket.FeatureID(4) {
+	if m.sel != ticket.JobID(4) {
 		t.Fatalf("selected %s, want 00004", m.sel)
 	}
 	send(t, m, key("enter"))
@@ -32,11 +32,11 @@ func TestFeatureViewKeys(t *testing.T) {
 	}
 	// Board keys don't move the board's cursor underneath.
 	send(t, m, key("right"), key("d"))
-	if m.sel != ticket.FeatureID(4) || m.showDone {
+	if m.sel != ticket.JobID(4) || m.showDone {
 		t.Errorf("board keys leaked into the view: sel %s, showDone %v", m.sel, m.showDone)
 	}
 	send(t, m, key("esc"))
-	if m.viewing != 0 || m.sel != ticket.FeatureID(4) {
+	if m.viewing != 0 || m.sel != ticket.JobID(4) {
 		t.Errorf("esc: viewing %d, sel %s; want the board on 00004", m.viewing, m.sel)
 	}
 	// tab, not enter, toggles the detail pane.
@@ -47,7 +47,7 @@ func TestFeatureViewKeys(t *testing.T) {
 	}
 }
 
-func TestGoldenFeatureView(t *testing.T) {
+func TestGoldenJobView(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		w, h int
@@ -55,7 +55,7 @@ func TestGoldenFeatureView(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := mixed(t)
 			send(t, m, tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
-			m.sel = ticket.FeatureID(4)
+			m.sel = ticket.JobID(4)
 			// Ticket 02 has a needs_revision verdict with a failed criterion.
 			send(t, m, key("enter"), key("j"), key("j"))
 			out := m.Render()
@@ -72,10 +72,10 @@ func TestGoldenFeatureView(t *testing.T) {
 	}
 }
 
-func TestFeatureViewSpec(t *testing.T) {
+func TestJobViewSpec(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
-	m.sel = ticket.FeatureID(1)
+	m.sel = ticket.JobID(1)
 	send(t, m, key("enter"))
 	plain := ansi.Strip(m.Render())
 	for _, w := range []string{"─ 00001 Board shows features · in-progress", "in-progress · 11m · try 1/3", "branch rotor/00001-board"} {
@@ -85,21 +85,21 @@ func TestFeatureViewSpec(t *testing.T) {
 	}
 }
 
-func TestFeatureViewReload(t *testing.T) {
+func TestJobViewReload(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
-	m.sel = ticket.FeatureID(4)
+	m.sel = ticket.JobID(4)
 	send(t, m, key("enter"), key("j"))
 
-	// A reload that keeps the feature keeps the view and the board's selection.
+	// A reload that keeps the job keeps the view and the board's selection.
 	f := m.files
-	f.Features = maps.Clone(f.Features)
+	f.Jobs = maps.Clone(f.Jobs)
 	send(t, m, FilesMsg{Files: f})
-	if m.viewing != 4 || m.viewIdx != 1 || m.sel != ticket.FeatureID(4) {
+	if m.viewing != 4 || m.viewIdx != 1 || m.sel != ticket.JobID(4) {
 		t.Errorf("reload: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
 	}
 	// One that removes it returns to the board.
-	delete(f.Features, 4)
+	delete(f.Jobs, 4)
 	send(t, m, FilesMsg{Files: f})
 	if m.viewing != 0 {
 		t.Errorf("feature removed: still viewing %d", m.viewing)

@@ -10,22 +10,22 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// envFeature names the one feature a feature's worker may act on (dispatch.EnvFeature). Its
-// presence marks the caller as that feature's worker.
+// envFeature names the one job a job's worker may act on (dispatch.EnvFeature). Its
+// presence marks the caller as that job's worker.
 const envFeature = "ROTOR_FEATURE"
 
 func addTransitionCmds(parent *cobra.Command, a *app) {
 	parent.AddCommand(newTicketReadyCmd(a), newTicketDoneCmd(a), newTicketLogCmd(a))
 }
 
-// caller returns who is running the command: with $ROTOR_FEATURE set (non-empty) a feature's
-// worker (see featureScope), otherwise a human.
+// caller returns who is running the command: with $ROTOR_FEATURE set (non-empty) a job's
+// worker (see jobScope), otherwise a human.
 func caller() (ticket.Actor, error) {
-	serial, err := featureScope()
+	serial, err := jobScope()
 	if err != nil {
 		return "", err
 	}
@@ -35,17 +35,17 @@ func caller() (ticket.Actor, error) {
 	return ticket.Human, nil
 }
 
-// act runs a human action on ticket id as the caller, refusing a feature's worker that targets
-// another feature's ticket, and prints the transition it made.
+// act runs a human action on ticket id as the caller, refusing a job's worker that targets
+// another job's ticket, and prints the transition it made.
 func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor ticket.Actor) (events.Event, error)) error {
 	actor, err := caller()
 	if err != nil {
 		return err
 	}
-	if serial, err := featureScope(); err != nil {
+	if serial, err := jobScope(); err != nil {
 		return err
-	} else if serial != 0 && serial != id.Feature {
-		return fmt.Errorf("worker for feature %s may not act on ticket %s", feature.FormatSerial(serial), id)
+	} else if serial != 0 && serial != id.Job {
+		return fmt.Errorf("worker for feature %s may not act on ticket %s", job.FormatSerial(serial), id)
 	}
 	root, err := a.root(cmd.Context())
 	if err != nil {
@@ -87,14 +87,14 @@ unless the feature is in progress and a commit on the feature's branch carries t
 "Rotor-Ticket: <NNNNN>/<NN>".`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := featureScope()
+			serial, err := jobScope()
 			if err != nil {
 				return err
 			}
 			if serial == 0 {
 				return fmt.Errorf("worker-only command: $%s is not set", envFeature)
 			}
-			n, err := featureTicket(serial, args[0])
+			n, err := jobTicket(serial, args[0])
 			if err != nil {
 				return err
 			}
@@ -102,7 +102,7 @@ unless the feature is in progress and a commit on the feature's branch carries t
 			if err != nil {
 				return err
 			}
-			ev, err := feature.TicketDone(cmd.Context(), a.git, root, serial, n)
+			ev, err := job.TicketDone(cmd.Context(), a.git, root, serial, n)
 			if err != nil {
 				return err
 			}
@@ -112,29 +112,29 @@ unless the feature is in progress and a commit on the feature's branch carries t
 	}
 }
 
-// featureScope returns the serial in $ROTOR_FEATURE, or 0 when it is not set.
-func featureScope() (int, error) {
+// jobScope returns the serial in $ROTOR_FEATURE, or 0 when it is not set.
+func jobScope() (int, error) {
 	v := os.Getenv(envFeature)
 	if v == "" {
 		return 0, nil
 	}
-	serial, err := feature.ParseSerial(v)
+	serial, err := job.ParseSerial(v)
 	if err != nil {
 		return 0, fmt.Errorf("$%s: %w", envFeature, err)
 	}
 	return serial, nil
 }
 
-// featureTicket parses a ticket of feature serial: its number NN, or its full ID <NNNNN>/<NN>,
-// which must be in that feature.
-func featureTicket(serial int, arg string) (int, error) {
+// jobTicket parses a ticket of job serial: its number NN, or its full ID <NNNNN>/<NN>,
+// which must be in that job.
+func jobTicket(serial int, arg string) (int, error) {
 	if strings.Contains(arg, "/") {
 		id, err := ticket.ParseID(arg)
 		if err != nil {
 			return 0, err
 		}
-		if id.Feature != serial {
-			return 0, fmt.Errorf("worker for feature %s may not act on ticket %s", feature.FormatSerial(serial), id)
+		if id.Job != serial {
+			return 0, fmt.Errorf("worker for feature %s may not act on ticket %s", job.FormatSerial(serial), id)
 		}
 		return id.Number, nil
 	}

@@ -7,8 +7,8 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-// mergeProject is a repo with no remote (merge_policy pr falls back to local), feature 00001 in
-// review with its one ticket done, and the feature's branch diverged from main.
+// mergeProject is a repo with no remote (merge_policy pr falls back to local), job 00001 in
+// review with its one ticket done, and the job's branch diverged from main.
 func mergeProject(t *testing.T) string {
 	t.Helper()
 	for k, v := range map[string]string{
@@ -29,7 +29,7 @@ func mergeProject(t *testing.T) string {
 	return repo
 }
 
-func TestFeatureMerge(t *testing.T) {
+func TestJobMerge(t *testing.T) {
 	repo := mergeProject(t)
 
 	_, stderr, err := run(t, "-C", repo, "feature", "merge", "00001")
@@ -55,7 +55,7 @@ func TestFeatureMerge(t *testing.T) {
 	}
 }
 
-func TestFeatureMergeRefusesWorker(t *testing.T) {
+func TestJobMergeRefusesWorker(t *testing.T) {
 	repo := mergeProject(t)
 	t.Setenv(envFeature, "00001")
 	if _, _, err := run(t, "-C", repo, "feature", "merge", "00001"); err == nil || !strings.Contains(err.Error(), "workers may not merge") {

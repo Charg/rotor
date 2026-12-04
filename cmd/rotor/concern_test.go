@@ -9,10 +9,10 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// concernFile reads the inbox's concern n (the inbox is feature 00003 in workProject).
+// concernFile reads the inbox's concern n (the inbox is job 00003 in workProject).
 func concernFile(t *testing.T, repo string, n int) *ticket.Ticket {
 	t.Helper()
-	c, err := ticket.Find(repo, ticket.ID{Feature: 3, Number: n})
+	c, err := ticket.Find(repo, ticket.ID{Job: 3, Number: n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 	if strings.Contains(out, "00003/01") || !strings.Contains(out, "00003/02") {
 		t.Errorf("ls after resolve:\n%s", out)
 	}
-	// The inbox can't be readied as a feature or ticket by ticket.
+	// The inbox can't be readied as a job or ticket by ticket.
 	if _, _, err := run(t, "-C", repo, "feature", "ready", "00003"); err == nil {
 		t.Error("inbox readied")
 	}

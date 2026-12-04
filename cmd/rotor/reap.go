@@ -18,7 +18,7 @@ func newReapCmd(a *app) *cobra.Command {
 			"A running board holds the lock this needs: reap from the board instead (key D).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -27,7 +27,7 @@ func newReapCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			_, text, err := action.Reap(cmd.Context(), d, id.Feature, force)
+			_, text, err := action.Reap(cmd.Context(), d, id.Job, force)
 			if text != "" {
 				fmt.Fprintln(a.stdout, text)
 			}

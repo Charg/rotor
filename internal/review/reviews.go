@@ -93,7 +93,7 @@ func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target
 		return false, err
 	}
 	if rec.Sent && rec.Round == round && rec.Reason == reasonReview {
-		// Sent, but the board stopped before the feature moved: finish the bounce.
+		// Sent, but the board stopped before the job moved: finish the bounce.
 		return true, w.prBounce(ctx, t, target, reasonReview, what, nil, nil)
 	}
 	reply, err := w.readReviews(ctx, t.PR)
@@ -132,7 +132,7 @@ func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target
 	}
 	mark := func(r *MergeRecord) { r.Reviews = append(r.Reviews, ids...) }
 	return true, w.prBounce(ctx, t, target, reasonReview, what, mark, func(n, limit int) string {
-		return grade.FeatureReviewFeedback(grade.PRReview{
+		return grade.JobReviewFeedback(grade.PRReview{
 			URL: t.PR, Reviews: notes, Comments: comments, Verify: w.Config.Verify, Round: n, Limit: limit,
 		})
 	})

@@ -21,13 +21,13 @@ const (
 	hitColumn   hitKind = iota + 1 // a whole board column (wheel); col -1 is the narrow list
 	hitHeader                      // a column's heading
 	hitCard                        // a card (id)
-	hitCheck                       // a card's checklist row: ticket idx of feature id
+	hitCheck                       // a card's checklist row: ticket idx of job id
 	hitRef                         // a blocker or held reference to the card id
 	hitHint                        // a footer key hint (key)
-	hitViewList                    // the feature view's list (wheel)
-	hitViewRow                     // a feature view list row (idx)
-	hitViewport                    // the feature view's viewport (wheel)
-	hitPR                          // a card's PR line: opens feature id's PR
+	hitViewList                    // the job view's list (wheel)
+	hitViewRow                     // a job view list row (idx)
+	hitViewport                    // the job view's viewport (wheel)
+	hitPR                          // a card's PR line: opens job id's PR
 	hitRole                        // a project terminal's state (key is its role): focuses it
 )
 
@@ -148,13 +148,13 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, m.readSelected()
 	case hitCheck:
 		m.sel = t.id
-		m.openAt(t.id.Feature, t.idx)
+		m.openAt(t.id.Job, t.idx)
 	case hitRef:
 		m.jumpTo(t.id)
 		return m, m.readSelected()
 	case hitPR:
 		m.sel = t.id
-		if f := m.files.Features[t.id.Feature]; f != nil {
+		if f := m.files.Jobs[t.id.Job]; f != nil {
 			return m, m.openPR(f)
 		}
 	case hitRole:
@@ -167,9 +167,9 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// jumpTo selects the card of feature id, showing the done column or drafts if it is hidden there.
+// jumpTo selects the card of job id, showing the done column or drafts if it is hidden there.
 func (m *Model) jumpTo(id ticket.ID) {
-	f := m.files.Features[id.Feature]
+	f := m.files.Jobs[id.Job]
 	if f == nil {
 		m.fail(fmt.Errorf("%s: no such feature", id))
 		return
@@ -183,12 +183,12 @@ func (m *Model) jumpTo(id ticket.ID) {
 	if !m.matches(f) {
 		m.filter.SetValue("")
 	}
-	m.sel = ticket.FeatureID(f.Serial)
+	m.sel = ticket.JobID(f.Serial)
 	m.fixSelection()
 }
 
 // wheel scrolls what is under the pointer: a board column (by moving the cursor through it), the
-// feature view's list, or its viewport.
+// job view's list, or its viewport.
 func (m *Model) wheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	if m.mode != modeBoard {
 		return m, nil

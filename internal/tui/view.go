@@ -14,8 +14,8 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -27,7 +27,7 @@ var (
 	stBold      = lipgloss.NewStyle().Bold(true)
 	stDim       = lipgloss.NewStyle().Faint(true)
 	stColHead   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
-	stFeature   = lipgloss.NewStyle().Faint(true).Italic(true)
+	stJob       = lipgloss.NewStyle().Faint(true).Italic(true)
 	stCursor    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("5"))
 	stBlocker   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	stHeld      = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -81,7 +81,7 @@ func (m *Model) Render() string {
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.viewing == 0 && m.showDetail && m.selectedFeature() != nil && rest >= 10 {
+	} else if m.viewing == 0 && m.showDetail && m.selectedJob() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
@@ -90,7 +90,7 @@ func (m *Model) Render() string {
 	if rest > 0 {
 		switch {
 		case m.viewing != 0:
-			board = m.featureView(w, rest, len(top))
+			board = m.jobView(w, rest, len(top))
 		case w < NarrowWidth:
 			board = m.stacked(w, rest, len(top))
 		default:
@@ -172,7 +172,7 @@ func (m *Model) banners(w int) []string {
 	return out
 }
 
-// footerHints are the footer's key hints: the open form's, the feature view's or the board's.
+// footerHints are the footer's key hints: the open form's, the job view's or the board's.
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
 		return []string{keys}
@@ -334,7 +334,7 @@ func (m *Model) columnLines(c column, w, h int) ([]string, [][]hit) {
 	}
 	var blocks []block
 	for _, f := range c.cards {
-		lines, hits := m.featureCardHits(f, w)
+		lines, hits := m.jobCardHits(f, w)
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 	}
 	for _, t := range c.concerns {
@@ -368,7 +368,7 @@ func (m *Model) concernRow(t *ticket.Ticket, w int) string {
 	return line(mark, title, stDim.Render(m.raisedBy(t)), w)
 }
 
-// raisedBy names who raised a concern: "from" the feature (and ticket), with the feature's title
+// raisedBy names who raised a concern: "from" the job (and ticket), with the job's title
 // when it is known.
 func (m *Model) raisedBy(t *ticket.Ticket) string {
 	if t.RaisedBy == "" {
@@ -376,15 +376,15 @@ func (m *Model) raisedBy(t *ticket.Ticket) string {
 	}
 	s := "from " + t.RaisedBy
 	serial, _, _ := strings.Cut(t.RaisedBy, "/")
-	if n, err := feature.ParseSerial(serial); err == nil {
-		if f := m.files.Features[n]; f != nil {
+	if n, err := job.ParseSerial(serial); err == nil {
+		if f := m.files.Jobs[n]; f != nil {
 			s += " " + f.Title()
 		}
 	}
 	return s
 }
 
-// active reports whether a feature in status s should have an agent running.
+// active reports whether a job in status s should have an agent running.
 func active(s ticket.Status) bool {
 	return s == ticket.InProgress || s == ticket.NeedsInput || s == ticket.Grading
 }
@@ -414,7 +414,7 @@ func (m *Model) stacked(w, h, y0 int) []string {
 		}
 		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
 		for _, f := range c.cards {
-			blocks = append(blocks, block{lines: []string{m.featureLine(f, w)}, sel: cardID(f) == m.sel,
+			blocks = append(blocks, block{lines: []string{m.jobLine(f, w)}, sel: cardID(f) == m.sel,
 				hits: line(target{kind: hitCard, id: cardID(f)})})
 		}
 		for _, t := range c.concerns {
@@ -510,9 +510,9 @@ func scrollHits(blocks []block, h int) ([]string, [][]hit) {
 
 // detail renders the selected card's pane in exactly h lines.
 func (m *Model) detail(w, h int) []string {
-	f := m.selectedFeature()
+	f := m.selectedJob()
 	title := fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
-	facts, sections := m.featureInfo(f)
+	facts, sections := m.jobInfo(f)
 	title = ansi.Truncate(title, w-1, "… ")
 	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
 	body := h - 1
@@ -561,7 +561,7 @@ func (m *Model) detail(w, h int) []string {
 }
 
 // eventLines renders id's last n events, newest first, under an "events" heading (none when it has
-// none). For a feature they include its tickets' events, and show which one each is about when
+// none). For a job they include its tickets' events, and show which one each is about when
 // named is set.
 func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
 	evs := action.Log(m.files.Events, id)
@@ -574,7 +574,7 @@ func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
 		line := fmt.Sprintf("  %s ago  ", age(m.now.Sub(e.TS)))
 		if named {
 			// Consecutive tickets with the same transition, actor and detail within a minute (a
-			// feature readied with its tickets) are one line naming the range.
+			// job readied with its tickets) are one line naming the range.
 			nums := []int{}
 			if eid, err := ticket.ParseID(e.Ticket); err == nil {
 				nums = append(nums, eid.Number)
@@ -587,7 +587,7 @@ func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
 					nums = append(nums, prev.Number)
 				}
 			}
-			line += stFeature.Render(fmt.Sprintf("%-7s", ticketRange(nums))) + " "
+			line += stJob.Render(fmt.Sprintf("%-7s", ticketRange(nums))) + " "
 		}
 		line += fmt.Sprintf("%s→%s", orDash(e.From), orDash(e.To))
 		if e.Actor != "" {

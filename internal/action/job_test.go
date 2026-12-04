@@ -6,14 +6,14 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// featureProject writes feature 00004 with spec (whose frontmatter, if any, is fm) and a draft, a
+// jobProject writes job 00004 with spec (whose frontmatter, if any, is fm) and a draft, a
 // ready and a done ticket.
-func featureProject(t *testing.T, fm string) string {
+func jobProject(t *testing.T, fm string) string {
 	t.Helper()
 	root := t.TempDir()
 	spec := "# Feature four\n\nBody.\n"
@@ -28,19 +28,19 @@ func featureProject(t *testing.T, fm string) string {
 	return root
 }
 
-func TestReadyFeature(t *testing.T) {
+func TestReadyJob(t *testing.T) {
 	for _, tt := range []struct{ name, fm string }{
 		{"derived draft", ""},
 		{"draft", "status: draft\n"},
 		{"failed", "status: failed\nattempts: 3\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			root := featureProject(t, tt.fm)
-			res, err := ReadyFeature(root, ticket.Human, 4)
+			root := jobProject(t, tt.fm)
+			res, err := ReadyJob(root, ticket.Human, 4)
 			if err != nil {
 				t.Fatal(err)
 			}
-			f, err := feature.Find(root, 4)
+			f, err := job.Find(root, 4)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +71,7 @@ func TestReadyFeature(t *testing.T) {
 	}
 }
 
-func TestReadyFeatureRejects(t *testing.T) {
+func TestReadyJobRejects(t *testing.T) {
 	tests := []struct {
 		name, fm string
 		actor    ticket.Actor
@@ -85,12 +85,12 @@ func TestReadyFeatureRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := featureProject(t, tt.fm)
-			_, err := ReadyFeature(root, tt.actor, 4)
+			root := jobProject(t, tt.fm)
+			_, err := ReadyJob(root, tt.actor, 4)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err = %v, want %q", err, tt.want)
 			}
-			f, err := feature.Find(root, 4)
+			f, err := job.Find(root, 4)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func TestReadyFeatureRejects(t *testing.T) {
 			}
 		})
 	}
-	if _, err := ReadyFeature(t.TempDir(), ticket.Human, 9); err == nil || !strings.Contains(err.Error(), "no feature 00009") {
+	if _, err := ReadyJob(t.TempDir(), ticket.Human, 9); err == nil || !strings.Contains(err.Error(), "no feature 00009") {
 		t.Errorf("missing feature: err = %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestReadyBug(t *testing.T) {
 	}
 	t.Run("no reproduction", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\nkind: bug\n---\n# Crash\n\n## Problem\n\nIt crashes.\n")
-		_, err := ReadyFeature(root, ticket.Human, 6)
+		_, err := ReadyJob(root, ticket.Human, 6)
 		if err == nil || !strings.Contains(err.Error(), `"## Reproduction"`) {
 			t.Fatalf("err = %v, want the missing section named", err)
 		}
@@ -128,7 +128,7 @@ func TestReadyBug(t *testing.T) {
 	})
 	t.Run("ticketless with reproduction", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\nkind: bug\n---\n# Crash\n\n## Reproduction\n\n1. Run it.\n")
-		res, err := ReadyFeature(root, ticket.Human, 6)
+		res, err := ReadyJob(root, ticket.Human, 6)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestReadyBug(t *testing.T) {
 	})
 	t.Run("ticketless feature", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\n---\n# Thing\n")
-		_, err := ReadyFeature(root, ticket.Human, 6)
+		_, err := ReadyJob(root, ticket.Human, 6)
 		if err == nil || !strings.Contains(err.Error(), "feature 00006 has no tickets") {
 			t.Fatalf("err = %v", err)
 		}
@@ -154,7 +154,7 @@ func TestReadyTicketlessChore(t *testing.T) {
 	}
 	t.Run("without touches", func(t *testing.T) {
 		root := write(t, "")
-		_, err := ReadyFeature(root, ticket.Human, 7)
+		_, err := ReadyJob(root, ticket.Human, 7)
 		if err == nil || !strings.Contains(err.Error(), "feature 00007 is a chore with no tickets and no touches") ||
 			!strings.Contains(err.Error(), "add touches to its spec or write a ticket") {
 			t.Fatalf("err = %v", err)
@@ -165,7 +165,7 @@ func TestReadyTicketlessChore(t *testing.T) {
 	})
 	t.Run("with spec touches", func(t *testing.T) {
 		root := write(t, "touches: [\"go.mod\", \"go.sum\"]\n")
-		res, err := ReadyFeature(root, ticket.Human, 7)
+		res, err := ReadyJob(root, ticket.Human, 7)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,10 +175,10 @@ func TestReadyTicketlessChore(t *testing.T) {
 	})
 }
 
-// Spec touches are for a feature with no tickets; one with tickets declares them on its tickets.
+// Spec touches are for a job with no tickets; one with tickets declares them on its tickets.
 func TestReadyRefusesSpecTouchesWithTickets(t *testing.T) {
-	root := featureProject(t, "status: draft\ntouches: [\"a/**\"]\n")
-	_, err := ReadyFeature(root, ticket.Human, 4)
+	root := jobProject(t, "status: draft\ntouches: [\"a/**\"]\n")
+	_, err := ReadyJob(root, ticket.Human, 4)
 	if err == nil || !strings.Contains(err.Error(), "feature 00004 has tickets and touches in its spec") ||
 		!strings.Contains(err.Error(), "belong on its tickets") {
 		t.Fatalf("err = %v", err)
@@ -200,7 +200,7 @@ func TestReadySpike(t *testing.T) {
 	}
 	t.Run("no questions", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Problem\n\nSlow.\n", false)
-		_, err := ReadyFeature(root, ticket.Human, 8)
+		_, err := ReadyJob(root, ticket.Human, 8)
 		if err == nil || !strings.Contains(err.Error(), `"## Questions"`) {
 			t.Fatalf("err = %v, want the missing section named", err)
 		}
@@ -210,7 +210,7 @@ func TestReadySpike(t *testing.T) {
 	})
 	t.Run("with tickets", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n", true)
-		_, err := ReadyFeature(root, ticket.Human, 8)
+		_, err := ReadyJob(root, ticket.Human, 8)
 		if err == nil || !strings.Contains(err.Error(), "questions, not tickets") {
 			t.Fatalf("err = %v", err)
 		}
@@ -220,7 +220,7 @@ func TestReadySpike(t *testing.T) {
 	})
 	t.Run("questions and no tickets", func(t *testing.T) {
 		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n", false)
-		res, err := ReadyFeature(root, ticket.Human, 8)
+		res, err := ReadyJob(root, ticket.Human, 8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,44 +230,44 @@ func TestReadySpike(t *testing.T) {
 	})
 }
 
-func TestFailFeature(t *testing.T) {
-	root := featureProject(t, "status: in-progress\nattempts: 1\n")
-	ev, err := FailFeature(root, ticket.Human, 4, "stuck")
+func TestFailJob(t *testing.T) {
+	root := jobProject(t, "status: in-progress\nattempts: 1\n")
+	ev, err := FailJob(root, ticket.Human, 4, "stuck")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ev.Ticket != "00004" || ev.From != "in-progress" || ev.To != "failed" || ev.Detail != "stuck" || ev.Actor != "human" {
 		t.Errorf("event %+v", ev)
 	}
-	if _, err := FailFeature(root, ticket.Human, 4, ""); err == nil || !strings.Contains(err.Error(), "cannot move from failed to failed") {
+	if _, err := FailJob(root, ticket.Human, 4, ""); err == nil || !strings.Contains(err.Error(), "cannot move from failed to failed") {
 		t.Errorf("failing a failed feature: %v", err)
 	}
 }
 
-func TestRetryFeature(t *testing.T) {
-	root := featureProject(t, "status: failed\nattempts: 3\n")
-	res, err := RetryFeature(root, ticket.Human, 4)
+func TestRetryJob(t *testing.T) {
+	root := jobProject(t, "status: failed\nattempts: 3\n")
+	res, err := RetryJob(root, ticket.Human, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := feature.Find(root, 4)
+	f, err := job.Find(root, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Status != ticket.Ready || f.Attempts != 0 || len(res.Tickets) != 2 {
 		t.Errorf("feature %s attempts %d, readied %v", f.Status, f.Attempts, res.Tickets)
 	}
-	if _, err := RetryFeature(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is ready, not failed" {
+	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is ready, not failed" {
 		t.Errorf("retrying a ready feature: %v", err)
 	}
-	// A draft feature is readied, not retried.
-	root = featureProject(t, "status: draft\n")
-	if _, err := RetryFeature(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is draft, not failed" {
+	// A draft job is readied, not retried.
+	root = jobProject(t, "status: draft\n")
+	if _, err := RetryJob(root, ticket.Human, 4); err == nil || err.Error() != "feature 00004 is draft, not failed" {
 		t.Errorf("retrying a draft feature: %v", err)
 	}
 }
 
-func TestLogFeature(t *testing.T) {
+func TestLogJob(t *testing.T) {
 	evs := []events.Event{
 		{Ticket: "00004", To: "ready"},
 		{Ticket: "00004/01", To: "ready"},
@@ -276,24 +276,24 @@ func TestLogFeature(t *testing.T) {
 		{Ticket: "00040/01", To: "done"},
 	}
 	var got []string
-	for _, e := range Log(evs, ticket.FeatureID(4)) {
+	for _, e := range Log(evs, ticket.JobID(4)) {
 		got = append(got, e.Ticket)
 	}
 	if want := []string{"00004", "00004/01", "00004/02"}; !slices.Equal(got, want) {
 		t.Errorf("feature log %v, want %v", got, want)
 	}
-	if got := Log(evs, ticket.ID{Feature: 4, Number: 1}); len(got) != 1 || got[0].Ticket != "00004/01" {
+	if got := Log(evs, ticket.ID{Job: 4, Number: 1}); len(got) != 1 || got[0].Ticket != "00004/01" {
 		t.Errorf("ticket log %v", got)
 	}
 }
 
 func TestReadyRefusesConcern(t *testing.T) {
-	root := featureProject(t, "status: draft\nkind: inbox\n")
-	_, err := Ready(root, ticket.Human, ticket.ID{Feature: 4, Number: 1})
+	root := jobProject(t, "status: draft\nkind: inbox\n")
+	_, err := Ready(root, ticket.Human, ticket.ID{Job: 4, Number: 1})
 	if err == nil || !strings.Contains(err.Error(), "ticket 00004/01 is a concern in the inbox: it is never readied") {
 		t.Fatalf("err = %v", err)
 	}
-	tk, err := ticket.Find(root, ticket.ID{Feature: 4, Number: 1})
+	tk, err := ticket.Find(root, ticket.ID{Job: 4, Number: 1})
 	if err != nil || tk.Status != ticket.Draft {
 		t.Fatalf("ticket %v, %v", tk, err)
 	}

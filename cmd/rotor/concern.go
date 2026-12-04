@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/concern"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -83,42 +83,42 @@ func readBody(stdin io.Reader, path string) (string, error) {
 }
 
 // raiser returns a concern request filled in with who is raising it, taken from the environment:
-// a feature's worker ($ROTOR_FEATURE, plus --ticket within that feature) or a grader
-// ($ROTOR_GRADING), each with its feature's branch from the record in root. A grader may repeat
+// a job's worker ($ROTOR_FEATURE, plus --ticket within that job) or a grader
+// ($ROTOR_GRADING), each with its job's branch from the record in root. A grader may repeat
 // its own ticket with --ticket but not name another. Anyone else is a person, who may name any
-// feature or ticket.
+// job or ticket.
 func raiser(root, on string) (concern.Request, error) {
-	serial, err := featureScope()
+	serial, err := jobScope()
 	if err != nil {
 		return concern.Request{}, err
 	}
 	if serial != 0 {
-		f, err := feature.Find(root, serial)
+		f, err := job.Find(root, serial)
 		if err != nil {
 			return concern.Request{}, err
 		}
 		req := concern.Request{RaisedBy: f.ID(), Branch: f.Branch, Actor: ticket.Worker}
 		if on != "" {
-			n, err := featureTicket(serial, on)
+			n, err := jobTicket(serial, on)
 			if err != nil {
 				return concern.Request{}, err
 			}
 			if f.Ticket(n) == nil {
 				return concern.Request{}, fmt.Errorf("feature %s: no ticket %02d", f.ID(), n)
 			}
-			req.RaisedBy = ticket.ID{Feature: serial, Number: n}.String()
+			req.RaisedBy = ticket.ID{Job: serial, Number: n}.String()
 		}
 		return req, nil
 	}
 	if v := os.Getenv(envGrading); v != "" {
 		id, err := ticket.ParseID(v)
 		if err != nil {
-			// A whole-unit grader judges the feature itself: $ROTOR_GRADING is its bare serial.
-			serial, serr := feature.ParseSerial(v)
+			// A whole-unit grader judges the job itself: $ROTOR_GRADING is its bare serial.
+			serial, serr := job.ParseSerial(v)
 			if serr != nil {
 				return concern.Request{}, fmt.Errorf("$%s: %w", envGrading, err)
 			}
-			id = ticket.FeatureID(serial)
+			id = ticket.JobID(serial)
 		}
 		return graded(root, id, on)
 	}
@@ -126,8 +126,8 @@ func raiser(root, on string) (concern.Request, error) {
 	if on != "" {
 		if id, err := ticket.ParseID(on); err == nil {
 			req.RaisedBy = id.String()
-		} else if serial, err := feature.ParseSerial(on); err == nil {
-			req.RaisedBy = feature.FormatSerial(serial)
+		} else if serial, err := job.ParseSerial(on); err == nil {
+			req.RaisedBy = job.FormatSerial(serial)
 		} else {
 			return concern.Request{}, fmt.Errorf("invalid --ticket %q: want <NNNNN>/<NN> or <NNNNN>", on)
 		}
@@ -135,25 +135,25 @@ func raiser(root, on string) (concern.Request, error) {
 	return req, nil
 }
 
-// graded is the request of the grader of ticket id (or of a whole feature, ticket.FeatureID):
-// raised by id, on its feature's branch. on may only repeat id.
+// graded is the request of the grader of ticket id (or of a whole job, ticket.JobID):
+// raised by id, on its job's branch. on may only repeat id.
 func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 	if on != "" {
-		n, err := featureTicket(id.Feature, on)
+		n, err := jobTicket(id.Job, on)
 		if err != nil {
 			return concern.Request{}, err
 		}
 		if n != id.Number {
 			return concern.Request{}, fmt.Errorf("%s for %s may not raise a concern for ticket %s",
-				graderActor, id, ticket.ID{Feature: id.Feature, Number: n})
+				graderActor, id, ticket.ID{Job: id.Job, Number: n})
 		}
 	}
-	if !id.IsFeature() {
+	if !id.IsJob() {
 		if _, err := ticket.Find(root, id); err != nil {
 			return concern.Request{}, err
 		}
 	}
-	f, err := feature.Find(root, id.Feature)
+	f, err := job.Find(root, id.Job)
 	if err != nil {
 		return concern.Request{}, err
 	}
@@ -161,8 +161,8 @@ func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 }
 
 // inbox loads the project's concern inbox, or nil when nothing has been raised.
-func (a *app) inbox(ctx context.Context) (*feature.Feature, error) {
-	store, err := a.features(ctx)
+func (a *app) inbox(ctx context.Context) (*job.Job, error) {
+	store, err := a.jobs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func concernNumber(ctx context.Context, a *app, arg string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if inbox == nil || inbox.Serial != id.Feature {
+		if inbox == nil || inbox.Serial != id.Job {
 			return 0, fmt.Errorf("%s is not a concern in the inbox", id)
 		}
 		return id.Number, nil

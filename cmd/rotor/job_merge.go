@@ -8,12 +8,12 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func newFeatureMergeCmd(a *app) *cobra.Command {
+func newJobMergeCmd(a *app) *cobra.Command {
 	var mergeCommit bool
 	cmd := &cobra.Command{
 		Use:   "merge <NNNNN>",
@@ -23,18 +23,18 @@ func newFeatureMergeCmd(a *app) *cobra.Command {
 			"when it can be. A branch that has diverged needs --merge-commit to be merged with a merge commit.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := feature.ParseSerial(args[0])
+			serial, err := job.ParseSerial(args[0])
 			if err != nil {
 				return err
 			}
-			return a.merge(cmd, ticket.FeatureID(serial), mergeCommit)
+			return a.merge(cmd, ticket.JobID(serial), mergeCommit)
 		},
 	}
 	cmd.Flags().BoolVar(&mergeCommit, "merge-commit", false, "create a merge commit when the branch can't fast-forward")
 	return cmd
 }
 
-// merge accepts review feature id (its ticket.FeatureID) for a person (rotor feature merge).
+// merge accepts review job id (its ticket.JobID) for a person (rotor feature merge).
 func (a *app) merge(cmd *cobra.Command, id ticket.ID, mergeCommit bool) error {
 	actor, err := caller()
 	if err != nil {

@@ -14,6 +14,6 @@ const (
 	RoleBoard  = "board"
 	RoleWorker = "worker"
 	RoleGrader = "grader"
-	// RolePlanner is the human's tab for planning features. rotor never types into it.
+	// RolePlanner is the human's tab for planning jobs. rotor never types into it.
 	RolePlanner = "planner"
 )

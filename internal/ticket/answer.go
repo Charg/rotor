@@ -13,7 +13,7 @@ import (
 // An answer is saved there when it couldn't be relayed at once (the worker was busy or gone); the
 // reconciler delivers it later, or a redispatch hands it to the new worker.
 func AnswerPath(root string, id ID) string {
-	return filepath.Join(root, RotorDir, "answers", fmt.Sprintf("%05d-%02d.md", id.Feature, id.Number))
+	return filepath.Join(root, RotorDir, "answers", fmt.Sprintf("%05d-%02d.md", id.Job, id.Number))
 }
 
 // SaveAnswer adds text to id's waiting answer, after any answer already waiting. Hold Lock(root).
@@ -66,7 +66,7 @@ func PendingAnswers(root string) ([]ID, error) {
 	var out []ID
 	for _, m := range matches {
 		var id ID
-		if _, err := fmt.Sscanf(filepath.Base(m), "%05d-%02d.md", &id.Feature, &id.Number); err == nil {
+		if _, err := fmt.Sscanf(filepath.Base(m), "%05d-%02d.md", &id.Job, &id.Number); err == nil {
 			out = append(out, id)
 		}
 	}

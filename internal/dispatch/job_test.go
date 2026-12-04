@@ -15,13 +15,13 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func TestDispatchFeature(t *testing.T) {
+func TestDispatchJob(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.d.DispatchFeature(t.Context(), 1)
+	res, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := dispatch.FeaturePlanFor(e.d.Config, e.feature(t))
+	plan := dispatch.JobPlanFor(e.d.Config, e.job(t))
 	if plan.ID != feat1 || plan.Name != "proj-00001" || plan.Branch != "rotor/00001-rotor" || plan.Tab != "f-00001" ||
 		plan.Worktree != filepath.Join(filepath.Dir(e.root), "proj-wt", "00001") {
 		t.Fatalf("plan = %+v", plan)
@@ -76,7 +76,7 @@ func TestDispatchFeature(t *testing.T) {
 	}
 
 	prompt := e.lastSend(t)
-	f := e.feature(t)
+	f := e.job(t)
 	for _, want := range []string{
 		"feature 00001: rotor-00001 - The feature", f.Path, plan.Branch, plan.Worktree,
 		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor feature submit", "subagents must not write", `rotor concern "<title>"`, "--ticket <NN>",
@@ -111,9 +111,9 @@ func TestDispatchFeature(t *testing.T) {
 	}
 }
 
-func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
+func TestRedispatchJobListsDoneTickets(t *testing.T) {
 	e := newEnv(t)
-	first, err := e.d.DispatchFeature(t.Context(), 1)
+	first, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
 	testutil.WriteFile(t, first.Worktree, "wip.txt", "half done\n")
 	e.must(e.core.Finish(first.Terminal, 1))
 
-	res, err := e.d.RedispatchFeature(t.Context(), 1, "worker exited 1")
+	res, err := e.d.RedispatchJob(t.Context(), 1, "worker exited 1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
 		t.Errorf("prompt doesn't say the worker died:\n%s", prompt)
 	}
 
-	f := e.feature(t)
+	f := e.job(t)
 	if f.Status != ticket.InProgress || f.Worker != res.Terminal {
 		t.Errorf("feature = %s worker %q", f.Status, f.Worker)
 	}
@@ -173,12 +173,12 @@ func TestRedispatchFeatureListsDoneTickets(t *testing.T) {
 	}
 
 	// A live worker is never replaced.
-	if _, err := e.d.RedispatchFeature(t.Context(), 1, "again"); err == nil || !strings.Contains(err.Error(), "still running") {
+	if _, err := e.d.RedispatchJob(t.Context(), 1, "again"); err == nil || !strings.Contains(err.Error(), "still running") {
 		t.Errorf("redispatch over a live worker: err = %v", err)
 	}
 }
 
-func TestDispatchFeatureRefuses(t *testing.T) {
+func TestDispatchJobRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(t *testing.T, e *env)
@@ -201,11 +201,11 @@ func TestDispatchFeatureRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			tc.setup(t, e)
-			_, err := e.d.DispatchFeature(t.Context(), 1)
+			_, err := e.d.DispatchJob(t.Context(), 1)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
-			if f := e.feature(t); f.Status == ticket.InProgress {
+			if f := e.job(t); f.Status == ticket.InProgress {
 				t.Error("refused dispatch moved the feature")
 			}
 			if terms, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(terms) != 0 {

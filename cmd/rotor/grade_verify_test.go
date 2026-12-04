@@ -64,7 +64,7 @@ func gradeVerify(t *testing.T, repo, wt string) grade.Verdict {
 	if _, _, err := run(t, "-C", wt, "grade", "verify", "--base", "origin/main", "00007"); err != nil {
 		t.Fatal(err)
 	}
-	v, err := grade.ReadVerdict(repo, ticket.FeatureID(7))
+	v, err := grade.ReadVerdict(repo, ticket.JobID(7))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGradeVerifyVerdictEnv(t *testing.T) {
 	if v, err := grade.ParseVerdict(data); err != nil || v.Verdict != grade.Satisfied {
 		t.Errorf("verdict = %+v, %v", v, err)
 	}
-	if _, err := grade.ReadVerdict(repo, ticket.FeatureID(7)); err == nil {
+	if _, err := grade.ReadVerdict(repo, ticket.JobID(7)); err == nil {
 		t.Error("verdict also written to the default path")
 	}
 }

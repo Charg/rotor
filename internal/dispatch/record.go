@@ -11,7 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Record is what dispatch remembers about a worker beyond the feature's frontmatter: the app tab it
+// Record is what dispatch remembers about a worker beyond the job's frontmatter: the app tab it
 // runs in, which reap closes. It lives at RecordPath in the main checkout.
 type Record struct {
 	Terminal string `json:"terminal"`
@@ -19,9 +19,9 @@ type Record struct {
 	Tab      string `json:"tab,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/workers/<NNNNN>.json for a feature, given as its ticket.FeatureID.
+// RecordPath is <root>/.rotor/workers/<NNNNN>.json for a job, given as its ticket.JobID.
 func RecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "workers", fmt.Sprintf("%05d.json", id.Feature))
+	return filepath.Join(root, ticket.RotorDir, "workers", fmt.Sprintf("%05d.json", id.Job))
 }
 
 // LoadRecord reads id's worker record; a missing one is the zero Record.

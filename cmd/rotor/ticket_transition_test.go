@@ -110,7 +110,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 	}
 }
 
-// The per-ticket lifecycle's commands are gone: features carry it now.
+// The per-ticket lifecycle's commands are gone: jobs carry it now.
 func TestTicketCommands(t *testing.T) {
 	root := newRootCmd(io.Discard, io.Discard)
 	for parent, want := range map[string][]string{

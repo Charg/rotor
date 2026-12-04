@@ -11,25 +11,25 @@ import (
 	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 var t0 = time.Date(2026, 3, 4, 10, 0, 0, 123456789, time.UTC)
 
-func writeTicket(t *testing.T, root, feature string, n int, status ticket.Status) {
+func writeTicket(t *testing.T, root, job string, n int, status ticket.Status) {
 	t.Helper()
-	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/%s/issues/%02d-t%d.md", feature, n, n),
+	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/%s/issues/%02d-t%d.md", job, n, n),
 		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n---\n\n# T%d\n", n, status, n))
 }
 
-// writeSpec writes the spec of feature (a directory such as feat-00001) with status.
-func writeSpec(t *testing.T, root, feature string, status ticket.Status) {
+// writeSpec writes the spec of job (a directory such as feat-00001) with status.
+func writeSpec(t *testing.T, root, job string, status ticket.Status) {
 	t.Helper()
-	testutil.WriteFile(t, root, ".scratch/"+feature+"/spec.md", fmt.Sprintf("---\nstatus: %s\n---\n\n# %s\n", status, feature))
+	testutil.WriteFile(t, root, ".scratch/"+job+"/spec.md", fmt.Sprintf("---\nstatus: %s\n---\n\n# %s\n", status, job))
 }
 
 func logTransition(t *testing.T, root, id string, from, to ticket.Status, at time.Time) {
@@ -39,9 +39,9 @@ func logTransition(t *testing.T, root, id string, from, to ticket.Status, at tim
 	}
 }
 
-func load(t *testing.T, root string) (*feature.Store, []events.Event) {
+func load(t *testing.T, root string) (*job.Store, []events.Event) {
 	t.Helper()
-	s, err := feature.Load(root)
+	s, err := job.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,13 +129,13 @@ func (e *env) status(t *testing.T, addr, state string) {
 	}
 }
 
-// fail fails feature feat-0000<n> at time at.
+// fail fails job feat-0000<n> at time at.
 func (e *env) fail(t *testing.T, n int, at time.Time) {
 	t.Helper()
 	dir := fmt.Sprintf("feat-%05d", n)
 	writeSpec(t, e.root, dir, ticket.Failed)
 	writeTicket(t, e.root, dir, 1, ticket.Ready)
-	logTransition(t, e.root, feature.FormatSerial(n), ticket.InProgress, ticket.Failed, at)
+	logTransition(t, e.root, job.FormatSerial(n), ticket.InProgress, ticket.Failed, at)
 }
 
 func (e *env) run(t *testing.T) []escalate.Result {
@@ -177,7 +177,7 @@ func TestDeliverWhenIdle(t *testing.T) {
 	if p := e.pending(t); len(p) != 0 {
 		t.Errorf("still pending %v", p)
 	}
-	// Logged on the feature.
+	// Logged on the job.
 	_, evs := load(t, e.root)
 	if last := evs[len(evs)-1]; last.Ticket != "00001" || !strings.Contains(last.Detail, "delivered") {
 		t.Errorf("last event %+v", last)
@@ -358,7 +358,7 @@ func TestDropWhenNoLongerApplies(t *testing.T) {
 	}
 }
 
-func TestFeatureDone(t *testing.T) {
+func TestJobDone(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
 	writeSpec(t, e.root, "feat-00001", ticket.InProgress)
@@ -369,7 +369,7 @@ func TestFeatureDone(t *testing.T) {
 		t.Fatalf("sent before the feature is done: %q", got)
 	}
 
-	// Every ticket done isn't the feature done: it still has grading and review ahead.
+	// Every ticket done isn't the job done: it still has grading and review ahead.
 	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
 	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
 	for _, s := range []ticket.Status{ticket.InProgress, ticket.Grading, ticket.Review} {
@@ -411,8 +411,8 @@ func TestFeatureDone(t *testing.T) {
 	}
 }
 
-// A done spike's feature-done line names the kind and its report; a feature's is unchanged.
-func TestFeatureDoneLine(t *testing.T) {
+// A done spike's job-done line names the kind and its report; a feature's is unchanged.
+func TestJobDoneLine(t *testing.T) {
 	root := t.TempDir()
 	writeSpec(t, root, "feat-00001", ticket.Done)
 	testutil.WriteFile(t, root, ".scratch/why-00002/spec.md",
@@ -433,9 +433,9 @@ func TestFeatureDoneLine(t *testing.T) {
 	}
 }
 
-// A feature with no frontmatter is done exactly when its tickets are, so it is still keyed by the
+// A job with no frontmatter is done exactly when its tickets are, so it is still keyed by the
 // last of them.
-func TestFeatureDoneDerived(t *testing.T) {
+func TestJobDoneDerived(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
@@ -451,8 +451,8 @@ func TestFeatureDoneDerived(t *testing.T) {
 		t.Errorf("detected %+v, want keyed by the last ticket done", d)
 	}
 
-	// A new ticket, done later: a second escalation. Only features with frontmatter changed key
-	// under the feature-done rule, so only they skip one already delivered under another key.
+	// A new ticket, done later: a second escalation. Only jobs with frontmatter changed key
+	// under the job-done rule, so only they skip one already delivered under another key.
 	e.status(t, addr, hc.StatusIdle)
 	writeTicket(t, e.root, "feat-00001", 3, ticket.Ready)
 	e.run(t)
@@ -464,15 +464,15 @@ func TestFeatureDoneDerived(t *testing.T) {
 	}
 }
 
-// A feature that escalated under the old rule (when its tickets were all done) isn't escalated again
+// A job that escalated under the old rule (when its tickets were all done) isn't escalated again
 // when it reaches done and its key changes; once reopened and done again, it is.
-func TestFeatureDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
+func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
 	writeSpec(t, e.root, "feat-00001", ticket.Review)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
-	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.FeatureDone, Subject: "feat-00001"}
+	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
 	for _, st := range []escalate.State{escalate.Queued, escalate.Delivered} {
 		if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: st}); err != nil {
 			t.Fatal(err)
@@ -498,15 +498,15 @@ func TestFeatureDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	}
 }
 
-// An old-rule escalation still pending when the feature reaches done is replaced, not lost.
-func TestFeatureDoneOldRulePendingReplaced(t *testing.T) {
+// An old-rule escalation still pending when the job reaches done is replaced, not lost.
+func TestJobDoneOldRulePendingReplaced(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusWorking)
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
 	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
-	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.FeatureDone, Subject: "feat-00001"}
+	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
 	if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: escalate.Queued}); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestConcernQueuedWhileBusyAndDeliveredOnce(t *testing.T) {
 	if _, err := concern.Resolve(e.root, ticket.Human, 1, "went to 00009"); err != nil {
 		t.Fatal(err)
 	}
-	// With every concern resolved the inbox is all done, but it is never "feature-done".
+	// With every concern resolved the inbox is all done, but it is never "job-done".
 	e.run(t)
 	if got := e.core.Sent(addr); !slices.Equal(got, want) {
 		t.Errorf("sent %q, want only %q", got, want)
@@ -589,7 +589,7 @@ func logStall(t *testing.T, root, id string, at time.Time) {
 	}
 }
 
-// A stall logged for a review feature escalates once per log entry, and only while that stay in
+// A stall logged for a review job escalates once per log entry, and only while that stay in
 // review lasts.
 func TestDetectStalled(t *testing.T) {
 	root := t.TempDir()

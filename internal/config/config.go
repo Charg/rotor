@@ -41,7 +41,7 @@ type Config struct {
 	Worker       Agent         `toml:"worker"`
 	Grader       Agent         `toml:"grader"`
 	Mgmt         Agent         `toml:"mgmt"`
-	// Planner is the human's tab for planning features. Its command defaults to mgmt's.
+	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
 
 	// Root is the main checkout the config belongs to.
@@ -55,7 +55,7 @@ type Agent struct {
 	// Command is the program and its arguments, run as given (no shell).
 	Command []string `toml:"command"`
 	// Prompt optionally overrides the built-in prompt template (workers and graders), relative to
-	// the main checkout. It applies only to features of the feature kind: other kinds (bug) always
+	// the main checkout. It applies only to jobs of the feature kind: other kinds (bug) always
 	// use their built-in prompts.
 	Prompt string `toml:"prompt"`
 }

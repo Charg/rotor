@@ -9,7 +9,7 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-func TestFeatureAskCommand(t *testing.T) {
+func TestJobAskCommand(t *testing.T) {
 	for _, tc := range []struct {
 		name, flag, file, other string
 	}{
@@ -43,7 +43,7 @@ func TestFeatureAskCommand(t *testing.T) {
 	}
 }
 
-func TestFeatureAskRefuses(t *testing.T) {
+func TestJobAskRefuses(t *testing.T) {
 	_, wt := workProject(t)
 	for _, tc := range []struct {
 		name, scope string
@@ -62,7 +62,7 @@ func TestFeatureAskRefuses(t *testing.T) {
 	}
 }
 
-func TestFeatureAnswerCommand(t *testing.T) {
+func TestJobAnswerCommand(t *testing.T) {
 	repo, wt := workProject(t)
 	core := hctest.New()
 	term, err := core.Run(t.Context(), hc.RunParams{Name: "w"})

@@ -1,17 +1,17 @@
-// Package review takes a satisfied feature from review to done according to merge_policy, with one
-// PR for the whole feature: titled after the feature, its body lists each ticket with its commits
-// (FeatureBody). Features are given as their ticket.FeatureID.
+// Package review takes a satisfied job from review to done according to merge_policy, with one
+// PR for the whole job: titled after the job, its body lists each ticket with its commits
+// (JobBody). Jobs are given as their ticket.JobID.
 //
-// With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the feature's branch,
+// With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the job's branch,
 // opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
 // auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed,
 // and while it is open: a PR behind its base is updated once per head, required checks that fail
-// even after one rerun send the feature back to its worker (in-progress), counted against
+// even after one rerun send the job back to its worker (in-progress), counted against
 // max_attempts, and a conflict with the base or a review requesting changes sends it back as a PR
 // round, counted against max_pr_rounds.
-// With merge_policy local, or pr/auto in a repository with no remote, the feature waits in review
+// With merge_policy local, or pr/auto in a repository with no remote, the job waits in review
 // until a person accepts it, and MergeLocal merges its branch into the default branch in the main
-// checkout. The reconciler reaps done features afterwards.
+// checkout. The reconciler reaps done jobs afterwards.
 package review
 
 import (
@@ -22,8 +22,8 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -71,18 +71,18 @@ func Resolve(ctx context.Context, git gitx.Git, cfg config.Config) (Target, erro
 	return t, nil
 }
 
-// subject is the feature going through review, given as its ticket.FeatureID.
+// subject is the job going through review, given as its ticket.JobID.
 type subject struct {
 	ID    ticket.ID
 	Title string
-	// CommitTitle is the conventional-commit title of the feature's PR and merge commit
-	// (feature.CommitTitle).
+	// CommitTitle is the conventional-commit title of the job's PR and merge commit
+	// (job.CommitTitle).
 	CommitTitle string
 	Branch      string // recorded, else the one dispatch would cut
 	PR          string
 	Worker      string
 	Attempts    int
-	Feature     *feature.Feature
+	Job         *job.Job
 	// snap is the PR snapshot this pass is filling in (poll), or nil.
 	snap *PRSnapshot
 }
@@ -90,21 +90,21 @@ type subject struct {
 // mergeCmd is the command that accepts the subject locally.
 func (s subject) mergeCmd() string { return "rotor feature merge " + s.ID.String() }
 
-// find loads a feature and checks it is in review. A kind that delivers a report (a spike) never
+// find loads a job and checks it is in review. A kind that delivers a report (a spike) never
 // reaches review, and is refused here so no PR is opened or merged for it.
 func find(cfg config.Config, id ticket.ID) (subject, error) {
-	if !id.IsFeature() {
+	if !id.IsJob() {
 		return subject{}, fmt.Errorf("%s is a ticket: features go through review, not tickets", id)
 	}
-	f, err := feature.Find(cfg.Root, id.Feature)
+	f, err := job.Find(cfg.Root, id.Job)
 	if err != nil {
 		return subject{}, err
 	}
-	if p := f.Playbook(); p.Deliverable != feature.DeliverPR {
+	if p := f.Playbook(); p.Deliverable != job.DeliverPR {
 		return subject{}, fmt.Errorf("feature %s is a %s: it delivers a report, not a PR, and never goes through review", f.ID(), p.Kind)
 	}
-	s := subject{ID: id, Title: f.Title(), CommitTitle: feature.CommitTitle(f), Branch: or(f.Branch, dispatch.FeaturePlanFor(cfg, f).Branch),
-		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Feature: f}
+	s := subject{ID: id, Title: f.Title(), CommitTitle: job.CommitTitle(f), Branch: or(f.Branch, dispatch.JobPlanFor(cfg, f).Branch),
+		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Job: f}
 	if f.Status != ticket.Review {
 		return s, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.Review)
 	}
@@ -121,7 +121,7 @@ type change struct {
 // move moves the subject out of review to status to (to == review updates it in place), with the
 // change applied, logging detail. It returns the logged event.
 func (s subject) move(root string, to ticket.Status, detail string, c change) (events.Event, error) {
-	edit := func(f *feature.Feature) error {
+	edit := func(f *job.Job) error {
 		if c.PR != nil {
 			f.SetPR(*c.PR)
 		}
@@ -131,11 +131,11 @@ func (s subject) move(root string, to ticket.Status, detail string, c change) (e
 		return nil
 	}
 	if to == ticket.Review {
-		_, ev, err := feature.Update(root, s.ID.Feature, ticket.Review, ticket.Rotor, detail, edit)
+		_, ev, err := job.Update(root, s.ID.Job, ticket.Review, ticket.Rotor, detail, edit)
 		return ev, err
 	}
-	_, ev, err := feature.Transition(root, feature.Request{
-		Serial: s.ID.Feature, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
+	_, ev, err := job.Transition(root, job.Request{
+		Serial: s.ID.Job, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
 	})
 	return ev, err
 }

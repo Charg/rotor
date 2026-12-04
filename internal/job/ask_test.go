@@ -1,11 +1,11 @@
-package feature_test
+package job_test
 
 import (
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -21,14 +21,14 @@ func read(t *testing.T, path string) string {
 
 func TestAskOnSpec(t *testing.T) {
 	root := workRepo(t, ticket.InProgress)
-	ev, err := feature.Ask(root, 3, 0, "  Which lock?\n")
+	ev, err := job.Ask(root, 3, 0, "  Which lock?\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ev.Ticket != "00003" || ev.From != "in-progress" || ev.To != "needs-input" || ev.Actor != "worker" || ev.Detail != "Which lock?" {
 		t.Errorf("event %+v", ev)
 	}
-	f, err := feature.Find(root, 3)
+	f, err := job.Find(root, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,14 +47,14 @@ func TestAskOnSpec(t *testing.T) {
 
 func TestAskOnTicket(t *testing.T) {
 	root := workRepo(t, ticket.InProgress)
-	ev, err := feature.Ask(root, 3, 2, "Which lock?")
+	ev, err := job.Ask(root, 3, 2, "Which lock?")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ev.To != "needs-input" || ev.Detail != "on ticket 02: Which lock?" {
 		t.Errorf("event %+v", ev)
 	}
-	f, _ := feature.Find(root, 3)
+	f, _ := job.Find(root, 3)
 	if f.Status != ticket.NeedsInput || strings.Contains(string(f.Body), "Question") {
 		t.Errorf("feature %s:\n%s", f.Status, f.Body)
 	}
@@ -67,14 +67,14 @@ func TestAskOnTicket(t *testing.T) {
 	}
 
 	// The answer goes beside the question, and the question is closed.
-	got, err := feature.RecordAnswer(f, "flock")
+	got, err := job.RecordAnswer(f, "flock")
 	if err != nil || got == nil || got.ID.Number != 2 {
 		t.Fatalf("answer on %v, %v", got, err)
 	}
 	if body := read(t, tk.Path); !strings.HasSuffix(body, "## Question\n\nWhich lock?\n\n## Answer\n\nflock\n") {
 		t.Errorf("ticket file:\n%s", body)
 	}
-	f, _ = feature.Find(root, 3)
+	f, _ = job.Find(root, 3)
 	if q, on := f.Question(); q != "" || on != nil {
 		t.Errorf("question still open: %q on %v", q, on)
 	}
@@ -95,7 +95,7 @@ func TestAskRejects(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := workRepo(t, tc.status)
 			before := read(t, root+"/.scratch/demo-00003/spec.md")
-			if _, err := feature.Ask(root, 3, tc.n, tc.q); err == nil || err.Error() != tc.want {
+			if _, err := job.Ask(root, 3, tc.n, tc.q); err == nil || err.Error() != tc.want {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 			if read(t, root+"/.scratch/demo-00003/spec.md") != before {
@@ -109,7 +109,7 @@ func TestQuestionSkipsAnsweredAndFenced(t *testing.T) {
 	root := t.TempDir()
 	testutil.WriteFile(t, root, ".scratch/demo-00003/spec.md",
 		"---\nstatus: needs-input\n---\n# Demo\n\n## Question\n\nOld?\n\n## Answer\n\nYes.\n\n## Question\n\nNew?\n\n```md\n## Not a heading\n```\n")
-	f, err := feature.Find(root, 3)
+	f, err := job.Find(root, 3)
 	if err != nil {
 		t.Fatal(err)
 	}

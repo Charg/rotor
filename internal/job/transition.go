@@ -1,4 +1,4 @@
-package feature
+package job
 
 import (
 	"errors"
@@ -9,25 +9,25 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Request asks Transition to move one feature.
+// Request asks Transition to move one job.
 type Request struct {
 	Serial int
-	// From, if set, is the status the feature must be in.
+	// From, if set, is the status the job must be in.
 	From   ticket.Status
 	To     ticket.Status
 	Actor  ticket.Actor
 	Detail string // free text for the event log
-	// Edit, if set, runs on the freshly read feature after the transition is accepted and before
+	// Edit, if set, runs on the freshly read job after the transition is accepted and before
 	// it's written, under the same lock. An error aborts the transition and nothing is written.
-	Edit func(*Feature) error
+	Edit func(*Job) error
 }
 
-// Transition moves a feature under the main checkout root through the state machine of its kind (Check).
-// Under the ticket lock it re-reads the feature from disk, checks the move, applies the status (and
+// Transition moves a job under the main checkout root through the state machine of its kind (Check).
+// Under the ticket lock it re-reads the job from disk, checks the move, applies the status (and
 // failed → ready resets attempts), runs req.Edit, writes the spec atomically and appends one event
-// to the log, with the feature's serial as the event's ticket. It returns the feature as written and
+// to the log, with the job's serial as the event's ticket. It returns the job as written and
 // the logged event.
-func Transition(root string, req Request) (*Feature, events.Event, error) {
+func Transition(root string, req Request) (*Job, events.Event, error) {
 	unlock, err := ticket.Lock(root)
 	if err != nil {
 		return nil, events.Event{}, err
@@ -60,10 +60,10 @@ func Transition(root string, req Request) (*Feature, events.Event, error) {
 	return write(root, f, from, req.To, req.Actor, req.Detail)
 }
 
-// Update edits a feature under root without moving it: under the ticket lock it re-reads the
-// feature, checks it is still in status from, runs edit, writes the spec and appends one event
+// Update edits a job under root without moving it: under the ticket lock it re-reads the
+// job, checks it is still in status from, runs edit, writes the spec and appends one event
 // (From and To both from) to the log.
-func Update(root string, serial int, from ticket.Status, actor ticket.Actor, detail string, edit func(*Feature) error) (*Feature, events.Event, error) {
+func Update(root string, serial int, from ticket.Status, actor ticket.Actor, detail string, edit func(*Job) error) (*Job, events.Event, error) {
 	unlock, err := ticket.Lock(root)
 	if err != nil {
 		return nil, events.Event{}, err
@@ -86,7 +86,7 @@ func Update(root string, serial int, from ticket.Status, actor ticket.Actor, det
 	return write(root, f, from, from, actor, detail)
 }
 
-func write(root string, f *Feature, from, to ticket.Status, actor ticket.Actor, detail string) (*Feature, events.Event, error) {
+func write(root string, f *Job, from, to ticket.Status, actor ticket.Actor, detail string) (*Job, events.Event, error) {
 	if err := WriteFile(f); err != nil {
 		return nil, events.Event{}, err
 	}

@@ -11,13 +11,13 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-func TestRenderFeaturePrompt(t *testing.T) {
-	data := dispatch.FeaturePromptData{
+func TestRenderJobPrompt(t *testing.T) {
+	data := dispatch.JobPromptData{
 		ID: "00001", Title: "Dispatch", SpecPath: "/r/.scratch/f-00001/spec.md", Branch: "rotor/00001-f",
 		Worktree: "/wt/00001", Root: "/r", Result: "/r/.rotor/results/00001.md", Verify: []string{"just lint", "just test"},
 		Project: "proj", Tickets: []dispatch.PromptTicket{{ID: "00001/02", Title: "Wire up", Path: "/r/.scratch/f-00001/issues/02-w.md"}},
 	}
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,16 +34,16 @@ func TestRenderFeaturePrompt(t *testing.T) {
 
 	root := t.TempDir()
 	testutil.WriteFile(t, root, ".rotor/worker-prompt.md", "work on {{.ID}} in {{.Worktree}}\n")
-	got, err = dispatch.RenderFeaturePrompt(root, ".rotor/worker-prompt.md", data)
+	got, err = dispatch.RenderJobPrompt(root, ".rotor/worker-prompt.md", data)
 	if err != nil || got != "work on 00001 in /wt/00001" {
 		t.Errorf("override = %q, %v", got, err)
 	}
 
 	testutil.WriteFile(t, root, "bad.md", "{{.Nope}}")
-	if _, err := dispatch.RenderFeaturePrompt(root, "bad.md", data); err == nil {
+	if _, err := dispatch.RenderJobPrompt(root, "bad.md", data); err == nil {
 		t.Error("unknown field: want error")
 	}
-	if _, err := dispatch.RenderFeaturePrompt(root, "missing.md", data); err == nil || !strings.Contains(err.Error(), "worker prompt") {
+	if _, err := dispatch.RenderJobPrompt(root, "missing.md", data); err == nil || !strings.Contains(err.Error(), "worker prompt") {
 		t.Errorf("missing override: err = %v", err)
 	}
 }
@@ -53,7 +53,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 // TestWorkerPromptGoldens pins the feature and bug worker prompts to testdata. Regenerate with
 // go test ./internal/dispatch -update.
 func TestWorkerPromptGoldens(t *testing.T) {
-	cases := map[string]dispatch.FeaturePromptData{}
+	cases := map[string]dispatch.JobPromptData{}
 	for name, data := range promptCases() {
 		cases["feature-prompt-"+name] = data
 	}
@@ -64,7 +64,7 @@ func TestWorkerPromptGoldens(t *testing.T) {
 	cases["bug-prompt-ticketless"] = bug
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+			got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,13 +92,13 @@ const agentInstructionsStep = "4. If the work creates or changes a convention fu
 // conventions their work creates in the agent instructions, and a spike's worker isn't.
 func TestWorkerPromptAgentInstructions(t *testing.T) {
 	for kind, want := range map[string]bool{"": true, "feature": true, "bug": true, "chore": true, "spike": false} {
-		for name, data := range map[string]dispatch.FeaturePromptData{"tickets": promptCases()["todo"], "ticketless": {}} {
+		for name, data := range map[string]dispatch.JobPromptData{"tickets": promptCases()["todo"], "ticketless": {}} {
 			if name == "ticketless" {
 				data = promptCases()["todo"]
 				data.Tickets = nil
 			}
 			data.Kind = kind
-			got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+			got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,12 +120,12 @@ func TestWorkerPromptAgentInstructions(t *testing.T) {
 func TestRenderBugPrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind = "bug"
-	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	withTickets, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data.ID, data.Tickets = "00042", nil
-	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	ticketless, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,12 +153,12 @@ func TestRenderBugPrompt(t *testing.T) {
 func TestRenderChorePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind = "chore"
-	withTickets, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	withTickets, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data.ID, data.Tickets = "00042", nil
-	ticketless, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	ticketless, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestRenderChorePrompt(t *testing.T) {
 func TestRenderSpikePrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Kind, data.ID, data.Tickets = "spike", "00042", nil
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +206,10 @@ func TestRenderSpikePrompt(t *testing.T) {
 	}
 }
 
-func TestRenderTicketlessFeaturePrompt(t *testing.T) {
+func TestRenderTicketlessJobPrompt(t *testing.T) {
 	data := promptCases()["todo"]
 	data.Tickets = nil
-	got, err := dispatch.RenderFeaturePrompt(t.TempDir(), "", data)
+	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestWorkerPromptOverrideOnlyForFeatures(t *testing.T) {
 	data := promptCases()["todo"]
 	for kind, custom := range map[string]bool{"": true, "feature": true, "bug": false, "chore": false, "spike": false} {
 		data.Kind = kind
-		got, err := dispatch.RenderFeaturePrompt(root, "custom.md", data)
+		got, err := dispatch.RenderJobPrompt(root, "custom.md", data)
 		if err != nil {
 			t.Fatal(err)
 		}

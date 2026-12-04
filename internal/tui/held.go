@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -40,10 +40,10 @@ func sameWaits(a, b []reconcile.Wait) bool {
 	return true
 }
 
-// held returns the reconciler's hold on feature f, if it holds f back. Held is derived from the
-// decision; it is never written to a feature.
-func (m *Model) held(f *feature.Feature) (reconcile.Wait, bool) {
-	return m.decision().Wait(ticket.FeatureID(f.Serial))
+// held returns the reconciler's hold on job f, if it holds f back. Held is derived from the
+// decision; it is never written to a job.
+func (m *Model) held(f *job.Job) (reconcile.Wait, bool) {
+	return m.decision().Wait(ticket.JobID(f.Serial))
 }
 
 // staleDecision reports whether the decision is too old to trust.
@@ -70,8 +70,8 @@ func heldText(w reconcile.Wait) string {
 }
 
 // heldLine is the line a held card gets: amber, or dim and marked stale when nothing is
-// reconciling. It is "" for a feature that isn't held.
-func (m *Model) heldLine(f *feature.Feature) string {
+// reconciling. It is "" for a job that isn't held.
+func (m *Model) heldLine(f *job.Job) string {
 	w, ok := m.held(f)
 	if !ok {
 		return ""
@@ -94,9 +94,9 @@ func (m *Model) heldCount(c column) int {
 	return n
 }
 
-// heldInfo is the detail pane's section on a held feature: why, what it waits on, the paths it
+// heldInfo is the detail pane's section on a held job: why, what it waits on, the paths it
 // overlaps on, and for how long.
-func (m *Model) heldInfo(f *feature.Feature) []string {
+func (m *Model) heldInfo(f *job.Job) []string {
 	w, ok := m.held(f)
 	if !ok {
 		return nil
@@ -115,8 +115,8 @@ func (m *Model) heldInfo(f *feature.Feature) []string {
 	}
 	out := []string{st.Render(head+": "+w.Reason) + stDim.Render(stale)}
 	for _, id := range w.On {
-		bf := m.files.Features[id.Feature]
-		if bf == nil || !id.IsFeature() {
+		bf := m.files.Jobs[id.Job]
+		if bf == nil || !id.IsJob() {
 			out = append(out, "  "+st.Render(id.String()))
 			continue
 		}

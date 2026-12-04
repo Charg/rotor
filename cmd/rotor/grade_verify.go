@@ -10,13 +10,13 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 )
 
 // newGradeVerifyCmd is `rotor grade verify`, the plain command rotor runs instead of a grader agent
-// for a kind graded by verify alone (feature.GradeVerify).
+// for a kind graded by verify alone (job.GradeVerify).
 func newGradeVerifyCmd(a *app) *cobra.Command {
 	var base string
 	cmd := &cobra.Command{
@@ -30,7 +30,7 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -42,7 +42,7 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			f, err := feature.Find(root, id.Feature)
+			f, err := job.Find(root, id.Job)
 			if err != nil {
 				return err
 			}

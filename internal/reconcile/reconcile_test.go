@@ -18,26 +18,26 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func id(serial int) ticket.ID { return ticket.FeatureID(serial) }
+func id(serial int) ticket.ID { return ticket.JobID(serial) }
 
-// writeFeature writes feature serial's spec in status with optional extra frontmatter lines.
-func writeFeature(t *testing.T, root string, serial int, status ticket.Status, extra ...string) {
+// writeJob writes job serial's spec in status with optional extra frontmatter lines.
+func writeJob(t *testing.T, root string, serial int, status ticket.Status, extra ...string) {
 	t.Helper()
 	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/spec.md", serial, serial),
 		fmt.Sprintf("---\nstatus: %s\n%s\n---\n\n# F%d\n", status, strings.Join(extra, "\n"), serial))
 }
 
-// writeTicket writes ticket n of feature serial in status with optional extra frontmatter lines.
+// writeTicket writes ticket n of job serial in status with optional extra frontmatter lines.
 func writeTicket(t *testing.T, root string, serial, n int, status ticket.Status, extra ...string) {
 	t.Helper()
 	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/issues/%02d-t%d.md", serial, serial, n, n),
@@ -46,16 +46,16 @@ func writeTicket(t *testing.T, root string, serial, n int, status ticket.Status,
 
 func status(t *testing.T, root string, serial int) ticket.Status {
 	t.Helper()
-	f, err := feature.Find(root, serial)
+	f, err := job.Find(root, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return f.Status
 }
 
-// worktreeOf is where feature serial's worker's worktree goes under cfg.
+// worktreeOf is where job serial's worker's worktree goes under cfg.
 func worktreeOf(cfg config.Config, serial int) string {
-	return dispatch.FeaturePlanFor(cfg, &feature.Feature{Serial: serial}).Worktree
+	return dispatch.JobPlanFor(cfg, &job.Job{Serial: serial}).Worktree
 }
 
 // fakeEffects records actions and fails those in fail.
@@ -114,7 +114,7 @@ type worktrees []string
 
 func (w worktrees) Worktrees(context.Context, string) ([]string, error) { return w, nil }
 
-// BranchExists: the fake repository has no feature branches.
+// BranchExists: the fake repository has no job branches.
 func (w worktrees) BranchExists(context.Context, string, string) (bool, error) { return false, nil }
 
 // Dirty: the fake worktrees are clean.
@@ -147,9 +147,9 @@ func detailsOf(t *testing.T, root string) []string {
 
 func TestPassLogsAndBacksOff(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Done)
-	writeFeature(t, root, 2, ticket.Ready)
-	writeFeature(t, root, 3, ticket.Ready)
+	writeJob(t, root, 1, ticket.Done)
+	writeJob(t, root, 2, ticket.Ready)
+	writeJob(t, root, 3, ticket.Ready)
 	clock := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
 	fx := &fakeEffects{reap: "worktree 00001", fail: map[string]error{"dispatch 00002": errors.New("boom")}}
 	r := &reconcile.Reconciler{
@@ -173,7 +173,7 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 	if got := detailsOf(t, root); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
-	// The failed feature waits out its backoff (the fake effects changed nothing, so the reap and
+	// The failed job waits out its backoff (the fake effects changed nothing, so the reap and
 	// other dispatch come up again).
 	if !slices.ContainsFunc(p.Waiting, func(w reconcile.Wait) bool {
 		return w.ID == id(2) && strings.Contains(w.Reason, "retrying at 15:00:30")
@@ -202,8 +202,8 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 
 func TestPassHooks(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Grading)
-	writeFeature(t, root, 2, ticket.Review)
+	writeJob(t, root, 1, ticket.Grading)
+	writeJob(t, root, 2, ticket.Review)
 	fx := &fakeEffects{}
 	grade, review := &hook{detail: "grader g1"}, &hook{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root},
@@ -220,7 +220,7 @@ func TestPassHooks(t *testing.T) {
 
 func TestPassCoreDown(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Ready)
+	writeJob(t, root, 1, ticket.Ready)
 	core := hctest.New()
 	core.Fail("terminal.list", errors.New("connection refused"))
 	fx := &fakeEffects{}
@@ -231,7 +231,7 @@ func TestPassCoreDown(t *testing.T) {
 	}
 }
 
-// project is a repository with features, a fake core and app wired like herdr, and well-behaved
+// project is a repository with jobs, a fake core and app wired like herdr, and well-behaved
 // workers: each one asks to trust its folder and goes idle once trusted.
 type project struct {
 	root string
@@ -305,7 +305,7 @@ func (p *project) workerRuns() int {
 
 func (p *project) worker(t *testing.T, serial int) string {
 	t.Helper()
-	f, err := feature.Find(p.root, serial)
+	f, err := job.Find(p.root, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,11 +342,11 @@ func (c *cancelAfter) Dispatch(ctx context.Context, id ticket.ID) error {
 
 func TestRestartTakesNoDuplicateActions(t *testing.T) {
 	p := newProject(t, 2)
-	writeFeature(t, p.root, 1, ticket.Ready)
+	writeJob(t, p.root, 1, ticket.Ready)
 	writeTicket(t, p.root, 1, 1, ticket.Ready, `touches: ["a/**"]`)
-	writeFeature(t, p.root, 2, ticket.Ready)
+	writeJob(t, p.root, 2, ticket.Ready)
 	writeTicket(t, p.root, 2, 1, ticket.Ready, `touches: ["b/**"]`)
-	writeFeature(t, p.root, 3, ticket.Ready, `blocked_by: ["00001"]`)
+	writeJob(t, p.root, 3, ticket.Ready, `blocked_by: ["00001"]`)
 	writeTicket(t, p.root, 3, 1, ticket.Ready)
 
 	// Board 1 is killed after its first dispatch, mid-pass.
@@ -357,7 +357,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Fatalf("board 1 did %q", got)
 	}
 
-	// Board 2 picks up where it stopped: only feature 00002 is left to dispatch.
+	// Board 2 picks up where it stopped: only job 00002 is left to dispatch.
 	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00002"}) {
 		t.Fatalf("board 2 did %q", got)
 	}
@@ -370,7 +370,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Fatalf("worker runs = %d, want 2", p.workerRuns())
 	}
 
-	// Feature 00001's worker dies: one board redispatches it, and a restart doesn't do it again.
+	// Job 00001's worker dies: one board redispatches it, and a restart doesn't do it again.
 	first := p.worker(t, 1)
 	if err := p.core.Finish(first, 1); err != nil {
 		t.Fatal(err)
@@ -404,7 +404,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 		t.Errorf("worker runs = %d, want 3", p.workerRuns())
 	}
 
-	// Every feature moved exactly once per step in the log.
+	// Every job moved exactly once per step in the log.
 	evs, _ := events.Read(p.root)
 	var moves []string
 	for _, e := range evs {
@@ -421,7 +421,7 @@ func TestRestartTakesNoDuplicateActions(t *testing.T) {
 
 func TestRunPassesOnChanges(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Draft)
+	writeJob(t, root, 1, ticket.Draft)
 	fx := &fakeEffects{}
 	core := hctest.New()
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: core, Effects: fx, Git: worktrees{root},
@@ -449,7 +449,7 @@ func TestRunPassesOnChanges(t *testing.T) {
 		t.Fatalf("first pass did %v", p.Done)
 	}
 	// A spec file changing triggers a pass.
-	writeFeature(t, root, 1, ticket.Ready)
+	writeJob(t, root, 1, ticket.Ready)
 	deadline := time.After(5 * time.Second)
 	for !slices.Contains(fx.Calls(), "dispatch 00001") {
 		select {
@@ -468,15 +468,15 @@ func TestRunPassesOnChanges(t *testing.T) {
 	next("core event")
 }
 
-func TestPassDispatchesFeatures(t *testing.T) {
+func TestPassDispatchesJobs(t *testing.T) {
 	root := t.TempDir()
-	// Feature 00001 is a draft: its ready ticket is not dispatched on its own. Feature 00002 is ready
-	// as a whole; feature 00003's dead worker is replaced, and its failure to start is logged under it.
-	writeFeature(t, root, 1, ticket.Draft)
+	// Job 00001 is a draft: its ready ticket is not dispatched on its own. Job 00002 is ready
+	// as a whole; job 00003's dead worker is replaced, and its failure to start is logged under it.
+	writeJob(t, root, 1, ticket.Draft)
 	writeTicket(t, root, 1, 1, ticket.Ready)
-	writeFeature(t, root, 2, ticket.Ready)
+	writeJob(t, root, 2, ticket.Ready)
 	writeTicket(t, root, 2, 1, ticket.Ready)
-	writeFeature(t, root, 3, ticket.InProgress, `worker: "w3"`)
+	writeJob(t, root, 3, ticket.InProgress, `worker: "w3"`)
 	fx := &fakeEffects{fail: map[string]error{"redispatch 00003": errors.New("boom")}}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root}}
 
@@ -491,7 +491,7 @@ func TestPassDispatchesFeatures(t *testing.T) {
 	}
 }
 
-// A ready feature whose earlier worker left only things that can't hold work (an exited
+// A ready job whose earlier worker left only things that can't hold work (an exited
 // terminal, a clean worktree on a branch with no commits) is reaped and then dispatched, with no
 // person involved. A restart between the two neither reaps nor dispatches twice.
 func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
@@ -504,7 +504,7 @@ func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newProject(t, 3)
-			writeFeature(t, p.root, 1, ticket.Ready)
+			writeJob(t, p.root, 1, ticket.Ready)
 			writeTicket(t, p.root, 1, 1, ticket.Ready)
 			old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
 				hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
@@ -515,8 +515,8 @@ func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.worktree {
-				f, _ := feature.Find(p.root, 1)
-				plan := dispatch.FeaturePlanFor(p.cfg, f)
+				f, _ := job.Find(p.root, 1)
+				plan := dispatch.JobPlanFor(p.cfg, f)
 				testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
 			}
 
@@ -546,10 +546,10 @@ func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
 // Leftovers that may hold work wait for a person, naming what makes them unsafe.
 func TestUnsafeLeftoversWait(t *testing.T) {
 	p := newProject(t, 3)
-	writeFeature(t, p.root, 1, ticket.Ready)
+	writeJob(t, p.root, 1, ticket.Ready)
 	writeTicket(t, p.root, 1, 1, ticket.Ready)
-	f, _ := feature.Find(p.root, 1)
-	plan := dispatch.FeaturePlanFor(p.cfg, f)
+	f, _ := job.Find(p.root, 1)
+	plan := dispatch.JobPlanFor(p.cfg, f)
 	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
 	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
 	testutil.WriteFile(t, plan.Worktree, "wip.go", "package wip\n")
@@ -572,10 +572,10 @@ func TestUnsafeLeftoversWait(t *testing.T) {
 // branch.
 func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 	p := newProject(t, 3)
-	writeFeature(t, p.root, 1, ticket.Ready)
+	writeJob(t, p.root, 1, ticket.Ready)
 	writeTicket(t, p.root, 1, 1, ticket.Ready)
-	f, _ := feature.Find(p.root, 1)
-	plan := dispatch.FeaturePlanFor(p.cfg, f)
+	f, _ := job.Find(p.root, 1)
+	plan := dispatch.JobPlanFor(p.cfg, f)
 	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
 	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
 	testutil.Git(t, p.root, "worktree", "remove", plan.Worktree)
@@ -599,7 +599,7 @@ func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 	testutil.Git(t, p.root, "rev-parse", "--verify", "--quiet", "refs/heads/"+plan.Branch)
 
 	// The board's D lists the same branch.
-	left, err := reconcile.FeatureLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
+	left, err := reconcile.JobLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,8 +629,8 @@ func (p *pauseOnDispatch) Dispatch(ctx context.Context, id ticket.ID) error {
 // hears of each action as it starts and ends.
 func TestPassPausedMidPass(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Ready)
-	writeFeature(t, root, 2, ticket.Ready)
+	writeJob(t, root, 1, ticket.Ready)
+	writeJob(t, root, 2, ticket.Ready)
 	fx := &fakeEffects{}
 	var progress []string
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &pauseOnDispatch{fakeEffects: fx, root: root},
@@ -644,7 +644,7 @@ func TestPassPausedMidPass(t *testing.T) {
 	if want := []string{"dispatch 00001 true", "dispatch 00001 false"}; !slices.Equal(progress, want) {
 		t.Errorf("progress = %q, want %q", progress, want)
 	}
-	// The pass after it sees the pause: both features wait as paused.
+	// The pass after it sees the pause: both jobs wait as paused.
 	var waits []string
 	for _, w := range p.Waiting {
 		waits = append(waits, string(w.Kind)+" "+w.ID.String())
@@ -663,10 +663,10 @@ func TestPassPausedMidPass(t *testing.T) {
 	}
 }
 
-// Reaping a done feature removes its PR snapshot: there is no PR left to show.
+// Reaping a done job removes its PR snapshot: there is no PR left to show.
 func TestLiveReapRemovesPRSnapshot(t *testing.T) {
 	p := newProject(t, 1)
-	writeFeature(t, p.root, 1, ticket.Done)
+	writeJob(t, p.root, 1, ticket.Done)
 	if _, err := review.SavePRSnapshot(p.root, id(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9", State: "MERGED"},
 		time.Now()); err != nil {
 		t.Fatal(err)
@@ -698,13 +698,13 @@ func withOrigin(t *testing.T, repo string) string {
 	return testutil.Git(t, other, "rev-parse", "HEAD")
 }
 
-// Reaping a done feature fast-forwards the main checkout's main to what merged; a second reap
+// Reaping a done job fast-forwards the main checkout's main to what merged; a second reap
 // finds it up to date and says nothing about it.
 func TestLiveReapFastForwardsMain(t *testing.T) {
 	p := newProject(t, 1)
 	tip := withOrigin(t, p.root)
 	head := testutil.Git(t, p.root, "rev-parse", "HEAD")
-	writeFeature(t, p.root, 1, ticket.Done)
+	writeJob(t, p.root, 1, ticket.Done)
 	fx := p.board().Effects
 
 	detail, err := fx.Reap(t.Context(), id(1))
@@ -729,7 +729,7 @@ func TestLiveReapDirtyMainSkipped(t *testing.T) {
 	testutil.WriteFile(t, p.root, "tracked.txt", "v1\n")
 	testutil.Git(t, p.root, "add", "tracked.txt")
 	head := testutil.Git(t, p.root, "rev-parse", "HEAD")
-	writeFeature(t, p.root, 1, ticket.Done)
+	writeJob(t, p.root, 1, ticket.Done)
 
 	detail, err := p.board().Effects.Reap(t.Context(), id(1))
 	if err != nil {
@@ -747,7 +747,7 @@ func TestLiveReapDirtyMainSkipped(t *testing.T) {
 func TestLiveReapFetchFailsWarns(t *testing.T) {
 	p := newProject(t, 1)
 	testutil.Git(t, p.root, "remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
-	writeFeature(t, p.root, 1, ticket.Done)
+	writeJob(t, p.root, 1, ticket.Done)
 
 	detail, err := p.board().Effects.Reap(t.Context(), id(1))
 	if err != nil {

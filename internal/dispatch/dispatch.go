@@ -1,11 +1,11 @@
-// Package dispatch starts a worker on a feature and reaps it again.
+// Package dispatch starts a worker on a job and reaps it again.
 //
-// Under merge_policy auto, a fresh DispatchFeature first refuses when the default branch has no
-// required status checks (doctor.AutoMergeSafe). DispatchFeature cuts a branch and worktree, writes
+// Under merge_policy auto, a fresh DispatchJob first refuses when the default branch has no
+// required status checks (doctor.AutoMergeSafe). DispatchJob cuts a branch and worktree, writes
 // the worker's Claude Code settings, opens a tab in the project's app space (when there is an app),
 // starts the worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first
-// prompt and moves the feature to in-progress. Any failure undoes the steps before it and leaves
-// the feature ready. Reap removes the terminals, tabs, worktree and local branch.
+// prompt and moves the job to in-progress. Any failure undoes the steps before it and leaves
+// the job ready. Reap removes the terminals, tabs, worktree and local branch.
 package dispatch
 
 import (
@@ -53,7 +53,7 @@ const (
 	DefaultBootTimeout = 3 * time.Minute
 )
 
-// Dispatcher dispatches and reaps a project's features.
+// Dispatcher dispatches and reaps a project's jobs.
 type Dispatcher struct {
 	// Config is the project's config; Config.Root is the main checkout.
 	Config config.Config
@@ -77,10 +77,10 @@ type Dispatcher struct {
 	ShowTimeout time.Duration
 }
 
-// Plan is where a feature's worker lives. It is derived from the feature and config alone (see
-// FeaturePlanFor).
+// Plan is where a job's worker lives. It is derived from the job and config alone (see
+// JobPlanFor).
 type Plan struct {
-	ID       ticket.ID // the feature's ticket.FeatureID
+	ID       ticket.ID // the job's ticket.JobID
 	Name     string    // core terminal name: <project>-NNNNN
 	Branch   string    // rotor/NNNNN-<slug>
 	Worktree string    // <worktree_root>/NNNNN
@@ -150,9 +150,9 @@ func (u *undo) run(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// WaitingFeatureAnswerNote introduces, in a redispatched feature worker's first prompt, an answer
+// WaitingJobAnswerNote introduces, in a redispatched job worker's first prompt, an answer
 // its dead predecessor never received.
-const WaitingFeatureAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket it asked on, or in the spec):"
+const WaitingJobAnswerNote = "The worker before you asked a question and died before the answer reached it. The answer (also under ## Answer in the ticket it asked on, or in the spec):"
 
 // LostFeedbackNote introduces, in a redispatched worker's first prompt, the grader's revision
 // feedback its dead predecessor never received (saved by grading under ticket.FeedbackPath).

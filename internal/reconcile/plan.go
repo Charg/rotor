@@ -1,6 +1,6 @@
-// Package reconcile is the loop that moves a project's features through the state machine.
+// Package reconcile is the loop that moves a project's jobs through the state machine.
 //
-// A pass observes the project (feature and ticket files, event log, the core's terminals, git worktrees) into
+// A pass observes the project (job and ticket files, event log, the core's terminals, git worktrees) into
 // a State, asks the pure Plan for the actions that state calls for, and has an Effects carry them
 // out. Plan has no side effects and reads nothing but its State, so it is table-tested; every
 // effect lives behind Effects. A pass rebuilds its State from scratch, so it is idempotent and
@@ -18,14 +18,14 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// MaxRedispatches is how many times a feature's dead worker is replaced before the feature fails.
-// It counts redispatches since the feature last went ready → in-progress, so a retried feature
+// MaxRedispatches is how many times a job's dead worker is replaced before the job fails.
+// It counts redispatches since the job last went ready → in-progress, so a retried job
 // starts over.
 const MaxRedispatches = 1
 
@@ -34,27 +34,27 @@ type Kind string
 
 // Action kinds, in the order a pass plans them.
 const (
-	// Reap removes a done feature's terminals, tabs, worktree and local branch, or what an earlier
-	// worker of a ready feature left behind that can't hold work.
+	// Reap removes a done job's terminals, tabs, worktree and local branch, or what an earlier
+	// worker of a ready job left behind that can't hold work.
 	Reap Kind = "reap"
-	// WatchReview takes a review feature's next merge-policy step: open or poll its PR, or say it
+	// WatchReview takes a review job's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
 	WatchReview Kind = "watch-review"
-	// Grade takes the next grading step on a grading feature: start graders, or act on their
+	// Grade takes the next grading step on a grading job: start graders, or act on their
 	// verdicts.
 	Grade Kind = "grade"
-	// Redispatch replaces an in-progress feature's dead worker on the same branch.
+	// Redispatch replaces an in-progress job's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
-	// Fail moves an in-progress feature whose worker died too often to failed.
+	// Fail moves an in-progress job whose worker died too often to failed.
 	Fail Kind = "fail"
-	// Dispatch starts a worker on a ready feature.
+	// Dispatch starts a worker on a ready job.
 	Dispatch Kind = "dispatch"
 )
 
-// Action is one thing a pass will do to one feature.
+// Action is one thing a pass will do to one job.
 type Action struct {
 	Kind Kind
-	// ID is the feature's ticket.FeatureID.
+	// ID is the job's ticket.JobID.
 	ID ticket.ID
 	// Reason says why, for the log and the board.
 	Reason string
@@ -78,29 +78,29 @@ func (a Action) String() string {
 	return s
 }
 
-// WaitKind is why the reconciler holds a feature back.
+// WaitKind is why the reconciler holds a job back.
 type WaitKind string
 
 // Wait kinds.
 const (
-	// WaitOverlap: the feature's touches overlap an active feature's (Wait.On, Wait.Paths).
+	// WaitOverlap: the job's touches overlap an active job's (Wait.On, Wait.Paths).
 	WaitOverlap WaitKind = "overlap"
-	// WaitMaxWorkers: max_workers features are already active.
+	// WaitMaxWorkers: max_workers jobs are already active.
 	WaitMaxWorkers WaitKind = "max-workers"
 	// WaitLeftover: an earlier worker left something behind that a dispatch would trip over, and
 	// some of it may hold work (see Leftovers.Unsafe); what can't is reaped instead.
 	WaitLeftover WaitKind = "leftover"
-	// WaitBackoff: the feature's last action failed; it retries at Wait.Until.
+	// WaitBackoff: the job's last action failed; it retries at Wait.Until.
 	WaitBackoff WaitKind = "backoff"
 	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
 	WaitPaused WaitKind = "paused"
 )
 
-// Wait is a feature the reconciler would act on but holds back, and why.
+// Wait is a job the reconciler would act on but holds back, and why.
 type Wait struct {
 	ID   ticket.ID `json:"id"`
 	Kind WaitKind  `json:"kind"`
-	// On are the active features it overlaps (WaitOverlap only).
+	// On are the active jobs it overlaps (WaitOverlap only).
 	On []ticket.ID `json:"on,omitempty"`
 	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
 	Paths []string `json:"paths,omitempty"`
@@ -115,7 +115,7 @@ type Wait struct {
 
 func (w Wait) String() string { return w.ID.String() + " " + w.Reason }
 
-// same reports whether w and o are the same hold: the same feature, kind and blockers.
+// same reports whether w and o are the same hold: the same job, kind and blockers.
 func (w Wait) same(o Wait) bool {
 	return w.ID == o.ID && w.Kind == o.Kind && slices.Equal(w.On, o.On)
 }
@@ -123,8 +123,8 @@ func (w Wait) same(o Wait) bool {
 // State is everything Plan looks at.
 type State struct {
 	Config config.Config
-	// Features are the project's features, sorted by serial, with their tickets.
-	Features []*feature.Feature
+	// Jobs are the project's jobs, sorted by serial, with their tickets.
+	Jobs []*job.Job
 	// Terminals are the project's core terminals, finished ones included.
 	Terminals []hc.Terminal
 	// CoreErr is set when the terminals couldn't be read. Every action depends on knowing which
@@ -132,20 +132,20 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
-	// Git holds what git says about the branch of each feature that has a worktree, by the
-	// feature's ticket.FeatureID.
+	// Git holds what git says about the branch of each job that has a worktree, by the
+	// job's ticket.JobID.
 	Git map[ticket.ID]GitFacts
-	// Redispatches counts each feature's redispatches (see Redispatches).
+	// Redispatches counts each job's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
-	// Graded are the tickets of grading features whose verdict this round is already collected (the
-	// feature's own ticket.FeatureID for a whole-unit grade, grade.Subjects).
+	// Graded are the tickets of grading jobs whose verdict this round is already collected (the
+	// job's own ticket.JobID for a whole-unit grade, grade.Subjects).
 	Graded map[ticket.ID]bool
-	// GraderStarted are the tickets (or whole-unit features) of grading features that have had a
+	// GraderStarted are the tickets (or whole-unit jobs) of grading jobs that have had a
 	// grader this round.
 	GraderStarted map[ticket.ID]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
-	// Backoff holds features whose last action failed until the given time.
+	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
 	// Grading and Reviewing say whether the grade and review hooks are installed; without one, Plan
@@ -153,7 +153,7 @@ type State struct {
 	Grading, Reviewing bool
 }
 
-// Decision is what Plan decided: the actions to take now, and the features it holds back.
+// Decision is what Plan decided: the actions to take now, and the jobs it holds back.
 type Decision struct {
 	Actions []Action
 	Waiting []Wait
@@ -162,7 +162,7 @@ type Decision struct {
 // Plan returns the actions s calls for, in the order to take them.
 func Plan(s State) []Action { return Decide(s).Actions }
 
-// Decide is Plan, also reporting the features it holds back.
+// Decide is Plan, also reporting the jobs it holds back.
 func Decide(s State) Decision {
 	var d Decision
 	if s.CoreErr != nil {
@@ -181,39 +181,39 @@ func Decide(s State) Decision {
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
 	}
 
-	// 1. Reap done features that still have something running or checked out.
-	for _, f := range s.features() {
+	// 1. Reap done jobs that still have something running or checked out.
+	for _, f := range s.jobs() {
 		if f.Status == ticket.Done {
-			if left := s.leftovers(featureUnit(s.Config, f)); left.Blocks() {
-				act(ticket.FeatureID(f.Serial), Reap, left.String())
+			if left := s.leftovers(jobUnit(s.Config, f)); left.Blocks() {
+				act(ticket.JobID(f.Serial), Reap, left.String())
 			}
 		}
 	}
-	// 2. Watch review features: their PRs, or (merge_policy local) the wait for a person to accept
+	// 2. Watch review jobs: their PRs, or (merge_policy local) the wait for a person to accept
 	// them.
 	if s.Reviewing {
-		for _, f := range s.features() {
+		for _, f := range s.jobs() {
 			if f.Status == ticket.Review {
-				act(ticket.FeatureID(f.Serial), WatchReview, "")
+				act(ticket.JobID(f.Serial), WatchReview, "")
 			}
 		}
 	}
-	// 3. Take the next grading step for submitted features unless every ticket's grader is busy or
+	// 3. Take the next grading step for submitted jobs unless every ticket's grader is busy or
 	// done with this round.
 	if s.Grading {
-		for _, f := range s.features() {
+		for _, f := range s.jobs() {
 			if f.Status != ticket.Grading || s.gradersBusy(f) {
 				continue
 			}
 			// A verify-only grade starts no agent, so pause doesn't hold it back.
-			if id := ticket.FeatureID(f.Serial); s.Paused && f.Playbook().Grading.Agent() && !s.gradersStarted(f) {
+			if id := ticket.JobID(f.Serial); s.Paused && f.Playbook().Grading.Agent() && !s.gradersStarted(f) {
 				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
 			} else {
 				act(id, Grade, "")
 			}
 		}
 	}
-	// 4. Replace dead workers once, then fail the feature.
+	// 4. Replace dead workers once, then fail the job.
 	for _, u := range s.units() {
 		if u.status != ticket.InProgress {
 			continue
@@ -228,7 +228,7 @@ func Decide(s State) Decision {
 			act(u.id, Fail, fmt.Sprintf("%s after %d redispatch%s", dead, n, plural(n, "es")))
 		}
 	}
-	// 5. Dispatch ready features, oldest first, up to max_workers, never two that touch the same
+	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
 	// paths.
 	var active []unit
 	for _, u := range s.units() {
@@ -237,7 +237,7 @@ func Decide(s State) Decision {
 		}
 	}
 	for _, u := range s.candidates() {
-		// What can't hold work is reaped, and the feature dispatched on a later pass; the rest
+		// What can't hold work is reaped, and the job dispatched on a later pass; the rest
 		// waits for a person.
 		if left := s.leftovers(u); left.Blocks() {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
@@ -271,7 +271,7 @@ func Decide(s State) Decision {
 	return d
 }
 
-// unit is what one worker works on: a whole feature (id is its ticket.FeatureID).
+// unit is what one worker works on: a whole job (id is its ticket.JobID).
 type unit struct {
 	id        ticket.ID
 	status    ticket.Status
@@ -280,15 +280,15 @@ type unit struct {
 	worktrees []string // where its worktree is, planned or recorded
 }
 
-func featureUnit(cfg config.Config, f *feature.Feature) unit {
-	return unit{ticket.FeatureID(f.Serial), f.Status, f.Worker, f.Touches(),
-		[]string{dispatch.FeaturePlanFor(cfg, f).Worktree, f.Worktree}}
+func jobUnit(cfg config.Config, f *job.Job) unit {
+	return unit{ticket.JobID(f.Serial), f.Status, f.Worker, f.Touches(),
+		[]string{dispatch.JobPlanFor(cfg, f).Worktree, f.Worktree}}
 }
 
-// features returns the features rotor dispatches: those whose playbook is Dispatched.
-func (s State) features() []*feature.Feature {
-	var out []*feature.Feature
-	for _, f := range s.Features {
+// jobs returns the jobs rotor dispatches: those whose playbook is Dispatched.
+func (s State) jobs() []*job.Job {
+	var out []*job.Job
+	for _, f := range s.Jobs {
 		if f.Playbook().Dispatched {
 			out = append(out, f)
 		}
@@ -296,32 +296,32 @@ func (s State) features() []*feature.Feature {
 	return out
 }
 
-// units returns the features other than the inbox, as units.
+// units returns the jobs other than the inbox, as units.
 func (s State) units() []unit {
 	var out []unit
-	for _, f := range s.features() {
-		out = append(out, featureUnit(s.Config, f))
+	for _, f := range s.jobs() {
+		out = append(out, jobUnit(s.Config, f))
 	}
 	return out
 }
 
-// candidates returns the ready features whose blocking features are done, oldest first.
+// candidates returns the ready jobs whose blocking jobs are done, oldest first.
 func (s State) candidates() []unit {
-	bySerial := map[int]*feature.Feature{}
-	for _, f := range s.Features {
+	bySerial := map[int]*job.Job{}
+	for _, f := range s.Jobs {
 		bySerial[f.Serial] = f
 	}
 	var out []unit
 	for _, u := range s.units() {
-		if u.status == ticket.Ready && featureBlockersDone(bySerial[u.id.Feature], bySerial) {
+		if u.status == ticket.Ready && jobBlockersDone(bySerial[u.id.Job], bySerial) {
 			out = append(out, u)
 		}
 	}
 	return out
 }
 
-// featureBlockersDone reports whether every feature blocking f exists and is done.
-func featureBlockersDone(f *feature.Feature, bySerial map[int]*feature.Feature) bool {
+// jobBlockersDone reports whether every job blocking f exists and is done.
+func jobBlockersDone(f *job.Job, bySerial map[int]*job.Job) bool {
 	for _, b := range f.BlockedBy {
 		if bf := bySerial[b]; bf == nil || bf.Status != ticket.Done {
 			return false
@@ -354,7 +354,7 @@ func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
 	return on, paths
 }
 
-// terminals returns u's terminals: those labelled with its feature (its worker and its tickets'
+// terminals returns u's terminals: those labelled with its job (its worker and its tickets'
 // graders), plus the one at its recorded worker address.
 func (s State) terminals(u unit) []hc.Terminal {
 	key := u.id.String()
@@ -379,12 +379,12 @@ func (s State) worktree(u unit) string {
 	return ""
 }
 
-// GitFacts are what git says about a feature's branch and worktree. Observe gathers them, so
+// GitFacts are what git says about a job's branch and worktree. Observe gathers them, so
 // Decide stays pure.
 type GitFacts struct {
-	// Branch is the feature's local branch, "" if it doesn't exist.
+	// Branch is the job's local branch, "" if it doesn't exist.
 	Branch string
-	// Dirty is set when the feature's worktree has uncommitted changes.
+	// Dirty is set when the job's worktree has uncommitted changes.
 	Dirty bool
 	// Commits counts the commits on Branch beyond its base (gitx.Git.Unmerged).
 	Commits int
@@ -392,11 +392,11 @@ type GitFacts struct {
 	Err string
 }
 
-// Leftovers is what of a feature is still around from an earlier worker: its terminals (worker
+// Leftovers is what of a job is still around from an earlier worker: its terminals (worker
 // and graders, finished ones included), its worktree and its branch.
 type Leftovers struct {
 	Terminals []hc.Terminal
-	// Worktree is the feature's worktree, "" if git has none.
+	// Worktree is the job's worktree, "" if git has none.
 	Worktree string
 	GitFacts
 }
@@ -458,8 +458,8 @@ func (s State) leftovers(u unit) Leftovers {
 // either still at it or already graded this round, and at least one is still at it. An idle or
 // exited grader leaves the next step to the grade hook, which tells a finished turn from a stale
 // idle.
-func (s State) gradersBusy(f *feature.Feature) bool {
-	terms := s.terminals(featureUnit(s.Config, f))
+func (s State) gradersBusy(f *job.Job) bool {
+	terms := s.terminals(jobUnit(s.Config, f))
 	busy := false
 	for _, id := range grade.Subjects(f) {
 		switch {
@@ -477,7 +477,7 @@ func (s State) gradersBusy(f *feature.Feature) bool {
 // gradersStarted reports whether everything f's graders judge (grade.Subjects) has had a grader
 // this round, so a grading step
 // only collects verdicts (or, for an unusable one, retries its grader once).
-func (s State) gradersStarted(f *feature.Feature) bool {
+func (s State) gradersStarted(f *job.Job) bool {
 	for _, id := range grade.Subjects(f) {
 		if !s.Graded[id] && !s.GraderStarted[id] {
 			return false
@@ -510,17 +510,17 @@ func (s State) deadWorker(u unit) string {
 	}
 }
 
-// Redispatches counts each feature's redispatches (under its ticket.FeatureID) in the event log
+// Redispatches counts each job's redispatches (under its ticket.JobID) in the event log
 // since it last went ready → in-progress.
 func Redispatches(evs []events.Event) map[ticket.ID]int {
 	n := map[ticket.ID]int{}
 	in := string(ticket.InProgress)
 	for _, e := range evs {
-		serial, err := feature.ParseSerial(e.Ticket)
+		serial, err := job.ParseSerial(e.Ticket)
 		if err != nil {
 			continue
 		}
-		id := ticket.FeatureID(serial)
+		id := ticket.JobID(serial)
 		switch {
 		case e.From == string(ticket.Ready) && e.To == in:
 			delete(n, id)

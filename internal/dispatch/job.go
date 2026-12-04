@@ -12,12 +12,12 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// EnvFeature names the one feature a feature's worker may act on. Its presence marks the caller as
-// that feature's worker.
+// EnvFeature names the one job a job's worker may act on. Its presence marks the caller as
+// that job's worker.
 const EnvFeature = "ROTOR_FEATURE"
 
 // prompts are the built-in worker prompt templates: frame.md, the part every kind shares, and
@@ -29,12 +29,12 @@ const EnvFeature = "ROTOR_FEATURE"
 //go:embed prompts/*.md
 var prompts embed.FS
 
-// FeaturePlanFor returns where feature f's worker lives under cfg. Its ID is the feature's
-// ticket.FeatureID.
-func FeaturePlanFor(cfg config.Config, f *feature.Feature) Plan {
+// JobPlanFor returns where job f's worker lives under cfg. Its ID is the job's
+// ticket.JobID.
+func JobPlanFor(cfg config.Config, f *job.Job) Plan {
 	key := f.ID()
 	return Plan{
-		ID:       ticket.FeatureID(f.Serial),
+		ID:       ticket.JobID(f.Serial),
 		Name:     cfg.Project + "-" + key,
 		Branch:   "rotor/" + key + "-" + f.Slug,
 		Worktree: filepath.Join(cfg.WorktreeDir(), key),
@@ -42,16 +42,16 @@ func FeaturePlanFor(cfg config.Config, f *feature.Feature) Plan {
 	}
 }
 
-// PromptTicket is one ticket in a feature worker's prompt.
+// PromptTicket is one ticket in a job worker's prompt.
 type PromptTicket struct {
 	ID    string // 00003/02
 	Title string
 	Path  string
 }
 
-// FeaturePromptData is what the feature worker prompt uses.
-type FeaturePromptData struct {
-	// Kind is the feature's playbook kind ("feature", "bug", "chore", "spike"); it chooses the prompt's kind section.
+// JobPromptData is what the job worker prompt uses.
+type JobPromptData struct {
+	// Kind is the job's playbook kind ("feature", "bug", "chore", "spike"); it chooses the prompt's kind section.
 	Kind       string
 	ID         string // 00003
 	Title      string
@@ -67,18 +67,18 @@ type FeaturePromptData struct {
 	Tickets, Done []PromptTicket
 }
 
-// RenderFeaturePrompt renders the feature worker prompt: the template file at override (relative to
-// root) when set and the kind's playbook takes overrides (feature.Playbook.PromptOverride), else
+// RenderJobPrompt renders the job worker prompt: the template file at override (relative to
+// root) when set and the kind's playbook takes overrides (job.Playbook.PromptOverride), else
 // the built-in frame with the kind's section (prompts). An empty Kind is a feature.
-func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string, error) {
+func RenderJobPrompt(root, override string, data JobPromptData) (string, error) {
 	const what = "worker prompt"
-	p, _ := feature.PlaybookFor(data.Kind)
+	p, _ := job.PlaybookFor(data.Kind)
 	if override != "" && p.PromptOverride {
 		return RenderTemplate(what, "", "", root, override, data)
 	}
 	section := "prompts/" + p.Kind + ".md"
 	if _, err := fs.Stat(prompts, section); err != nil {
-		section = "prompts/" + feature.KindFeature + ".md"
+		section = "prompts/" + job.KindFeature + ".md"
 	}
 	tmpl, err := template.New("frame.md").Option("missingkey=error").ParseFS(prompts, "prompts/frame.md", section)
 	if err != nil {
@@ -116,33 +116,33 @@ func execute(what string, tmpl *template.Template, data any) (string, error) {
 	return strings.TrimSpace(b.String()), nil
 }
 
-// FeatureWorkerSettings returns the settings for feature serial's worker on branch in worktree
-// (workerSettings): it may check off the feature's tickets and ask about or submit the feature.
-func FeatureWorkerSettings(serial int, branch, worktree string, verify []string) Settings {
-	id := feature.FormatSerial(serial)
+// JobWorkerSettings returns the settings for job serial's worker on branch in worktree
+// (workerSettings): it may check off the job's tickets and ask about or submit the job.
+func JobWorkerSettings(serial int, branch, worktree string, verify []string) Settings {
+	id := job.FormatSerial(serial)
 	return workerSettings(branch, worktree, verify, fmt.Sprintf(
 		"rotor ticket done for the tickets of feature %s, and rotor feature submit and rotor feature ask for feature %s.", id, id))
 }
 
-// DispatchFeature starts a worker on a ready feature whose blocking features are all done: one
-// worktree, one branch and one terminal for the whole feature. It moves the feature to in-progress.
-// Any failure undoes the steps before it and leaves the feature ready.
-func (d *Dispatcher) DispatchFeature(ctx context.Context, serial int) (Result, error) {
-	return d.startFeature(ctx, serial, "")
+// DispatchJob starts a worker on a ready job whose blocking jobs are all done: one
+// worktree, one branch and one terminal for the whole job. It moves the job to in-progress.
+// Any failure undoes the steps before it and leaves the job ready.
+func (d *Dispatcher) DispatchJob(ctx context.Context, serial int) (Result, error) {
+	return d.startJob(ctx, serial, "")
 }
 
-// RedispatchFeature starts a new worker on an in-progress feature whose worker died, on the same
+// RedispatchJob starts a new worker on an in-progress job whose worker died, on the same
 // branch and worktree, with the tickets already done listed in its prompt. It removes the dead
 // worker's terminals and tabs, keeps the worktree (re-adding it on the branch if it was removed),
-// logs an event whose detail starts with RedispatchDetail and leaves the feature in progress; a
-// failure undoes the new worker and leaves the feature as it was.
-func (d *Dispatcher) RedispatchFeature(ctx context.Context, serial int, reason string) (Result, error) {
-	return d.startFeature(ctx, serial, or(reason, "worker died"))
+// logs an event whose detail starts with RedispatchDetail and leaves the job in progress; a
+// failure undoes the new worker and leaves the job as it was.
+func (d *Dispatcher) RedispatchJob(ctx context.Context, serial int, reason string) (Result, error) {
+	return d.startJob(ctx, serial, or(reason, "worker died"))
 }
 
-func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch string) (res Result, err error) {
+func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string) (res Result, err error) {
 	root := d.root()
-	f, err := feature.Find(root, serial)
+	f, err := job.Find(root, serial)
 	if err != nil {
 		return Result{}, err
 	}
@@ -156,9 +156,9 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	if f.Status != want {
 		return Result{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, want)
 	}
-	plan := FeaturePlanFor(d.Config, f)
+	plan := JobPlanFor(d.Config, f)
 	if redispatch == "" {
-		if err := featureBlockersDone(root, f); err != nil {
+		if err := jobBlockersDone(root, f); err != nil {
 			return Result{}, err
 		}
 		if err := d.autoMergeSafe(ctx); err != nil {
@@ -190,7 +190,7 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
 	}()
 
-	prompt, err := RenderFeaturePrompt(root, d.Config.Worker.Prompt, d.featurePromptData(f, plan, redispatch != ""))
+	prompt, err := RenderJobPrompt(root, d.Config.Worker.Prompt, d.jobPromptData(f, plan, redispatch != ""))
 	if err != nil {
 		return res, err
 	}
@@ -207,17 +207,17 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 			return res, err
 		}
 		if waiting != "" {
-			prompt += "\n\n" + WaitingFeatureAnswerNote + "\n\n" + waiting
+			prompt += "\n\n" + WaitingJobAnswerNote + "\n\n" + waiting
 		}
 	}
 	err = d.launch(ctx, launch{
 		reuse:    redispatch != "",
-		settings: FeatureWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
+		settings: JobWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
 		prompt:   prompt,
 		env: AgentEnv(map[string]string{
 			EnvFeature: f.ID(),
 			EnvRoot:    root,
-			EnvResult:  feature.ResultPath(root, serial),
+			EnvResult:  job.ResultPath(root, serial),
 		}),
 		// Record where the texts are going before they go, so a restart after the send doesn't
 		// send them twice (settleCarryover). A failed start closes the worker, so they wait again.
@@ -241,14 +241,14 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 	}
 
 	step = "transition"
-	edit := func(f *feature.Feature) error {
+	edit := func(f *job.Job) error {
 		f.SetWorker(res.Terminal)
 		f.SetBranch(plan.Branch)
 		f.SetWorktree(plan.Worktree)
 		return nil
 	}
 	if redispatch != "" {
-		_, _, err = feature.Update(root, serial, ticket.InProgress, ticket.Rotor,
+		_, _, err = job.Update(root, serial, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
 		if err == nil && feedback != "" {
 			err = ticket.ClearFeedback(root, plan.ID)
@@ -258,25 +258,25 @@ func (d *Dispatcher) startFeature(ctx context.Context, serial int, redispatch st
 		}
 		return res, err
 	}
-	_, _, err = feature.Transition(root, feature.Request{
+	_, _, err = job.Transition(root, job.Request{
 		Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor,
 		Detail: "worker " + res.Terminal, Edit: edit,
 	})
 	if err == nil {
-		// Feedback left from an earlier run of a feature reset to ready is stale: this worker starts
+		// Feedback left from an earlier run of a job reset to ready is stale: this worker starts
 		// over, and a later redispatch mustn't hand it on.
 		err = ticket.ClearFeedback(root, plan.ID)
 	}
 	return res, err
 }
 
-// featureBlockersDone fails unless every feature blocking f is done.
-func featureBlockersDone(root string, f *feature.Feature) error {
+// jobBlockersDone fails unless every job blocking f is done.
+func jobBlockersDone(root string, f *job.Job) error {
 	var open []string
 	for _, b := range f.BlockedBy {
-		bf, err := feature.Find(root, b)
+		bf, err := job.Find(root, b)
 		if err != nil {
-			return fmt.Errorf("blocker %s: %w", feature.FormatSerial(b), err)
+			return fmt.Errorf("blocker %s: %w", job.FormatSerial(b), err)
 		}
 		if bf.Status != ticket.Done {
 			open = append(open, fmt.Sprintf("%s is %s", bf.ID(), bf.Status))
@@ -288,10 +288,10 @@ func featureBlockersDone(root string, f *feature.Feature) error {
 	return nil
 }
 
-func (d *Dispatcher) featurePromptData(f *feature.Feature, plan Plan, redispatch bool) FeaturePromptData {
-	data := FeaturePromptData{
+func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPromptData {
+	data := JobPromptData{
 		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
-		Root: d.root(), Result: feature.ResultPath(d.root(), f.Serial), Verify: d.Config.Verify,
+		Root: d.root(), Result: job.ResultPath(d.root(), f.Serial), Verify: d.Config.Verify,
 		Project: d.Config.Project, Redispatch: redispatch,
 	}
 	for _, t := range f.Ordered() {

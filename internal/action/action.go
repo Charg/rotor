@@ -1,9 +1,9 @@
-// Package action is what a person does to a feature: ready it with its draft tickets, answer its
+// Package action is what a person does to a job: ready it with its draft tickets, answer its
 // worker, fail it, retry it, focus its worker, read its log and accept it locally; and ready a
 // single draft ticket. The `rotor feature` and `rotor ticket` commands and the board's keys both
 // call it, so a key does exactly what its command does.
 //
-// State changes go through internal/feature and internal/ticket transitions. AnswerFeature also
+// State changes go through internal/job and internal/ticket transitions. AnswerJob also
 // relays the answer to the worker; an answer that can't be relayed at once waits in
 // ticket.AnswerPath until DeliverAnswers (run by the reconciler) or a redispatch hands it over.
 package action
@@ -19,15 +19,15 @@ import (
 	"github.com/Charg/rotor/internal/concern"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Ready moves a single draft ticket to ready (`rotor ticket ready`), e.g. one added to a feature
-// that is already ready. ReadyFeature readies a feature with all its draft tickets.
+// Ready moves a single draft ticket to ready (`rotor ticket ready`), e.g. one added to a job
+// that is already ready. ReadyJob readies a job with all its draft tickets.
 func Ready(root string, actor ticket.Actor, id ticket.ID) (events.Event, error) {
-	if inbox, err := concern.IsInbox(root, id.Feature); err != nil {
+	if inbox, err := concern.IsInbox(root, id.Job); err != nil {
 		return events.Event{}, err
 	} else if inbox {
 		return events.Event{}, fmt.Errorf("ticket %s is a concern in the inbox: it is never readied", id)
@@ -52,7 +52,7 @@ func AnswerText(s string) (string, error) {
 type AnswerResult struct {
 	// Event is the needs-input → in-progress transition.
 	Event events.Event
-	// Worker is the worker the answer is for: the feature's worker field, "" if it has none.
+	// Worker is the worker the answer is for: the job's worker field, "" if it has none.
 	Worker string
 	// Delivered is set when the worker has the answer.
 	Delivered bool
@@ -99,12 +99,12 @@ func relayAnswer(ctx context.Context, root string, core hc.API, actor ticket.Act
 	return res, errors.Join(err, events.Append(root, events.Event{Ticket: r.id.String(), Actor: string(actor), Detail: res.String()}))
 }
 
-// recipient is whose question a waiting answer settles: a feature's worker (id is the feature's
-// ticket.FeatureID).
+// recipient is whose question a waiting answer settles: a job's worker (id is the job's
+// ticket.JobID).
 type recipient struct {
 	id     ticket.ID
 	worker string
-	// what names the feature in messages: "the feature".
+	// what names the job in messages: "the job".
 	what    string
 	message func(answer string) string
 }
@@ -167,7 +167,7 @@ type Delivery struct {
 	Err    error
 }
 
-// DeliverAnswers tries each waiting answer under root once: an in-progress feature's answer goes to
+// DeliverAnswers tries each waiting answer under root once: an in-progress job's answer goes to
 // its worker if it's idle and stays waiting if not; an answer for one that has moved on is dropped
 // (the answer is in the ticket or spec, and a new worker reads it there). The reconciler runs it
 // every pass. It reports what it delivered or dropped, logging each in the event log.
@@ -229,26 +229,26 @@ func deliverWaiting(ctx context.Context, root string, core hc.API, id ticket.ID)
 	return d, true
 }
 
-// findRecipient reads the feature, given as its ticket.FeatureID, whose answer waits under id, and
+// findRecipient reads the job, given as its ticket.JobID, whose answer waits under id, and
 // its status.
 func findRecipient(root string, id ticket.ID) (recipient, ticket.Status, error) {
-	if !id.IsFeature() {
+	if !id.IsJob() {
 		return recipient{}, "", fmt.Errorf("%s is a ticket: answers go to features", id)
 	}
-	f, err := feature.Find(root, id.Feature)
+	f, err := job.Find(root, id.Job)
 	if err != nil {
 		return recipient{}, "", err
 	}
-	return featureRecipient(f), f.Status, nil
+	return jobRecipient(f), f.Status, nil
 }
 
 // Log returns id's events from evs, oldest first (`rotor ticket log`, `rotor feature log`, board
-// key l). For a feature's ticket.FeatureID it returns the feature's events and its tickets'.
+// key l). For a job's ticket.JobID it returns the job's events and its tickets'.
 func Log(evs []events.Event, id ticket.ID) []events.Event {
 	key := id.String()
 	var out []events.Event
 	for _, e := range evs {
-		if e.Ticket == key || id.IsFeature() && strings.HasPrefix(e.Ticket, key+"/") {
+		if e.Ticket == key || id.IsJob() && strings.HasPrefix(e.Ticket, key+"/") {
 			out = append(out, e)
 		}
 	}

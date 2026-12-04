@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -38,10 +38,10 @@ func TestCombine(t *testing.T) {
 	}
 }
 
-func TestFeatureFeedback(t *testing.T) {
-	got := grade.FeatureFeedback(2, 3, []grade.TicketFeedback{
-		{ID: ticket.ID{Feature: 3, Number: 2}, Title: "Two", Feedback: "fix two\n"},
-		{ID: ticket.ID{Feature: 3, Number: 4}, Title: "Four", Feedback: "fix four:\n  details"},
+func TestJobFeedback(t *testing.T) {
+	got := grade.JobFeedback(2, 3, []grade.TicketFeedback{
+		{ID: ticket.ID{Job: 3, Number: 2}, Title: "Two", Feedback: "fix two\n"},
+		{ID: ticket.ID{Job: 3, Number: 4}, Title: "Four", Feedback: "fix four:\n  details"},
 	})
 	want := "rotor: revision attempt 2/3. The graders sent tickets 02, 04 back to ready; their feedback follows, by ticket. " +
 		"For each one: address it, commit with the ticket's `Rotor-Ticket: <NNNNN>/<NN>` trailer and run " +
@@ -54,8 +54,8 @@ func TestFeatureFeedback(t *testing.T) {
 }
 
 func TestUnitFeedback(t *testing.T) {
-	id := ticket.FeatureID(7)
-	got := grade.UnitFeedback(1, 3, id, feature.GradeWholeUnit, true, "fix it\n")
+	id := ticket.JobID(7)
+	got := grade.UnitFeedback(1, 3, id, job.GradeWholeUnit, true, "fix it\n")
 	want := "rotor: revision attempt 1/3. The grader judged the whole feature and asks for a revision; its feedback " +
 		"follows. Address it and commit each fix with `Rotor-Ticket: 00007`. Then verify, update $ROTOR_RESULT and " +
 		"run `rotor feature submit` again.\n\nfix it"
@@ -63,7 +63,7 @@ func TestUnitFeedback(t *testing.T) {
 		t.Errorf("agent-graded feedback =\n%s\nwant\n%s", got, want)
 	}
 
-	got = grade.UnitFeedback(2, 3, id, feature.GradeVerify, false, "Verify command `just test` failed.\n")
+	got = grade.UnitFeedback(2, 3, id, job.GradeVerify, false, "Verify command `just test` failed.\n")
 	want = "rotor: revision attempt 2/3. rotor ran the verify commands and one failed; its output follows. Address it " +
 		"and commit each fix with the `Rotor-Ticket: 00007/<NN>` trailer of the ticket it belongs to. Then verify, " +
 		"update $ROTOR_RESULT and run `rotor feature submit` again.\n\nVerify command `just test` failed."
@@ -75,8 +75,8 @@ func TestUnitFeedback(t *testing.T) {
 	}
 }
 
-func TestFeatureConflictFeedback(t *testing.T) {
-	got := grade.FeatureConflictFeedback(grade.PRConflict{
+func TestJobConflictFeedback(t *testing.T) {
+	got := grade.JobConflictFeedback(grade.PRConflict{
 		URL: "https://github.com/o/r/pull/33", Remote: "origin", Base: "main", Branch: "rotor/00003-x",
 		Files: "a.go, b.go", Verify: []string{"just lint", "just test"}, Round: 1, Limit: 3,
 	})
@@ -100,8 +100,8 @@ func TestFeatureConflictFeedback(t *testing.T) {
 	}
 }
 
-func TestFeatureReviewFeedback(t *testing.T) {
-	got := grade.FeatureReviewFeedback(grade.PRReview{
+func TestJobReviewFeedback(t *testing.T) {
+	got := grade.JobReviewFeedback(grade.PRReview{
 		URL: "https://github.com/o/r/pull/7", Round: 2, Limit: 3, Verify: []string{"just test"},
 		Reviews:  []grade.ReviewNote{{Author: "alice", Body: "Rename the flag.\n"}, {Author: "bob"}},
 		Comments: []grade.ReviewComment{{Author: "alice", Path: "a.go", Line: 12, Body: "Typo here."}, {Author: "bob", Path: "b.go", Body: "Why?"}},

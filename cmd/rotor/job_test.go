@@ -13,9 +13,9 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// featureProject is project() plus a spec without frontmatter for rotor-00001 and a second feature
+// jobProject is project() plus a spec without frontmatter for rotor-00001 and a second job
 // with frontmatter.
-func featureProject(t *testing.T) string {
+func jobProject(t *testing.T) string {
 	t.Helper()
 	repo, _ := project(t)
 	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md", "# rotor: spec\n\nbody\n")
@@ -33,8 +33,8 @@ func fields(out string) []string {
 	return rows
 }
 
-func TestFeatureLs(t *testing.T) {
-	repo := featureProject(t)
+func TestJobLs(t *testing.T) {
+	repo := jobProject(t)
 	out, _, err := run(t, "-C", repo, "feature", "ls")
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +49,8 @@ func TestFeatureLs(t *testing.T) {
 	}
 }
 
-func TestFeatureLsJSON(t *testing.T) {
-	repo := featureProject(t)
+func TestJobLsJSON(t *testing.T) {
+	repo := jobProject(t)
 	out, _, err := run(t, "-C", repo, "feature", "ls", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -73,8 +73,8 @@ func TestFeatureLsJSON(t *testing.T) {
 	}
 }
 
-func TestFeatureShow(t *testing.T) {
-	repo := featureProject(t)
+func TestJobShow(t *testing.T) {
+	repo := jobProject(t)
 	out, _, err := run(t, "-C", repo, "feature", "show", "1")
 	if err != nil {
 		t.Fatal(err)
@@ -101,9 +101,9 @@ func TestFeatureShow(t *testing.T) {
 	}
 }
 
-func TestFeatureFail(t *testing.T) {
-	repo := featureProject(t)
-	// A derived draft feature can't be failed: draft → failed is in no rule.
+func TestJobFail(t *testing.T) {
+	repo := jobProject(t)
+	// A derived draft job can't be failed: draft → failed is in no rule.
 	if _, _, err := run(t, "-C", repo, "feature", "fail", "1"); err == nil {
 		t.Fatal("draft → failed accepted")
 	}
@@ -115,7 +115,7 @@ func TestFeatureFail(t *testing.T) {
 	if err != nil || out != "00002: ready → failed\n" {
 		t.Fatalf("fail = %q, %v", out, err)
 	}
-	// A worker may not fail a feature, not even its own.
+	// A worker may not fail a job, not even its own.
 	t.Setenv(envFeature, "00002")
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
 	if _, _, err := run(t, "-C", repo, "feature", "fail", "2"); err == nil {
@@ -123,8 +123,8 @@ func TestFeatureFail(t *testing.T) {
 	}
 }
 
-func TestFeatureReady(t *testing.T) {
-	repo := featureProject(t)
+func TestJobReady(t *testing.T) {
+	repo := jobProject(t)
 	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
 	out, _, err := run(t, "-C", repo, "feature", "ready", "1")
 	if err != nil || out != "00001: draft → ready (1 draft ticket readied)\n" {
@@ -154,12 +154,12 @@ func TestFeatureReady(t *testing.T) {
 }
 
 // show prints the PR's status from the review watcher's snapshot.
-func TestFeatureShowPRStatus(t *testing.T) {
-	repo := featureProject(t)
+func TestJobShowPRStatus(t *testing.T) {
+	repo := jobProject(t)
 	const pr = "https://github.com/o/r/pull/33"
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
 		"---\nstatus: review\npr: \""+pr+"\"\n---\n# Next thing\n")
-	if _, err := review.SavePRSnapshot(repo, ticket.FeatureID(2), review.PRSnapshot{
+	if _, err := review.SavePRSnapshot(repo, ticket.JobID(2), review.PRSnapshot{
 		URL: pr, State: review.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestFeatureShowPRStatus(t *testing.T) {
 		t.Errorf("ticket show lacks %q:\n%s", want, out)
 	}
 	// Without a snapshot, the recorded PR alone.
-	if err := review.RemovePRSnapshot(repo, ticket.FeatureID(2)); err != nil {
+	if err := review.RemovePRSnapshot(repo, ticket.JobID(2)); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err = run(t, "-C", repo, "feature", "show", "2")

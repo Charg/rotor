@@ -15,17 +15,17 @@ import (
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 var (
-	feat1 = ticket.FeatureID(1)
-	id04  = ticket.ID{Feature: 1, Number: 4}
+	feat1 = ticket.JobID(1)
+	id04  = ticket.ID{Job: 1, Number: 4}
 )
 
 const ticketFmt = `---
@@ -47,7 +47,7 @@ func writeTicket(t *testing.T, root, file, title, status, blockedBy string) {
 	testutil.WriteFile(t, root, ".scratch/rotor-00001/issues/"+file, content)
 }
 
-// env is a project with feature 00001 ready (ticket 01 done, 02 ready and blocked by 04, 04 ready
+// env is a project with job 00001 ready (ticket 01 done, 02 ready and blocked by 04, 04 ready
 // and blocked by 01), a fake core and a fake app with the project's space open.
 type env struct {
 	root  string
@@ -135,9 +135,9 @@ func (e *env) ticket(t *testing.T) *ticket.Ticket {
 	return tk
 }
 
-func (e *env) feature(t *testing.T) *feature.Feature {
+func (e *env) job(t *testing.T) *job.Job {
 	t.Helper()
-	f, err := feature.Find(e.root, 1)
+	f, err := job.Find(e.root, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func (e *env) feature(t *testing.T) *feature.Feature {
 }
 
 func (e *env) plan(t *testing.T) dispatch.Plan {
-	return dispatch.FeaturePlanFor(e.d.Config, e.feature(t))
+	return dispatch.JobPlanFor(e.d.Config, e.job(t))
 }
 
 func (e *env) runCall(t *testing.T) hc.RunParams {
@@ -201,10 +201,10 @@ func (e *env) assertClean(t *testing.T) {
 	}
 }
 
-// The worker's terminal, tab, settings and boot: what TestDispatchFeature leaves to the launch.
+// The worker's terminal, tab, settings and boot: what TestDispatchJob leaves to the launch.
 func TestDispatchLaunch(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.d.DispatchFeature(t.Context(), 1)
+	res, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestDispatchHeadless(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			setup(e)
-			res, err := e.d.DispatchFeature(t.Context(), 1)
+			res, err := e.d.DispatchJob(t.Context(), 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +291,7 @@ func TestDispatchHeadless(t *testing.T) {
 			if slices.ContainsFunc(e.app.Calls(), func(c apptest.Call) bool { return c.Command == "tab.new" }) {
 				t.Error("tab.new called headless")
 			}
-			if s := e.feature(t).Status; s != ticket.InProgress {
+			if s := e.job(t).Status; s != ticket.InProgress {
 				t.Errorf("feature %s", s)
 			}
 		})
@@ -362,7 +362,7 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		}, "send:", false},
 		{"feature changed meanwhile", func(t *testing.T, e *env) {
 			e.core.After("terminal.send", func(hctest.Call) {
-				if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+				if _, _, err := job.Transition(e.root, job.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
 					t.Error(err)
 				}
 			})
@@ -372,7 +372,7 @@ func TestDispatchFailureUndoes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)
 			tt.setup(t, e)
-			_, err := e.d.DispatchFeature(t.Context(), 1)
+			_, err := e.d.DispatchJob(t.Context(), 1)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
@@ -384,15 +384,15 @@ func TestDispatchFailureUndoes(t *testing.T) {
 			if tt.noKeys && len(e.keys()) != 0 {
 				t.Errorf("keys sent to a prompt rotor must not answer: %v", e.keys())
 			}
-			if tt.name != "feature changed meanwhile" && e.feature(t).Status != ticket.Ready {
-				t.Errorf("feature %s, want ready", e.feature(t).Status)
+			if tt.name != "feature changed meanwhile" && e.job(t).Status != ticket.Ready {
+				t.Errorf("feature %s, want ready", e.job(t).Status)
 			}
 		})
 	}
 }
 
 // A dispatch cancelled midway (rotor quitting) still undoes everything it made: the rollback runs
-// on a context of its own, so no exited terminal is left labelled for the feature.
+// on a context of its own, so no exited terminal is left labelled for the job.
 func TestDispatchCancelledUndoes(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -412,7 +412,7 @@ func TestDispatchCancelledUndoes(t *testing.T) {
 				// Booting, never idle: only the cancel ends the wait.
 				time.AfterFunc(20*time.Millisecond, cancel)
 			})
-			_, err := e.d.DispatchFeature(ctx, 1)
+			_, err := e.d.DispatchJob(ctx, 1)
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("err = %v, want the cancellation", err)
 			}
@@ -421,7 +421,7 @@ func TestDispatchCancelledUndoes(t *testing.T) {
 				t.Fatalf("err = %#v, want a StepError with a clean undo", err)
 			}
 			e.assertClean(t)
-			if s := e.feature(t).Status; s != ticket.Ready {
+			if s := e.job(t).Status; s != ticket.Ready {
 				t.Errorf("feature %s, want ready", s)
 			}
 		})
@@ -433,7 +433,7 @@ func TestDispatchKeepsExistingBranch(t *testing.T) {
 	plan := e.plan(t)
 	testutil.Git(t, e.root, "branch", plan.Branch)
 	e.core.Fail("terminal.send", errors.New("boom"))
-	if _, err := e.d.DispatchFeature(t.Context(), 1); err == nil {
+	if _, err := e.d.DispatchJob(t.Context(), 1); err == nil {
 		t.Fatal("want error")
 	}
 	if ok, _ := (gitx.Git{}).BranchExists(t.Context(), e.root, plan.Branch); !ok {
@@ -450,11 +450,11 @@ func TestDispatchNameTaken(t *testing.T) {
 	if _, err := e.core.Run(t.Context(), hc.RunParams{Name: "proj-00001"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.d.DispatchFeature(t.Context(), 1)
+	_, err := e.d.DispatchJob(t.Context(), 1)
 	if err == nil || !strings.Contains(err.Error(), "name_taken") {
 		t.Fatalf("err = %v, want name_taken", err)
 	}
-	if e.feature(t).Status == ticket.InProgress {
+	if e.job(t).Status == ticket.InProgress {
 		t.Error("feature moved")
 	}
 	if len(e.core.Sent("proj-00001")) != 0 {
@@ -464,7 +464,7 @@ func TestDispatchNameTaken(t *testing.T) {
 
 func TestReap(t *testing.T) {
 	e := newEnv(t)
-	res, err := e.d.DispatchFeature(t.Context(), 1)
+	res, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,11 +501,11 @@ func TestReap(t *testing.T) {
 func TestReapInactiveHeadless(t *testing.T) {
 	e := newEnv(t)
 	e.d.App = nil
-	res, err := e.d.DispatchFeature(t.Context(), 1)
+	res, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+	if _, _, err := job.Transition(e.root, job.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
 		t.Fatal(err)
 	}
 	// The worker already died and was forgotten.
@@ -531,7 +531,7 @@ func TestDispatchSendsToDoneWorker(t *testing.T) {
 	e.core.After("terminal.keys", func(c hctest.Call) {
 		e.must(e.core.SetStatus(c.Params.(hctest.KeysCall).Terminal, &hc.Status{State: hc.StatusDone, App: "claude-code"}))
 	})
-	res, err := e.d.DispatchFeature(t.Context(), 1)
+	res, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

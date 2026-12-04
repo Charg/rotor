@@ -8,8 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -27,7 +27,7 @@ func newGradeCmd(a *app) *cobra.Command {
 			"The board's reconciler does this by itself; --wait keeps stepping until the feature leaves grading.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -50,7 +50,7 @@ func newGradeCmd(a *app) *cobra.Command {
 						return err
 					}
 				}
-				f, err := feature.Find(d.Config.Root, id.Feature)
+				f, err := job.Find(d.Config.Root, id.Job)
 				if err != nil {
 					return err
 				}

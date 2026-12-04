@@ -33,7 +33,7 @@ func Received(ctx context.Context, core hc.API, target, worker string) (bool, er
 	return !term.Live() || term.LiveState().Phase != hc.PhaseBooting, nil
 }
 
-// settleCarryover settles the carried-over texts of id (a ticket, or a feature's ticket.FeatureID)
+// settleCarryover settles the carried-over texts of id (a ticket, or a job's ticket.JobID)
 // that an earlier start marked as sending and didn't clear: one its recorded worker received is
 // cleared, one it never received is unmarked so this start sends it.
 func (d *Dispatcher) settleCarryover(ctx context.Context, id ticket.ID, worker string) error {

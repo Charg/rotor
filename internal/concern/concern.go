@@ -1,6 +1,6 @@
 // Package concern files what agents find outside their scope into the project's concern inbox: a
-// standing feature (slug "inbox", kind: inbox) whose tickets are the concerns. The inbox is created
-// on first use with the next feature serial and is never readied or dispatched. A concern is a
+// standing job (slug "inbox", kind: inbox) whose tickets are the concerns. The inbox is created
+// on first use with the next job serial and is never readied or dispatched. A concern is a
 // draft ticket until a person (or mgmt) resolves it, which marks it done with a note.
 package concern
 
@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Slug is the inbox feature's slug: it lives in .scratch/inbox-<NNNNN>/.
+// Slug is the inbox job's slug: it lives in .scratch/inbox-<NNNNN>/.
 const Slug = "inbox"
 
 // Max is the most concerns the inbox holds: ticket numbers run 01-99.
@@ -39,7 +39,7 @@ type Request struct {
 	Title   string
 	Body    string
 	Touches []string
-	// RaisedBy is the feature (<NNNNN>) or ticket (<NNNNN>/<NN>) whose agent raised it, or "".
+	// RaisedBy is the job (<NNNNN>) or ticket (<NNNNN>/<NN>) whose agent raised it, or "".
 	RaisedBy string
 	// Branch is the raising agent's branch, or "".
 	Branch string
@@ -74,9 +74,9 @@ func Raise(root string, req Request) (*ticket.Ticket, error) {
 	}
 	if n > Max {
 		return nil, fmt.Errorf("the concern inbox (feature %s) is full: it holds %d concerns, the most it can; "+
-			"ask mgmt or a person to archive resolved ones", feature.FormatSerial(serial), Max)
+			"ask mgmt or a person to archive resolved ones", job.FormatSerial(serial), Max)
 	}
-	id := ticket.ID{Feature: serial, Number: n}
+	id := ticket.ID{Job: serial, Number: n}
 	path := filepath.Join(issues, fmt.Sprintf("%02d-%s.md", n, slugify(title)))
 	fm := ticket.NewFrontmatter()
 	fm.SetString("title", title)
@@ -126,7 +126,7 @@ func Resolve(root string, actor ticket.Actor, n int, note string) (events.Event,
 		return events.Event{}, err
 	}
 	_, ev, err := ticket.Transition(root, ticket.Request{
-		ID: ticket.ID{Feature: serial, Number: n}, From: ticket.Draft, To: ticket.Done, Actor: actor,
+		ID: ticket.ID{Job: serial, Number: n}, From: ticket.Draft, To: ticket.Done, Actor: actor,
 		Detail: "concern resolved: " + oneLine(note),
 		Check:  Check,
 		Edit: func(t *ticket.Ticket) error {
@@ -149,10 +149,10 @@ func Check(from, to ticket.Status, actor ticket.Actor) error {
 	return &ticket.TransitionError{From: from, To: to, Actor: actor}
 }
 
-// Inbox returns the inbox among store's features, or nil.
-func Inbox(store *feature.Store) *feature.Feature {
-	for _, f := range store.Features {
-		if feature.IsInbox(f) {
+// Inbox returns the inbox among store's jobs, or nil.
+func Inbox(store *job.Store) *job.Job {
+	for _, f := range store.Jobs {
+		if job.IsInbox(f) {
 			return f
 		}
 	}
@@ -160,7 +160,7 @@ func Inbox(store *feature.Store) *feature.Feature {
 }
 
 // Open returns the inbox's concerns that are not resolved, by number.
-func Open(inbox *feature.Feature) []*ticket.Ticket {
+func Open(inbox *job.Job) []*ticket.Ticket {
 	if inbox == nil {
 		return nil
 	}
@@ -173,30 +173,30 @@ func Open(inbox *feature.Feature) []*ticket.Ticket {
 	return out
 }
 
-// IsInbox reports whether feature serial under root is the concern inbox. A feature that doesn't
+// IsInbox reports whether job serial under root is the concern inbox. A job that doesn't
 // exist is not.
 func IsInbox(root string, serial int) (bool, error) {
-	dirs, err := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*-"+feature.FormatSerial(serial)))
+	dirs, err := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*-"+job.FormatSerial(serial)))
 	if err != nil || len(dirs) == 0 {
 		return false, err
 	}
-	f, err := feature.Find(root, serial)
+	f, err := job.Find(root, serial)
 	if err != nil {
 		return false, err
 	}
-	return feature.IsInbox(f), nil
+	return job.IsInbox(f), nil
 }
 
-// inboxDir finds the inbox's directory and serial under root: the one feature whose spec says
+// inboxDir finds the inbox's directory and serial under root: the one job whose spec says
 // kind: inbox. Call it under the ticket lock when the answer decides a write.
 func inboxDir(root string) (string, int, error) {
-	store, err := feature.Load(root)
+	store, err := job.Load(root)
 	if err != nil {
 		return "", 0, err
 	}
-	var found []*feature.Feature
-	for _, f := range store.Features {
-		if feature.IsInbox(f) {
+	var found []*job.Job
+	for _, f := range store.Jobs {
+		if job.IsInbox(f) {
 			found = append(found, f)
 		}
 	}
@@ -209,28 +209,28 @@ func inboxDir(root string) (string, int, error) {
 	return "", 0, fmt.Errorf("more than one concern inbox: %s and %s", found[0].Dir, found[1].Dir)
 }
 
-// createInbox makes the inbox feature with the next serial under root.
+// createInbox makes the inbox job with the next serial under root.
 func createInbox(root string) (string, int, error) {
 	serial, err := nextSerial(root)
 	if err != nil {
 		return "", 0, err
 	}
-	dir := filepath.Join(root, ticket.ScratchDir, Slug+"-"+feature.FormatSerial(serial))
+	dir := filepath.Join(root, ticket.ScratchDir, Slug+"-"+job.FormatSerial(serial))
 	if err := os.MkdirAll(filepath.Join(dir, "issues"), 0o755); err != nil {
 		return "", 0, err
 	}
-	spec := "---\nstatus: draft\nkind: " + feature.KindInbox + "\n---\n\n# Concern inbox\n\n" +
+	spec := "---\nstatus: draft\nkind: " + job.KindInbox + "\n---\n\n# Concern inbox\n\n" +
 		"Concerns agents raised with `rotor concern`: things worth doing outside the scope of the work\n" +
 		"they were on. rotor never readies or dispatches this feature. The planner groups concerns into\n" +
 		"real features with the human and closes each with `rotor concern resolve <NN> \"<where it went>\"`;\n" +
 		"mgmt only removes duplicates.\n"
-	if err := ticket.WriteAtomic(filepath.Join(dir, feature.SpecFile), []byte(spec)); err != nil {
+	if err := ticket.WriteAtomic(filepath.Join(dir, job.SpecFile), []byte(spec)); err != nil {
 		return "", 0, err
 	}
 	return dir, serial, nil
 }
 
-// nextSerial is one more than the highest feature serial under root/.scratch, or 1.
+// nextSerial is one more than the highest job serial under root/.scratch, or 1.
 func nextSerial(root string) (int, error) {
 	entries, err := os.ReadDir(filepath.Join(root, ticket.ScratchDir))
 	if err != nil && !os.IsNotExist(err) {
@@ -238,7 +238,7 @@ func nextSerial(root string) (int, error) {
 	}
 	top := 0
 	for _, e := range entries {
-		if _, serial, ok := ticket.ParseFeatureDir(e.Name()); ok && e.IsDir() {
+		if _, serial, ok := ticket.ParseJobDir(e.Name()); ok && e.IsDir() {
 			top = max(top, serial)
 		}
 	}

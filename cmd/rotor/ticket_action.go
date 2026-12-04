@@ -10,7 +10,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -49,13 +49,13 @@ func newTicketLogCmd(a *app) *cobra.Command {
 	}
 }
 
-func newFeatureLogCmd(a *app) *cobra.Command {
+func newJobLogCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "log <NNNNN>",
 		Short: "Print a feature's event log, its tickets' included",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := feature.ParseSerial(args[0])
+			serial, err := job.ParseSerial(args[0])
 			if err != nil {
 				return err
 			}
@@ -63,14 +63,14 @@ func newFeatureLogCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if _, err := feature.Find(root, serial); err != nil {
+			if _, err := job.Find(root, serial); err != nil {
 				return err
 			}
 			evs, err := events.Read(root)
 			if err != nil {
 				return err
 			}
-			for _, e := range action.Log(evs, ticket.FeatureID(serial)) {
+			for _, e := range action.Log(evs, ticket.JobID(serial)) {
 				fmt.Fprintln(a.stdout, e.TS.Local().Format(time.DateTime)+"  "+e.Ticket+"  "+action.FormatEvent(e))
 			}
 			return nil
@@ -78,13 +78,13 @@ func newFeatureLogCmd(a *app) *cobra.Command {
 	}
 }
 
-func newFeatureFocusCmd(a *app) *cobra.Command {
+func newJobFocusCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "focus <NNNNN>",
 		Short: "Show a feature's worker in the herdr app, or attach to it here when there is no app",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			serial, err := feature.ParseSerial(args[0])
+			serial, err := job.ParseSerial(args[0])
 			if err != nil {
 				return err
 			}
@@ -92,7 +92,7 @@ func newFeatureFocusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			f, err := feature.Find(root, serial)
+			f, err := job.Find(root, serial)
 			if err != nil {
 				return err
 			}
