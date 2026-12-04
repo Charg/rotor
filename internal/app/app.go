@@ -42,6 +42,9 @@ type App interface {
 	RenameTab(ctx context.Context, id, name string) error
 	// CloseTab closes a tab and ends its terminals.
 	CloseTab(ctx context.Context, id string) error
+	// MoveTab moves a tab to a position in its space (1 = first). An app older than tab.move
+	// refuses it with an error IsUnknownCommand reports.
+	MoveTab(ctx context.Context, id string, index int) error
 	// FocusAgent shows a terminal in the window.
 	FocusAgent(ctx context.Context, terminal string) error
 }
@@ -153,6 +156,14 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return "herdr-app " + e.Command + ": " + e.Message }
+
+// IsUnknownCommand reports whether err is the app refusing a command it doesn't know, as an app
+// older than the command does (`unknown command "tab.move": ...`). Callers skip what the command
+// would do rather than fail.
+func IsUnknownCommand(err error) bool {
+	ae, ok := errors.AsType[*Error](err)
+	return ok && strings.Contains(ae.Message, "unknown command")
+}
 
 // CLI drives the app through the herdr-app binary.
 type CLI struct {
@@ -313,6 +324,11 @@ func (c *CLI) RenameTab(ctx context.Context, id, name string) error {
 // CloseTab runs tab.close without asking the person.
 func (c *CLI) CloseTab(ctx context.Context, id string) error {
 	return c.do(ctx, "tab.close", map[string]any{"id": id, "confirmed": true}, nil)
+}
+
+// MoveTab runs tab.move.
+func (c *CLI) MoveTab(ctx context.Context, id string, index int) error {
+	return c.do(ctx, "tab.move", map[string]any{"id": id, "index": index}, nil)
 }
 
 // FocusAgent runs agent.focus.

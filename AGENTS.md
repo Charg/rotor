@@ -162,7 +162,9 @@ just test   # go test ./...
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
-  argument to an app call, retry without it on an "unknown argument" error (see #20).
+  argument to an app call, retry without it on an "unknown argument" error (see #20). They also
+  lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip
+  what it does, say so, and carry on rather than fail.
 
 ### Releases
 

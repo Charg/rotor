@@ -28,6 +28,7 @@ type Fake struct {
 	calls       []Call
 	focused     []string
 	failures    map[string]error
+	noTabMove   bool
 
 	// NewTerminal returns the core address for a terminal the app starts. Tests wiring the fake to
 	// an hctest.Fake can start one there. It runs under the fake's lock: don't call back into it.
@@ -44,6 +45,14 @@ func (f *Fake) SetUnavailable(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.unavailable = v
+}
+
+// SetNoTabMove makes the fake behave like an app older than tab.move (true): MoveTab fails with
+// an *app.Error that app.IsUnknownCommand reports, and moves nothing.
+func (f *Fake) SetNoTabMove(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noTabMove = v
 }
 
 // Fail makes command (e.g. "tab.new") fail with err until Fail(command, nil).
@@ -239,6 +248,36 @@ func (f *Fake) CloseTab(ctx context.Context, id string) error {
 		}
 	}
 	return &app.Error{Command: "tab.close", Message: "no tab " + id}
+}
+
+// MoveTab moves a tab to position index (1 = first) among its space's tabs.
+func (f *Fake) MoveTab(ctx context.Context, id string, index int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.begin("tab.move", map[string]any{"id": id, "index": index}); err != nil {
+		return err
+	}
+	if f.noTabMove {
+		return &app.Error{Command: "tab.move", Message: `unknown command "tab.move"`}
+	}
+	for i := range f.layout.Spaces {
+		s := &f.layout.Spaces[i]
+		for j := range s.Tabs {
+			if s.Tabs[j].ID != id {
+				continue
+			}
+			if index < 1 || index > len(s.Tabs) {
+				return &app.Error{Command: "tab.move", Message: fmt.Sprintf("index %d out of range 1..%d", index, len(s.Tabs))}
+			}
+			t := s.Tabs[j]
+			s.Tabs = slices.Insert(slices.Delete(s.Tabs, j, j+1), index-1, t)
+			return nil
+		}
+	}
+	return &app.Error{Command: "tab.move", Message: "no tab " + id}
 }
 
 // FocusAgent records the focus.
