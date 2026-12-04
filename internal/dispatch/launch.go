@@ -12,6 +12,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -147,7 +148,7 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 		err = d.Git.Fetch(fctx, root, remote, def)
 		cancel()
 		if err == nil {
-			return "refs/remotes/" + remote + "/" + def, nil
+			return "refs/remotes/" + remote + "/" + def, d.fastForward(ctx, plan, remote, def)
 		}
 		err = fmt.Errorf("fetch %s %s failed: %w", remote, def, err)
 	} else {
@@ -158,4 +159,23 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 	}
 	return "HEAD", events.Append(root, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor),
 		Detail: "warning: " + err.Error() + "; cut " + plan.Branch + " from HEAD"})
+}
+
+// fastForward brings the main checkout's default branch up to the remote ref base just fetched, and
+// logs what it did or why it couldn't. Up to date logs nothing. A git error is a warning: the branch
+// is still cut from the remote ref.
+func (d *Dispatcher) fastForward(ctx context.Context, plan Plan, remote, def string) error {
+	root := d.root()
+	res, err := d.Git.FastForward(ctx, root, remote, def)
+	detail := res.String()
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		detail = "warning: fast-forward " + def + ": " + gitx.FirstLine(err.Error())
+	}
+	if detail == "" {
+		return nil
+	}
+	return events.Append(root, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor), Detail: detail})
 }

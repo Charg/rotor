@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/pause"
@@ -111,7 +112,49 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	if res.Branch != "" {
 		parts = append(parts, "branch "+res.Branch)
 	}
+	if err == nil {
+		if sync := l.syncDefault(ctx); sync != "" {
+			parts = append(parts, sync)
+		}
+	}
 	return strings.Join(parts, ", "), err
+}
+
+// syncDefault fetches the main checkout's default branch and fast-forwards it, now that a merged
+// feature may have moved it. It returns what happened for the reap's detail: "" when up to date or
+// there is no remote, and a warning, never an error, when git fails.
+func (l Live) syncDefault(ctx context.Context) string {
+	g, root := l.D.Git, l.D.Config.Root
+	remote, err := g.Remote(ctx, root)
+	if err != nil || remote == "" {
+		return warnSync("", err)
+	}
+	def, err := g.DefaultBranch(ctx, root, remote)
+	if err != nil {
+		return warnSync("", err)
+	}
+	fctx, cancel := context.WithTimeout(ctx, dispatch.FetchTimeout)
+	err = g.Fetch(fctx, root, remote, def)
+	cancel()
+	if err != nil {
+		return warnSync(def, err)
+	}
+	res, err := g.FastForward(ctx, root, remote, def)
+	if err != nil {
+		return warnSync(def, err)
+	}
+	return res.String()
+}
+
+// warnSync words a failed sync of branch for the reap's detail; "" when err is nil.
+func warnSync(branch string, err error) string {
+	if err == nil {
+		return ""
+	}
+	if branch == "" {
+		branch = "default branch"
+	}
+	return "warning: fast-forward " + branch + ": " + gitx.FirstLine(err.Error())
 }
 
 // Fail moves an in-progress feature to failed.

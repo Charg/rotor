@@ -261,3 +261,165 @@ func (g Git) Conflicts(ctx context.Context, dir, a, b string) ([]string, error) 
 	}
 	return files, nil
 }
+
+// FastForwardResult is what FastForward did to a local branch.
+type FastForwardResult struct {
+	// Branch and Upstream name the local branch and the remote-tracking ref it was compared with
+	// (<remote>/<branch>). Both are empty when there was nothing to compare.
+	Branch, Upstream string
+	// Old and New are the branch's commit before and the remote ref's commit.
+	Old, New string
+	// Updated reports whether the branch moved from Old to New.
+	Updated bool
+	// Behind counts the commits the local branch lacks.
+	Behind int
+	// Skipped says why a branch that is behind (or diverged) was left alone; empty otherwise.
+	Skipped string
+}
+
+// String describes the result for the event log. It is empty when the branch was up to date.
+func (r FastForwardResult) String() string {
+	switch {
+	case r.Updated:
+		return fmt.Sprintf("%s fast-forwarded %s → %s (%s)", r.Branch, short(r.Old), short(r.New), commits(r.Behind))
+	case r.Skipped != "":
+		return fmt.Sprintf("%s not fast-forwarded, %d behind %s: %s", r.Branch, r.Behind, r.Upstream, r.Skipped)
+	}
+	return ""
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+func commits(n int) string {
+	return fmt.Sprintf("%d %s", n, plural(n, "commit"))
+}
+
+// FastForward moves local branch forward to refs/remotes/<remote>/<branch>, which the caller has
+// fetched, when that is safe. dir is the main checkout. It never fetches, makes a merge commit,
+// rebases or resets: a branch that has diverged, is checked out elsewhere or has uncommitted
+// changes under it is skipped, with the reason in the result. A missing branch or remote ref is up
+// to date.
+func (g Git) FastForward(ctx context.Context, dir, remote, branch string) (FastForwardResult, error) {
+	local, upstream := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+branch
+	old, okLocal := g.resolve(ctx, dir, local)
+	tip, okRemote := g.resolve(ctx, dir, upstream)
+	if !okLocal || !okRemote {
+		return FastForwardResult{}, nil
+	}
+	r := FastForwardResult{Branch: branch, Upstream: remote + "/" + branch, Old: old, New: tip}
+	if ok, err := g.IsAncestor(ctx, dir, tip, old); err != nil || ok {
+		return FastForwardResult{}, err
+	}
+	behind, err := g.count(ctx, dir, old+".."+tip)
+	if err != nil {
+		return FastForwardResult{}, err
+	}
+	r.Behind = behind
+	if ok, err := g.IsAncestor(ctx, dir, old, tip); err != nil {
+		return FastForwardResult{}, err
+	} else if !ok {
+		ahead, err := g.count(ctx, dir, tip+".."+old)
+		if err != nil {
+			return FastForwardResult{}, err
+		}
+		r.Skipped = fmt.Sprintf("diverged: %d local %s not on %s", ahead, plural(ahead, "commit"), r.Upstream)
+		return r, nil
+	}
+	at, err := g.checkedOut(ctx, dir, local)
+	if err != nil {
+		return FastForwardResult{}, err
+	}
+	switch {
+	case at == "":
+		if _, err := g.Run(ctx, dir, "update-ref", local, tip, old); err != nil {
+			return FastForwardResult{}, err
+		}
+	case !samePath(at, dir):
+		r.Skipped = "checked out in " + at
+		return r, nil
+	default:
+		changes, err := g.Changes(ctx, dir)
+		if err != nil {
+			return FastForwardResult{}, err
+		}
+		if len(changes) > 0 {
+			r.Skipped = "uncommitted changes in the main checkout"
+			return r, nil
+		}
+		args := []string{"merge", "--ff-only", "--quiet", upstream}
+		if _, err := g.Run(ctx, dir, args...); err != nil {
+			// git refused, e.g. an untracked file would be overwritten: a skip, not a failure.
+			msg, _ := strings.CutPrefix(err.Error(), "git "+strings.Join(args, " ")+": ")
+			r.Skipped = FirstLine(msg)
+			return r, nil
+		}
+	}
+	r.Updated = true
+	return r, nil
+}
+
+// resolve returns the commit ref points at, and whether it exists.
+func (g Git) resolve(ctx context.Context, dir, ref string) (string, bool) {
+	sha, err := g.Run(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	return sha, err == nil && sha != ""
+}
+
+func (g Git) count(ctx context.Context, dir, rng string) (int, error) {
+	out, err := g.Run(ctx, dir, "rev-list", "--count", rng)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(out)
+}
+
+// checkedOut returns the path of the worktree that has ref checked out, or "" if none does.
+func (g Git) checkedOut(ctx context.Context, dir, ref string) (string, error) {
+	out, err := g.Run(ctx, dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	var path string
+	for line := range strings.SplitSeq(out, "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		} else if line == "branch "+ref {
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
+func samePath(a, b string) bool {
+	clean := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		return filepath.Clean(p)
+	}
+	return clean(a) == clean(b)
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+// FirstLine returns the first non-empty line of s.
+func FirstLine(s string) string {
+	for line := range strings.SplitSeq(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
