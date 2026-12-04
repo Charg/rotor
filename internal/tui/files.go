@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/feature"
@@ -54,8 +55,8 @@ type Files struct {
 	Decision *reconcile.Record
 	// PRs are the review watcher's PR snapshots, by feature serial.
 	PRs map[int]review.PRSnapshot
-	// Reports are the reports of features whose kind delivers one (a spike), by feature serial:
-	// only those with a report.md.
+	// Reports are the reports of done features whose kind delivers one (a spike), by feature
+	// serial: only those with a report.md.
 	Reports map[int]Report
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
 	// decision. The tickets are still usable.
@@ -160,12 +161,13 @@ type Report struct {
 // ReportPreview is how many of a report's first lines the board keeps.
 const ReportPreview = 8
 
-// readReport reads feature f's report, if its kind delivers one and it has been written.
+// readReport reads feature f's report, if it has one (action.ReportPath: it is done and its kind
+// delivers one) and it has been written.
 func readReport(f *feature.Feature) (Report, bool) {
-	if f.Playbook().Deliverable != feature.DeliverReport {
+	path, err := action.ReportPath(f)
+	if err != nil {
 		return Report{}, false
 	}
-	path := feature.ReportPath(f)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Report{}, false

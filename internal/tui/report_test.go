@@ -77,6 +77,21 @@ func TestReportKeyOpensReport(t *testing.T) {
 	}
 }
 
+func TestReportKeyRefusesMissingReport(t *testing.T) {
+	m := spikeBoard(t)
+	f := m.files
+	f.Reports = nil
+	send(t, m, FilesMsg{Files: f})
+	m.opts.Edit = func(path string) tea.Cmd {
+		t.Errorf("opened %q with no report.md", path)
+		return nil
+	}
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("e"))
+	if !m.noticeErr || !strings.Contains(m.notice, "report.md is missing") {
+		t.Errorf("notice %q", m.notice)
+	}
+}
+
 func TestReadReport(t *testing.T) {
 	dir := t.TempDir()
 	write := func(kind string) *feature.Feature {
@@ -101,5 +116,12 @@ func TestReadReport(t *testing.T) {
 	}
 	if _, ok := readReport(write("chore")); ok {
 		t.Error("a chore has a report")
+	}
+	unfinished, err := feature.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: in-progress\nkind: spike\n---\n# Why\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readReport(unfinished); ok {
+		t.Error("an unfinished spike has a report")
 	}
 }

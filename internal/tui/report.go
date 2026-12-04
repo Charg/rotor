@@ -2,18 +2,17 @@ package tui
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/feature"
-	"github.com/Charg/rotor/internal/ticket"
 )
 
-// report returns done feature f's report (a spike's report.md), if it has one.
+// report returns done feature f's report (a spike's report.md), if it has one: LoadFiles keeps
+// only the reports action.ReportPath allows.
 func (m *Model) report(f *feature.Feature) (Report, bool) {
-	if f.Status != ticket.Done {
+	if _, err := action.ReportPath(f); err != nil {
 		return Report{}, false
 	}
 	r, ok := m.files.Reports[f.Serial]
@@ -23,22 +22,22 @@ func (m *Model) report(f *feature.Feature) (Report, bool) {
 // openReport opens done feature f's report in $EDITOR (else vi), suspending the board until the
 // editor exits.
 func (m *Model) openReport(f *feature.Feature) tea.Cmd {
-	r, ok := m.report(f)
-	if !ok {
-		m.fail(fmt.Errorf("report: feature %s has no report (only a done spike has one)", f.ID()))
+	path, err := action.ReportPath(f)
+	if err != nil {
+		m.fail(fmt.Errorf("report: %w", err))
+		return nil
+	}
+	if _, ok := m.files.Reports[f.Serial]; !ok {
+		m.fail(fmt.Errorf("report: feature %s has no report: %s is missing", f.ID(), path))
 		return nil
 	}
 	if m.opts.Edit != nil {
-		return m.opts.Edit(r.Path)
+		return m.opts.Edit(path)
 	}
-	editor := os.Getenv("EDITOR")
-	if editor == "" {
-		editor = "vi"
-	}
-	return tea.ExecProcess(exec.Command("sh", "-c", `exec $0 "$1"`, editor, r.Path), func(err error) tea.Msg {
+	return tea.ExecProcess(action.EditorCommand(path), func(err error) tea.Msg {
 		if err != nil {
-			return NoticeMsg{Err: fmt.Errorf("open report %s: %w", r.Path, err)}
+			return NoticeMsg{Err: fmt.Errorf("open report %s: %w", path, err)}
 		}
-		return NoticeMsg{Text: "closed report " + r.Path}
+		return NoticeMsg{Text: "closed report " + path}
 	})
 }
