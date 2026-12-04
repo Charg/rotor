@@ -76,8 +76,10 @@ Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spe
 A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
 lifecycle (`feature.Rules`). Its tickets are a checklist with status `draft`, `ready` or `done`
 (`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
-trailer. The concern inbox is a standing `kind: inbox` feature that is never dispatched. No code
-path dispatches, grades or reviews a single ticket.
+trailer. A feature's `kind` chooses its playbook (`feature.PlaybookFor`): a `bug` is reproduced
+with a failing test first, may have no tickets (then its commits carry the bare serial,
+`Rotor-Ticket: <NNNNN>`) and is graded as a whole. The concern inbox is a standing `kind: inbox`
+feature that is never dispatched. No code path dispatches, grades or reviews a single ticket.
 
 ### How to verify
 

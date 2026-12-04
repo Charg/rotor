@@ -12,6 +12,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -265,7 +266,7 @@ func newFeatureFailCmd(a *app) *cobra.Command {
 func newFeatureSubmitCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "submit [<NNNNN>]",
-		Short: "Feature worker only: submit the feature for grading once every ticket is done",
+		Short: "Feature worker only: submit the feature for grading once every ticket is done (or, with no tickets, once a \"Rotor-Ticket: <NNNNN>\" commit is on its branch)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := workerFeature(args)
@@ -276,7 +277,7 @@ func newFeatureSubmitCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ev, err := feature.Submit(root, serial)
+			ev, err := feature.Submit(cmd.Context(), gitx.Git{}, root, serial)
 			if err != nil {
 				return err
 			}

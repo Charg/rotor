@@ -24,8 +24,8 @@ const VerdictDir = grade.VerdictDir
 // PRDir is where the review watcher keeps its PR snapshots, relative to the main checkout.
 const PRDir = review.PRDir
 
-// Verdict is a grader's verdict file, .rotor/verdicts/<NNNNN>-<NN>.json. The board shows whatever
-// decodes, valid or not.
+// Verdict is a grader's verdict file (grade.VerdictPath): a ticket's, or a whole-unit grader's
+// under the feature's ticket.FeatureID. The board shows whatever decodes, valid or not.
 type Verdict = grade.Verdict
 
 // Criterion is one acceptance criterion as the grader judged it.
@@ -72,6 +72,18 @@ func LoadFiles(root string) (Files, error) {
 		f.Features[ft.Serial] = ft
 		if info, err := os.Stat(ft.Path); err == nil {
 			f.Since[ticket.FeatureID(ft.Serial)] = info.ModTime()
+		}
+		if ft.Playbook().Grading != feature.GradeWholeUnit {
+			continue
+		}
+		// A whole-unit grader's verdict, under the feature's ticket.FeatureID.
+		id := ticket.FeatureID(ft.Serial)
+		switch v, err := readVerdict(root, id); {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			errs = append(errs, err)
+		default:
+			f.Verdicts[id] = v
 		}
 	}
 	// The ticket problems are in store.Problems; report only the specs' here.

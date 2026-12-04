@@ -104,21 +104,45 @@ func TestTicketDoneRefuses(t *testing.T) {
 
 func TestSubmit(t *testing.T) {
 	root := workRepo(t, ticket.InProgress)
-	if _, err := feature.Submit(root, 3); err == nil || !strings.Contains(err.Error(), "write the result") {
+	if _, err := feature.Submit(t.Context(), gitx.Git{}, root, 3); err == nil || !strings.Contains(err.Error(), "write the result") {
 		t.Fatalf("submit without a result: err = %v", err)
 	}
 	testutil.WriteFile(t, root, ".rotor/results/00003.md", "result\n")
-	if _, err := feature.Submit(root, 3); err == nil || !strings.Contains(err.Error(), "02 is ready, 03 is ready") {
+	if _, err := feature.Submit(t.Context(), gitx.Git{}, root, 3); err == nil || !strings.Contains(err.Error(), "02 is ready, 03 is ready") {
 		t.Fatalf("submit with tickets open: err = %v", err)
 	}
 	for _, n := range []int{2, 3} {
 		testutil.WriteFile(t, root, fmt.Sprintf(".scratch/demo-00003/issues/%02d-t.md", n), "---\nstatus: done\n---\n")
 	}
-	ev, err := feature.Submit(root, 3)
+	ev, err := feature.Submit(t.Context(), gitx.Git{}, root, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ev != (events.Event{TS: ev.TS, Ticket: "00003", From: "in-progress", To: "grading", Actor: "worker"}) {
+		t.Errorf("event = %+v", ev)
+	}
+}
+
+func TestSubmitTicketless(t *testing.T) {
+	root := testutil.GitRepo(t)
+	testutil.WriteFile(t, root, ".scratch/crash-00005/spec.md",
+		"---\nstatus: in-progress\nkind: bug\nbranch: \"fix\"\n---\n# Crash\n\n## Reproduction\n\nRun it.\n")
+	testutil.WriteFile(t, root, ".rotor/results/00005.md", "result\n")
+	testutil.Git(t, root, "branch", "fix")
+	commitOn(t, root, "fix", "test: a ticket trailer is not the bare serial\n\nRotor-Ticket: 00005/01")
+	if _, err := feature.Submit(t.Context(), gitx.Git{}, root, 5); err == nil || !strings.Contains(err.Error(), `"Rotor-Ticket: 00005"`) {
+		t.Fatalf("submit without a bare-serial commit: err = %v", err)
+	}
+	f, err := feature.Find(root, 5)
+	if err != nil || f.Status != ticket.InProgress {
+		t.Fatalf("refused submit left the bug %v, %v", f.Status, err)
+	}
+	commitOn(t, root, "fix", "fix: the crash\n\nRotor-Ticket: 00005")
+	ev, err := feature.Submit(t.Context(), gitx.Git{}, root, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Ticket != "00005" || ev.From != "in-progress" || ev.To != "grading" {
 		t.Errorf("event = %+v", ev)
 	}
 }

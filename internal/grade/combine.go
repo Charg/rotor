@@ -163,3 +163,17 @@ func plural(n int, suffix string) string {
 	}
 	return suffix
 }
+
+// UnitFeedback is the message feature id's worker gets when its whole-unit grader asks for
+// revision: a line naming the attempt and how to commit, then the feedback verbatim. Its tickets
+// stay done: the fixes are commits on top, with the feature's bare-serial trailer when it has no
+// tickets, else the trailer of the ticket each belongs to.
+func UnitFeedback(attempt, limit int, id ticket.ID, ticketless bool, feedback string) string {
+	trailer := fmt.Sprintf("`%s: %s`", feature.TrailerKey, id)
+	if !ticketless {
+		trailer = fmt.Sprintf("the `%s: %s/<NN>` trailer of the ticket it belongs to", feature.TrailerKey, id)
+	}
+	return fmt.Sprintf("rotor: revision attempt %d/%d. The grader judged the whole feature and asks for a revision; its "+
+		"feedback follows. Address it and commit each fix with %s. Then verify, update $ROTOR_RESULT and run "+
+		"`rotor feature submit` again.\n\n%s", attempt, limit, trailer, strings.TrimSpace(feedback))
+}

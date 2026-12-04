@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
@@ -83,6 +84,18 @@ func readiable(f *feature.Feature, actor ticket.Actor) error {
 	}
 	if f.Status != ticket.Draft && f.Status != ticket.Failed {
 		return fmt.Errorf("feature %s is %s: only a draft or failed feature can be readied", f.ID(), f.Status)
+	}
+	p := f.Playbook()
+	if missing := feature.MissingSections(f); len(missing) > 0 {
+		heads := make([]string, len(missing))
+		for i, m := range missing {
+			heads[i] = `"## ` + m + `"`
+		}
+		return fmt.Errorf("feature %s is a %s and its spec has no %s section: add it before readying",
+			f.ID(), p.Kind, strings.Join(heads, ", "))
+	}
+	if p.Tickets == feature.TicketsRequired && len(f.Tickets) == 0 {
+		return fmt.Errorf("feature %s has no tickets: a %s needs at least one before it can be readied", f.ID(), p.Kind)
 	}
 	return nil
 }

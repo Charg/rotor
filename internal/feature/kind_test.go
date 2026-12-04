@@ -32,8 +32,45 @@ func TestPlaybookFor(t *testing.T) {
 	if p, ok := feature.PlaybookFor("other"); ok {
 		t.Errorf(`PlaybookFor("other") = %+v, true`, p)
 	}
-	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "inbox"}) {
+	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "inbox"}) {
 		t.Errorf("Kinds = %v", feature.Kinds)
+	}
+}
+
+func TestPlaybookForBug(t *testing.T) {
+	bug, ok := feature.PlaybookFor("bug")
+	if !ok || bug.Kind != feature.KindBug || !bug.Dispatched || bug.DefaultType != "fix" ||
+		bug.Tickets != feature.TicketsOptional || !reflect.DeepEqual(bug.SpecSections, []string{"Reproduction"}) {
+		t.Errorf(`PlaybookFor("bug") = %+v, %v`, bug, ok)
+	}
+	def, _ := feature.PlaybookFor("")
+	if !reflect.DeepEqual(bug.Rules, def.Rules) {
+		t.Error("a bug doesn't follow the feature state machine")
+	}
+	if def.DefaultType != "feat" || def.Tickets != feature.TicketsRequired || len(def.SpecSections) != 0 {
+		t.Errorf("feature playbook = %+v", def)
+	}
+}
+
+func TestMissingSections(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, body string
+		want             []string
+	}{
+		{"feature needs none", "", "# T\n", nil},
+		{"bug without", "bug", "# T\n\n## Problem\n\nReproduction steps below.\n", []string{"Reproduction"}},
+		{"bug with", "bug", "# T\n\n## Reproduction\n\n1. Run it.\n", nil},
+		{"deeper heading doesn't count", "bug", "# T\n\n### Reproduction\n", []string{"Reproduction"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: "+tc.kind+"\n---\n"+tc.body), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := feature.MissingSections(f); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("MissingSections = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

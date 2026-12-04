@@ -304,8 +304,9 @@ func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git G
 	return s.leftovers(u), nil
 }
 
-// graded finds the tickets of grading features whose verdict this round is collected, and those
-// that have had a grader this round. A record that can't be read counts as neither: the grading
+// graded finds what the graders of grading features judge (grade.Subjects: their tickets, or the
+// feature itself for a whole-unit grade) whose verdict this round is collected, and those that
+// have had a grader this round. A record that can't be read counts as neither: the grading
 // step then reports it.
 func graded(root string, features []*feature.Feature, evs []events.Event) (done, started map[ticket.ID]bool) {
 	done, started = map[ticket.ID]bool{}, map[ticket.ID]bool{}
@@ -314,12 +315,12 @@ func graded(root string, features []*feature.Feature, evs []events.Event) (done,
 			continue
 		}
 		round := grade.RoundOf(evs, ticket.FeatureID(f.Serial))
-		for _, t := range f.Tickets {
-			if ok, _ := grade.Graded(root, t.ID, round); ok {
-				done[t.ID] = true
+		for _, id := range grade.Subjects(f) {
+			if ok, _ := grade.Graded(root, id, round); ok {
+				done[id] = true
 			}
-			if rec, err := grade.LoadRecord(root, t.ID); err == nil && rec.Terminal != "" && rec.Round == round {
-				started[t.ID] = true
+			if rec, err := grade.LoadGraderRecord(root, id); err == nil && rec.Terminal != "" && rec.Round == round {
+				started[id] = true
 			}
 		}
 	}

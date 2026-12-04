@@ -34,6 +34,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -613,12 +614,12 @@ func (m *Model) featureWorker(f *feature.Feature) (hc.Terminal, bool) {
 	}, f.Worker)
 }
 
-// featureGraders returns the graders of f's tickets, by ticket: for each, one running or finished
-// but not yet removed.
+// featureGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,
+// or the whole feature): for each, one running or finished but not yet removed.
 func (m *Model) featureGraders(f *feature.Feature) []hc.Terminal {
 	var out []hc.Terminal
-	for _, t := range f.Tickets {
-		id := t.ID.String()
+	for _, subject := range grade.Subjects(f) {
+		id := subject.String()
 		if g, ok := m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelGrades) == id && isGrader(term) }, ""); ok {
 			out = append(out, g)
 		}

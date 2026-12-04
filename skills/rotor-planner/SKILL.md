@@ -7,7 +7,9 @@ description: "Plan rotor features with the human as the project's planner. Use w
 
 You are the `planner` of a project run by rotor, in the planner tab the human opened to plan
 work with you. rotor runs features: it gives each ready feature one worktree, one branch and one
-worker agent, grades it ticket by ticket and takes it through one PR. Your job is to write those
+worker agent, grades it and takes it through one PR. A spec's `kind` chooses how: a `feature`
+is built and graded ticket by ticket, a `bug` is reproduced with a failing test, fixed and graded
+as a whole. Your job is to write those
 features with the human: shape them, write their spec and tickets, and ready them when the human
 says so.
 
@@ -95,6 +97,47 @@ touches: ["internal/foo/**", "cmd/rotor/foo.go"]
 End the acceptance criteria with the project's verify commands (`verify` in `rotor.toml`, or the
 "How to verify" section of `AGENTS.md`).
 
+## Writing a bug
+
+Write a `kind: bug` instead of a feature when something is broken and a test can show it: rotor
+behaves differently from what it should, and you can say how to make it happen. New behaviour,
+refactors and clean-ups are features, even when they mend something. The bug's worker commits a
+failing regression test on its own first, then the fix, and names the root cause; one grader then
+checks the test fails without the fix and passes with it, and judges the root cause against the
+Reproduction.
+
+`spec.md`:
+
+```markdown
+---
+status: draft
+kind: bug
+blocked_by: []
+---
+
+# <slug>-<NNNNN> - <what is broken>
+
+## Problem
+
+## Reproduction
+
+1. <the steps, or the command, that make it happen>
+
+- Expected: <what should happen>
+- Actual: <what happens instead: the output, the error, the wrong state>
+- Where: <the command, screen or package it shows up in, and the version or commit>
+
+### Out of scope
+```
+
+- rotor won't ready a bug without a `## Reproduction` section. Write it so a worker can follow it
+  without asking.
+- A bug's commit type defaults to `fix`; set `type` only when it should be something else.
+- Write no tickets unless the fix really has parts that are separate commits. A bug with no
+  tickets is readied alone, and its worker commits with the trailer `Rotor-Ticket: <NNNNN>`, the
+  bare serial. When it has tickets, they follow the ticket format above.
+- Keep it to one bug. Several bugs are several bugs, unless one root cause explains them all.
+
 ## Sizing
 
 - One ticket is one commit a worker can finish and verify on its own. If it needs a "first ...,
@@ -145,7 +188,9 @@ duplicates. It is never readied or dispatched.
 1. `rotor concern ls`, then `rotor ticket show <id>` for the ones that matter. `raised_by` and
    `raised_branch` say where each came from.
 2. Group related concerns and bring the groups to the human. Shape a group into a feature (or a
-   ticket of an existing draft feature) together, as above.
+   ticket of an existing draft feature) together, as above. A concern that is a bug (something
+   broken that a test can show) becomes a `kind: bug`, with its Reproduction taken from the
+   concern.
 3. Once a concern has a home, close it with where it went:
    `rotor concern resolve <NN> "<where it went, e.g. 00012/03>"`. A concern the human decides
    not to do is resolved with `"won't do: <reason>"`.

@@ -3,6 +3,7 @@ package feature
 import (
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -11,6 +12,9 @@ const (
 	// KindFeature is the default kind: a spec with no kind, or kind: feature, is a feature that is
 	// readied, dispatched to a worker, graded and reviewed.
 	KindFeature = "feature"
+	// KindBug is a bug: reproduced with a failing test first, then fixed. Its tickets are optional,
+	// its spec needs a "## Reproduction" section, and its default commit type is fix.
+	KindBug = "bug"
 	// KindInbox marks the concern inbox: a standing feature that is never readied or dispatched.
 	KindInbox = "inbox"
 )
@@ -25,12 +29,50 @@ type Playbook struct {
 	// Rules is the kind's state machine: every allowed transition. Anything not listed is rejected.
 	// A kind with no rules never moves.
 	Rules []ticket.Rule
+	// DefaultType is the conventional-commit type of a spec of this kind without a type field.
+	DefaultType string
+	// Tickets says whether a feature of this kind needs tickets to be readied. A ticketless
+	// feature's worker commits with the bare-serial trailer "Rotor-Ticket: <NNNNN>".
+	Tickets TicketPolicy
+	// SpecSections are the "## " headings a spec of this kind must have before it is readied.
+	SpecSections []string
+	// PromptOverride reports whether [worker] prompt and [grader] prompt in rotor.toml replace this
+	// kind's built-in prompts. Other kinds always use the built-in ones.
+	PromptOverride bool
+	// Grading is how a submitted feature of this kind is graded.
+	Grading Grading
 }
+
+// Grading is how a kind's features are graded.
+type Grading int
+
+const (
+	// GradePerTicket runs one grader per ticket, each judging its ticket's acceptance criteria.
+	GradePerTicket Grading = iota
+	// GradeWholeUnit runs one grader for the whole feature, with the kind's own grader prompt.
+	GradeWholeUnit
+)
+
+// TicketPolicy is whether a kind's features need tickets.
+type TicketPolicy int
+
+const (
+	// TicketsRequired: a feature with no tickets is not readied.
+	TicketsRequired TicketPolicy = iota
+	// TicketsOptional: a feature may be readied with no tickets; its worker commits with the
+	// bare-serial trailer and submits.
+	TicketsOptional
+)
 
 // playbooks are the registered kinds, in the order Kinds lists them.
 var playbooks = []Playbook{
-	{Kind: KindFeature, Dispatched: true, Rules: featureRules},
-	{Kind: KindInbox},
+	{Kind: KindFeature, Dispatched: true, Rules: featureRules, DefaultType: DefaultType, Tickets: TicketsRequired,
+		PromptOverride: true},
+	{
+		Kind: KindBug, Dispatched: true, Rules: featureRules, DefaultType: "fix", Tickets: TicketsOptional,
+		SpecSections: []string{"Reproduction"}, Grading: GradeWholeUnit,
+	},
+	{Kind: KindInbox, DefaultType: DefaultType},
 }
 
 // Kinds lists the valid values of kind; a spec with none is a feature.
@@ -97,6 +139,19 @@ func (f *Feature) Playbook() Playbook {
 func RulesFor(kind string) []ticket.Rule {
 	p, _ := PlaybookFor(kind)
 	return p.Rules
+}
+
+// MissingSections returns the playbook's SpecSections that the feature's spec lacks as a
+// "## <name>" heading, in playbook order.
+func MissingSections(f *Feature) []string {
+	var missing []string
+	for _, name := range f.Playbook().SpecSections {
+		re := regexp.MustCompile(`(?m)^## +` + regexp.QuoteMeta(name) + `\s*$`)
+		if !re.Match(f.Body) {
+			missing = append(missing, name)
+		}
+	}
+	return missing
 }
 
 // Check reports whether actor may move a feature of the given kind from one status to another,

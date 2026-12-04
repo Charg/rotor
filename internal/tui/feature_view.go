@@ -238,6 +238,15 @@ func (m *Model) featureInfo(f *feature.Feature) (facts, sections []string) {
 	facts = append(facts, m.prInfo(f)...)
 
 	sections = m.featureQA(f)
+	if v, ok := m.files.Verdicts[id]; ok {
+		sections = append(sections, stBold.Render("verdict")+stDim.Render(" · ")+v.Verdict+
+			stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria))))
+		for _, c := range v.Criteria {
+			if !c.Met {
+				sections = append(sections, "      "+stErrText.Render("✗")+" "+firstLine(c.Text))
+			}
+		}
+	}
 	sections = append(sections, stBold.Render("tickets"))
 	for _, t := range f.Tickets {
 		line := "  " + checkItem(t)

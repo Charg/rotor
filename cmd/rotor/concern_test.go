@@ -30,6 +30,7 @@ func TestConcernRaisedByComesFromTheEnvironment(t *testing.T) {
 		{"feature worker on a ticket", map[string]string{envFeature: "00001"}, []string{"--ticket", "02"}, "00001/02", "feat"},
 		{"grader", map[string]string{envGrading: "00002/01"}, nil, "00002/01", "two"},
 		{"grader repeating its ticket", map[string]string{envGrading: "00002/01"}, []string{"--ticket", "00002/01"}, "00002/01", "two"},
+		{"whole-unit grader", map[string]string{envGrading: "00002"}, nil, "00002", "two"},
 		{"person", nil, []string{"--ticket", "00002/01"}, "00002/01", ""},
 		{"person, no ticket", nil, nil, "", ""},
 	} {

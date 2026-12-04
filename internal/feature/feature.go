@@ -16,7 +16,8 @@ import (
 // SpecFile is the feature's spec, relative to its directory.
 const SpecFile = "spec.md"
 
-// DefaultType is the conventional-commit type of a spec without a type field.
+// DefaultType is the conventional-commit type of a feature-kind spec without a type field; other
+// kinds have their own (Playbook.DefaultType).
 const DefaultType = "feat"
 
 // Types lists the valid values of type: the conventional-commit types a feature's PR title and
@@ -55,7 +56,7 @@ type Feature struct {
 	PR        string
 	Kind      string
 	// Type is the conventional-commit type of the feature's PR title and merge commit: "" when the
-	// spec has none, which means DefaultType.
+	// spec has none, which means the playbook's DefaultType.
 	Type string
 	// Breaking marks the feature's PR title and merge commit as a breaking change ("!").
 	Breaking bool
@@ -99,10 +100,14 @@ func (f *Feature) Title() string {
 var titleRe = regexp.MustCompile(`(?m)^# +(.+?)\s*$`)
 
 // CommitTitle is the feature's PR title and merge commit subject, a conventional commit:
-// "<type>[!](<slug>): <title>", where <title> is the spec's heading without a leading
+// "<type>[!](<slug>): <title>", where <type> is the spec's type or else the playbook's DefaultType,
+// and <title> is the spec's heading without a leading
 // "<slug>-<NNNNN> - ".
 func CommitTitle(f *Feature) string {
 	typ := f.Type
+	if typ == "" {
+		typ = f.Playbook().DefaultType
+	}
 	if typ == "" {
 		typ = DefaultType
 	}
