@@ -355,7 +355,7 @@ func (g Git) FastForward(ctx context.Context, dir, remote, branch string) (FastF
 		if _, err := g.Run(ctx, dir, args...); err != nil {
 			// git refused, e.g. an untracked file would be overwritten: a skip, not a failure.
 			msg, _ := strings.CutPrefix(err.Error(), "git "+strings.Join(args, " ")+": ")
-			r.Skipped = firstLine(msg)
+			r.Skipped = FirstLine(msg)
 			return r, nil
 		}
 	}
@@ -414,8 +414,8 @@ func plural(n int, word string) string {
 	return word + "s"
 }
 
-// firstLine returns the first non-empty line of s.
-func firstLine(s string) string {
+// FirstLine returns the first non-empty line of s.
+func FirstLine(s string) string {
 	for line := range strings.SplitSeq(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			return line

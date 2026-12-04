@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -676,5 +677,83 @@ func TestLiveReapRemovesPRSnapshot(t *testing.T) {
 	}
 	if _, ok, err := review.LoadPRSnapshot(p.root, id(1)); ok || err != nil {
 		t.Fatalf("snapshot left after reap: ok %v, %v", ok, err)
+	}
+}
+
+// withOrigin gives repo a bare origin with origin/HEAD set, and pushes a commit to origin's main
+// from another clone, as a merged PR does. It returns origin's new tip.
+func withOrigin(t *testing.T, repo string) string {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	testutil.Git(t, repo, "clone", "-q", "--bare", repo, origin)
+	testutil.Git(t, repo, "remote", "add", "origin", origin)
+	testutil.Git(t, repo, "fetch", "-q", "origin")
+	testutil.Git(t, repo, "remote", "set-head", "origin", "main")
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, repo, "clone", "-q", "-b", "main", origin, other)
+	testutil.WriteFile(t, other, "merged.txt", "merged\n")
+	testutil.Git(t, other, "add", "merged.txt")
+	testutil.Git(t, other, "commit", "-q", "-m", "merged PR")
+	testutil.Git(t, other, "push", "-q", "origin", "main")
+	return testutil.Git(t, other, "rev-parse", "HEAD")
+}
+
+// Reaping a done feature fast-forwards the main checkout's main to what merged; a second reap
+// finds it up to date and says nothing about it.
+func TestLiveReapFastForwardsMain(t *testing.T) {
+	p := newProject(t, 1)
+	tip := withOrigin(t, p.root)
+	head := testutil.Git(t, p.root, "rev-parse", "HEAD")
+	writeFeature(t, p.root, 1, ticket.Done)
+	fx := p.board().Effects
+
+	detail, err := fx.Reap(t.Context(), id(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Git(t, p.root, "rev-parse", "main"); got != tip {
+		t.Fatalf("main at %s, want %s", got, tip)
+	}
+	if want := "main fast-forwarded " + head[:7] + " → " + tip[:7] + " (1 commit)"; detail != want {
+		t.Fatalf("detail %q, want %q", detail, want)
+	}
+	if detail, err := fx.Reap(t.Context(), id(1)); err != nil || strings.Contains(detail, "fast-forward") {
+		t.Fatalf("second reap = %q, %v; want no fast-forward", detail, err)
+	}
+}
+
+// A dirty main checkout is left where it was; the reap still succeeds and says why.
+func TestLiveReapDirtyMainSkipped(t *testing.T) {
+	p := newProject(t, 1)
+	withOrigin(t, p.root)
+	testutil.WriteFile(t, p.root, "tracked.txt", "v1\n")
+	testutil.Git(t, p.root, "add", "tracked.txt")
+	head := testutil.Git(t, p.root, "rev-parse", "HEAD")
+	writeFeature(t, p.root, 1, ticket.Done)
+
+	detail, err := p.board().Effects.Reap(t.Context(), id(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Git(t, p.root, "rev-parse", "main"); got != head {
+		t.Fatalf("dirty main moved to %s", got)
+	}
+	if want := "main not fast-forwarded, 1 behind origin/main: uncommitted changes in the main checkout"; detail != want {
+		t.Fatalf("detail %q, want %q", detail, want)
+	}
+}
+
+// A failed fetch is a warning in the detail, not a failed reap.
+func TestLiveReapFetchFailsWarns(t *testing.T) {
+	p := newProject(t, 1)
+	testutil.Git(t, p.root, "remote", "add", "origin", filepath.Join(t.TempDir(), "gone.git"))
+	writeFeature(t, p.root, 1, ticket.Done)
+
+	detail, err := p.board().Effects.Reap(t.Context(), id(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(detail, "warning: fast-forward main: ") {
+		t.Fatalf("detail %q, want a fast-forward warning", detail)
 	}
 }

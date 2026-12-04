@@ -40,9 +40,52 @@ func TestDispatchBranchesFromRemote(t *testing.T) {
 	if got := testutil.Git(t, plan.Worktree, "rev-parse", "HEAD"); got != tip || got == head {
 		t.Errorf("branch starts at %s, want origin's tip %s (local HEAD %s)", got, tip, head)
 	}
-	if got := testutil.Git(t, e.root, "rev-parse", "HEAD"); got != head {
-		t.Errorf("main checkout moved to %s", got)
+	// The main checkout's main catches up with what base fetched, and the event log says so.
+	if got := testutil.Git(t, e.root, "rev-parse", "main"); got != tip {
+		t.Errorf("local main at %s, want fast-forwarded to %s", got, tip)
 	}
+	if !hasEvent(t, e.root, "00001", "main fast-forwarded "+head[:7]+" → "+tip[:7]+" (1 commit)") {
+		t.Error("no fast-forward event")
+	}
+}
+
+// A dirty main checkout is left alone and the event log says why; the branch is still cut from
+// origin's tip.
+func TestDispatchDirtyMainNotFastForwarded(t *testing.T) {
+	e := newEnv(t)
+	tip := withOrigin(t, e)
+	testutil.WriteFile(t, e.root, "tracked.txt", "v1\n")
+	testutil.Git(t, e.root, "add", "tracked.txt")
+	testutil.WriteFile(t, e.root, "tracked.txt", "v2\n")
+	head := testutil.Git(t, e.root, "rev-parse", "HEAD")
+	if _, err := e.d.DispatchFeature(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Git(t, e.plan(t).Worktree, "rev-parse", "HEAD"); got != tip {
+		t.Errorf("branch starts at %s, want origin's tip %s", got, tip)
+	}
+	if got := testutil.Git(t, e.root, "rev-parse", "main"); got != head {
+		t.Errorf("dirty main moved to %s", got)
+	}
+	if !hasEvent(t, e.root, "00001", "main not fast-forwarded, 1 behind origin/main: uncommitted changes in the main checkout") {
+		t.Error("no skipped fast-forward event")
+	}
+}
+
+// hasEvent reports whether the event log has an event for ticket with exactly detail.
+func hasEvent(t *testing.T, root, ticket, detail string) bool {
+	t.Helper()
+	evs, err := events.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range evs {
+		if ev.Ticket == ticket && ev.Detail == detail {
+			return true
+		}
+	}
+	t.Logf("events: %+v", evs)
+	return false
 }
 
 func TestDispatchFetchFailsFallsBackToHead(t *testing.T) {
