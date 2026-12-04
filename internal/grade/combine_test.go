@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -49,6 +50,28 @@ func TestFeatureFeedback(t *testing.T) {
 		"\n\n## 00003/04: Four\n\nfix four:\n  details"
 	if got != want {
 		t.Errorf("feedback =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestUnitFeedback(t *testing.T) {
+	id := ticket.FeatureID(7)
+	got := grade.UnitFeedback(1, 3, id, feature.GradeWholeUnit, true, "fix it\n")
+	want := "rotor: revision attempt 1/3. The grader judged the whole feature and asks for a revision; its feedback " +
+		"follows. Address it and commit each fix with `Rotor-Ticket: 00007`. Then verify, update $ROTOR_RESULT and " +
+		"run `rotor feature submit` again.\n\nfix it"
+	if got != want {
+		t.Errorf("agent-graded feedback =\n%s\nwant\n%s", got, want)
+	}
+
+	got = grade.UnitFeedback(2, 3, id, feature.GradeVerify, false, "Verify command `just test` failed.\n")
+	want = "rotor: revision attempt 2/3. rotor ran the verify commands and one failed; its output follows. Address it " +
+		"and commit each fix with the `Rotor-Ticket: 00007/<NN>` trailer of the ticket it belongs to. Then verify, " +
+		"update $ROTOR_RESULT and run `rotor feature submit` again.\n\nVerify command `just test` failed."
+	if got != want {
+		t.Errorf("verify-graded feedback =\n%s\nwant\n%s", got, want)
+	}
+	if strings.Contains(strings.ToLower(got), "grader") {
+		t.Errorf("verify-graded feedback mentions a grader:\n%s", got)
 	}
 }
 
