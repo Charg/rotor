@@ -209,6 +209,35 @@ func TestOrderedAndTouches(t *testing.T) {
 	}
 }
 
+// A feature with no tickets declares its touches in the spec; one with tickets uses its tickets'.
+func TestSpecTouches(t *testing.T) {
+	tk, err := ticket.Parse(ticket.ID{Feature: 7, Number: 1}, "demo", "x", "x.md",
+		[]byte("---\nstatus: ready\ntouches: [\"t/**\"]\n---\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		spec    string
+		tickets []*ticket.Ticket
+		want    string
+	}{
+		{"ticketless with spec touches", `touches: ["a/**", "b.go"]`, nil, "[a/** b.go]"},
+		{"tickets ignore spec touches", `touches: ["a/**"]`, []*ticket.Ticket{tk}, "[t/**]"},
+		{"ticketless without spec touches", "kind: chore", nil, "[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: ready\n"+tc.spec+"\n---\n"), tc.tickets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := fmt.Sprint(f.Touches()); got != tc.want {
+				t.Errorf("Touches = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTicketCommits(t *testing.T) {
 	ctx := t.Context()
 	root := workRepo(t, ticket.InProgress)

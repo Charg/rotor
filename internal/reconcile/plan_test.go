@@ -705,6 +705,17 @@ func TestDecideWaitKinds(t *testing.T) {
 				Paths: []string{"internal/reconcile/**", "internal/tui/view.go"}, Reason: "touches overlap 00001, 00003"},
 		},
 		{
+			name: "a ticketless chore overlaps through its spec touches",
+			state: func(t *testing.T) State {
+				return alive(fstate(5,
+					busy(t, 1, `"internal/tui/**"`),
+					ft(t, 2, ticket.Ready, "kind: chore\ntouches: [\"internal/tui/view.go\"]"),
+				), "w1")
+			},
+			want: Wait{ID: fid(2), Kind: WaitOverlap, On: []ticket.ID{fid(1)},
+				Paths: []string{"internal/tui/view.go"}, Reason: "touches overlap 00001"},
+		},
+		{
 			name: "max_workers",
 			state: func(t *testing.T) State {
 				return alive(fstate(1, busy(t, 1, `"a"`), ready(t, 2, `"b"`)), "w1")

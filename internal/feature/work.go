@@ -36,8 +36,12 @@ func KeepReport(root string, f *Feature) error {
 	return ticket.WriteAtomic(ReportPath(f), data)
 }
 
-// Touches returns the union of the feature's tickets' touches, in ticket order without repeats.
+// Touches returns the paths the feature declares it changes: the spec's touches (SpecTouches) when
+// it has no tickets, else the union of its tickets' touches, in ticket order without repeats.
 func (f *Feature) Touches() []string {
+	if len(f.Tickets) == 0 {
+		return slices.Clone(f.SpecTouches)
+	}
 	var out []string
 	for _, t := range f.Tickets {
 		for _, g := range t.Touches {

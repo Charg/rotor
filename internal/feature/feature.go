@@ -60,6 +60,9 @@ type Feature struct {
 	Type string
 	// Breaking marks the feature's PR title and merge commit as a breaking change ("!").
 	Breaking bool
+	// SpecTouches are the touches globs in the spec's frontmatter. Only a feature with no tickets
+	// may set them (readying refuses both); Touches is what the feature declares.
+	SpecTouches []string
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -84,6 +87,7 @@ type fields struct {
 	Kind      string   `yaml:"kind"`
 	Type      string   `yaml:"type"`
 	Breaking  bool     `yaml:"breaking"`
+	Touches   []string `yaml:"touches"`
 }
 
 // ID returns the feature's serial as five digits.
@@ -164,7 +168,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	}
 	f.fm, f.Body = fm, body
 	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
-	f.Type, f.Breaking = v.Type, v.Breaking
+	f.Type, f.Breaking, f.SpecTouches = v.Type, v.Breaking, v.Touches
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.

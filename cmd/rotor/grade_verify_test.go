@@ -16,6 +16,13 @@ import (
 // changing each of files. rotor.toml's verify is verify.
 func choreProject(t *testing.T, verify []string, files ...string) (repo, wt string) {
 	t.Helper()
+	return newChoreProject(t, false, verify, files...)
+}
+
+// newChoreProject is choreProject; a ticketless chore has no ticket and declares
+// touches: ["internal/foo/**"] in its spec instead, and its commit carries the bare serial.
+func newChoreProject(t *testing.T, ticketless bool, verify []string, files ...string) (repo, wt string) {
+	t.Helper()
 	repo = testutil.GitRepo(t)
 	bare := filepath.Join(t.TempDir(), "origin.git")
 	testutil.Git(t, repo, "init", "-q", "--bare", bare)
@@ -28,10 +35,17 @@ func choreProject(t *testing.T, verify []string, files ...string) (repo, wt stri
 		quoted[i] = `'` + v + `'`
 	}
 	testutil.WriteFile(t, repo, "rotor.toml", "verify = ["+strings.Join(quoted, ", ")+"]\n")
-	testutil.WriteFile(t, repo, ".scratch/deps-00007/spec.md",
-		"---\nstatus: grading\nkind: chore\nbranch: chore\n---\n# deps-00007 - Bump things\n")
-	testutil.WriteFile(t, repo, ".scratch/deps-00007/issues/01-bump.md",
-		"---\ntitle: Bump\nstatus: done\ntouches: [\"internal/foo/**\"]\n---\nbump\n")
+	trailer := "00007/01"
+	if ticketless {
+		trailer = "00007"
+		testutil.WriteFile(t, repo, ".scratch/deps-00007/spec.md",
+			"---\nstatus: grading\nkind: chore\nbranch: chore\ntouches: [\"internal/foo/**\"]\n---\n# deps-00007 - Bump things\n")
+	} else {
+		testutil.WriteFile(t, repo, ".scratch/deps-00007/spec.md",
+			"---\nstatus: grading\nkind: chore\nbranch: chore\n---\n# deps-00007 - Bump things\n")
+		testutil.WriteFile(t, repo, ".scratch/deps-00007/issues/01-bump.md",
+			"---\ntitle: Bump\nstatus: done\ntouches: [\"internal/foo/**\"]\n---\nbump\n")
+	}
 
 	wt = filepath.Join(t.TempDir(), "wt")
 	testutil.Git(t, repo, "worktree", "add", "-q", "-b", "chore", wt, "origin/main")
@@ -39,7 +53,7 @@ func choreProject(t *testing.T, verify []string, files ...string) (repo, wt stri
 		testutil.WriteFile(t, wt, f, "changed\n")
 	}
 	testutil.Git(t, wt, "add", "-A")
-	testutil.Git(t, wt, "commit", "-q", "-m", "chore: bump\n\nRotor-Ticket: 00007/01")
+	testutil.Git(t, wt, "commit", "-q", "-m", "chore: bump\n\nRotor-Ticket: "+trailer)
 	return repo, wt
 }
 
@@ -106,6 +120,20 @@ func TestGradeVerifyOutsideTouches(t *testing.T) {
 	}
 	if !strings.Contains(v.Feedback, "internal/foobar/x.go") {
 		t.Errorf("feedback = %q", v.Feedback)
+	}
+}
+
+// A ticketless chore's changes are checked against the touches in its spec.
+func TestGradeVerifyTicketlessSpecTouches(t *testing.T) {
+	repo, wt := newChoreProject(t, true, []string{"true"}, "internal/foo/a.go", "internal/foobar/x.go")
+	v := gradeVerify(t, repo, wt)
+	if v.Verdict != grade.Satisfied {
+		t.Fatalf("verdict = %+v", v)
+	}
+	c := v.Criteria[len(v.Criteria)-1]
+	if c.Text != grade.TouchesCriterion || c.Met || !strings.Contains(c.Evidence, "internal/foobar/x.go") ||
+		strings.Contains(c.Evidence, "internal/foo/a.go") {
+		t.Errorf("touches criterion = %+v", c)
 	}
 }
 

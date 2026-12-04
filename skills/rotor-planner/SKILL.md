@@ -118,6 +118,7 @@ Reproduction.
 status: draft
 kind: bug
 blocked_by: []
+touches: ["internal/foo/**"]   # only when it has no tickets
 ---
 
 # <slug>-<NNNNN> - <what is broken>
@@ -141,6 +142,9 @@ blocked_by: []
 - Write no tickets unless the fix really has parts that are separate commits. A bug with no
   tickets is readied alone, and its worker commits with the trailer `Rotor-Ticket: <NNNNN>`, the
   bare serial. When it has tickets, they follow the ticket format above.
+- A bug with no tickets declares its `touches` in the spec, so it doesn't run alongside a feature
+  on the same files; rotor allows leaving them out. A bug with tickets puts them on the tickets
+  and none in the spec.
 - Keep it to one bug. Several bugs are several bugs, unless one root cause explains them all.
 
 ## Writing a chore
@@ -148,7 +152,7 @@ blocked_by: []
 Write a `kind: chore` when the work is mechanical, changes no behaviour, and verify passing is
 enough to judge it: a dependency bump, a rename, a lint cleanup, a CI tweak. No agent grades a
 chore: rotor runs the `verify` commands in its worktree and checks the branch's changed files
-against its tickets' `touches` (files outside them are a warning, not a failure). If a reviewer
+against its `touches` (files outside them are a warning, not a failure). If a reviewer
 would need to judge whether it does the right thing, it is a feature or a bug, not a chore.
 
 `spec.md`:
@@ -158,6 +162,7 @@ would need to judge whether it does the right thing, it is a feature or a bug, n
 status: draft
 kind: chore
 blocked_by: []
+touches: ["go.mod", "go.sum"]   # only when it has no tickets
 ---
 
 # <slug>-<NNNNN> - <what changes>
@@ -171,9 +176,11 @@ blocked_by: []
 
 - A chore needs no particular section, and its commit type defaults to `chore`; set `type` when
   it is something else (`ci`, `refactor`, `docs`).
-- Give it a ticket when its `touches` matter: they are what rotor checks the change against, and
-  what keeps it from running alongside a feature on the same files. A chore with no tickets is
-  readied alone, and its worker commits with the trailer `Rotor-Ticket: <NNNNN>`.
+- Its `touches` are what rotor checks the change against, and what keeps it from running
+  alongside a feature on the same files. A chore with no tickets must declare them in its spec:
+  rotor won't ready a ticketless chore without spec `touches`. It is readied alone, and its worker
+  commits with the trailer `Rotor-Ticket: <NNNNN>`. A chore with tickets puts its touches on the
+  tickets and none in the spec.
 - Its worker makes no behaviour change and raises any it finds it needs as a concern.
 
 ## Writing a spike
@@ -226,13 +233,14 @@ What we need to know, and why now.
 
 ## touches
 
-`touches` lists every path a ticket may change, as globs, including tests, goldens and docs. rotor
-never runs two features whose touches overlap at once: the later one waits until the earlier is
-done.
+`touches` lists every path a ticket may change, as globs, including tests, goldens and docs. A
+bug or chore with no tickets lists them in its spec's frontmatter instead (spec touches); a feature
+with tickets never has spec touches, and rotor refuses to ready one that does. rotor never runs two
+features whose touches overlap at once: the later one waits until the earlier is done.
 
 Before writing touches, compare with the features that are `in-progress` or `ready`
 (`rotor feature ls`, then `rotor ticket ls --json` or `rotor ticket show <id>` for their
-tickets' touches). If they overlap, tell the human which feature it will queue behind. When that matters,
+tickets' touches, or the spec's frontmatter for a feature with no tickets). If they overlap, tell the human which feature it will queue behind. When that matters,
 order the work or split a ticket so the overlapping part waits and the rest can run.
 
 Too narrow is worse than too wide: a worker that must change a file outside touches does so anyway,

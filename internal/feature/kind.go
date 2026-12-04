@@ -42,6 +42,9 @@ type Playbook struct {
 	// Tickets says whether a feature of this kind needs tickets to be readied. A ticketless
 	// feature's worker commits with the bare-serial trailer "Rotor-Ticket: <NNNNN>".
 	Tickets TicketPolicy
+	// NeedsTouches says a feature of this kind with no tickets must declare touches in its spec
+	// before it is readied: its changes are checked against them (a chore, GradeVerify).
+	NeedsTouches bool
 	// SpecSections are the "## " headings a spec of this kind must have before it is readied.
 	SpecSections []string
 	// PromptOverride reports whether [worker] prompt and [grader] prompt in rotor.toml replace this
@@ -117,7 +120,7 @@ var playbooks = []Playbook{
 	},
 	{
 		Kind: KindChore, Dispatched: true, Rules: featureRules, DefaultType: "chore", Tickets: TicketsOptional,
-		Grading: GradeVerify,
+		NeedsTouches: true, Grading: GradeVerify,
 	},
 	{
 		Kind: KindSpike, Dispatched: true, Rules: spikeRules, Tickets: TicketsNone,

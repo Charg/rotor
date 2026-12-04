@@ -146,14 +146,45 @@ func TestReadyBug(t *testing.T) {
 }
 
 func TestReadyTicketlessChore(t *testing.T) {
-	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/deps-00007/spec.md", "---\nstatus: draft\nkind: chore\n---\n# Bump the Go modules\n")
-	res, err := ReadyFeature(root, ticket.Human, 7)
-	if err != nil {
-		t.Fatal(err)
+	write := func(t *testing.T, fm string) string {
+		t.Helper()
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".scratch/deps-00007/spec.md", "---\nstatus: draft\nkind: chore\n"+fm+"---\n# Bump the Go modules\n")
+		return root
 	}
-	if res.Event.To != "ready" || len(res.Tickets) != 0 {
-		t.Errorf("result %+v", res)
+	t.Run("without touches", func(t *testing.T) {
+		root := write(t, "")
+		_, err := ReadyFeature(root, ticket.Human, 7)
+		if err == nil || !strings.Contains(err.Error(), "feature 00007 is a chore with no tickets and no touches") ||
+			!strings.Contains(err.Error(), "add touches to its spec or write a ticket") {
+			t.Fatalf("err = %v", err)
+		}
+		if evs := readEvents(t, root); len(evs) != 0 {
+			t.Errorf("rejected ready logged %v", evs)
+		}
+	})
+	t.Run("with spec touches", func(t *testing.T) {
+		root := write(t, "touches: [\"go.mod\", \"go.sum\"]\n")
+		res, err := ReadyFeature(root, ticket.Human, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Event.To != "ready" || len(res.Tickets) != 0 {
+			t.Errorf("result %+v", res)
+		}
+	})
+}
+
+// Spec touches are for a feature with no tickets; one with tickets declares them on its tickets.
+func TestReadyRefusesSpecTouchesWithTickets(t *testing.T) {
+	root := featureProject(t, "status: draft\ntouches: [\"a/**\"]\n")
+	_, err := ReadyFeature(root, ticket.Human, 4)
+	if err == nil || !strings.Contains(err.Error(), "feature 00004 has tickets and touches in its spec") ||
+		!strings.Contains(err.Error(), "belong on its tickets") {
+		t.Fatalf("err = %v", err)
+	}
+	if evs := readEvents(t, root); len(evs) != 0 {
+		t.Errorf("rejected ready logged %v", evs)
 	}
 }
 
