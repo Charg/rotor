@@ -1,6 +1,6 @@
 // Package action is what a person does to a job: ready it with its draft tickets, answer its
 // worker, fail it, retry it, focus its worker, read its log and accept it locally; and ready a
-// single draft ticket. The `rotor feature` and `rotor ticket` commands and the board's keys both
+// single draft ticket. The `rotor job` and `rotor ticket` commands and the board's keys both
 // call it, so a key does exactly what its command does.
 //
 // State changes go through internal/job and internal/ticket transitions. AnswerJob also
@@ -242,7 +242,7 @@ func findRecipient(root string, id ticket.ID) (recipient, ticket.Status, error) 
 	return jobRecipient(f), f.Status, nil
 }
 
-// Log returns id's events from evs, oldest first (`rotor ticket log`, `rotor feature log`, board
+// Log returns id's events from evs, oldest first (`rotor ticket log`, `rotor job log`, board
 // key l). For a job's ticket.JobID it returns the job's events and its tickets'.
 func Log(evs []events.Event, id ticket.ID) []events.Event {
 	key := id.String()
@@ -283,7 +283,7 @@ func orDash(s string) string {
 	return s
 }
 
-// Focus shows a worker's terminal in the app (`rotor feature focus`, board key f). It returns
+// Focus shows a worker's terminal in the app (`rotor job focus`, board key f). It returns
 // headless true, and no error, when there is no app: the caller then attaches to the terminal
 // with AttachCommand instead.
 func Focus(ctx context.Context, a app.App, terminal string) (headless bool, err error) {

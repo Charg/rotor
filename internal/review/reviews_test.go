@@ -69,7 +69,7 @@ func TestChangesRequestedBounces(t *testing.T) {
 		"rotor: PR " + prURL + " has changes requested (PR round 1/3).",
 		"## Review by @carol\n\nPlease rename the flag.",
 		"### cmd/main.go:42 (@carol)\n\nThis name is confusing.",
-		"rotor feature ask", "rotor feature submit", "Rotor-Ticket",
+		"rotor job ask", "rotor job submit", "Rotor-Ticket",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)

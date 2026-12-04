@@ -12,7 +12,7 @@
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
-// Action keys (actions.go) run the same internal/action functions as the `rotor feature` and
+// Action keys (actions.go) run the same internal/action functions as the `rotor job` and
 // `rotor ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board.
 package tui
 

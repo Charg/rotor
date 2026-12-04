@@ -45,7 +45,7 @@ func TestJobFeedback(t *testing.T) {
 	})
 	want := "rotor: revision attempt 2/3. The graders sent tickets 02, 04 back to ready; their feedback follows, by ticket. " +
 		"For each one: address it, commit with the ticket's `Rotor-Ticket: <NNNNN>/<NN>` trailer and run " +
-		"`rotor ticket done <NN>`. Then verify, update $ROTOR_RESULT and run `rotor feature submit` again." +
+		"`rotor ticket done <NN>`. Then verify, update $ROTOR_RESULT and run `rotor job submit` again." +
 		"\n\n## 00003/02: Two\n\nfix two" +
 		"\n\n## 00003/04: Four\n\nfix four:\n  details"
 	if got != want {
@@ -56,9 +56,9 @@ func TestJobFeedback(t *testing.T) {
 func TestUnitFeedback(t *testing.T) {
 	id := ticket.JobID(7)
 	got := grade.UnitFeedback(1, 3, id, job.GradeWholeUnit, true, "fix it\n")
-	want := "rotor: revision attempt 1/3. The grader judged the whole feature and asks for a revision; its feedback " +
+	want := "rotor: revision attempt 1/3. The grader judged the whole job and asks for a revision; its feedback " +
 		"follows. Address it and commit each fix with `Rotor-Ticket: 00007`. Then verify, update $ROTOR_RESULT and " +
-		"run `rotor feature submit` again.\n\nfix it"
+		"run `rotor job submit` again.\n\nfix it"
 	if got != want {
 		t.Errorf("agent-graded feedback =\n%s\nwant\n%s", got, want)
 	}
@@ -66,7 +66,7 @@ func TestUnitFeedback(t *testing.T) {
 	got = grade.UnitFeedback(2, 3, id, job.GradeVerify, false, "Verify command `just test` failed.\n")
 	want = "rotor: revision attempt 2/3. rotor ran the verify commands and one failed; its output follows. Address it " +
 		"and commit each fix with the `Rotor-Ticket: 00007/<NN>` trailer of the ticket it belongs to. Then verify, " +
-		"update $ROTOR_RESULT and run `rotor feature submit` again.\n\nVerify command `just test` failed."
+		"update $ROTOR_RESULT and run `rotor job submit` again.\n\nVerify command `just test` failed."
 	if got != want {
 		t.Errorf("verify-graded feedback =\n%s\nwant\n%s", got, want)
 	}
@@ -86,10 +86,10 @@ func TestJobConflictFeedback(t *testing.T) {
 		"`git fetch origin` and `git merge origin/main` into rotor/00003-x.",
 		"never force-push",
 		"`git log -p rotor/00003-x..origin/main -- <file>`",
-		"`rotor feature ask \"<question>\"`",
+		"`rotor job ask \"<question>\"`",
 		"pass: `just lint`; `just test`.",
 		`"Merged main" note to $ROTOR_RESULT`,
-		"`rotor feature submit`",
+		"`rotor job submit`",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("message lacks %q:\n%s", want, got)
@@ -108,8 +108,8 @@ func TestJobReviewFeedback(t *testing.T) {
 	})
 	for _, want := range []string{
 		"rotor: PR https://github.com/o/r/pull/7 has changes requested (PR round 2/3).",
-		"`Rotor-Ticket: <NNNNN>/<NN>` trailer", "`rotor feature ask \"<question>\"`", "pass: `just test`.",
-		"$ROTOR_RESULT", "`rotor feature submit`",
+		"`Rotor-Ticket: <NNNNN>/<NN>` trailer", "`rotor job ask \"<question>\"`", "pass: `just test`.",
+		"$ROTOR_RESULT", "`rotor job submit`",
 		"## Review by @alice\n\nRename the flag.", "## Review by @bob\n\n(no summary",
 		"### a.go:12 (@alice)\n\nTypo here.", "### b.go (@bob)\n\nWhy?",
 	} {

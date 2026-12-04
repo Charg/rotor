@@ -46,7 +46,7 @@ type Watcher struct {
 // ("" when nothing changed, or the step was a transition or job update, which log themselves).
 //
 //   - local (configured, or pr/auto with no remote): once per stay in review, a notice that the
-//     job waits for a person to accept it (board key m, `rotor feature merge`).
+//     job waits for a person to accept it (board key m, `rotor job merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a

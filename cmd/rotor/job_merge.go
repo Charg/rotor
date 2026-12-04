@@ -34,7 +34,7 @@ func newJobMergeCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// merge accepts review job id (its ticket.JobID) for a person (rotor feature merge).
+// merge accepts review job id (its ticket.JobID) for a person (rotor job merge).
 func (a *app) merge(cmd *cobra.Command, id ticket.ID, mergeCommit bool) error {
 	actor, err := caller()
 	if err != nil {

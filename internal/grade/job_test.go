@@ -130,7 +130,7 @@ func (p *fproject) grader() *grade.Grader {
 	}}
 }
 
-// submit is the worker running `rotor feature submit`.
+// submit is the worker running `rotor job submit`.
 func (p *fproject) submit(t *testing.T) {
 	t.Helper()
 	if _, _, err := job.Transition(p.root, job.Request{
@@ -271,7 +271,7 @@ func TestJobSatisfied(t *testing.T) {
 			t.Fatalf("grader %02d got %q", n, prompt)
 		}
 		for _, want := range []string{
-			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "feature 00002: Feature two", p.job(t).Tickets[n-1].Path,
+			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "job 00002: Feature two", p.job(t).Tickets[n-1].Path,
 			p.job(t).Path, "git show " + p.commits[n], "git diff main...HEAD", "`just test`",
 			grade.VerdictPath(p.root, ftid(n)), job.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat", `rotor concern "<title>"`,
 		} {

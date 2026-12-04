@@ -125,7 +125,7 @@ func execute(what string, tmpl *template.Template, data any) (string, error) {
 func JobWorkerSettings(serial int, branch, worktree string, verify []string) Settings {
 	id := job.FormatSerial(serial)
 	return workerSettings(branch, worktree, verify, fmt.Sprintf(
-		"rotor ticket done for the tickets of feature %s, and rotor feature submit and rotor feature ask for feature %s.", id, id))
+		"rotor ticket done for the tickets of job %s, and rotor job submit and rotor job ask for job %s.", id, id))
 }
 
 // DispatchJob starts a worker on a ready job whose blocking jobs are all done: one
@@ -151,14 +151,14 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		return Result{}, err
 	}
 	if !f.Playbook().Dispatched {
-		return Result{}, fmt.Errorf("feature %s is the concern inbox: it is never dispatched", f.ID())
+		return Result{}, fmt.Errorf("job %s is the concern inbox: it is never dispatched", f.ID())
 	}
 	want := ticket.Ready
 	if redispatch != "" {
 		want = ticket.InProgress
 	}
 	if f.Status != want {
-		return Result{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, want)
+		return Result{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, want)
 	}
 	plan := JobPlanFor(d.Config, f)
 	if redispatch == "" {
@@ -288,7 +288,7 @@ func jobBlockersDone(root string, f *job.Job) error {
 		}
 	}
 	if len(open) > 0 {
-		return fmt.Errorf("feature %s is blocked: %v", f.ID(), open)
+		return fmt.Errorf("job %s is blocked: %v", f.ID(), open)
 	}
 	return nil
 }

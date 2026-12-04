@@ -43,7 +43,7 @@ func TestGoldenEscalations(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 12}, FilesMsg{Files: f})
 	drain(t, m, stream)
 	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now.Add(-time.Second), Done: []reconcile.Outcome{
-		{Kind: reconcile.Escalate, Reason: "feature-done rotor-00003 delivered"},
+		{Kind: reconcile.Escalate, Reason: "job-done rotor-00003 delivered"},
 	}}})
 	out := m.Render()
 	checkSize(t, out, 140, 12)

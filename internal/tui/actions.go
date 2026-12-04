@@ -76,7 +76,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 }
 
 // jobKey handles an action key on job f's card, calling the same internal/action function
-// as the `rotor feature` command: r readies the job and its draft tickets, a answers its
+// as the `rotor job` command: r readies the job and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
 // a failed job, m accepts a review job locally, o opens its PR in the browser, D reaps
 // what its workers left behind and e opens a done spike's report.

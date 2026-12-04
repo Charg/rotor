@@ -78,7 +78,7 @@ func TestConflictBouncesToWorker(t *testing.T) {
 		"rotor: PR " + prURL + " conflicts with main and can't merge (PR round 1/3).",
 		"conflicting files: work.txt.",
 		"`git merge origin/main` into " + branch,
-		"rotor feature submit",
+		"rotor job submit",
 	} {
 		if !strings.Contains(sent[0], want) {
 			t.Errorf("message lacks %q:\n%s", want, sent[0])

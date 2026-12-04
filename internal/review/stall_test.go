@@ -76,7 +76,7 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 	if got[0].From != "review" || got[0].To != "review" {
 		t.Errorf("event %+v", got[0])
 	}
-	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor feature show 00001" {
+	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor job show 00001" {
 		t.Fatalf("escalations %q", d)
 	}
 	// Later passes (each a fresh watcher, as after a restart) log no second stall for this head,

@@ -23,7 +23,7 @@ func (f *Job) AppendSection(heading, text string) {
 	f.dirty = true
 }
 
-// Ask moves job serial from in-progress to needs-input for its worker (`rotor feature ask`)
+// Ask moves job serial from in-progress to needs-input for its worker (`rotor job ask`)
 // and records question under ## Question: in ticket n's file when n is set, else in the spec.
 func Ask(root string, serial, n int, question string) (events.Event, error) {
 	question = strings.TrimSpace(question)

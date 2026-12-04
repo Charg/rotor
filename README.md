@@ -2,9 +2,9 @@
 
 Ticket board and dispatcher for coding agents running in [herdr](https://herdr.dev). One Go binary:
 a Bubble Tea board plus a CLI that cuts worktrees, starts workers in herdr terminals, grades their
-output, and moves features from ready to done.
+output, and moves jobs from ready to done.
 
-Status: usable, early. rotor runs its own features; expect rough edges.
+Status: usable, early. rotor runs its own jobs; expect rough edges.
 
 ## Install
 
@@ -36,16 +36,16 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
 
 ## How work is organised
 
-- A **feature** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
+- A **job** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
   `draft → ready → in-progress ⇄ needs-input → grading → review → done` (or `failed`). rotor gives a
-  ready feature one worktree, one branch and one worker agent.
-- Its **tickets** (`issues/<NN>-<slug>.md`) are the feature's checklist, with status `draft`,
+  ready job one worktree, one branch and one worker agent.
+- Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
   `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
-  feature. One grader per ticket judges it, then the feature goes to review as one PR.
-- The **concern inbox** is a standing feature marked `kind: inbox`. It collects the things agents
-  notice outside their feature as `draft` tickets. It is never readied or dispatched. The human and
-  the planner group its tickets into real features.
+  job. One grader per ticket judges it, then the job goes to review as one PR.
+- The **concern inbox** is a standing job marked `kind: inbox`. It collects the things agents
+  notice outside their job as `draft` tickets. It is never readied or dispatched. The human and
+  the planner group its tickets into real jobs.
 
 ## Project layout
 
@@ -53,14 +53,14 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
 checkout:
 
 - **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
-  finished features, and new concerns. rotor types escalations into it. It raises what it notices
-  as concerns rather than writing features.
-- **planner**: your tab for planning features with an agent (skill `rotor-planner`): shaping them,
+  finished jobs, and new concerns. rotor types escalations into it. It raises what it notices
+  as concerns rather than writing jobs.
+- **planner**: your tab for planning jobs with an agent (skill `rotor-planner`): shaping them,
   writing specs and tickets, grouping the concern inbox, readying. rotor never types into it.
   `[planner] command` in `rotor.toml` sets its agent (default: mgmt's command).
 - **board**: the rotor board, which also runs the dispatcher.
 
-mgmt writes concerns, the planner writes features. Re-running `rotor init` adds whichever terminal
+mgmt writes concerns, the planner writes jobs. Re-running `rotor init` adds whichever terminal
 is missing and leaves the others; `rotor doctor` warns when the planner isn't running.
 
 ## Usage
@@ -69,20 +69,22 @@ is missing and leaves the others; `rotor doctor` warns when the planner isn't ru
 rotor init                          # Set up this repository for rotor
 rotor doctor                        # Check that rotor can run here
 rotor                               # Ticket board and dispatcher for coding agents running in herdr
-rotor feature ls                    # List features
-rotor feature show <NNNNN>          # Print one feature and its tickets
-rotor feature log <NNNNN>           # Print a feature's event log, its tickets' included
-rotor feature ready <NNNNN>         # Mark a draft or failed feature, and every draft ticket in it, ready for dispatch
-rotor feature answer <NNNNN> <a>    # Answer a feature worker's question and relay the answer to the worker
-rotor feature fail <NNNNN>          # Mark a feature failed
-rotor feature merge <NNNNN>         # Accept a review feature: merge its branch into the default branch (merge_policy local)
-rotor feature focus <NNNNN>         # Show a feature's worker in the herdr app
-rotor feature report <NNNNN>        # Print a done spike's report path (--open opens it in $EDITOR)
+rotor job ls                        # List jobs
+rotor job show <NNNNN>              # Print one job and its tickets
+rotor job log <NNNNN>               # Print a job's event log, its tickets' included
+rotor job ready <NNNNN>             # Mark a draft or failed job, and every draft ticket in it, ready for dispatch
+rotor job answer <NNNNN> <a>        # Answer a job worker's question and relay the answer to the worker
+rotor job fail <NNNNN>              # Mark a job failed
+rotor job merge <NNNNN>             # Accept a review job: merge its branch into the default branch (merge_policy local)
+rotor job focus <NNNNN>             # Show a job's worker in the herdr app
+rotor job report <NNNNN>            # Print a done spike's report path (--open opens it in $EDITOR)
 rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
 rotor ticket ready <id>             # Mark one draft ticket ready
 ```
+
+`rotor feature ...`, the old name of `rotor job ...`, still works as a deprecated alias.
 
 Older rotor releases ran each ticket through its own lifecycle. Tickets left in `in-progress`,
 `needs-input`, `grading` or `review` by such a release stop the board and `rotor doctor` from

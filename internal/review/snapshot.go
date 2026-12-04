@@ -39,7 +39,7 @@ type PRChecks struct {
 }
 
 // PRSnapshot is what the review watcher last learned about a job's PR, for the board and
-// `rotor feature show` (which never call gh themselves). It lives at PRSnapshotPath in the main
+// `rotor job show` (which never call gh themselves). It lives at PRSnapshotPath in the main
 // checkout and is written only when it changes (see SnapshotRefresh).
 type PRSnapshot struct {
 	URL            string   `json:"url"`
@@ -75,7 +75,7 @@ func (s PRSnapshot) Number() string {
 	return n
 }
 
-// Summary is the snapshot in one line, as `rotor feature show` prints it: the URL and its status
+// Summary is the snapshot in one line, as `rotor job show` prints it: the URL and its status
 // ("https://github.com/o/r/pull/33 · tests failed: test"), or why it bounced, marked stale at now
 // if the watcher has stopped reading an open PR.
 func (s PRSnapshot) Summary(now time.Time) string {

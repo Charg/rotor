@@ -189,7 +189,7 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 		"rotor: revision attempt 2/3.",
 		"test",
 		"build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)",
-		"rotor feature submit",
+		"rotor job submit",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)

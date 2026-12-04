@@ -15,7 +15,7 @@ func MergePreview(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	return review.PrepareLocal(ctx, git, cfg, id)
 }
 
-// Merge accepts the review job id (a ticket.JobID) locally (`rotor feature merge`, board
+// Merge accepts the review job id (a ticket.JobID) locally (`rotor job merge`, board
 // key m on a job card): it merges the branch into the default branch in the main checkout,
 // refusing a dirty checkout, and moves the job to done; the reconciler reaps it. A branch that can't fast-forward gets a merge commit only with mergeCommit
 // set; otherwise Merge returns a *review.DivergedError.

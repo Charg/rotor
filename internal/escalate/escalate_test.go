@@ -80,7 +80,7 @@ func TestDetect(t *testing.T) {
 	logTransition(t, root, "00002/02", ticket.Ready, ticket.Done, t0.Add(3*time.Minute))
 
 	got := escalate.Detect(load(t, root))
-	if want := []string{"failed 00001", "feature-done docs-00002"}; !slices.Equal(names(got), want) {
+	if want := []string{"failed 00001", "job-done docs-00002"}; !slices.Equal(names(got), want) {
 		t.Fatalf("detected %v, want %v", names(got), want)
 	}
 	// Keyed by the last failure and the last done, so a re-failure after a retry is a new one.
@@ -90,10 +90,10 @@ func TestDetect(t *testing.T) {
 	if !strings.Contains(got[1].Key, t0.Add(3*time.Minute).Format(time.RFC3339Nano)) {
 		t.Errorf("feature key %q isn't the last done", got[1].Key)
 	}
-	if l := got[0].Line(); l != "rotor: failed 00001 - see rotor feature show 00001" {
+	if l := got[0].Line(); l != "rotor: failed 00001 - see rotor job show 00001" {
 		t.Errorf("line %q", l)
 	}
-	if l := got[1].Line(); !strings.HasPrefix(l, "rotor: feature-done docs-00002 - see ") || strings.Contains(l, "\n") {
+	if l := got[1].Line(); !strings.HasPrefix(l, "rotor: job-done docs-00002 - see ") || strings.Contains(l, "\n") {
 		t.Errorf("line %q", l)
 	}
 }
@@ -171,7 +171,7 @@ func TestDeliverWhenIdle(t *testing.T) {
 	if len(res) != 1 || res[0].State != escalate.Delivered {
 		t.Fatalf("results %+v", res)
 	}
-	if got := e.core.Sent(addr); !slices.Equal(got, []string{"rotor: failed 00001 - see rotor feature show 00001"}) {
+	if got := e.core.Sent(addr); !slices.Equal(got, []string{"rotor: failed 00001 - see rotor job show 00001"}) {
 		t.Errorf("sent %q", got)
 	}
 	if p := e.pending(t); len(p) != 0 {
@@ -385,7 +385,7 @@ func TestJobDone(t *testing.T) {
 	e.run(t)
 	e.run(t)
 	got := e.core.Sent(addr)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "rotor: job-done feat-00001 - see ") {
 		t.Fatalf("sent %q", got)
 	}
 	s, evs := load(t, e.root)
@@ -425,8 +425,8 @@ func TestJobDoneLine(t *testing.T) {
 		lines = append(lines, e.Line())
 	}
 	want := []string{
-		"rotor: feature-done feat-00001 - see rotor ticket ls, .scratch/feat-00001/ and .rotor/results/",
-		"rotor: feature-done why-00002 (spike) - see .scratch/why-00002/report.md",
+		"rotor: job-done feat-00001 - see rotor ticket ls, .scratch/feat-00001/ and .rotor/results/",
+		"rotor: job-done why-00002 (spike) - see .scratch/why-00002/report.md",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("lines = %q, want %q", lines, want)
@@ -443,7 +443,7 @@ func TestJobDoneDerived(t *testing.T) {
 	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
 	e.run(t)
 	e.run(t)
-	if got := e.core.Sent(addr); len(got) != 1 || !strings.HasPrefix(got[0], "rotor: feature-done feat-00001 - see ") {
+	if got := e.core.Sent(addr); len(got) != 1 || !strings.HasPrefix(got[0], "rotor: job-done feat-00001 - see ") {
 		t.Errorf("sent %q", got)
 	}
 	s, evs := load(t, e.root)
@@ -472,7 +472,7 @@ func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	writeSpec(t, e.root, "feat-00001", ticket.Review)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
-	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
+	old := escalate.Escalation{Key: "job-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
 	for _, st := range []escalate.State{escalate.Queued, escalate.Delivered} {
 		if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: st}); err != nil {
 			t.Fatal(err)
@@ -498,6 +498,43 @@ func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	}
 }
 
+// A job-done queued before the rename, as feature-done, is the same escalation: one delivered
+// then isn't sent again, and one still pending is delivered as a job-done.
+func TestJobDoneQueuedAsFeatureDone(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusIdle)
+	for _, dir := range []string{"feat-00001", "feat-00002"} {
+		writeSpec(t, e.root, dir, ticket.Done)
+	}
+	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0)
+	logTransition(t, e.root, "00002", ticket.Review, ticket.Done, t0.Add(time.Minute))
+	old := func(dir string, at time.Time) escalate.Escalation {
+		return escalate.Escalation{Key: "feature-done " + dir + " " + at.Format(time.RFC3339Nano), Event: "feature-done", Subject: dir}
+	}
+	for _, r := range []escalate.Record{
+		{TS: t0, Escalation: old("feat-00001", t0), State: escalate.Queued},
+		{TS: t0, Escalation: old("feat-00001", t0), State: escalate.Delivered},
+		{TS: t0, Escalation: old("feat-00002", t0.Add(time.Minute)), State: escalate.Queued},
+	} {
+		if err := escalate.Append(e.root, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := escalate.ReadPending(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].Event != escalate.JobDone || pending[0].Key != "job-done feat-00002 "+t0.Add(time.Minute).Format(time.RFC3339Nano) {
+		t.Fatalf("pending = %+v, want feat-00002's job-done", pending)
+	}
+	e.run(t)
+	e.run(t)
+	want := []string{"rotor: job-done feat-00002 - see rotor ticket ls, .scratch/feat-00002/ and .rotor/results/"}
+	if got := e.core.Sent(addr); !slices.Equal(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
 // An old-rule escalation still pending when the job reaches done is replaced, not lost.
 func TestJobDoneOldRulePendingReplaced(t *testing.T) {
 	e := newEnv(t)
@@ -506,7 +543,7 @@ func TestJobDoneOldRulePendingReplaced(t *testing.T) {
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
 	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
-	old := escalate.Escalation{Key: "feature-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
+	old := escalate.Escalation{Key: "job-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
 	if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: escalate.Queued}); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +641,7 @@ func TestDetectStalled(t *testing.T) {
 	if !slices.Equal(names(got), []string{"stalled 00001"}) {
 		t.Fatalf("detected %v", names(got))
 	}
-	if l := got[0].Line(); l != "rotor: stalled 00001 - see rotor feature show 00001" {
+	if l := got[0].Line(); l != "rotor: stalled 00001 - see rotor job show 00001" {
 		t.Errorf("line %q", l)
 	}
 	first := got[0].Key

@@ -36,19 +36,19 @@ func parse(t *testing.T, skill []byte, name string) string {
 func TestMgmtSkill(t *testing.T) {
 	body := parse(t, skills.Mgmt, skills.MgmtName)
 	for _, want := range []string{
-		"Never change feature or ticket state except through `rotor feature` and `rotor ticket`",
-		"## `rotor: failed <NNNNN>`", "## `rotor: feature-done <feature>`", "## Comments", "AGENTS.md",
-		"rotor feature ls", "rotor feature show", "rotor feature log", "rotor feature answer", "rotor feature ready",
-		"rotor feature fail", "rotor feature merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
+		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
+		"## `rotor: failed <NNNNN>`", "## `rotor: job-done <job>`", "## Comments", "AGENTS.md",
+		"rotor job ls", "rotor job show", "rotor job log", "rotor job answer", "rotor job ready",
+		"rotor job fail", "rotor job merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
 		"Rotor-Ticket", "kind: inbox",
 		"## `rotor: concern <id>`", "rotor concern ls",
 		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
-		"mgmt writes concerns, the planner writes features",
-		"(spike) - see .scratch/<feature>/report.md", "the report is ready", "concern inbox for the planner",
+		"mgmt writes concerns, the planner writes jobs",
+		"(spike) - see .scratch/<job>/report.md", "the report is ready", "concern inbox for the planner",
 		// job-done: workers record their own conventions; mgmt adds recurring gotchas to a standing PR.
-		"in the feature's own PR", "two or more features", "`docs/agents-md`", "its own worktree",
-		"gh pr list --head docs/agents-md", "`docs: conventions learned from features`", "origin/<default>",
+		"in the job's own PR", "two or more jobs", "`docs/agents-md`", "its own worktree",
+		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
 		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
 	} {
 		if !strings.Contains(body, want) {
@@ -67,15 +67,15 @@ func TestMgmtSkill(t *testing.T) {
 func TestPlannerSkill(t *testing.T) {
 	body := parse(t, skills.Planner, skills.PlannerName)
 	for _, want := range []string{
-		"Never change feature or ticket state except through `rotor feature` and `rotor ticket`",
-		"mgmt writes concerns, the planner writes features", "rotor-mgmt",
+		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
+		"mgmt writes concerns, the planner writes jobs", "rotor-mgmt",
 		"## Shaping", "## Writing a feature", "## Sizing", "## touches", "## Editing", "## Concerns", "## Readying",
 		".scratch/<slug>-<NNNNN>/", "status: draft", "blocked_by", "touches", "type: fix", "breaking: true",
 		"issues/<NN>-<slug>.md", "**What to build:**", "**Acceptance criteria:**",
-		"rotor feature ls", "rotor feature show", "rotor feature ready", "rotor ticket ls", "rotor ticket show",
+		"rotor job ls", "rotor job show", "rotor job ready", "rotor ticket ls", "rotor ticket show",
 		"rotor ticket ready", "rotor concern ls", "rotor concern resolve",
 		"`.scratch/` is gitignored", "cut from `<remote>/<default>`, fetched just before",
-		"run `rotor feature ready <NNNNN>` straight away", "the human said it is draft work",
+		"run `rotor job ready <NNNNN>` straight away", "the human said it is draft work",
 		"the planner never edits state fields",
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",
 		"A concern that is a bug", "## Writing a chore", "kind: chore", "becomes a `kind: chore`",
@@ -109,7 +109,7 @@ func TestProjectSkillsLinkEmbedded(t *testing.T) {
 
 // The skill's headings match the lines the relay sends.
 func TestMgmtSkillMatchesLines(t *testing.T) {
-	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<feature>"},
+	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<job>"},
 		{Event: escalate.Concern, Subject: "<id>"}, {Event: escalate.Stalled, Subject: "<NNNNN>"},
 	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")

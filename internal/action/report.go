@@ -23,7 +23,7 @@ func ReportPath(f *job.Job) (string, error) {
 	return job.ReportPath(f), nil
 }
 
-// Report finds job serial's report under root (`rotor feature report`, the board's e key): the
+// Report finds job serial's report under root (`rotor job report`, the board's e key): the
 // path of a done spike's report.md. It refuses a job with no report, and a report not written.
 func Report(root string, serial int) (string, error) {
 	f, err := job.Find(root, serial)
@@ -43,7 +43,7 @@ func Report(root string, serial int) (string, error) {
 }
 
 // EditorCommand opens path in $EDITOR, else vi, through sh so an $EDITOR with arguments works. The
-// caller attaches the terminal: the board through tea.ExecProcess, `rotor feature report --open`
+// caller attaches the terminal: the board through tea.ExecProcess, `rotor job report --open`
 // directly.
 func EditorCommand(path string) *exec.Cmd {
 	editor := os.Getenv("EDITOR")

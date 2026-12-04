@@ -30,7 +30,7 @@ func (r ReadyJobResult) String() string {
 }
 
 // ReadyJob moves a draft or failed job to ready together with every draft ticket in it,
-// in one update under the ticket lock (`rotor feature ready`, board key r on a job row). Done
+// in one update under the ticket lock (`rotor job ready`, board key r on a job row). Done
 // and already ready tickets are left alone. The concern inbox is never readied. Each readied
 // ticket and the job get an event in the log.
 func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
@@ -114,7 +114,7 @@ func readiable(f *job.Job, actor ticket.Actor) error {
 
 // AnswerJob records text as the answer to a needs-input job's question, beside the question
 // (in the ticket it was asked on, else in the spec), moves the job back to in-progress
-// (`rotor feature answer`, board key a on a job row) and relays the answer to its worker as
+// (`rotor job answer`, board key a on a job row) and relays the answer to its worker as
 // Answer does for a ticket: at once if the worker is idle, else saved under ticket.AnswerPath for
 // the job's ticket.JobID, for DeliverAnswers or a redispatch. Only the transition can fail
 // AnswerJob; what happened to the relay is in the result.
@@ -147,7 +147,7 @@ func jobRecipient(f *job.Job) recipient {
 		message: func(a string) string { return JobRelayMessage(f.Serial, a) }}
 }
 
-// FailJob moves a job to failed (`rotor feature fail`, board key x on a job card),
+// FailJob moves a job to failed (`rotor job fail`, board key x on a job card),
 // recording reason in the event log.
 func FailJob(root string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
 	_, ev, err := job.Transition(root, job.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})

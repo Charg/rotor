@@ -173,7 +173,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 		t.Fatalf("job %s attempts %d pr %q", f.Status, f.Attempts, f.PR)
 	}
 	sent := core.Sent(w.Address)
-	if len(sent) != 1 || !strings.Contains(sent[0], "rotor feature submit") || !strings.Contains(sent[0], "test: https://x/checks") {
+	if len(sent) != 1 || !strings.Contains(sent[0], "rotor job submit") || !strings.Contains(sent[0], "test: https://x/checks") {
 		t.Errorf("worker got %q", sent)
 	}
 }

@@ -70,24 +70,24 @@
 ## Project
 
 Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
-TUI plus a CLI that runs a project's features through agents in herdr terminals and git worktrees.
-Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for features.
+TUI plus a CLI that runs a project's jobs through agents in herdr terminals and git worktrees.
+Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for jobs.
 
-A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
-lifecycle (its playbook's rules, `feature.RulesFor`). Its tickets are a checklist with status
+A job (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
+lifecycle (its playbook's rules, `job.RulesFor`). Its tickets are a checklist with status
 `draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a
-`Rotor-Ticket: <NNNNN>/<NN>` trailer. A feature's `kind` chooses its playbook
-(`feature.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
+`Rotor-Ticket: <NNNNN>/<NN>` trailer. A job's `kind` chooses its playbook
+(`job.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
 its commits carry the bare serial, `Rotor-Ticket: <NNNNN>`) and is graded as a whole; a `chore` may
-also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. A feature's
-touches (`(*Feature).Touches()`) are its tickets' touches; a ticketless bug or chore declares them
-in its spec's `touches` instead, and readying refuses a feature with both, and a ticketless chore
+also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. A job's
+touches (`(*Job).Touches()`) are its tickets' touches; a ticketless bug or chore declares them
+in its spec's `touches` instead, and readying refuses a job with both, and a ticketless chore
 with neither (`Playbook.NeedsTouches`). A `spike` is a question to answer, not a change to make:
 its spec needs a `## Questions` section and it has no tickets; its worker writes a report (the result file) and raises follow-ups as concerns, and its
 commits are prototypes that never merge. A grader judges the report as a whole, and a satisfied
 spike goes straight to done with no review and no PR: rotor keeps the result as `report.md` in the
-spike's directory (`feature.KeepReport`) and the reaper deletes its worktree and branch. The concern
-inbox is a standing `kind: inbox` feature that is never dispatched. No code path dispatches, grades
+spike's directory (`job.KeepReport`) and the reaper deletes its worktree and branch. The concern
+inbox is a standing `kind: inbox` job that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
 
 ### How to verify
@@ -105,26 +105,29 @@ just test   # go test ./...
   CLI starts a core when none is running, rotor must not.
 - Talk to the desktop app through `internal/app` (the `herdr-app` CLI). The app is optional:
   treat `app.ErrUnavailable` as headless, not as a failure.
-- Feature state changes only through `internal/feature` transitions and ticket state only through
+- Job state changes only through `internal/job` transitions and ticket state only through
   `internal/ticket` transitions; never edit frontmatter ad hoc.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
-- Behaviour that differs by kind comes from the feature's playbook (`feature.PlaybookFor`,
-  `(*Feature).Playbook()`, `feature.Check(kind, ...)`); find the concern inbox with
-  `feature.IsInbox`. Code outside `internal/feature` never compares `f.Kind`.
-- Adding a kind: register its playbook in `internal/feature/kind.go`, add a worker prompt section
+- Behaviour that differs by kind comes from the job's playbook (`job.PlaybookFor`,
+  `(*Job).Playbook()`, `job.Check(kind, ...)`); find the concern inbox with
+  `job.IsInbox`. Code outside `internal/job` never compares `f.Kind`.
+- Adding a kind: register its playbook in `internal/job/kind.go`, add a worker prompt section
   `internal/dispatch/prompts/<kind>.md` (it falls back to `feature.md`), and, if it is graded as a
-  whole by an agent, an entry in `grade.unitPrompts`. Loops over what a feature's graders judge go
+  whole by an agent, an entry in `grade.unitPrompts`. Loops over what a job's graders judge go
   through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
   `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
 - `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers (e.g. the
   touches glob matcher): compute the input in `cmd/rotor` and pass it in.
-- Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
-  answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
-  serial); those paths reject ticket IDs (`id.IsFeature()`).
+- Jobs are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
+  answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
+  serial); those paths reject ticket IDs (`id.IsJob()`).
 - Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
-  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelFeature`; workers carry only
-  `hc.LabelFeature`. Find terminals by these labels, not by name. A whole-unit grader's record is
+  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
+  `hc.LabelJob`. Find terminals by these labels, not by name: a job's through `Terminal.Job()` or
+  `hc.ListJob`, which also match terminals that carry only `rotor.feature`, the label from before
+  the rename. Workers get `$ROTOR_JOB` and, with the same value, `$ROTOR_FEATURE`; the CLI reads
+  `$ROTOR_JOB`, then `$ROTOR_FEATURE`. A whole-unit grader's record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
@@ -141,13 +144,16 @@ just test   # go test ./...
   accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
   `busy` and `gone`: park the text under `.rotor/` (see `answers/`, `feedback/`) and hand it to
   the next worker's first prompt.
-- Reconciler steps must be idempotent across restarts. Keep per-feature progress in a record
+- Reconciler steps must be idempotent across restarts. Keep per-job progress in a record
   under `.rotor/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.
 - Any write under `.rotor/` wakes the reconciler for another pass (`reconcile/run.go`,
   `relevant`). A record written during a pass must be written only when its content changes, or
   the board loops; refresh a heartbeat field at most every `reconcile.DefaultResync`.
-- A board key and its `rotor feature` command call the same `internal/action` function. Open a
+- A board key and its `rotor job` command call the same `internal/action` function. `rotor feature`
+  is a hidden, deprecated alias of `rotor job` (`newFeatureAliasCmd`): add commands to `rotor job`, and
+  write `rotor job` in prompts, messages and docs. The escalation line is `rotor: job-done`; queue
+  records from before the rename (`feature-done`) are read as `job-done`. Open a
   file in the editor with `action.EditorCommand` (`$EDITOR`, else `vi`); the board runs it
   through `tea.ExecProcess`, a command runs it with the terminal attached.
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
@@ -167,13 +173,13 @@ just test   # go test ./...
   `just vendor-hash-apply`).
 - Don't edit versions (`flake.nix`, README's pinned tag, `.release-please-manifest.json`) or
   `CHANGELOG.md` by hand.
-- A feature's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's
+- A job's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's
   `type` (default `feat`) and `breaking` fields choose the bump; see
   `docs/agents/issue-tracker.md`.
 
 ### Testing
 
-- Tests that run the CLI unset `ROTOR_FEATURE`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
+- Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_FEATURE`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
@@ -182,7 +188,7 @@ just test   # go test ./...
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 
-### Working a feature
+### Working a job
 
 - If a ticket needs a change outside its `touches`, keep it minimal and list it under
   "Outside touches" in `$ROTOR_RESULT`.

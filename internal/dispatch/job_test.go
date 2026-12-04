@@ -66,7 +66,7 @@ func TestDispatchJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow := strings.Join(settings.AutoMode.Allow, "\n")
-	for _, want := range []string{"rotor ticket done", "rotor feature submit", "rotor feature ask", "rotor concern", plan.Branch} {
+	for _, want := range []string{"rotor ticket done", "rotor job submit", "rotor job ask", "rotor concern", plan.Branch} {
 		if !strings.Contains(allow, want) {
 			t.Errorf("settings allow no %q:\n%s", want, allow)
 		}
@@ -78,8 +78,8 @@ func TestDispatchJob(t *testing.T) {
 	prompt := e.lastSend(t)
 	f := e.job(t)
 	for _, want := range []string{
-		"feature 00001: rotor-00001 - The feature", f.Path, plan.Branch, plan.Worktree,
-		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor feature submit", "subagents must not write", `rotor concern "<title>"`, "--ticket <NN>",
+		"job 00001: rotor-00001 - The feature", f.Path, plan.Branch, plan.Worktree,
+		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor job submit", "subagents must not write", `rotor concern "<title>"`, "--ticket <NN>",
 		"`just lint`", filepath.Join(e.root, ".rotor/results/00001.md"),
 		"- 00001/01 Base",
 	} {
@@ -157,7 +157,7 @@ func TestRedispatchJobListsDoneTickets(t *testing.T) {
 	if strings.Contains(todo, "00001/04") || strings.Contains(todo, "00001/01") || !strings.Contains(todo, "- 00001/02 Wire up") {
 		t.Errorf("work list = %s", todo)
 	}
-	if !strings.Contains(prompt, "The worker before you on this feature died") {
+	if !strings.Contains(prompt, "The worker before you on this job died") {
 		t.Errorf("prompt doesn't say the worker died:\n%s", prompt)
 	}
 

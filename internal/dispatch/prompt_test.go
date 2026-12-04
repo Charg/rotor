@@ -22,8 +22,8 @@ func TestRenderJobPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"feature 00001: Dispatch", data.SpecPath, data.Branch, data.Worktree, data.Result,
-		"- 00001/02 Wire up: " + data.Tickets[0].Path, "`just lint`; `just test`;", "rotor feature submit", "rotor feature ask", `rotor concern "<title>"`,
+		"job 00001: Dispatch", data.SpecPath, data.Branch, data.Worktree, data.Result,
+		"- 00001/02 Wire up: " + data.Tickets[0].Path, "`just lint`; `just test`;", "rotor job submit", "rotor job ask", `rotor concern "<title>"`,
 		"rotor owns the PR", "Don't open, comment on, merge or close the PR yourself, and don't push",
 		"rotor sends you a message starting `rotor:`", "Treat it as a new round", "passed to the next worker",
 	} {
@@ -108,7 +108,7 @@ func TestWorkerPromptAgentInstructions(t *testing.T) {
 			if want && !strings.Contains(got, "notes for future agents on anything the repo's agent instructions don't already record") {
 				t.Errorf("kind %q %s: result step doesn't scope notes to what the agent instructions lack:\n%s", kind, name, got)
 			}
-			for _, step := range []string{"\n5. ", "\n6. Write your result", "\n7. Run `rotor feature submit`"} {
+			for _, step := range []string{"\n5. ", "\n6. Write your result", "\n7. Run `rotor job submit`"} {
 				if !strings.Contains(got, step) {
 					t.Errorf("kind %q %s: prompt lacks step %q:\n%s", kind, name, step, got)
 				}
@@ -131,7 +131,7 @@ func TestRenderBugPrompt(t *testing.T) {
 	}
 	testFirst := []string{
 		"reproduce the bug", "Reproduction", "commit it on its own, before any fix", "Leave that test unchanged",
-		"Commit the fix", "Fix only this bug", "root cause", "the SHA of the test-only commit", "rotor feature submit",
+		"Commit the fix", "Fix only this bug", "root cause", "the SHA of the test-only commit", "rotor job submit",
 	}
 	for _, want := range append(testFirst, "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
 		if !strings.Contains(withTickets, want) {
@@ -164,7 +164,7 @@ func TestRenderChorePrompt(t *testing.T) {
 	}
 	chore := []string{
 		"make no behaviour change", `"Outside touches"`, "raise it as a concern",
-		"No agent grades a chore", "rotor runs the verify commands", "rotor feature submit",
+		"No agent grades a chore", "rotor runs the verify commands", "rotor job submit",
 	}
 	for _, want := range append(chore, "Stay inside the `touches` of the tickets", "- 00001/02 Wire up", "`Rotor-Ticket: 00001/<NN>`", "rotor ticket done <NN>") {
 		if !strings.Contains(withTickets, want) {
@@ -193,7 +193,7 @@ func TestRenderSpikePrompt(t *testing.T) {
 	for _, want := range []string{
 		"`## Questions`", "Answer each question with evidence", "$ROTOR_RESULT", "a section per question",
 		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file", "discarded",
-		"nothing from this branch is merged", "report.md", "rotor feature submit",
+		"nothing from this branch is merged", "report.md", "rotor job submit",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("spike prompt lacks %q:\n%s", want, got)

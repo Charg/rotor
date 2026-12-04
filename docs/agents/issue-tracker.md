@@ -2,12 +2,12 @@
 
 Issues and specs live in `.scratch/` (gitignored) in the main checkout.
 
-- One feature per directory: `.scratch/<feature-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
+- One job per directory: `.scratch/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
 - Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
-- A feature is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
+- A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
   `kind`, `touches`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
-- `kind` chooses the feature's playbook. It is `feature` (the default; a spec without `kind` is a
+- `kind` chooses the job's playbook. It is `feature` (the default; a spec without `kind` is a
   feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
 
   | kind | default `type` | tickets | spec must have | graded |
@@ -40,29 +40,30 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   never through review or a PR: rotor copies the result to `report.md` in the spike's directory,
   and the reap deletes its branch, prototypes and all. Anything meant to land in the repository
   (an ADR, docs) is a feature, not a spike.
-- A feature's PR title and merge commit are a conventional commit, `<type>[!](<feature-slug>):
-  <title>`, where `<title>` is the spec's `# ` heading without its `<feature-slug>-<NNNNN> - `
+- A job's PR title and merge commit are a conventional commit, `<type>[!](<job-slug>):
+  <title>`, where `<title>` is the spec's `# ` heading without its `<job-slug>-<NNNNN> - `
   prefix. Two optional spec fields choose it: `type` (`feat`, `fix`, `docs`, `chore`, `refactor`,
   `ci`, `test` or `perf`; default per kind, `feat` for a feature, `fix` for a bug and `chore` for a chore) and `breaking` (`true` adds the `!`). They decide the
-  release a merged feature makes, so set them when the feature is written.
-- Tickets are the feature's checklist. Their YAML frontmatter is `title`, `status` (`draft`, `ready`
-  or `done`), `blocked_by` (an ordering hint within the feature) and `touches`.
-- `touches` lists, as globs, the paths the work may change. A feature's touches are its tickets'
-  touches. A feature with no tickets (a `bug` or `chore`) declares them in its spec's frontmatter
+  release a merged job makes, so set them when the job is written.
+- Tickets are the job's checklist. Their YAML frontmatter is `title`, `status` (`draft`, `ready`
+  or `done`), `blocked_by` (an ordering hint within the job) and `touches`.
+- `touches` lists, as globs, the paths the work may change. A job's touches are its tickets'
+  touches. A job with no tickets (a `bug` or `chore`) declares them in its spec's frontmatter
   instead: `touches: ["go.mod", "go.sum"]`. rotor checks a chore's changes against them and holds
-  back a feature whose touches overlap a running one's; a ticketless feature without them overlaps
-  nothing. rotor refuses to ready a feature that has both tickets and spec `touches` (they belong
+  back a job whose touches overlap a running one's; a ticketless job without them overlaps
+  nothing. rotor refuses to ready a job that has both tickets and spec `touches` (they belong
   on the tickets), and a ticketless chore without spec `touches`. A ticketless bug may omit them.
-- New features and tickets start as `status: draft`. The planner readies a feature as soon as it
-  is written, unless the human asks for it to stay a draft; readying a feature readies its draft
+- New jobs and tickets start as `status: draft`. The planner readies a job as soon as it
+  is written, unless the human asks for it to stay a draft; readying a job readies its draft
   tickets.
-- The worker dispatched on a feature makes one commit per ticket, with a `Rotor-Ticket:
-  <NNNNN>/<NN>` trailer, and checks the ticket off with `rotor ticket done <NN>`. A feature with
+- The worker dispatched on a job makes one commit per ticket, with a `Rotor-Ticket:
+  <NNNNN>/<NN>` trailer, and checks the ticket off with `rotor ticket done <NN>`. A job with
   no tickets (a kind whose tickets are optional, such as `bug` or `chore`) is readied alone; its worker
   commits with the bare-serial trailer `Rotor-Ticket: <NNNNN>` and submits without
-  `rotor ticket done`. `rotor feature submit` refuses until such a commit is on the branch. A spike
+  `rotor ticket done`. `rotor job submit` refuses until such a commit is on the branch. A spike
   needs no trailer commit: its worker submits once its report is in the result file.
-- Concerns raised outside a feature's scope go into the concern inbox: a standing feature with slug
+- Concerns raised outside a job's scope go into the concern inbox: a standing job with slug
   `inbox` and `kind: inbox` in its frontmatter, never readied or dispatched. Its tickets are
-  `draft` until they are grouped into real features.
-- Change state only through `rotor feature ...` and `rotor ticket ...`.
+  `draft` until they are grouped into real jobs.
+- Change state only through `rotor job ...` and `rotor ticket ...`. `rotor feature ...`, the old
+  name of `rotor job ...`, still works as a deprecated alias.
