@@ -24,7 +24,7 @@ func newFeatureCmd(a *app) *cobra.Command {
 	}
 	group(cmd)
 	cmd.AddCommand(newFeatureLsCmd(a), newFeatureShowCmd(a), newFeatureReadyCmd(a), newFeatureFailCmd(a), newFeatureSubmitCmd(a), newFeatureMergeCmd(a),
-		newFeatureAskCmd(a), newFeatureAnswerCmd(a), newFeatureLogCmd(a), newFeatureFocusCmd(a))
+		newFeatureAskCmd(a), newFeatureAnswerCmd(a), newFeatureLogCmd(a), newFeatureFocusCmd(a), newFeatureReportCmd(a))
 	return cmd
 }
 

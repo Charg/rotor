@@ -115,7 +115,7 @@ func TestTicketCommands(t *testing.T) {
 	root := newRootCmd(io.Discard, io.Discard)
 	for parent, want := range map[string][]string{
 		"ticket":  {"done", "log", "ls", "ready", "show"},
-		"feature": {"answer", "ask", "fail", "focus", "log", "ls", "merge", "ready", "show", "submit"},
+		"feature": {"answer", "ask", "fail", "focus", "log", "ls", "merge", "ready", "report", "show", "submit"},
 	} {
 		cmd, _, err := root.Find([]string{parent})
 		if err != nil {
