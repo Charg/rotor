@@ -40,8 +40,11 @@ const (
 	// Failed: a feature went to failed. mgmt writes a handoff summary in the feature's spec.
 	Failed Event = "failed"
 	// FeatureDone: a feature is done (through grading and review, or, without frontmatter, every
-	// ticket done). mgmt reads the feature's results and proposes
-	// an AGENTS.md diff to the human.
+	// ticket done). Its worker recorded the conventions it created in AGENTS.md in the feature's
+	// own PR. mgmt reads the feature's notes for future agents alongside recent done features'
+	// results and adds only the gotchas that recur in two or more features and aren't in
+	// AGENTS.md yet: one docs commit each on the standing docs/agents-md PR, which the human
+	// reviews and merges.
 	FeatureDone Event = "feature-done"
 	// Concern: an agent raised a concern into the inbox. mgmt deduplicates it, groups it into a
 	// feature with the human and resolves it with where it went.

@@ -46,13 +46,18 @@ func TestMgmtSkill(t *testing.T) {
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes features",
 		"(spike) - see .scratch/<feature>/report.md", "the report is ready", "concern inbox for the planner",
+		// feature-done: workers record their own conventions; mgmt adds recurring gotchas to a standing PR.
+		"in the feature's own PR", "two or more features", "`docs/agents-md`", "its own worktree",
+		"gh pr list --head docs/agents-md", "`docs: conventions learned from features`", "origin/<default>",
+		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
 		}
 	}
 	// mgmt no longer shapes features: that is the planner's.
-	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human"} {
+	// mgmt no longer shows an AGENTS.md diff and waits for approval: the standing PR is the review.
+	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human", "Show the diff and wait", "unless the human approves"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("SKILL.md still has %q", gone)
 		}

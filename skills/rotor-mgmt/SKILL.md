@@ -82,21 +82,50 @@ as `done*`, is done when every ticket is). Every ticket done isn't enough: a fea
 progress, grading or review doesn't raise this. A feature reopened and done again raises it again.
 This is the "dream" step: turn what the workers learned into project guidance.
 
+Workers record the conventions their feature creates or changes (an interface to go through, a
+rule, a command) in `AGENTS.md` in the feature's own PR, and graders check it, so don't add those.
+What you add is what one worker can't see: gotchas that several workers had to discover.
+
 1. `rotor feature show <NNNNN>` to confirm the feature is done.
 2. Read the feature's results in `.rotor/results/` (`<NNNNN>.md`, and `<NNNNN>-*.md` from older
-   releases), especially the notes for future agents, and the feature's `spec.md`.
-3. Propose an `AGENTS.md` diff to the human: conventions, gotchas and commands that more than one
-   worker had to discover. Keep it short and specific to this repository.
-4. Show the diff and wait. Don't write `AGENTS.md` yourself unless the human approves it.
-5. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
+   releases), especially the notes for future agents, and the feature's `spec.md`. Then read the
+   notes for future agents in the results of recent done features (`rotor feature ls` says which
+   are done).
+3. Pick the gotchas that show up in two or more features and aren't in `AGENTS.md` yet (on the
+   default branch or already on the standing PR below). A gotcha only one feature hit stays in its
+   result. Keep each addition short and specific to this repository. If nothing recurred, tell the
+   human so in one line and skip to step 6.
+4. Commit each addition to the standing docs PR, on the branch `docs/agents-md`:
+   - Work in its own worktree, never by switching branches in the main checkout (which stays on
+     the default branch): `git worktree list` shows whether one is already checked out on
+     `docs/agents-md`. `git fetch origin` first.
+   - `gh pr list --head docs/agents-md --state open` finds the open PR. With one open, use its
+     branch (add a worktree on it if there is none, and bring it up to `origin/docs/agents-md`).
+     If `origin/<default>` has moved since, merge it into the branch (`git merge
+     origin/<default>`) and resolve any conflicts before you add your commit:
+     never rebase, never force-push.
+   - With no open PR (none yet, or the last one merged or closed), cut the branch fresh from
+     `origin/<default>` in a new worktree (`git worktree add -B docs/agents-md <dir>
+     origin/<default>`, after removing any stale `docs/agents-md` worktree). If an old
+     `docs/agents-md` is still on `origin`, delete it (`git push origin --delete docs/agents-md`)
+     rather than force-pushing over it.
+   - One `docs:` commit per addition, naming the features it came from (`docs: <gotcha> (from
+     00012, 00015)`). Push with a plain `git push origin docs/agents-md`. With no open PR, open one
+     with `gh pr create --head docs/agents-md --base <default>`, titled
+     `docs: conventions learned from features`, its body listing what each commit adds.
+   - Don't wait for approval and don't merge: the PR is where the human reviews the additions,
+     and the human merges it when they like (it squash-merges as usual).
+5. Tell the human in one line what you added, with the PR link.
+6. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
    in **Anything you notice**, not into a new feature.
 
 A spike's line is `rotor: feature-done <feature> (spike) - see .scratch/<feature>/report.md`. A
 spike answers questions with a report instead of a PR, so there is nothing merged to learn from in
 the usual way. Tell the human the report is ready, with its path and a two- or three-line gist of
 its recommendation, and that its follow-ups are in the concern inbox for the planner (they arrive
-as `rotor: concern` lines of their own; handle those as usual). Steps 3 and 4 still apply to
-anything the spike's worker learned about working in this repository.
+as `rotor: concern` lines of their own; handle those as usual). Steps 2 to 5 still apply to
+anything the spike's worker learned about working in this repository: a spike's worker doesn't
+touch `AGENTS.md`, so a gotcha it hit reaches it only this way.
 
 ## `rotor: concern <id>`
 
