@@ -140,7 +140,9 @@ just test   # go test ./...
 - Any write under `.rotor/` wakes the reconciler for another pass (`reconcile/run.go`,
   `relevant`). A record written during a pass must be written only when its content changes, or
   the board loops; refresh a heartbeat field at most every `reconcile.DefaultResync`.
-- A board key and its `rotor feature` command call the same `internal/action` function.
+- A board key and its `rotor feature` command call the same `internal/action` function. Open a
+  file in the editor with `action.EditorCommand` (`$EDITOR`, else `vi`); the board runs it
+  through `tea.ExecProcess`, a command runs it with the terminal attached.
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).

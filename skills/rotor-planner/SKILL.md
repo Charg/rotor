@@ -184,7 +184,7 @@ answers each question with evidence (code references, command output, measuremen
 commits), writes the report and raises each follow-up it recommends with `rotor concern`. Its
 commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done.
 A grader checks every question is answered with evidence; rotor then keeps the report as
-`report.md` in the spike's directory. If the outcome should land in the repository (an ADR,
+`report.md` in the spike's directory: `rotor feature report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
 docs), write a feature instead.
 
 `spec.md`:
@@ -214,7 +214,7 @@ What we need to know, and why now.
   has questions, not tickets. Write each question so evidence can settle it.
 - A spike has no commit type: it never opens a PR.
 - Its follow-ups arrive as concerns in the inbox, like any other: shape them into features,
-  bugs or chores with the human, as in **Concerns**. Read the report (`report.md`) alongside them.
+  bugs or chores with the human, as in **Concerns**. Read the report (`rotor feature report <NNNNN>`) alongside them.
 
 ## Sizing
 

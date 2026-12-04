@@ -77,6 +77,7 @@ rotor feature answer <NNNNN> <a>    # Answer a feature worker's question and rel
 rotor feature fail <NNNNN>          # Mark a feature failed
 rotor feature merge <NNNNN>         # Accept a review feature: merge its branch into the default branch (merge_policy local)
 rotor feature focus <NNNNN>         # Show a feature's worker in the herdr app
+rotor feature report <NNNNN>        # Print a done spike's report path (--open opens it in $EDITOR)
 rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
