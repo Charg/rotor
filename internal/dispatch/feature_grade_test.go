@@ -2,6 +2,7 @@ package dispatch_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -100,5 +102,43 @@ func TestReapFeature(t *testing.T) {
 	}
 	if rec, _ := dispatch.LoadRecord(e.root, feat1); rec.Terminal != "" {
 		t.Errorf("record left: %+v", rec)
+	}
+}
+
+// Reaping a done spike removes its worktree and deletes its branch although the branch's prototype
+// commits were never merged.
+func TestReapDoneSpikeDeletesUnmergedBranch(t *testing.T) {
+	e := newEnv(t)
+	e.must(os.RemoveAll(filepath.Join(e.root, ".scratch/rotor-00001/issues")))
+	testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md",
+		"---\nstatus: ready\nkind: spike\n---\n# rotor-00001 - Can we?\n\n## Questions\n\n1. Can we?\n")
+	res, err := e.d.DispatchFeature(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, res.Worktree, "commit", "-q", "--allow-empty", "-m", "prototype")
+	if out := testutil.Git(t, e.root, "branch", "--no-merged", "main", "--list", res.Branch); !strings.Contains(out, res.Branch) {
+		t.Fatalf("branch %s has no unmerged commit: %q", res.Branch, out)
+	}
+	for _, step := range []struct {
+		to    ticket.Status
+		actor ticket.Actor
+	}{{ticket.Grading, ticket.Worker}, {ticket.Done, ticket.Rotor}} {
+		if _, _, err := feature.Transition(e.root, feature.Request{Serial: 1, To: step.to, Actor: step.actor}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Worktree != res.Worktree || got.Branch != res.Branch {
+		t.Errorf("reap = %+v, want worktree %s, branch %s", got, res.Worktree, res.Branch)
+	}
+	if _, err := os.Stat(res.Worktree); !os.IsNotExist(err) {
+		t.Errorf("worktree left: %v", err)
+	}
+	if out := testutil.Git(t, e.root, "branch", "--list", res.Branch); out != "" {
+		t.Errorf("branch left: %q", out)
 	}
 }

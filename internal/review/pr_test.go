@@ -259,6 +259,18 @@ func TestWatchReviewRejectsTicket(t *testing.T) {
 	}
 }
 
+func TestWatchReviewRejectsSpike(t *testing.T) {
+	cfg := project(t, config.MergePR, ticket.Review, "kind: spike")
+	gh := &fakeGH{}
+	_, err := watcher(cfg, gh).WatchReview(t.Context(), id1)
+	if err == nil || !strings.Contains(err.Error(), "is a spike") {
+		t.Fatalf("WatchReview = %v, want a spike refusal", err)
+	}
+	if len(gh.calls) != 0 {
+		t.Fatalf("ran gh for a spike: %v", gh.calls)
+	}
+}
+
 func TestWatchReviewPRTitleFollowsSpecType(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Review, "type: fix", "breaking: true")
 	withRemote(t, cfg.Root)

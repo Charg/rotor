@@ -147,6 +147,24 @@ func TestSubmitTicketless(t *testing.T) {
 	}
 }
 
+func TestSubmitSpike(t *testing.T) {
+	root := testutil.GitRepo(t)
+	testutil.WriteFile(t, root, ".scratch/why-00006/spec.md",
+		"---\nstatus: in-progress\nkind: spike\nbranch: \"spike\"\n---\n# Why\n\n## Questions\n\n1. Why?\n")
+	testutil.Git(t, root, "branch", "spike")
+	if _, err := feature.Submit(t.Context(), gitx.Git{}, root, 6); err == nil || !strings.Contains(err.Error(), "result") {
+		t.Fatalf("submit without a result: err = %v", err)
+	}
+	testutil.WriteFile(t, root, ".rotor/results/00006.md", "report\n")
+	ev, err := feature.Submit(t.Context(), gitx.Git{}, root, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.Ticket != "00006" || ev.From != "in-progress" || ev.To != "grading" {
+		t.Errorf("event = %+v", ev)
+	}
+}
+
 func TestFeatureNeverReadyToDone(t *testing.T) {
 	if err := feature.Check("", ticket.Ready, ticket.Done, ticket.Worker); err == nil {
 		t.Error("a feature moved ready → done")

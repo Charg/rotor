@@ -91,6 +91,13 @@ This is the "dream" step: turn what the workers learned into project guidance.
 5. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
    in **Anything you notice**, not into a new feature.
 
+A spike's line is `rotor: feature-done <feature> (spike) - see .scratch/<feature>/report.md`. A
+spike answers questions with a report instead of a PR, so there is nothing merged to learn from in
+the usual way. Tell the human the report is ready, with its path and a two- or three-line gist of
+its recommendation, and that its follow-ups are in the concern inbox for the planner (they arrive
+as `rotor: concern` lines of their own; handle those as usual). Steps 3 and 4 still apply to
+anything the spike's worker learned about working in this repository.
+
 ## `rotor: concern <id>`
 
 A worker or grader found something outside its scope (a bug, debt, a missing piece) and raised it

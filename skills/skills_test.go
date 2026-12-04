@@ -45,6 +45,7 @@ func TestMgmtSkill(t *testing.T) {
 		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes features",
+		"(spike) - see .scratch/<feature>/report.md", "the report is ready", "concern inbox for the planner",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -71,6 +72,8 @@ func TestPlannerSkill(t *testing.T) {
 		"`.scratch/` is gitignored", "may lag `origin`", "only when the human says so",
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",
 		"A concern that is a bug", "## Writing a chore", "kind: chore", "becomes a `kind: chore`",
+		"## Writing a spike", "kind: spike", "## Questions", "a question to answer, not a change to make",
+		"questions, not tickets", "follow-ups arrive as concerns", "report.md", "becomes a `kind: spike`",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)

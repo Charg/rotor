@@ -411,6 +411,28 @@ func TestFeatureDone(t *testing.T) {
 	}
 }
 
+// A done spike's feature-done line names the kind and its report; a feature's is unchanged.
+func TestFeatureDoneLine(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.Done)
+	testutil.WriteFile(t, root, ".scratch/why-00002/spec.md",
+		"---\nstatus: done\nkind: spike\n---\n\n# Why\n\n## Questions\n\n1. Why?\n")
+	logTransition(t, root, "00001", ticket.Review, ticket.Done, t0)
+	logTransition(t, root, "00002", ticket.Grading, ticket.Done, t0.Add(time.Hour))
+	s, evs := load(t, root)
+	var lines []string
+	for _, e := range escalate.Detect(s, evs) {
+		lines = append(lines, e.Line())
+	}
+	want := []string{
+		"rotor: feature-done feat-00001 - see rotor ticket ls, .scratch/feat-00001/ and .rotor/results/",
+		"rotor: feature-done why-00002 (spike) - see .scratch/why-00002/report.md",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
+
 // A feature with no frontmatter is done exactly when its tickets are, so it is still keyed by the
 // last of them.
 func TestFeatureDoneDerived(t *testing.T) {

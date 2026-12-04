@@ -121,7 +121,7 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 		return m.run("ready", func(context.Context) (string, error) {
 			return transitionText(action.Ready(root, ticket.Human, id))
 		}), true
-	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M", "o":
+	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M", "o", "e":
 		return nil, false
 	default:
 		// Board-only keys (filter, column moves, drafts, done) do nothing here.
@@ -239,10 +239,17 @@ func (m *Model) viewContent(f *feature.Feature, w, h int) []string {
 	return out
 }
 
-// specLines is the spec as the view shows it: the facts, its question and answer, then its body.
+// specLines is the spec as the view shows it: the facts, a done spike's report path and first
+// lines, its question and answer, then its body.
 func (m *Model) specLines(f *feature.Feature, w int) []string {
 	facts, _ := m.featureInfo(f)
 	lines := slices.Clone(facts)
+	if r, ok := m.report(f); ok {
+		lines = append(lines, "", stBold.Render("report")+" "+r.Path+stDim.Render(" · e opens it"))
+		for _, l := range r.Preview {
+			lines = append(lines, stDim.Render("  "+l))
+		}
+	}
 	if qa := m.qaLines(f.Body, w); len(qa) > 0 {
 		lines = append(append(lines, ""), qa...)
 	}

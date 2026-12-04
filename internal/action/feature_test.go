@@ -157,6 +157,48 @@ func TestReadyTicketlessChore(t *testing.T) {
 	}
 }
 
+func TestReadySpike(t *testing.T) {
+	write := func(t *testing.T, spec string, tickets bool) string {
+		t.Helper()
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".scratch/why-00008/spec.md", spec)
+		if tickets {
+			testutil.WriteFile(t, root, ".scratch/why-00008/issues/01-a.md", "---\nstatus: draft\n---\n# 01 - A\n")
+		}
+		return root
+	}
+	t.Run("no questions", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Problem\n\nSlow.\n", false)
+		_, err := ReadyFeature(root, ticket.Human, 8)
+		if err == nil || !strings.Contains(err.Error(), `"## Questions"`) {
+			t.Fatalf("err = %v, want the missing section named", err)
+		}
+		if evs := readEvents(t, root); len(evs) != 0 {
+			t.Errorf("rejected ready logged %v", evs)
+		}
+	})
+	t.Run("with tickets", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n", true)
+		_, err := ReadyFeature(root, ticket.Human, 8)
+		if err == nil || !strings.Contains(err.Error(), "questions, not tickets") {
+			t.Fatalf("err = %v", err)
+		}
+		if evs := readEvents(t, root); len(evs) != 0 {
+			t.Errorf("rejected ready logged %v", evs)
+		}
+	})
+	t.Run("questions and no tickets", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n", false)
+		res, err := ReadyFeature(root, ticket.Human, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Event.To != "ready" || len(res.Tickets) != 0 {
+			t.Errorf("result %+v", res)
+		}
+	})
+}
+
 func TestFailFeature(t *testing.T) {
 	root := featureProject(t, "status: in-progress\nattempts: 1\n")
 	ev, err := FailFeature(root, ticket.Human, 4, "stuck")

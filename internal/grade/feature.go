@@ -48,8 +48,16 @@ func RenderFeaturePrompt(root, override string, data FeaturePromptData) (string,
 // unitPrompts are the built-in prompts of whole-unit graders, by kind (feature.GradeWholeUnit).
 // [grader].prompt never replaces them.
 var unitPrompts = map[string]struct{ name, text string }{
-	feature.KindBug: {"bug-grader-prompt.md", BugPrompt},
+	feature.KindBug:   {"bug-grader-prompt.md", BugPrompt},
+	feature.KindSpike: {"spike-grader-prompt.md", SpikePrompt},
 }
+
+// SpikePrompt is the built-in prompt of the grader judging a spike's report: every question
+// answered with evidence, the recommendation following from it, and the follow-ups raised as
+// concerns.
+//
+//go:embed spike-grader-prompt.md
+var SpikePrompt string
 
 // BugPrompt is the built-in prompt of the grader judging a whole bug: the regression test fails
 // without the fix and passes with it, the root cause, and the fix's scope.
@@ -102,7 +110,8 @@ func FeatureTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Feat
 // that finished (closing their tabs; an unusable verdict gets one more grader, then counts as
 // failed), and once every ticket has a verdict combines them (Combine):
 //
-//   - satisfied: the feature moves to review.
+//   - satisfied: the feature moves to review, or (a kind that delivers a report, a spike) to done,
+//     with its result copied to its report.md in the same transition.
 //   - failed: the feature fails.
 //   - needs_revision: within max_attempts, the worker gets the feedback grouped by ticket (saved for
 //     the next worker when it is gone), the tickets that need it go back from done to ready, and the
@@ -366,14 +375,24 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 	}
 	criteria := fmt.Sprintf("%d/%d criteria met", met, total)
 	fid := ticket.FeatureID(f.Serial)
-	whole := f.Playbook().Grading.WholeUnit()
+	pb := f.Playbook()
+	whole := pb.Grading.WholeUnit()
+	report := pb.Deliverable == feature.DeliverReport
 
 	switch Combine(kinds) {
 	case Satisfied:
-		if whole {
-			return g.finishFeature(f, ticket.Review, "satisfied: whole feature, "+criteria, nil)
+		// A satisfied feature moves to review for its PR, or straight to done with its result kept
+		// as the report, in the same transition.
+		satisfied := pb.Satisfied()
+		if report {
+			return g.finishFeature(f, satisfied, "satisfied: report kept, "+criteria, func(f *feature.Feature) error {
+				return feature.KeepReport(root, f)
+			})
 		}
-		return g.finishFeature(f, ticket.Review,
+		if whole {
+			return g.finishFeature(f, satisfied, "satisfied: whole feature, "+criteria, nil)
+		}
+		return g.finishFeature(f, satisfied,
 			fmt.Sprintf("satisfied: %d ticket%s, %s", len(f.Tickets), plural(len(f.Tickets), "s"), criteria), nil)
 	case Failed:
 		ids, _ := which(Failed)
@@ -404,7 +423,9 @@ func (g *Grader) applyFeature(ctx context.Context, f *feature.Feature, round int
 	}
 	if !rec.Sent || rec.Round != round {
 		text := FeatureFeedback(n, limit, items)
-		if whole {
+		if report {
+			text = ReportFeedback(n, limit, items[0].Feedback)
+		} else if whole {
 			text = UnitFeedback(n, limit, fid, len(f.Tickets) == 0, items[0].Feedback)
 		}
 		sent, err := g.sendFeedback(ctx, f.Worker, text)

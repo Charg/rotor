@@ -97,6 +97,10 @@ func readiable(f *feature.Feature, actor ticket.Actor) error {
 	if p.Tickets == feature.TicketsRequired && len(f.Tickets) == 0 {
 		return fmt.Errorf("feature %s has no tickets: a %s needs at least one before it can be readied", f.ID(), p.Kind)
 	}
+	if p.Tickets == feature.TicketsNone && len(f.Tickets) > 0 {
+		return fmt.Errorf("feature %s is a %s and has ticket files: a %s has questions, not tickets; remove its issues/ before readying",
+			f.ID(), p.Kind, p.Kind)
+	}
 	return nil
 }
 

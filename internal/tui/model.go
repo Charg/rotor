@@ -96,6 +96,8 @@ type Options struct {
 	Opener action.Opener
 	// Attach, if set, replaces running `hc attach` when focusing a worker with no app (tests).
 	Attach func(addr string) tea.Cmd
+	// Edit, if set, replaces running $EDITOR on a file, such as a spike's report (tests).
+	Edit func(path string) tea.Cmd
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }

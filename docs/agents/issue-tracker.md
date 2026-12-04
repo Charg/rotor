@@ -8,13 +8,14 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   `kind`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
 - `kind` chooses the feature's playbook. It is `feature` (the default; a spec without `kind` is a
-  feature), `bug`, `chore` or `inbox` (the concern inbox, below):
+  feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
 
   | kind | default `type` | tickets | spec must have | graded |
   |---|---|---|---|---|
   | `feature` | `feat` | at least one | | ticket by ticket |
   | `bug` | `fix` | optional | `## Reproduction` | as a whole |
   | `chore` | `chore` | optional | | by verify alone, no grader agent |
+  | `spike` | (no PR) | none | `## Questions` | as a whole; delivers a report, not a PR |
   | `inbox` | | never dispatched | | |
 
 - A `bug` is something broken that a test can show. Its spec's `## Reproduction` gives the steps,
@@ -27,6 +28,16 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   it needs as a concern instead of making it. No agent grades a chore: rotor runs the `verify`
   commands in its worktree and checks the branch's changed files against its tickets' `touches`.
   A failing command sends it back to the worker; files outside `touches` are only a warning.
+- A `spike` is a question to answer, not a change to make: "can we do X?", "why is Y slow?",
+  "which of A or B?". Its spec's `## Questions` lists the questions; it has no tickets, and rotor
+  refuses to ready one without the section or with ticket files. Its worker answers each question
+  with evidence (code references, command output, measurements, prototype commits), writes the
+  report to its result file and raises each recommended follow-up with `rotor concern`, so the
+  follow-ups arrive as concerns in the inbox. One grader checks every question is answered with
+  evidence and the follow-ups were raised. A satisfied spike goes from grading straight to done,
+  never through review or a PR: rotor copies the result to `report.md` in the spike's directory,
+  and the reap deletes its branch, prototypes and all. Anything meant to land in the repository
+  (an ADR, docs) is a feature, not a spike.
 - A feature's PR title and merge commit are a conventional commit, `<type>[!](<feature-slug>):
   <title>`, where `<title>` is the spec's `# ` heading without its `<feature-slug>-<NNNNN> - `
   prefix. Two optional spec fields choose it: `type` (`feat`, `fix`, `docs`, `chore`, `refactor`,
@@ -40,7 +51,8 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   <NNNNN>/<NN>` trailer, and checks the ticket off with `rotor ticket done <NN>`. A feature with
   no tickets (a kind whose tickets are optional, such as `bug` or `chore`) is readied alone; its worker
   commits with the bare-serial trailer `Rotor-Ticket: <NNNNN>` and submits without
-  `rotor ticket done`. `rotor feature submit` refuses until such a commit is on the branch.
+  `rotor ticket done`. `rotor feature submit` refuses until such a commit is on the branch. A spike
+  needs no trailer commit: its worker submits once its report is in the result file.
 - Concerns raised outside a feature's scope go into the concern inbox: a standing feature with slug
   `inbox` and `kind: inbox` in its frontmatter, never readied or dispatched. Its tickets are
   `draft` until they are grouped into real features.

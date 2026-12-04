@@ -1,0 +1,40 @@
+rotor rotor  1 draft (b)                                                                                                           core: connected (4 terminals)
+─ 00009 Why is the board slow? (spike) · done ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌spec                                                │done · 2h · try 0/3 · 0/0 tickets done
+                                                     │worker: none
+                                                     │
+                                                     │report /repo/.scratch/why-00009/report.md · e opens it
+                                                     │  # Why is the board slow?
+                                                     │
+                                                     │  ## Q1: where does the time go?
+                                                     │
+                                                     │  Reloading every file on each event: files.go:61.
+                                                     │
+                                                     │# Why is the board slow?
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+                                                     │
+l log · e report · ↑↓ select · pgup/pgdn scroll · esc back · M mouse on · q quit

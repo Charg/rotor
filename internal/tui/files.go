@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/escalate"
@@ -53,6 +54,9 @@ type Files struct {
 	Decision *reconcile.Record
 	// PRs are the review watcher's PR snapshots, by feature serial.
 	PRs map[int]review.PRSnapshot
+	// Reports are the reports of features whose kind delivers one (a spike), by feature serial:
+	// only those with a report.md.
+	Reports map[int]Report
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
 	// decision. The tickets are still usable.
 	Err error
@@ -70,6 +74,12 @@ func LoadFiles(root string) (Files, error) {
 	var errs []error
 	for _, ft := range features.Features {
 		f.Features[ft.Serial] = ft
+		if r, ok := readReport(ft); ok {
+			if f.Reports == nil {
+				f.Reports = map[int]Report{}
+			}
+			f.Reports[ft.Serial] = r
+		}
 		if info, err := os.Stat(ft.Path); err == nil {
 			f.Since[ticket.FeatureID(ft.Serial)] = info.ModTime()
 		}
@@ -139,6 +149,29 @@ func LoadFiles(root string) (Files, error) {
 	}
 	f.Err = errors.Join(errs...)
 	return f, nil
+}
+
+// Report is a feature's report.md (feature.ReportPath): its path and its first lines.
+type Report struct {
+	Path    string
+	Preview []string
+}
+
+// ReportPreview is how many of a report's first lines the board keeps.
+const ReportPreview = 8
+
+// readReport reads feature f's report, if its kind delivers one and it has been written.
+func readReport(f *feature.Feature) (Report, bool) {
+	if f.Playbook().Deliverable != feature.DeliverReport {
+		return Report{}, false
+	}
+	path := feature.ReportPath(f)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Report{}, false
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	return Report{Path: path, Preview: lines[:min(len(lines), ReportPreview)]}, true
 }
 
 func readVerdict(root string, id ticket.ID) (Verdict, error) {
