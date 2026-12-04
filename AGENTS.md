@@ -136,7 +136,9 @@ just test   # go test ./...
   `hc.RoleWorker`, ...). Never write label strings inline.
 - Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a
   missing app, wait for the app to show the terminal, and roll back on failure. Don't call
-  `tab.new` and `terminal.run` separately.
+  `tab.new` and `terminal.run` separately. A program that exits before the app shows it (a
+  verify command that fails at once) counts as started, not as a failure: the returned `Tab` has
+  no `Terminals`, and the caller collects its result and closes the tab as for any finished one.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
@@ -160,7 +162,9 @@ just test   # go test ./...
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
-  argument to an app call, retry without it on an "unknown argument" error (see #20).
+  argument to an app call, retry without it on an "unknown argument" error (see #20). They also
+  lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip
+  what it does, say so, and carry on rather than fail.
 
 ### Releases
 

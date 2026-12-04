@@ -1,6 +1,7 @@
 package grade_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -314,5 +316,57 @@ func TestVerifyGrade(t *testing.T) {
 				t.Errorf("grader left: %+v", gs)
 			}
 		})
+	}
+}
+
+// A verify command that fails at once ends its terminal before the app shows it in its tab. The
+// grader still ran: its verdict is applied, not rolled back and retried, and its tab is closed.
+func TestVerifyGraderExitsBeforeShown(t *testing.T) {
+	p := newChoreProject(t)
+	tabs := p.tabs()
+	verdict := `{"verdict":"needs_revision","criteria":[{"text":"` + "`just test`" + ` passes","met":false}],` +
+		`"feedback":"Verify command ` + "`just test`" + ` failed"}`
+	// The verify grader writes its verdict and exits; the app never lays it out.
+	p.core.After("terminal.run", func(c hctest.Call) {
+		rp := c.Params.(hc.RunParams)
+		if rp.Labels[hc.LabelRole] != hc.RoleGrader {
+			return
+		}
+		terms, err := p.core.List(context.Background(), hc.ListParams{Labels: rp.Labels})
+		if err != nil || len(terms) == 0 {
+			panic(fmt.Sprint("grader not found: ", err))
+		}
+		if err := os.WriteFile(rp.Env[grade.EnvVerdict], []byte(verdict), 0o644); err != nil {
+			panic(err)
+		}
+		if err := p.core.Finish(terms[len(terms)-1].Address, 1); err != nil {
+			panic(err)
+		}
+	})
+	g := p.grader()
+	g.Rotor = "/bin/rotor"
+	if _, err := g.Grade(t.Context(), fid); err != nil {
+		t.Fatalf("start verify grader: %v", err)
+	}
+	if _, err := g.Grade(t.Context(), fid); err != nil {
+		t.Fatalf("collect verdict: %v", err)
+	}
+	if got, want := p.statuses(t), "in-progress 01:done 02:done 03:done"; got != want {
+		t.Errorf("statuses = %q, want %q", got, want)
+	}
+	if f := p.job(t); f.Attempts != 1 {
+		t.Errorf("attempts = %d, want 1", f.Attempts)
+	}
+	if sent := p.core.Sent(p.worker); len(sent) != 1 || !strings.Contains(sent[0], "Verify command") {
+		t.Errorf("worker got %q, want the feedback", sent)
+	}
+	if p.graderRuns() != 1 {
+		t.Errorf("%d graders started, want 1", p.graderRuns())
+	}
+	if gs := p.unitGraders(t); len(gs) != 0 {
+		t.Errorf("grader left: %+v", gs)
+	}
+	if got := p.tabs(); !slices.Equal(got, tabs) {
+		t.Errorf("tabs = %q, want %q", got, tabs)
 	}
 }

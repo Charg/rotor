@@ -1,6 +1,6 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
 // out of git, installs the mgmt and planner skills, and makes sure the project's herdr space and its mgmt,
-// board and planner terminals exist.
+// planner and board terminals exist, with their tabs first in the space in that order.
 // Every step is idempotent: a second run changes nothing.
 package setup
 
@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Charg/rotor/internal/app"
@@ -63,16 +64,81 @@ func (in *Init) Run(ctx context.Context) error {
 	for _, r := range []struct {
 		role string
 		argv []string
-	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RoleBoard, in.Board}, {hc.RolePlanner, cfg.Planner.Command}} {
+	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RolePlanner, cfg.Planner.Command}, {hc.RoleBoard, in.Board}} {
 		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}
 	}
 	if ws.first != "" {
 		// The new space's own first tab, now that the role tabs hold the space.
-		return app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, ws.first)
+		if err := app.CloseTerminalTab(ctx, in.App, in.Core, ws.firstShell, ws.first); err != nil {
+			return err
+		}
+	}
+	return in.order(ctx, cfg, ws)
+}
+
+// TabOrder is the order of the role tabs at the start of the project space.
+var TabOrder = []string{hc.RoleMgmt, hc.RolePlanner, hc.RoleBoard}
+
+// order moves the role tabs to the start of the space, in TabOrder, leaving the other tabs after
+// them in their order. A tab already in its place isn't moved. Headless, it does nothing; an app
+// too old to move tabs leaves them where they are.
+func (in *Init) order(ctx context.Context, cfg config.Config, w window) error {
+	if w.space == "" {
+		return nil
+	}
+	layout, err := in.App.List(ctx)
+	if err != nil {
+		return err
+	}
+	s, ok := layout.Space(w.space)
+	if !ok {
+		return nil
+	}
+	tabs := make([]string, len(s.Tabs))
+	for i, t := range s.Tabs {
+		tabs[i] = t.ID
+	}
+	pos := 0
+	for _, role := range TabOrder {
+		tab, err := in.roleTab(ctx, cfg, layout, w.space, role)
+		if err != nil {
+			return err
+		}
+		i := slices.Index(tabs, tab)
+		if i < 0 {
+			continue
+		}
+		if i != pos {
+			if err := in.App.MoveTab(ctx, tab, pos+1); app.IsUnknownCommand(err) {
+				in.say("tabs: the herdr app is too old to order them, leaving them as they are")
+				return nil
+			} else if err != nil {
+				return fmt.Errorf("move the %s tab: %w", role, err)
+			}
+			tabs = slices.Insert(slices.Delete(tabs, i, i+1), pos, tab)
+		}
+		pos++
 	}
 	return nil
+}
+
+// roleTab returns the tab of the space showing role's live terminal, or "" if none does.
+func (in *Init) roleTab(ctx context.Context, cfg config.Config, layout app.Layout, space, role string) (string, error) {
+	ts, err := hc.ListByLabels(ctx, in.Core, map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: role}, false)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range ts {
+		if !t.Live() {
+			continue
+		}
+		if s, tab, ok := layout.Tab(t.Label(app.LabelTab)); ok && s.ID == space {
+			return tab.ID, nil
+		}
+	}
+	return "", nil
 }
 
 func (in *Init) say(format string, args ...any) {

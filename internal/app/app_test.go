@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,8 @@ case "$1 $2" in
   "do tab.new") echo '{ "space": "sp1", "tab": "tb2", "pane": "p3", "terminal": "t3" }' ;;
   "do agent.focus")
     case "$3" in *t404*) echo '{ "error": "no terminal t404" }'; exit 1 ;; esac ;;
+  "do tab.move")
+    if [ -n "$FAKE_NOMOVE" ]; then echo '{ "error": "unknown command \"tab.move\": valid commands: tab.new" }'; exit 1; fi ;;
   "do space.rename"|"do tab.rename"|"do tab.close") ;;
   *) echo "unknown $*" >&2; exit 1 ;;
 esac
@@ -90,6 +93,7 @@ func TestCLI(t *testing.T) {
 		func() error { return c.RenameTab(ctx, "tb2", "t-04") },
 		func() error { return c.CloseTab(ctx, "tb2") },
 		func() error { return c.FocusAgent(ctx, "t3") },
+		func() error { return c.MoveTab(ctx, "tb2", 1) },
 	} {
 		if err := call(); err != nil {
 			t.Fatal(err)
@@ -105,6 +109,7 @@ func TestCLI(t *testing.T) {
 		`do tab.rename {"id":"tb2","name":"t-04"}`,
 		`do tab.close {"confirmed":true,"id":"tb2"}`,
 		`do agent.focus {"terminal":"t3"}`,
+		`do tab.move {"id":"tb2","index":1}`,
 	}
 	if got := logged(t, log); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("invocations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -166,6 +171,104 @@ func TestCLIErrors(t *testing.T) {
 	c.Env = nil
 	if _, err := c.List(cancelled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled err = %v", err)
+	}
+}
+
+// An app older than tab.move refuses it as an unknown command, which callers can tell apart.
+func TestCLIOldAppWithoutTabMove(t *testing.T) {
+	c, _ := setup(t)
+	c.Env = append(c.Env, "FAKE_NOMOVE=1")
+	err := c.MoveTab(t.Context(), "tb2", 1)
+	if !app.IsUnknownCommand(err) {
+		t.Fatalf("MoveTab on an old app err = %v, want an unknown command", err)
+	}
+}
+
+func TestIsUnknownCommand(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{&app.Error{Command: "tab.move", Message: `unknown command "tab.move": valid commands: tab.new`}, true},
+		{fmt.Errorf("init: %w", &app.Error{Command: "tab.move", Message: `unknown command "tab.move"`}), true},
+		{&app.Error{Command: "tab.move", Message: "no tab tb9"}, false},
+		{&app.Error{Command: "tab.new", Message: "tab.new: unknown argument(s): focus"}, false},
+		{fmt.Errorf("%w: no Herdr window", app.ErrUnavailable), false},
+		{errors.New(`unknown command "tab.move"`), false},
+		{nil, false},
+	} {
+		if got := app.IsUnknownCommand(tc.err); got != tc.want {
+			t.Errorf("IsUnknownCommand(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestFakeMoveTab(t *testing.T) {
+	f := apptest.New()
+	ctx := t.Context()
+	cr, err := f.NewSpace(ctx, app.NewSpace{Name: "home", Tab: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := f.NewTab(ctx, app.NewTab{Space: cr.Space, Name: "b"})
+	c, _ := f.NewTab(ctx, app.NewTab{Space: cr.Space, Name: "c"})
+	names := func() string {
+		l, err := f.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := l.Space(cr.Space)
+		var out []string
+		for _, tb := range s.Tabs {
+			out = append(out, tb.Name)
+		}
+		return strings.Join(out, ",")
+	}
+
+	if err := f.MoveTab(ctx, c.Tab, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); got != "c,a,b" {
+		t.Fatalf("after moving c first: %s", got)
+	}
+	if err := f.MoveTab(ctx, c.Tab, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); got != "a,b,c" {
+		t.Fatalf("after moving c last: %s", got)
+	}
+	if err := f.MoveTab(ctx, b.Tab, 2); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(); got != "a,b,c" {
+		t.Fatalf("moving b to its own place: %s", got)
+	}
+
+	var ae *app.Error
+	if err := f.MoveTab(ctx, "tb404", 1); !errors.As(err, &ae) {
+		t.Fatalf("unknown tab err = %v", err)
+	}
+	for _, i := range []int{0, 4, -1} {
+		if err := f.MoveTab(ctx, b.Tab, i); !errors.As(err, &ae) {
+			t.Fatalf("index %d err = %v", i, err)
+		}
+	}
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := f.MoveTab(done, b.Tab, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("done context err = %v", err)
+	}
+
+	f.SetNoTabMove(true)
+	if err := f.MoveTab(ctx, c.Tab, 1); !app.IsUnknownCommand(err) {
+		t.Fatalf("old app err = %v", err)
+	}
+	if got := names(); got != "a,b,c" {
+		t.Fatalf("an old app moved the tab: %s", got)
+	}
+	f.SetNoTabMove(false)
+	if err := f.MoveTab(ctx, c.Tab, 1); err != nil {
+		t.Fatal(err)
 	}
 }
 

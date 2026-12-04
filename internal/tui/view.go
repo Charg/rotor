@@ -438,7 +438,7 @@ func (m *Model) emptyText() string {
 	if !m.loaded {
 		return "  loading jobs…"
 	}
-	return "  no tickets yet: plan a job with mgmt (/to-spec, /to-tickets)"
+	return "  no jobs yet: plan one with the planner (rotor init opens its tab)"
 }
 
 // line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
