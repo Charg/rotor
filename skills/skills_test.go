@@ -81,6 +81,8 @@ func TestPlannerSkill(t *testing.T) {
 		"A concern that is a bug", "## Writing a chore", "kind: chore", "becomes a `kind: chore`",
 		"## Writing a spike", "kind: spike", "## Questions", "a question to answer, not a change to make",
 		"questions, not tickets", "follow-ups arrive as concerns", "report.md", "becomes a `kind: spike`",
+		// Pointers: the worker starts from the planner's reading, and the tests that pin the change.
+		"**Where to look:**", "## Where to look", "`path:line`", "grep for the tests that assert",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
