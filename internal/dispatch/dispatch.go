@@ -23,7 +23,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Worker environment, besides EnvFeature.
+// Worker environment, besides EnvJob and EnvFeature.
 const (
 	EnvRoot   = "ROTOR_ROOT"
 	EnvResult = "ROTOR_RESULT"

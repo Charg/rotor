@@ -29,7 +29,7 @@ func workProject(t *testing.T) (repo, wt string) {
 
 func TestTicketDoneCommand(t *testing.T) {
 	repo, wt := workProject(t)
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -63,18 +63,18 @@ func TestTicketDoneCommand(t *testing.T) {
 		t.Errorf("done twice: err = %v", err)
 	}
 
-	t.Setenv(envFeature, "")
-	if _, _, err := run(t, "-C", wt, "ticket", "done", "02"); err == nil || !strings.Contains(err.Error(), "$ROTOR_FEATURE is not set") {
+	t.Setenv(envJob, "")
+	if _, _, err := run(t, "-C", wt, "ticket", "done", "02"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
 		t.Errorf("done by a human: err = %v", err)
 	}
 }
 
 func TestJobSubmitCommand(t *testing.T) {
 	repo, wt := workProject(t)
-	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_FEATURE is not set") {
+	if _, _, err := run(t, "-C", wt, "feature", "submit"); err == nil || !strings.Contains(err.Error(), "$ROTOR_JOB is not set") {
 		t.Errorf("submit by a human: err = %v", err)
 	}
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	if _, _, err := run(t, "-C", wt, "feature", "submit", "00002"); err == nil || !strings.Contains(err.Error(), "may not act on feature 00002") {
 		t.Errorf("submit another feature: err = %v", err)
 	}

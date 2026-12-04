@@ -15,7 +15,7 @@ type Actor string
 // Actors.
 const (
 	Human  Actor = "human"  // a person, at the CLI or in the board
-	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_FEATURE
+	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_JOB
 	Rotor  Actor = "rotor"  // the reconciler and rotor's own commands (dispatch, grade, reap)
 )
 

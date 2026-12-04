@@ -507,7 +507,7 @@ func TestSafeLeftoversReapedThenDispatched(t *testing.T) {
 			writeJob(t, p.root, 1, ticket.Ready)
 			writeTicket(t, p.root, 1, 1, ticket.Ready)
 			old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-				hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+				hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -580,7 +580,7 @@ func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 	testutil.Git(t, plan.Worktree, "commit", "-q", "--allow-empty", "-m", "work")
 	testutil.Git(t, p.root, "worktree", "remove", plan.Worktree)
 	old, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -360,7 +360,7 @@ func (s State) terminals(u unit) []hc.Terminal {
 	key := u.id.String()
 	var out []hc.Terminal
 	for _, term := range s.Terminals {
-		if term.Label(hc.LabelFeature) == key || (u.worker != "" && term.Address == u.worker) {
+		if term.Job() == key || (u.worker != "" && term.Address == u.worker) {
 			out = append(out, term)
 		}
 	}

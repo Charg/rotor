@@ -75,7 +75,7 @@ func alive(s State, addrs ...string) State {
 // jobWorker is a terminal labelled as job serial's worker.
 func jobWorker(addr string, serial int, live bool) hc.Terminal {
 	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: job.FormatSerial(serial),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: job.FormatSerial(serial),
 	}}
 	if !live {
 		code := 1
@@ -87,7 +87,7 @@ func jobWorker(addr string, serial int, live bool) hc.Terminal {
 // jobGrader is a terminal labelled as the grader of ticket n of job serial.
 func jobGrader(addr string, serial, n int, phase string) hc.Terminal {
 	term := hc.Terminal{Address: addr, State: hc.StateLive, Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: job.FormatSerial(serial),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelJob: job.FormatSerial(serial),
 		hc.LabelGrades: ticket.ID{Job: serial, Number: n}.String(),
 	}}
 	switch phase {

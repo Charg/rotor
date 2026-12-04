@@ -284,7 +284,7 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 	}
 	return g.launch(ctx, launchSpec{
 		id: t.ID, tab: JobTab(t.ID), worktree: worktree, prompt: prompt,
-		labels: map[string]string{hc.LabelFeature: f.ID()},
+		labels: map[string]string{hc.LabelJob: f.ID()},
 	}, rec)
 }
 
@@ -329,7 +329,7 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	}
 	return g.launch(ctx, launchSpec{
 		id: id, tab: UnitTab(f.Serial), worktree: worktree, prompt: prompt,
-		labels: map[string]string{hc.LabelFeature: f.ID()},
+		labels: map[string]string{hc.LabelJob: f.ID()},
 	}, rec)
 }
 
@@ -356,7 +356,7 @@ func (g *Grader) startVerifyGrader(ctx context.Context, f *job.Job, rec Record) 
 	}
 	return g.launch(ctx, launchSpec{
 		id: ticket.JobID(f.Serial), tab: UnitTab(f.Serial), worktree: or(f.Worktree, plan.Worktree),
-		labels: map[string]string{hc.LabelFeature: f.ID()},
+		labels: map[string]string{hc.LabelJob: f.ID()},
 		argv:   append([]string{bin}, VerifyArgs(f.Serial, base)...),
 	}, rec)
 }

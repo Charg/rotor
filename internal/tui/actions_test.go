@@ -279,7 +279,7 @@ func jobBoard(t *testing.T, opts Options, status string) (*actionBoard, string) 
 	t.Helper()
 	b := newActionBoard(t, opts)
 	term, err := b.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001"}})
+		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001"}})
 	if err != nil {
 		t.Fatal(err)
 	}

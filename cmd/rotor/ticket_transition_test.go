@@ -40,7 +40,7 @@ func readTicket(t *testing.T, repo, name string) string {
 func TestTicketTransitionCommands(t *testing.T) {
 	tests := []struct {
 		name     string
-		worker   string // $ROTOR_FEATURE
+		worker   string // $ROTOR_JOB
 		args     []string
 		file     string
 		wantOut  string
@@ -60,7 +60,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 		{name: "worker readies its own feature's ticket", worker: "00001", args: []string{"ready", "00001/01"}, file: "01-draft",
 			wantErr: "draft → ready is for human, not worker"},
 		{name: "bad worker env", worker: "nope", args: []string{"ready", "00001/01"}, file: "01-draft",
-			wantErr: "$ROTOR_FEATURE: "},
+			wantErr: "$ROTOR_JOB: "},
 		{name: "unknown ticket", args: []string{"ready", "00001/09"}, file: "01-draft",
 			wantErr: "no ticket 00001/09"},
 	}
@@ -68,7 +68,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, wt := stateProject(t)
 			noCore(t)
-			t.Setenv(envFeature, tt.worker)
+			t.Setenv(envJob, tt.worker)
 			before := readTicket(t, repo, tt.file)
 			// Run from the worktree: writes must land in the main checkout.
 			out, _, err := run(t, append([]string{"-C", wt, "ticket"}, tt.args...)...)
@@ -171,5 +171,28 @@ func TestTicketEventFields(t *testing.T) {
 	evs[0].TS = want.TS
 	if evs[0] != want {
 		t.Errorf("event = %+v, want %+v", evs[0], want)
+	}
+}
+
+// $ROTOR_FEATURE, the worker env's name before the rename, still identifies the job, and
+// $ROTOR_JOB wins when both are set.
+func TestWorkerEnvOldName(t *testing.T) {
+	for _, tc := range []struct {
+		name, job, feature, wantErr string
+	}{
+		{"old name alone", "", "00001", "draft → ready is for human, not worker"},
+		{"new name wins", "00002", "00001", "worker for feature 00002 may not act on ticket 00001/01"},
+		{"new name wins over a bad old one", "00001", "nope", "draft → ready is for human, not worker"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, wt := stateProject(t)
+			noCore(t)
+			t.Setenv(envJob, tc.job)
+			t.Setenv(envFeature, tc.feature)
+			_, _, err := run(t, "-C", wt, "ticket", "ready", "00001/01")
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+		})
 	}
 }

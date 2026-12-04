@@ -87,7 +87,7 @@ func TestUnitGrade(t *testing.T) {
 				if !strings.Contains(detail, "grader "+g.Address+" for 00002") {
 					t.Errorf("detail = %q", detail)
 				}
-				if g.Label(hc.LabelFeature) != "00002" || g.Label(hc.LabelProject) != "proj" || g.Label(app.LabelTab) == "" {
+				if g.Label(hc.LabelJob) != "00002" || g.Label(hc.LabelProject) != "proj" || g.Label(app.LabelTab) == "" {
 					t.Errorf("labels = %v", g.Labels)
 				}
 				if !slices.Contains(p.tabs(), "g-00002") {

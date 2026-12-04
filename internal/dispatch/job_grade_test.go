@@ -66,11 +66,11 @@ func TestReapJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00001", hc.LabelGrades: "00001/02",
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleGrader, hc.LabelJob: "00001", hc.LabelGrades: "00001/02",
 	}})
 	e.must(err)
 	other, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00002",
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00002",
 	}})
 	e.must(err)
 

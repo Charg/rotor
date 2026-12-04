@@ -16,8 +16,12 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// EnvFeature names the one job a job's worker may act on. Its presence marks the caller as
-// that job's worker.
+// EnvJob names the one job a job's worker may act on. Its presence marks the caller as that
+// job's worker.
+const EnvJob = "ROTOR_JOB"
+
+// EnvFeature is EnvJob's name before the unit was called a job. Workers get both, with the same
+// value, so one whose prompt still names $ROTOR_FEATURE keeps working.
 const EnvFeature = "ROTOR_FEATURE"
 
 // prompts are the built-in worker prompt templates: frame.md, the part every kind shares, and
@@ -215,6 +219,7 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		settings: JobWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
 		prompt:   prompt,
 		env: AgentEnv(map[string]string{
+			EnvJob:     f.ID(),
 			EnvFeature: f.ID(),
 			EnvRoot:    root,
 			EnvResult:  job.ResultPath(root, serial),

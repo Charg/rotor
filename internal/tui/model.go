@@ -612,7 +612,7 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
 	id := f.ID()
 	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Label(hc.LabelFeature) == id && !isGrader(term)
+		return term.Job() == id && !isGrader(term)
 	}, f.Worker)
 }
 

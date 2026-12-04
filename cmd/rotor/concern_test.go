@@ -26,8 +26,8 @@ func TestConcernRaisedByComesFromTheEnvironment(t *testing.T) {
 		args             []string
 		raisedBy, branch string
 	}{
-		{"feature worker", map[string]string{envFeature: "00001"}, nil, "00001", "feat"},
-		{"feature worker on a ticket", map[string]string{envFeature: "00001"}, []string{"--ticket", "02"}, "00001/02", "feat"},
+		{"feature worker", map[string]string{envJob: "00001"}, nil, "00001", "feat"},
+		{"feature worker on a ticket", map[string]string{envJob: "00001"}, []string{"--ticket", "02"}, "00001/02", "feat"},
 		{"grader", map[string]string{envGrading: "00002/01"}, nil, "00002/01", "two"},
 		{"grader repeating its ticket", map[string]string{envGrading: "00002/01"}, []string{"--ticket", "00002/01"}, "00002/01", "two"},
 		{"whole-unit grader", map[string]string{envGrading: "00002"}, nil, "00002", "two"},
@@ -36,7 +36,7 @@ func TestConcernRaisedByComesFromTheEnvironment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			for _, k := range []string{envFeature, envGrading} {
+			for _, k := range []string{envJob, envGrading} {
 				t.Setenv(k, tc.env[k])
 			}
 			out, _, err := run(t, append([]string{"-C", wt, "concern", "Flaky lock test"}, tc.args...)...)
@@ -61,9 +61,9 @@ func TestConcernRefuses(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"feature worker naming another feature's ticket", map[string]string{envFeature: "00001"},
+		{"feature worker naming another feature's ticket", map[string]string{envJob: "00001"},
 			[]string{"x", "--ticket", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
-		{"feature worker naming a missing ticket", map[string]string{envFeature: "00001"},
+		{"feature worker naming a missing ticket", map[string]string{envJob: "00001"},
 			[]string{"x", "--ticket", "09"}, "feature 00001: no ticket 09"},
 		{"grader naming another ticket", map[string]string{envGrading: "00002/01"},
 			[]string{"x", "--ticket", "00002/02"}, "grader for 00002/01 may not raise a concern for ticket 00002/02"},
@@ -71,7 +71,7 @@ func TestConcernRefuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			for _, k := range []string{envFeature, envGrading} {
+			for _, k := range []string{envJob, envGrading} {
 				t.Setenv(k, tc.env[k])
 			}
 			_, _, err := run(t, append([]string{"-C", wt, "concern"}, tc.args...)...)
@@ -90,7 +90,7 @@ func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 	for _, k := range []string{envGrading} {
 		t.Setenv(k, "")
 	}
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	body := filepath.Join(t.TempDir(), "body.md")
 	if err := os.WriteFile(body, []byte("It times out under -race.\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestConcernBodyTouchesLsAndResolve(t *testing.T) {
 		t.Error("worker resolved a concern")
 	}
 
-	t.Setenv(envFeature, "")
+	t.Setenv(envJob, "")
 	out, _, err := run(t, "-C", repo, "concern", "ls")
 	if err != nil {
 		t.Fatal(err)

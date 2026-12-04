@@ -14,15 +14,19 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// envFeature names the one job a job's worker may act on (dispatch.EnvFeature). Its
-// presence marks the caller as that job's worker.
-const envFeature = "ROTOR_FEATURE"
+// envJob names the one job a job's worker may act on (dispatch.EnvJob). Its presence marks the
+// caller as that job's worker. envFeature is its name before the rename (dispatch.EnvFeature),
+// read when envJob is not set.
+const (
+	envJob     = "ROTOR_JOB"
+	envFeature = "ROTOR_FEATURE"
+)
 
 func addTransitionCmds(parent *cobra.Command, a *app) {
 	parent.AddCommand(newTicketReadyCmd(a), newTicketDoneCmd(a), newTicketLogCmd(a))
 }
 
-// caller returns who is running the command: with $ROTOR_FEATURE set (non-empty) a job's
+// caller returns who is running the command: with $ROTOR_JOB (or $ROTOR_FEATURE) set (non-empty) a job's
 // worker (see jobScope), otherwise a human.
 func caller() (ticket.Actor, error) {
 	serial, err := jobScope()
@@ -81,8 +85,8 @@ func newTicketReadyCmd(a *app) *cobra.Command {
 func newTicketDoneCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "done <NN>",
-		Short: "Feature worker only: check off a ticket of $ROTOR_FEATURE once its commit is on the feature branch",
-		Long: `Check off ticket <NN> of the feature in $ROTOR_FEATURE: move it from ready to done. rotor refuses
+		Short: "Feature worker only: check off a ticket of $ROTOR_JOB once its commit is on the feature branch",
+		Long: `Check off ticket <NN> of the feature in $ROTOR_JOB: move it from ready to done. rotor refuses
 unless the feature is in progress and a commit on the feature's branch carries the trailer
 "Rotor-Ticket: <NNNNN>/<NN>".`,
 		Args: cobra.ExactArgs(1),
@@ -92,7 +96,7 @@ unless the feature is in progress and a commit on the feature's branch carries t
 				return err
 			}
 			if serial == 0 {
-				return fmt.Errorf("worker-only command: $%s is not set", envFeature)
+				return fmt.Errorf("worker-only command: $%s is not set", envJob)
 			}
 			n, err := jobTicket(serial, args[0])
 			if err != nil {
@@ -112,15 +116,19 @@ unless the feature is in progress and a commit on the feature's branch carries t
 	}
 }
 
-// jobScope returns the serial in $ROTOR_FEATURE, or 0 when it is not set.
+// jobScope returns the serial in $ROTOR_JOB (else $ROTOR_FEATURE), or 0 when neither is set.
 func jobScope() (int, error) {
-	v := os.Getenv(envFeature)
+	name := envJob
+	v := os.Getenv(envJob)
+	if v == "" {
+		name, v = envFeature, os.Getenv(envFeature)
+	}
 	if v == "" {
 		return 0, nil
 	}
 	serial, err := job.ParseSerial(v)
 	if err != nil {
-		return 0, fmt.Errorf("$%s: %w", envFeature, err)
+		return 0, fmt.Errorf("$%s: %w", name, err)
 	}
 	return serial, nil
 }

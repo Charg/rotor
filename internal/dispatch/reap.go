@@ -37,7 +37,6 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	plan := JobPlanFor(d.Config, f)
 	id := plan.ID
 	worker, worktree, branch := f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
-	labels := map[string]string{hc.LabelProject: d.Config.Project, hc.LabelFeature: f.ID()}
 	if Active(f.Status) && !force {
 		return ReapResult{}, fmt.Errorf("feature %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
@@ -46,7 +45,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	if err != nil {
 		return ReapResult{}, err
 	}
-	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: labels})
+	terms, err := hc.ListJob(ctx, d.Core, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: d.Config.Project}}, f.ID())
 	if err != nil {
 		return ReapResult{}, err
 	}

@@ -116,7 +116,7 @@ func TestJobFail(t *testing.T) {
 		t.Fatalf("fail = %q, %v", out, err)
 	}
 	// A worker may not fail a job, not even its own.
-	t.Setenv(envFeature, "00002")
+	t.Setenv(envJob, "00002")
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
 	if _, _, err := run(t, "-C", repo, "feature", "fail", "2"); err == nil {
 		t.Fatal("worker fail accepted")

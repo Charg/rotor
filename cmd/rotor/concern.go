@@ -31,7 +31,7 @@ func newConcernCmd(a *app) *cobra.Command {
 		Short: "Raise a concern outside your scope into the project's inbox, and carry on",
 		Long: `Raise something worth doing outside the scope of your work (a bug, debt, a missing piece) as a
 draft ticket in the project's concern inbox, and carry on with your work. rotor creates the inbox
-feature on first use, records who raised the concern from $ROTOR_FEATURE or $ROTOR_GRADING
+feature on first use, records who raised the concern from $ROTOR_JOB or $ROTOR_GRADING
 (never from arguments) with their branch, and tells mgmt. The inbox is never readied
 or dispatched: the planner groups concerns into features with the human and resolves them, and
 mgmt only removes duplicates.
@@ -83,7 +83,7 @@ func readBody(stdin io.Reader, path string) (string, error) {
 }
 
 // raiser returns a concern request filled in with who is raising it, taken from the environment:
-// a job's worker ($ROTOR_FEATURE, plus --ticket within that job) or a grader
+// a job's worker ($ROTOR_JOB, plus --ticket within that job) or a grader
 // ($ROTOR_GRADING), each with its job's branch from the record in root. A grader may repeat
 // its own ticket with --ticket but not name another. Anyone else is a person, who may name any
 // job or ticket.

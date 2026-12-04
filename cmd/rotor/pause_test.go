@@ -52,7 +52,7 @@ func TestPauseResumeWhileBoardHoldsLock(t *testing.T) {
 	}
 
 	// A worker may not.
-	t.Setenv("ROTOR_FEATURE", "00001")
+	t.Setenv("ROTOR_JOB", "00001")
 	if _, _, err := run(t, "-C", wt, "pause"); err == nil || !strings.Contains(err.Error(), "workers may not pause") {
 		t.Errorf("worker pause: %v", err)
 	}

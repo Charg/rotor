@@ -36,7 +36,7 @@ func reapBoard(t *testing.T, opts Options, status string, exited bool) (b *actio
 		t.Fatal(err)
 	}
 	term, err := b.core.Run(ctx, hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: "00001",
+		hc.LabelProject: "rotor", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001",
 		app.LabelSpace: sp.Space, app.LabelTab: cr.Tab}})
 	if err != nil {
 		t.Fatal(err)

@@ -18,7 +18,7 @@ func TestJobAskCommand(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
-			t.Setenv(envFeature, "00001")
+			t.Setenv(envJob, "00001")
 			args := []string{"-C", wt, "feature", "ask", "Which lock?"}
 			if tc.flag != "" {
 				args = append(args, "--ticket", tc.flag)
@@ -50,12 +50,12 @@ func TestJobAskRefuses(t *testing.T) {
 		args        []string
 		want        string
 	}{
-		{"human", "", []string{"q"}, "worker-only command: $ROTOR_FEATURE is not set"},
+		{"human", "", []string{"q"}, "worker-only command: $ROTOR_JOB is not set"},
 		{"another feature's ticket", "00001", []string{"q", "--ticket", "00002/01"}, "worker for feature 00001 may not act on ticket 00002/01"},
 		{"empty", "00001", []string{" "}, "empty question"},
 		{"no such ticket", "00001", []string{"q", "--ticket", "09"}, "feature 00001: no ticket 09"},
 	} {
-		t.Setenv(envFeature, tc.scope)
+		t.Setenv(envJob, tc.scope)
 		if _, _, err := run(t, append([]string{"-C", wt, "feature", "ask"}, tc.args...)...); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
@@ -74,7 +74,7 @@ func TestJobAnswerCommand(t *testing.T) {
 	testutil.WriteFile(t, repo, ".scratch/one-00001/spec.md",
 		"---\nstatus: in-progress\nbranch: \"feat\"\nworker: "+term.Address+"\n---\n# One\n")
 
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	if _, _, err := run(t, "-C", wt, "feature", "ask", "Which lock?", "--ticket", "01"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestJobAnswerCommand(t *testing.T) {
 		t.Errorf("worker answered: %v", err)
 	}
 
-	t.Setenv(envFeature, "")
+	t.Setenv(envJob, "")
 	out, _, err := run(t, "-C", repo, "feature", "answer", "1", "Use flock.")
 	if err != nil {
 		t.Fatal(err)

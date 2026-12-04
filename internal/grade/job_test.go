@@ -94,7 +94,7 @@ func newJobProject(t *testing.T, maxAttempts int) *fproject {
 	})
 
 	w, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: fid.String(),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: fid.String(),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestJobSatisfied(t *testing.T) {
 		if !strings.Contains(detail, fmt.Sprintf("grader %s for 00002/%02d", g.Address, n)) {
 			t.Errorf("detail %q lacks grader %s for %02d", detail, g.Address, n)
 		}
-		if g.Label(hc.LabelProject) != "proj" || g.Label(hc.LabelFeature) != "00002" || g.Label(app.LabelTab) == "" {
+		if g.Label(hc.LabelProject) != "proj" || g.Label(hc.LabelJob) != "00002" || g.Label(app.LabelTab) == "" {
 			t.Errorf("grader %02d labels = %v", n, g.Labels)
 		}
 		if tab := fmt.Sprintf("g-00002-%02d", n); !slices.Contains(p.tabs(), tab) {

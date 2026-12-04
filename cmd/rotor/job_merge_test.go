@@ -14,7 +14,7 @@ func mergeProject(t *testing.T) string {
 	for k, v := range map[string]string{
 		"GIT_AUTHOR_NAME": "rotor-test", "GIT_AUTHOR_EMAIL": "rotor@example.invalid",
 		"GIT_COMMITTER_NAME": "rotor-test", "GIT_COMMITTER_EMAIL": "rotor@example.invalid",
-		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", envFeature: "",
+		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", envJob: "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -57,7 +57,7 @@ func TestJobMerge(t *testing.T) {
 
 func TestJobMergeRefusesWorker(t *testing.T) {
 	repo := mergeProject(t)
-	t.Setenv(envFeature, "00001")
+	t.Setenv(envJob, "00001")
 	if _, _, err := run(t, "-C", repo, "feature", "merge", "00001"); err == nil || !strings.Contains(err.Error(), "workers may not merge") {
 		t.Fatalf("merge as a worker = %v", err)
 	}

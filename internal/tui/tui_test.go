@@ -229,12 +229,12 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		return term.Address
 	}
 	worker := func(serial string) string {
-		return run("rotor-"+serial, map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelFeature: serial})
+		return run("rotor-"+serial, map[string]string{hc.LabelRole: hc.RoleWorker, hc.LabelJob: serial})
 	}
 	w1 := worker("00001")
 	w3 := worker("00003")
-	g41 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00004", hc.LabelGrades: "00004/01"})
-	g42 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelFeature: "00004", hc.LabelGrades: "00004/02"})
+	g41 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelJob: "00004", hc.LabelGrades: "00004/01"})
+	g42 := run("", map[string]string{hc.LabelRole: hc.RoleGrader, hc.LabelJob: "00004", hc.LabelGrades: "00004/02"})
 	_ = fake.SetStatus(w1, &hc.Status{State: hc.StatusWorking, Msg: "editing"})
 	_ = fake.SetStatus(w3, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedQuestion, Msg: "which colour?"})
 	_ = fake.SetStatus(g41, &hc.Status{State: hc.StatusWorking})
@@ -503,13 +503,15 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 func TestWorkerMapping(t *testing.T) {
 	ctx := t.Context()
 	fake := hctest.New()
-	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00001"}})
+	labelled, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00001"}})
 	byAddr, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p"}})
-	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00004"}})
+	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
 	_ = fake.Finish(old.Address, 0)
-	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00004"}})
+	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
+	// A worker started before the rename carries only the old label.
+	legacy, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", "rotor.feature": "00006"}})
 	// A grader carries its job but is never the job's worker.
-	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelFeature: "00002",
+	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00002",
 		hc.LabelGrades: "00002/01", hc.LabelRole: hc.RoleGrader}})
 
 	m := newModel(fake, Options{})
@@ -527,6 +529,7 @@ func TestWorkerMapping(t *testing.T) {
 		{"live beats finished", spec(t, 4, "d", "D", "status: in-progress\n"), fresh.Address, nil},
 		{"worker field beats live", spec(t, 4, "d", "D", "status: in-progress\nworker: "+old.Address+"\n"), old.Address, nil},
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
+		{"by the label from before the rename", spec(t, 6, "f", "F", "status: in-progress\n"), legacy.Address, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, ok := m.jobWorker(tc.f)

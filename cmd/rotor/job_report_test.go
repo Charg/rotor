@@ -13,7 +13,7 @@ import (
 // with them set.
 func unsetWorkerEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{envFeature, "ROTOR_TICKET", envGrading} {
+	for _, k := range []string{envJob, "ROTOR_TICKET", envGrading} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}

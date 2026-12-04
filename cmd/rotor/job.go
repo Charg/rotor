@@ -287,7 +287,7 @@ func newJobSubmitCmd(a *app) *cobra.Command {
 	}
 }
 
-// workerJob returns $ROTOR_FEATURE for a job-worker-only command. args may repeat that
+// workerJob returns $ROTOR_JOB for a job-worker-only command. args may repeat that
 // serial but not name another.
 func workerJob(args []string) (int, error) {
 	serial, err := jobScope()
@@ -295,7 +295,7 @@ func workerJob(args []string) (int, error) {
 		return 0, err
 	}
 	if serial == 0 {
-		return 0, fmt.Errorf("worker-only command: $%s is not set", envFeature)
+		return 0, fmt.Errorf("worker-only command: $%s is not set", envJob)
 	}
 	if len(args) > 0 {
 		n, err := job.ParseSerial(args[0])
@@ -315,7 +315,7 @@ func newJobAskCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ask <question>",
 		Short: "Feature worker only: ask the human a question and wait for the answer",
-		Long: `Ask the human a question about the feature in $ROTOR_FEATURE and move the feature to needs-input.
+		Long: `Ask the human a question about the feature in $ROTOR_JOB and move the feature to needs-input.
 The question is recorded under ## Question in the ticket named with --ticket, else in the spec.
 Stop after asking: the answer arrives as a message.`,
 		Args: cobra.ExactArgs(1),
