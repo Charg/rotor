@@ -136,6 +136,9 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
 		t.Errorf("mgmt skill = %q", got)
 	}
+	if got := files[setup.PlannerSkillPath]; got != string(skills.Planner) {
+		t.Errorf("planner skill = %q", got)
+	}
 	st, err := app.LoadState(e.root)
 	if err != nil {
 		t.Fatal(err)
@@ -333,6 +336,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	testutil.WriteFile(t, e.root, config.FileName, toml)
 	testutil.WriteFile(t, e.root, ".gitignore", "bin\n/.rotor")
 	testutil.WriteFile(t, e.root, setup.SkillPath, "my own mgmt skill")
+	testutil.WriteFile(t, e.root, setup.PlannerSkillPath, "my own planner skill")
 	e.init(t)
 	files := e.files(t)
 	if files[config.FileName] != toml {
@@ -343,6 +347,9 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	}
 	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
 		t.Errorf("mgmt skill rewritten: %q", got)
+	}
+	if got := files[setup.PlannerSkillPath]; got != "my own planner skill" {
+		t.Errorf("planner skill rewritten: %q", got)
 	}
 	// The config's project names the terminals.
 	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "other"}})
@@ -374,6 +381,21 @@ func TestInitRunFailure(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{hc.RoleMgmt, hc.RolePlanner}) {
 		t.Errorf("tabs = %v, want mgmt and planner", names)
+	}
+}
+
+// A project with only its own mgmt skill gets the planner skill and keeps its mgmt one.
+func TestInitAddsPlannerSkill(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	testutil.WriteFile(t, e.root, setup.SkillPath, "my own mgmt skill")
+	e.init(t)
+	files := e.files(t)
+	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
+		t.Errorf("mgmt skill rewritten: %q", got)
+	}
+	if got := files[setup.PlannerSkillPath]; got != string(skills.Planner) {
+		t.Errorf("planner skill = %q", got)
 	}
 }
 
