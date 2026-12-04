@@ -210,7 +210,8 @@ Write a `kind: spike` when the work is a question to answer, not a change to mak
 X?", "why is Y slow?", "which of A or B?". A spike produces a report, never a PR. Its worker
 answers each question with evidence (code references, command output, measurements, prototype
 commits), writes the report and raises each follow-up it recommends with `rotor concern`. Its
-commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done.
+commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done,
+keeping the files it changed under `prototypes/` in the spike's directory.
 A grader checks every question is answered with evidence; rotor then keeps the report as
 `report.md` in the spike's directory: `rotor job report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
 docs), write a feature instead.

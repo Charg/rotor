@@ -26,3 +26,11 @@ func promptCases() map[string]dispatch.JobPromptData {
 	noVerify.Verify = nil
 	return map[string]dispatch.JobPromptData{"todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify}
 }
+
+// spikeCase is a spike's worker prompt: no tickets, and a prototypes path.
+func spikeCase() dispatch.JobPromptData {
+	data := promptCases()["todo"]
+	data.Kind, data.ID, data.Tickets = "spike", "00042", nil
+	data.Prototypes = "/r/.scratch/f-00042/prototypes"
+	return data
+}

@@ -50,7 +50,7 @@ func TestRenderJobPrompt(t *testing.T) {
 
 var update = flag.Bool("update", false, "rewrite golden files")
 
-// TestWorkerPromptGoldens pins the feature and bug worker prompts to testdata. Regenerate with
+// TestWorkerPromptGoldens pins the feature, bug and spike worker prompts to testdata. Regenerate with
 // go test ./internal/dispatch -update.
 func TestWorkerPromptGoldens(t *testing.T) {
 	cases := map[string]dispatch.JobPromptData{}
@@ -62,6 +62,7 @@ func TestWorkerPromptGoldens(t *testing.T) {
 	cases["bug-prompt-todo"] = bug
 	bug.ID, bug.Tickets = "00042", nil
 	cases["bug-prompt-ticketless"] = bug
+	cases["spike-prompt"] = spikeCase()
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
@@ -184,22 +185,22 @@ func TestRenderChorePrompt(t *testing.T) {
 }
 
 func TestRenderSpikePrompt(t *testing.T) {
-	data := promptCases()["todo"]
-	data.Kind, data.ID, data.Tickets = "spike", "00042", nil
+	data := spikeCase()
 	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"`## Questions`", "Answer each question with evidence", "$ROTOR_RESULT", "a section per question",
-		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file", "discarded",
+		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file",
+		data.Prototypes + "/<repo path>", "kept", "not the branch, which is deleted",
 		"nothing from this branch is merged", "report.md", "rotor job submit",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("spike prompt lacks %q:\n%s", want, got)
 		}
 	}
-	for _, not := range []string{"PR", "Rotor-Ticket", "rotor ticket done", "<NN>"} {
+	for _, not := range []string{"PR", "Rotor-Ticket", "rotor ticket done", "<NN>", "discarded"} {
 		if strings.Contains(got, not) {
 			t.Errorf("spike prompt has %q:\n%s", not, got)
 		}
