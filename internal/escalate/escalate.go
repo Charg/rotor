@@ -1,11 +1,11 @@
-// Package escalate tells the mgmt agent about events that need judgment: a feature that failed,
-// a feature that is done, a feature whose PR has stalled in review, and a concern an agent raised
+// Package escalate tells the mgmt agent about events that need judgment: a job that failed,
+// a job that is done, a job whose PR has stalled in review, and a concern an agent raised
 // into the inbox. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
 // waits in <main>/.rotor/escalations.jsonl.
 //
-// What to escalate is derived from the feature and ticket files and the event log (Detect), so it
-// doesn't matter which code path failed a feature. Each escalation has a key built from the event that
+// What to escalate is derived from the job and ticket files and the event log (Detect), so it
+// doesn't matter which code path failed a job. Each escalation has a key built from the event that
 // caused it; the queue file records every key ever queued and how it ended, so a board that
 // restarts neither repeats nor loses one.
 package escalate
@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -37,25 +37,28 @@ type Event string
 
 // Escalation events.
 const (
-	// Failed: a feature went to failed. mgmt writes a handoff summary in the feature's spec.
+	// Failed: a job went to failed. mgmt writes a handoff summary in the job's spec.
 	Failed Event = "failed"
-	// FeatureDone: a feature is done (through grading and review, or, without frontmatter, every
-	// ticket done). Its worker recorded the conventions it created in AGENTS.md in the feature's
-	// own PR. mgmt reads the feature's notes for future agents alongside recent done features'
-	// results and adds only the gotchas that recur in two or more features and aren't in
+	// JobDone: a job is done (through grading and review, or, without frontmatter, every
+	// ticket done). Its worker recorded the conventions it created in AGENTS.md in the job's
+	// own PR. mgmt reads the job's notes for future agents alongside recent done jobs'
+	// results and adds only the gotchas that recur in two or more jobs and aren't in
 	// AGENTS.md yet: one docs commit each on the standing docs/agents-md PR, which the human
 	// reviews and merges.
-	FeatureDone Event = "feature-done"
+	JobDone Event = "job-done"
+	// legacyJobDone is JobDone's name before the unit was called a job. Read takes a record
+	// queued under it for a JobDone with today's key, so an upgrade doesn't escalate done jobs again.
+	legacyJobDone Event = "feature-done"
 	// Concern: an agent raised a concern into the inbox. mgmt deduplicates it, groups it into a
-	// feature with the human and resolves it with where it went.
+	// job with the human and resolves it with where it went.
 	Concern Event = "concern"
-	// Stalled: a review feature's open PR sat unchanged for stall_after. mgmt works out why it
+	// Stalled: a review job's open PR sat unchanged for stall_after. mgmt works out why it
 	// isn't landing and proposes a fix to the human.
 	Stalled Event = "stalled"
 )
 
 // StallPrefix starts the event-log detail the review watcher writes (a review → review update) when
-// a feature's PR has stalled. Detect turns the last one since the feature went to review into a
+// a job's PR has stalled. Detect turns the last one since the job went to review into a
 // stalled escalation.
 const StallPrefix = "stalled: "
 
@@ -65,28 +68,28 @@ type Escalation struct {
 	// time of the transition that caused it (see Detect).
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
-	// Subject is a feature serial (00003) for failed and stalled, a feature directory (rotor-00001) for
-	// feature-done, a ticket ID (00004/02) for concern.
+	// Subject is a job serial (00003) for failed and stalled, a job directory (rotor-00001) for
+	// job-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
-	// Kind and Report are set on a feature-done for a kind that delivers a report (a spike): the
+	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
 	// kind, and the report's path relative to the main checkout (.scratch/<dir>/report.md).
 	Kind   string `json:"kind,omitempty"`
 	Report string `json:"report,omitempty"`
-	// rekeyed is set on a feature-done for a feature with frontmatter, whose key moved from its
+	// rekeyed is set on a job-done for a job with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
-	// this one (see Relay.Run). A derived feature's key never moved, so it is never set there.
+	// this one (see Relay.Run). A derived job's key never moved, so it is never set there.
 	rekeyed bool
-	// since is, for a rekeyed feature-done, when the feature last left done before this
-	// escalation's done (zero if it never did): a feature-done for the same subject delivered with
+	// since is, for a rekeyed job-done, when the job last left done before this
+	// escalation's done (zero if it never did): a job-done for the same subject delivered with
 	// a key at or after it covers this one.
 	since time.Time
 }
 
 // Line is the message mgmt is sent.
 func (e Escalation) Line() string {
-	see := "rotor feature show " + e.Subject
+	see := "rotor job show " + e.Subject
 	switch e.Event {
-	case FeatureDone:
+	case JobDone:
 		if e.Report != "" {
 			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
 		}
@@ -100,7 +103,7 @@ func (e Escalation) Line() string {
 func (e Escalation) String() string { return string(e.Event) + " " + e.Subject }
 
 // key builds an escalation's key. at is the time of the event-log transition that caused it, as
-// written to the log, so it reads back the same after any restart; it tells a feature that fails,
+// written to the log, so it reads back the same after any restart; it tells a job that fails,
 // is retried and fails again apart from the first failure. A zero at (no transition in the log,
 // e.g. a hand-edited spec) still gives one stable key.
 func key(ev Event, subject string, at time.Time) string {
@@ -109,23 +112,23 @@ func key(ev Event, subject string, at time.Time) string {
 
 // Detect returns the escalations the project's current state calls for, oldest first:
 //
-//   - failed, for each failed feature, keyed by its last transition into failed;
-//   - feature-done, for each other feature that is done, keyed by its last transition into done
+//   - failed, for each failed job, keyed by its last transition into failed;
+//   - job-done, for each other job that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
-//     key. A kind that delivers a report (a spike) names its kind and report.md. A feature whose tickets are all done but which is still in progress, grading or in
-//     review raises nothing. A feature without frontmatter (status derived, done*) is done exactly
+//     key. A kind that delivers a report (a spike) names its kind and report.md. A job whose tickets are all done but which is still in progress, grading or in
+//     review raises nothing. A job without frontmatter (status derived, done*) is done exactly
 //     when its tickets all parsed and are all done; it is keyed by the last of their transitions
 //     into done, so a ticket added later and done again makes a new key;
 //   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log;
-//   - stalled, for each review feature with a stall logged since it went to review, keyed by the
+//   - stalled, for each review job with a stall logged since it went to review, keyed by the
 //     last such log entry.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
-func Detect(store *feature.Store, evs []events.Event) []Escalation {
-	last := map[string]time.Time{}    // "<ticket or feature> <to>" -> last transition time
-	left := map[string]time.Time{}    // feature -> last time it left done
-	since := map[string]time.Time{}   // feature -> when it last left done before its last done
-	stalled := map[string]time.Time{} // feature -> last stall logged in its current stay in review
+func Detect(store *job.Store, evs []events.Event) []Escalation {
+	last := map[string]time.Time{}    // "<ticket or job> <to>" -> last transition time
+	left := map[string]time.Time{}    // job -> last time it left done
+	since := map[string]time.Time{}   // job -> when it last left done before its last done
+	stalled := map[string]time.Time{} // job -> last stall logged in its current stay in review
 	for _, e := range evs {
 		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) || (e.From == "" && e.To == string(ticket.Draft)) {
 			last[e.Ticket+" "+e.To] = e.TS
@@ -148,8 +151,8 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 		at time.Time
 	}
 	var out []found
-	for _, f := range store.Features {
-		if feature.IsInbox(f) {
+	for _, f := range store.Jobs {
+		if job.IsInbox(f) {
 			// The inbox is never done: each open concern is told to mgmt.
 			for _, t := range f.Tickets {
 				if t.Status != ticket.Done {
@@ -172,8 +175,8 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 		if !f.Derived {
 			if f.Status == ticket.Done {
 				at := last[f.ID()+" "+string(ticket.Done)]
-				e := Escalation{Key: key(FeatureDone, dir, at), Event: FeatureDone, Subject: dir, rekeyed: true, since: since[f.ID()]}
-				if p := f.Playbook(); p.Deliverable == feature.DeliverReport {
+				e := Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, rekeyed: true, since: since[f.ID()]}
+				if p := f.Playbook(); p.Deliverable == job.DeliverReport {
 					e.Kind, e.Report = p.Kind, ticket.ScratchDir+"/"+dir+"/report.md"
 				}
 				out = append(out, found{e, at})
@@ -198,7 +201,7 @@ func Detect(store *feature.Store, evs []events.Event) []Escalation {
 			}
 		}
 		if done {
-			out = append(out, found{Escalation{Key: key(FeatureDone, dir, at), Event: FeatureDone, Subject: dir}, at})
+			out = append(out, found{Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir}, at})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.at.Compare(b.at) })
@@ -216,7 +219,7 @@ type State string
 const (
 	Queued    State = "queued"
 	Delivered State = "delivered"
-	// Dropped: the state that caused it went away before mgmt was free (the feature was retried,
+	// Dropped: the state that caused it went away before mgmt was free (the job was retried,
 	// or got a new ticket, or the concern was resolved).
 	Dropped State = "dropped"
 )
@@ -256,6 +259,10 @@ func Read(root string) ([]Record, error) {
 		var r Record
 		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", File, n, err)
+		}
+		if r.Event == legacyJobDone {
+			// Queued before the rename: the same escalation as a job-done under today's key.
+			r.Event, r.Key = JobDone, string(JobDone)+strings.TrimPrefix(r.Key, string(legacyJobDone))
 		}
 		out = append(out, r)
 	}

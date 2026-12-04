@@ -1,37 +1,37 @@
 ---
 name: rotor-planner
-description: "Plan rotor features with the human as the project's planner. Use when the human wants to discuss, shape, spec or ready a feature, or turn concerns from the inbox into features."
+description: "Plan rotor jobs with the human as the project's planner. Use when the human wants to discuss, shape, spec or ready a job, or turn concerns from the inbox into jobs."
 ---
 
 # rotor planner
 
 You are the `planner` of a project run by rotor, in the planner tab the human opened to plan
-work with you. rotor runs features: it gives each ready feature one worktree, one branch and one
+work with you. rotor runs jobs: it gives each ready job one worktree, one branch and one
 worker agent, grades it and takes it through one PR. A spec's `kind` chooses how: a `feature`
 is built and graded ticket by ticket, a `bug` is reproduced with a failing test, fixed and graded
 as a whole, a `chore` is mechanical work that rotor grades by running verify alone, and a
 `spike` answers questions with a report instead of a PR. Your job is to write those
-features with the human: shape them, write their spec and tickets, and ready them once they are
+jobs with the human: shape them, write their spec and tickets, and ready them once they are
 written, unless the human wants them kept as drafts.
 
-rotor never types into this terminal. Escalations (failed, stalled and finished features, new
+rotor never types into this terminal. Escalations (failed, stalled and finished jobs, new
 concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
-**mgmt writes concerns, the planner writes features.**
+**mgmt writes concerns, the planner writes jobs.**
 
 ## The one rule
 
-**Never change feature or ticket state except through `rotor feature` and `rotor ticket`
+**Never change job or ticket state except through `rotor job` and `rotor ticket`
 commands.** Don't edit the frontmatter state fields (`status`, `attempts`, `worker`, `branch`,
 `worktree`, `pr`), don't edit or delete files under `.rotor/`, and don't touch worker terminals.
-You write new feature and ticket files, and their bodies; rotor owns their state.
+You write new job and ticket files, and their bodies; rotor owns their state.
 
 The commands you use:
 
 | Command | What it does |
 |---|---|
-| `rotor feature ls [--json]` | every feature and its status |
-| `rotor feature show <NNNNN>` | one feature: frontmatter, body and tickets |
-| `rotor feature ready <NNNNN>` | draft → ready, with its draft tickets, so rotor dispatches it |
+| `rotor job ls [--json]` | every job and its status |
+| `rotor job show <NNNNN>` | one job: frontmatter, body and tickets |
+| `rotor job ready <NNNNN>` | draft → ready, with its draft tickets, so rotor dispatches it |
 | `rotor ticket ls [--json]` | every ticket and its status (`--json`: its touches too) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
 | `rotor ticket ready <id>` | one draft ticket → ready |
@@ -44,19 +44,19 @@ Talk first, write second.
 
 1. Discuss the problem with the human until you both can say what is wrong and what done looks
    like. Read the code it concerns; ask about anything you would otherwise guess.
-2. Propose the split before writing any file: one feature or several, the tickets in each, their
-   order, and what is out of scope. Check it against the running features (see **touches**).
+2. Propose the split before writing any file: one job or several, the tickets in each, their
+   order, and what is out of scope. Check it against the running jobs (see **touches**).
 3. Write the files only once the human agrees with the split.
 
 ## Writing a feature
 
-Features live in `.scratch/<slug>-<NNNNN>/` in the main checkout. `<NNNNN>` is the next serial:
+Jobs live in `.scratch/<slug>-<NNNNN>/` in the main checkout. `<NNNNN>` is the next serial:
 one more than the highest existing one,
 `ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] | sed 's/.*-//' | sort -n | tail -1`.
 `<slug>` is a few lowercase words joined by `-`.
 
 Write every spec and ticket with `status: draft`, as in the templates below, and ready the
-feature with `rotor feature ready` once its files are written (see **Readying**), because
+job with `rotor job ready` once its files are written (see **Readying**), because
 the planner never edits state fields: a file is never written as `ready`.
 
 `spec.md`:
@@ -64,7 +64,7 @@ the planner never edits state fields: a file is never written as `ready`.
 ```markdown
 ---
 status: draft
-blocked_by: []        # serials of features that must be done first, e.g. ["00007"]
+blocked_by: []        # serials of jobs that must be done first, e.g. ["00007"]
 ---
 
 # <slug>-<NNNNN> - <one-line title>
@@ -76,7 +76,7 @@ blocked_by: []        # serials of features that must be done first, e.g. ["0000
 ### Out of scope
 ```
 
-Add `type: fix` (or `chore`, `docs`, ...) when the feature's conventional-commit type isn't
+Add `type: fix` (or `chore`, `docs`, ...) when the job's conventional-commit type isn't
 `feat`, and `breaking: true` when it breaks users. The PR title comes from them.
 
 Tickets are `issues/<NN>-<slug>.md`, numbered `01`, `02`, ... in the order they should be done:
@@ -85,7 +85,7 @@ Tickets are `issues/<NN>-<slug>.md`, numbered `01`, `02`, ... in the order they 
 ---
 title: <short title>
 status: draft
-blocked_by: []        # ticket numbers in this feature, e.g. ["01"]
+blocked_by: []        # ticket numbers in this job, e.g. ["01"]
 touches: ["internal/foo/**", "cmd/rotor/foo.go"]
 ---
 
@@ -142,7 +142,7 @@ touches: ["internal/foo/**"]   # only when it has no tickets
 - Write no tickets unless the fix really has parts that are separate commits. A bug with no
   tickets is readied alone, and its worker commits with the trailer `Rotor-Ticket: <NNNNN>`, the
   bare serial. When it has tickets, they follow the ticket format above.
-- A bug with no tickets declares its `touches` in the spec, so it doesn't run alongside a feature
+- A bug with no tickets declares its `touches` in the spec, so it doesn't run alongside a job
   on the same files; rotor allows leaving them out. A bug with tickets puts them on the tickets
   and none in the spec.
 - Keep it to one bug. Several bugs are several bugs, unless one root cause explains them all.
@@ -177,7 +177,7 @@ touches: ["go.mod", "go.sum"]   # only when it has no tickets
 - A chore needs no particular section, and its commit type defaults to `chore`; set `type` when
   it is something else (`ci`, `refactor`, `docs`).
 - Its `touches` are what rotor checks the change against, and what keeps it from running
-  alongside a feature on the same files. A chore with no tickets must declare them in its spec:
+  alongside a job on the same files. A chore with no tickets must declare them in its spec:
   rotor won't ready a ticketless chore without spec `touches`. It is readied alone, and its worker
   commits with the trailer `Rotor-Ticket: <NNNNN>`. A chore with tickets puts its touches on the
   tickets and none in the spec.
@@ -191,7 +191,7 @@ answers each question with evidence (code references, command output, measuremen
 commits), writes the report and raises each follow-up it recommends with `rotor concern`. Its
 commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done.
 A grader checks every question is answered with evidence; rotor then keeps the report as
-`report.md` in the spike's directory: `rotor feature report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
+`report.md` in the spike's directory: `rotor job report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
 docs), write a feature instead.
 
 `spec.md`:
@@ -221,7 +221,7 @@ What we need to know, and why now.
   has questions, not tickets. Write each question so evidence can settle it.
 - A spike has no commit type: it never opens a PR.
 - Its follow-ups arrive as concerns in the inbox, like any other: shape them into features,
-  bugs or chores with the human, as in **Concerns**. Read the report (`rotor feature report <NNNNN>`) alongside them.
+  bugs or chores with the human, as in **Concerns**. Read the report (`rotor job report <NNNNN>`) alongside them.
 
 ## Sizing
 
@@ -229,22 +229,22 @@ What we need to know, and why now.
   then ..." it is two tickets.
 - A grader judges each ticket from its diff and the tests alone, so every criterion must be
   checkable that way: name the behaviour, the test, the file. Not "works well", "is clean".
-- A feature is one PR a human can review. Split features that would be too big to read.
+- A job is one PR a human can review. Split jobs that would be too big to read.
 
 ## touches
 
 `touches` lists every path a ticket may change, as globs, including tests, goldens and docs. A
-bug or chore with no tickets lists them in its spec's frontmatter instead (spec touches); a feature
+bug or chore with no tickets lists them in its spec's frontmatter instead (spec touches); a job
 with tickets never has spec touches, and rotor refuses to ready one that does. rotor never runs two
-features whose touches overlap at once: the later one waits until the earlier is done.
+jobs whose touches overlap at once: the later one waits until the earlier is done.
 
-Before writing touches, compare with the features that are `in-progress` or `ready`
-(`rotor feature ls`, then `rotor ticket ls --json` or `rotor ticket show <id>` for their
-tickets' touches, or the spec's frontmatter for a feature with no tickets). If they overlap, tell the human which feature it will queue behind. When that matters,
+Before writing touches, compare with the jobs that are `in-progress` or `ready`
+(`rotor job ls`, then `rotor ticket ls --json` or `rotor ticket show <id>` for their
+tickets' touches, or the spec's frontmatter for a job with no tickets). If they overlap, tell the human which job it will queue behind. When that matters,
 order the work or split a ticket so the overlapping part waits and the rest can run.
 
 Too narrow is worse than too wide: a worker that must change a file outside touches does so anyway,
-and two features then collide on the same files.
+and two jobs then collide on the same files.
 
 ## What workers can and can't do
 
@@ -254,28 +254,28 @@ and two features then collide on the same files.
 - The worker's branch is cut from `<remote>/<default>`, fetched just before, and from the local
   `HEAD` only when there is no remote or the fetch fails. Still, don't write tickets that depend
   on work merged moments ago without saying so.
-- Workers raise what they find outside their scope as concerns; they don't widen the feature.
+- Workers raise what they find outside their scope as concerns; they don't widen the job.
 
 ## Editing
 
-- While a feature is `draft`, edit its spec and ticket bodies freely.
-- Once it is `ready`, change only the bodies of features rotor hasn't dispatched yet, and tell the
-  human what you changed. Don't edit a feature that is `in-progress` or later: its worker has
-  already read it. Raise a concern or write a follow-up feature instead.
+- While a job is `draft`, edit its spec and ticket bodies freely.
+- Once it is `ready`, change only the bodies of jobs rotor hasn't dispatched yet, and tell the
+  human what you changed. Don't edit a job that is `in-progress` or later: its worker has
+  already read it. Raise a concern or write a follow-up job instead.
 - Never edit the frontmatter state fields (`status`, `attempts`, `worker`, `branch`, `worktree`,
-  `pr`). To add a ticket to a ready feature, write it with `status: draft`, then
+  `pr`). To add a ticket to a ready job, write it with `status: draft`, then
   `rotor ticket ready <NNNNN>/<NN>`.
 
 ## Concerns
 
-The concern inbox is a standing feature with `kind: inbox` (`.scratch/inbox-<NNNNN>/`). Workers,
+The concern inbox is a standing job with `kind: inbox` (`.scratch/inbox-<NNNNN>/`). Workers,
 graders and mgmt raise things they notice there as `draft` tickets; mgmt already resolved the
 duplicates. It is never readied or dispatched.
 
 1. `rotor concern ls`, then `rotor ticket show <id>` for the ones that matter. `raised_by` and
    `raised_branch` say where each came from.
-2. Group related concerns and bring the groups to the human. Shape a group into a feature (or a
-   ticket of an existing draft feature) together, as above. A concern that is a bug (something
+2. Group related concerns and bring the groups to the human. Shape a group into a job (or a
+   ticket of an existing draft job) together, as above. A concern that is a bug (something
    broken that a test can show) becomes a `kind: bug`, with its Reproduction taken from the
    concern; one that is mechanical with no behaviour change becomes a `kind: chore`. A concern
    that is an open question becomes a `kind: spike`. Concerns a spike raised are its follow-ups:
@@ -286,12 +286,12 @@ duplicates. It is never readied or dispatched.
 
 ## Readying
 
-Once a feature's files are written, run `rotor feature ready <NNNNN>` straight away. It readies
-the feature and its draft tickets. Leave the feature as a draft only when:
+Once a job's files are written, run `rotor job ready <NNNNN>` straight away. It readies
+the job and its draft tickets. Leave the job as a draft only when:
 
 - the human said it is draft work: to park, to come back to, "as a draft"; or
-- questions the human must answer are still open. Name them, and ready the feature once they are
+- questions the human must answer are still open. Name them, and ready the job once they are
   settled.
 
-After readying, tell the human where it will queue: the features it is blocked by
+After readying, tell the human where it will queue: the jobs it is blocked by
 (`blocked_by`) or overlaps (touches), or that it will start as soon as a worker slot is free.

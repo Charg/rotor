@@ -1,5 +1,5 @@
 // Package ticket parses, edits and stores rotor tickets: markdown files with YAML frontmatter under
-// .scratch/<feature>-<NNNNN>/issues/<NN>-<slug>.md.
+// .scratch/<job>-<NNNNN>/issues/<NN>-<slug>.md.
 package ticket
 
 import (
@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// Status is a place in the state machine. Features move through all of them (see
-// internal/feature); a ticket, one item of its feature's checklist, is only ever draft, ready or
+// Status is a place in the state machine. Jobs move through all of them (see
+// internal/job); a ticket, one item of its job's checklist, is only ever draft, ready or
 // done (TicketStatuses).
 type Status string
 
@@ -28,13 +28,13 @@ const (
 	Failed     Status = "failed"
 )
 
-// Statuses lists every status in board order: the statuses a feature can be in.
+// Statuses lists every status in board order: the statuses a job can be in.
 var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Review, Done, Failed}
 
 // TicketStatuses lists the statuses a ticket can be in.
 var TicketStatuses = []Status{Draft, Ready, Done}
 
-// LegacyStatuses are the active statuses of the per-ticket lifecycle rotor had before features
+// LegacyStatuses are the active statuses of the per-ticket lifecycle rotor had before jobs
 // became the unit of work. A ticket file still in one loads with that status (see Ticket.Legacy),
 // and the board and rotor doctor refuse to start while any does (CheckLegacy).
 var LegacyStatuses = []Status{InProgress, NeedsInput, Grading, Review}
@@ -46,31 +46,31 @@ func (s Status) Valid() bool { return slices.Contains(Statuses, s) }
 // them loads, and they are dropped the next time the ticket is written.
 var legacyFields = []string{"attempts", "worker", "branch", "worktree", "pr"}
 
-// ID identifies a ticket as <feature serial>/<ticket number>, e.g. 00001/04.
+// ID identifies a ticket as <job serial>/<ticket number>, e.g. 00001/04.
 type ID struct {
-	Feature int
-	Number  int
+	Job    int
+	Number int
 }
 
 func (id ID) String() string {
-	if id.IsFeature() {
-		return fmt.Sprintf("%05d", id.Feature)
+	if id.IsJob() {
+		return fmt.Sprintf("%05d", id.Job)
 	}
-	return fmt.Sprintf("%05d/%02d", id.Feature, id.Number)
+	return fmt.Sprintf("%05d/%02d", id.Job, id.Number)
 }
 
-// FeatureID is the ID that names feature serial itself rather than one of its tickets: number 00.
-// The reconciler uses it to plan, back off and log feature actions beside ticket ones. It prints
-// as the bare serial, the way feature events name a feature.
-func FeatureID(serial int) ID { return ID{Feature: serial} }
+// JobID is the ID that names job serial itself rather than one of its tickets: number 00.
+// The reconciler uses it to plan, back off and log job actions beside ticket ones. It prints
+// as the bare serial, the way job events name a job.
+func JobID(serial int) ID { return ID{Job: serial} }
 
-// IsFeature reports whether id names a feature itself (FeatureID) rather than a ticket.
-func (id ID) IsFeature() bool { return id.Number == 0 }
+// IsJob reports whether id names a job itself (JobID) rather than a ticket.
+func (id ID) IsJob() bool { return id.Number == 0 }
 
-// Less orders IDs by feature, then number.
+// Less orders IDs by job, then number.
 func (id ID) Less(o ID) bool {
-	if id.Feature != o.Feature {
-		return id.Feature < o.Feature
+	if id.Job != o.Job {
+		return id.Job < o.Job
 	}
 	return id.Number < o.Number
 }
@@ -91,14 +91,14 @@ func ParseID(s string) (ID, error) {
 	}
 	f, _ := strconv.Atoi(m[1])
 	n, _ := strconv.Atoi(m[2])
-	return ID{Feature: f, Number: n}, nil
+	return ID{Job: f, Number: n}, nil
 }
 
-// parseRef parses a blocked_by entry: a ticket number in feature, or a full ID.
-func parseRef(feature int, s string) (ID, error) {
+// parseRef parses a blocked_by entry: a ticket number in job, or a full ID.
+func parseRef(job int, s string) (ID, error) {
 	if localIDRe.MatchString(s) {
 		n, _ := strconv.Atoi(s)
-		return ID{Feature: feature, Number: n}, nil
+		return ID{Job: job, Number: n}, nil
 	}
 	return ParseID(s)
 }
@@ -106,17 +106,17 @@ func parseRef(feature int, s string) (ID, error) {
 // Ticket is one parsed ticket file. Edits go through the setters, which keep the frontmatter's
 // order, styles and comments; an unedited ticket marshals back to its original bytes.
 type Ticket struct {
-	ID          ID
-	FeatureSlug string
-	Slug        string
-	Path        string
+	ID      ID
+	JobSlug string
+	Slug    string
+	Path    string
 
 	Title     string
 	Status    Status
 	BlockedBy []ID
 	Touches   []string
 
-	// RaisedBy and RaisedBranch are set on a concern (a ticket of the concern inbox): the feature
+	// RaisedBy and RaisedBranch are set on a concern (a ticket of the concern inbox): the job
 	// or ticket whose agent raised it, as <NNNNN> or <NNNNN>/<NN>, and that agent's branch.
 	RaisedBy     string
 	RaisedBranch string
@@ -144,7 +144,7 @@ type fields struct {
 // Files from the per-ticket lifecycle still load: a failed ticket loads as ready, a ticket in one
 // of the LegacyStatuses keeps it (Legacy reports it), and the legacy fields (attempts, worker,
 // branch, worktree, pr) are ignored and dropped when the ticket is next written.
-func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) {
+func Parse(id ID, jobSlug, slug, path string, data []byte) (*Ticket, error) {
 	fm, body, err := ParseFrontmatter(data)
 	if err != nil {
 		return nil, err
@@ -154,7 +154,7 @@ func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) 
 		return nil, err
 	}
 	t := &Ticket{
-		ID: id, FeatureSlug: featureSlug, Slug: slug, Path: path,
+		ID: id, JobSlug: jobSlug, Slug: slug, Path: path,
 		Title: f.Title, Status: Status(f.Status), Touches: f.Touches,
 		RaisedBy: f.RaisedBy, RaisedBranch: f.RaisedBranch,
 		Body: body, fm: fm, raw: data,
@@ -172,7 +172,7 @@ func Parse(id ID, featureSlug, slug, path string, data []byte) (*Ticket, error) 
 		return nil, fmt.Errorf("frontmatter: status %q: want one of %v", f.Status, TicketStatuses)
 	}
 	for _, ref := range f.BlockedBy {
-		bid, err := parseRef(id.Feature, ref)
+		bid, err := parseRef(id.Job, ref)
 		if err != nil {
 			return nil, fmt.Errorf("frontmatter: blocked_by: %w", err)
 		}

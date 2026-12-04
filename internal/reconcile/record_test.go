@@ -16,8 +16,8 @@ import (
 // heartbeat; a restarted reconciler reads it back, so a hold keeps when it started.
 func TestPassRecordsDecision(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.InProgress)
-	writeFeature(t, root, 2, ticket.Ready)
+	writeJob(t, root, 1, ticket.InProgress)
+	writeJob(t, root, 2, ticket.Ready)
 	clock := time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
 	newReconciler := func() *reconcile.Reconciler {
 		return &reconcile.Reconciler{Config: newConfig(root, 1), Core: hctest.New(), Effects: &fakeEffects{},
@@ -74,8 +74,8 @@ func TestPassRecordsDecision(t *testing.T) {
 		t.Errorf("after restart: waiting = %+v", p.Waiting)
 	}
 
-	// A change rewrites it: feature 1 is done, so 00002 isn't held any more.
-	writeFeature(t, root, 1, ticket.Done)
+	// A change rewrites it: job 1 is done, so 00002 isn't held any more.
+	writeJob(t, root, 1, ticket.Done)
 	clock = clock.Add(time.Second)
 	r.Pass(t.Context())
 	rec, _ = reconcile.LoadRecord(root)

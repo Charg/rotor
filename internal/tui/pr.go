@@ -9,13 +9,13 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// PR status on the board: the review watcher's snapshot of each feature's PR (review.PRSnapshot),
+// PR status on the board: the review watcher's snapshot of each job's PR (review.PRSnapshot),
 // rendered as its one derived status (review.Status), coloured by tone. The board never asks
 // GitHub itself.
 
@@ -29,13 +29,13 @@ var toneStyles = map[review.Tone]lipgloss.Style{
 }
 
 // prSnapshot is f's PR snapshot, if the watcher wrote one.
-func (m *Model) prSnapshot(f *feature.Feature) (review.PRSnapshot, bool) {
+func (m *Model) prSnapshot(f *job.Job) (review.PRSnapshot, bool) {
 	s, ok := m.files.PRs[f.Serial]
 	return s, ok
 }
 
 // prURL is f's PR: the one recorded on it, else its snapshot's (see action.PRURL).
-func (m *Model) prURL(f *feature.Feature) string {
+func (m *Model) prURL(f *job.Job) string {
 	s, ok := m.prSnapshot(f)
 	return action.PRURL(f, s, ok)
 }
@@ -55,7 +55,7 @@ func prName(s review.PRSnapshot) string {
 
 // prLine is the card's PR line: "PR #33 · tests failed: test" on a review card, "PR bounced: has
 // conflicts" on an in-progress card its PR sent back, else "". A stale one is dim and says so.
-func (m *Model) prLine(f *feature.Feature) string {
+func (m *Model) prLine(f *job.Job) string {
 	s, ok := m.prSnapshot(f)
 	if !ok {
 		return ""
@@ -74,9 +74,9 @@ func (m *Model) prLine(f *feature.Feature) string {
 	return ""
 }
 
-// prInfo is the detail pane's and feature view's pr section: the URL, the status and detail, the
+// prInfo is the detail pane's and job view's pr section: the URL, the status and detail, the
 // checks, the review decision, base and head, and how fresh it is.
-func (m *Model) prInfo(f *feature.Feature) []string {
+func (m *Model) prInfo(f *job.Job) []string {
 	s, ok := m.prSnapshot(f)
 	if !ok {
 		return nil
@@ -138,10 +138,10 @@ func shortSHA(sha string) string {
 }
 
 // openPR opens f's PR in the browser with the board's Opener, or says it has none.
-func (m *Model) openPR(f *feature.Feature) tea.Cmd {
+func (m *Model) openPR(f *job.Job) tea.Cmd {
 	url, o := m.prURL(f), m.opts.Opener
 	if url == "" {
-		m.fail(fmt.Errorf("open: feature %s has no PR", f.ID()))
+		m.fail(fmt.Errorf("open: job %s has no PR", f.ID()))
 		return nil
 	}
 	if o == nil {

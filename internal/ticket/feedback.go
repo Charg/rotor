@@ -13,7 +13,7 @@ import (
 // can't reach the worker because it is gone; the redispatch that replaces the worker puts it in
 // the new worker's first prompt and clears it.
 func FeedbackPath(root string, id ID) string {
-	return filepath.Join(root, RotorDir, "feedback", fmt.Sprintf("%05d-%02d.md", id.Feature, id.Number))
+	return filepath.Join(root, RotorDir, "feedback", fmt.Sprintf("%05d-%02d.md", id.Job, id.Number))
 }
 
 // SaveFeedback saves text, verbatim, as id's waiting feedback, replacing any already waiting: a

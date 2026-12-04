@@ -12,17 +12,17 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// LocalMerge is what accepting a review feature (its ticket.FeatureID) locally would
+// LocalMerge is what accepting a review job (its ticket.JobID) locally would
 // do.
 type LocalMerge struct {
 	ID    ticket.ID
 	Title string
-	// CommitTitle is the merge commit's subject (feature.CommitTitle).
+	// CommitTitle is the merge commit's subject (job.CommitTitle).
 	CommitTitle string
 	Branch      string
 	// Into is the default branch, checked out in the main checkout.
 	Into string
-	// Merged: Branch is already in Into, so accepting only marks the feature done.
+	// Merged: Branch is already in Into, so accepting only marks the job done.
 	Merged bool
 	// FastForward: Into can fast-forward to Branch. When neither Merged nor FastForward is set the
 	// branch has diverged and needs a merge commit.
@@ -69,7 +69,7 @@ func (e *DirtyError) Error() string {
 	return s + "): commit or stash them, then merge again"
 }
 
-// PrepareLocal checks that the review feature (its ticket.FeatureID) id can be accepted
+// PrepareLocal checks that the review job (its ticket.JobID) id can be accepted
 // locally and says how: it must be in review under an effective merge_policy of local, the main
 // checkout must be clean and on the default branch, and its branch must exist.
 func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, error) {
@@ -148,8 +148,8 @@ func (r LocalResult) String() string {
 	return fmt.Sprintf("%s → done: %s %s %s", r.ID, how, r.Into, r.Branch)
 }
 
-// MergeLocal accepts the review feature (its ticket.FeatureID) id: it merges the feature's branch into the
-// default branch in the main checkout and moves the feature to done (the reconciler then reaps it). It fast-forwards
+// MergeLocal accepts the review job (its ticket.JobID) id: it merges the job's branch into the
+// default branch in the main checkout and moves the job to done (the reconciler then reaps it). It fast-forwards
 // when it can; when the branch has diverged it creates a merge commit only if mergeCommit is set
 // (the person confirmed it), and otherwise refuses with a DivergedError. A merge that conflicts is
 // aborted, leaving the main checkout as it was. Run again after a crash, it finds the branch
@@ -173,7 +173,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	case !mergeCommit:
 		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
 	default:
-		msg := fmt.Sprintf("%s\n\nMerge %s, rotor feature %s", m.CommitTitle, m.Branch, m.ID)
+		msg := fmt.Sprintf("%s\n\nMerge %s, rotor job %s", m.CommitTitle, m.Branch, m.ID)
 		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
 			_, abortErr := git.Run(ctx, root, "merge", "--abort")
 			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)

@@ -14,10 +14,10 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// deadWorker dispatches feature 00001 and kills its worker. It returns the dead worker.
+// deadWorker dispatches job 00001 and kills its worker. It returns the dead worker.
 func deadWorker(t *testing.T, e *env) dispatch.Result {
 	t.Helper()
-	first, err := e.d.DispatchFeature(t.Context(), 1)
+	first, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,12 +35,12 @@ func TestRedispatchHandsOverLostFeedback(t *testing.T) {
 	e.must(ticket.SaveFeedback(e.root, feat1, feedback))
 	e.must(ticket.SaveAnswer(e.root, feat1, "Use flock."))
 
-	second, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	second, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sent := e.core.Sent(second.Terminal)
-	want := "\n\n" + dispatch.LostFeedbackNote + "\n\n" + feedback + "\n\n" + dispatch.WaitingFeatureAnswerNote + "\n\nUse flock."
+	want := "\n\n" + dispatch.LostFeedbackNote + "\n\n" + feedback + "\n\n" + dispatch.WaitingJobAnswerNote + "\n\nUse flock."
 	if len(sent) != 1 || !strings.HasSuffix(sent[0], want) {
 		t.Fatalf("first prompt = %q, want suffix %q", sent, want)
 	}
@@ -50,7 +50,7 @@ func TestRedispatchHandsOverLostFeedback(t *testing.T) {
 
 	// The second worker dies too: its successor doesn't get the feedback again.
 	e.must(e.core.Finish(second.Terminal, 1))
-	third, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	third, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRedispatchFailureKeepsLostFeedback(t *testing.T) {
 	deadWorker(t, e)
 	e.must(ticket.SaveFeedback(e.root, feat1, "Fix it."))
 	e.core.Fail("terminal.send", errors.New("boom"))
-	if _, err := e.d.RedispatchFeature(t.Context(), 1, ""); err == nil {
+	if _, err := e.d.RedispatchJob(t.Context(), 1, ""); err == nil {
 		t.Fatal("want error")
 	}
 	if saved, _ := ticket.PendingFeedback(e.root, feat1); saved != "Fix it." {
@@ -75,7 +75,7 @@ func TestRedispatchFailureKeepsLostFeedback(t *testing.T) {
 
 func TestRedispatchWorktreeGone(t *testing.T) {
 	e := newEnv(t)
-	first, err := e.d.DispatchFeature(t.Context(), 1)
+	first, err := e.d.DispatchJob(t.Context(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestRedispatchWorktreeGone(t *testing.T) {
 	testutil.Git(t, e.root, "worktree", "remove", "--force", first.Worktree)
 	e.must(e.core.Finish(first.Terminal, 0))
 
-	res, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	res, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +100,17 @@ func TestRedispatchWorktreeGone(t *testing.T) {
 func TestRedispatchRefuses(t *testing.T) {
 	t.Run("ready feature", func(t *testing.T) {
 		e := newEnv(t)
-		if _, err := e.d.RedispatchFeature(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "is ready, not in-progress") {
+		if _, err := e.d.RedispatchJob(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "is ready, not in-progress") {
 			t.Fatalf("err = %v", err)
 		}
 	})
 	t.Run("live worker", func(t *testing.T) {
 		e := newEnv(t)
-		first, err := e.d.DispatchFeature(t.Context(), 1)
+		first, err := e.d.DispatchJob(t.Context(), 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.d.RedispatchFeature(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "still running") {
+		if _, err := e.d.RedispatchJob(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "still running") {
 			t.Fatalf("err = %v", err)
 		}
 		if term, err := e.core.Get(t.Context(), first.Terminal); err != nil || !term.Live() {
@@ -121,13 +121,13 @@ func TestRedispatchRefuses(t *testing.T) {
 		e := newEnv(t)
 		first := deadWorker(t, e)
 		e.d.Config.Worker.Prompt = "missing.md"
-		if _, err := e.d.RedispatchFeature(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "prompt") {
+		if _, err := e.d.RedispatchJob(t.Context(), 1, "x"); err == nil || !strings.Contains(err.Error(), "prompt") {
 			t.Fatalf("err = %v", err)
 		}
 		if _, err := os.Stat(first.Worktree); err != nil {
 			t.Errorf("worktree removed by the undo: %v", err)
 		}
-		if f := e.feature(t); f.Status != ticket.InProgress || f.Worker != first.Terminal {
+		if f := e.job(t); f.Status != ticket.InProgress || f.Worker != first.Terminal {
 			t.Errorf("feature = %s worker %q", f.Status, f.Worker)
 		}
 	})
@@ -145,7 +145,7 @@ func crash(t *testing.T, fn func()) {
 	fn()
 }
 
-// Rotor dies after the new worker got its first prompt but before the feature names it and the
+// Rotor dies after the new worker got its first prompt but before the job names it and the
 // carried-over texts are cleared. The new worker carries on; when it dies too, its successor
 // doesn't get the feedback and answer a second time.
 func TestRedispatchCrashAfterSendCarriesOverOnce(t *testing.T) {
@@ -155,16 +155,16 @@ func TestRedispatchCrashAfterSendCarriesOverOnce(t *testing.T) {
 	e.must(ticket.SaveAnswer(e.root, feat1, "Use flock."))
 
 	e.core.After("terminal.send", func(hctest.Call) { panic("rotor dies") })
-	crash(t, func() { _, _ = e.d.RedispatchFeature(t.Context(), 1, "") })
+	crash(t, func() { _, _ = e.d.RedispatchJob(t.Context(), 1, "") })
 	e.core.After("terminal.send", nil)
-	if f := e.feature(t); f.Worker != first.Terminal {
+	if f := e.job(t); f.Worker != first.Terminal {
 		t.Fatalf("feature worker = %q, want still the dead %s", f.Worker, first.Terminal)
 	}
 	secondTerm, err := e.core.Get(t.Context(), e.plan(t).Name)
 	e.must(err)
 
 	e.must(e.core.Finish(secondTerm.Address, 1))
-	third, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	third, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRedispatchCrashAfterSendCarriesOverOnce(t *testing.T) {
 	e.assertNothingCarried(t)
 }
 
-// Rotor dies after the feature names the new worker but before the texts are cleared: the next
+// Rotor dies after the job names the new worker but before the texts are cleared: the next
 // redispatch doesn't hand them on again.
 func TestRedispatchCarryoverMarkedForRecordedWorker(t *testing.T) {
 	e := newEnv(t)
@@ -188,7 +188,7 @@ func TestRedispatchCarryoverMarkedForRecordedWorker(t *testing.T) {
 	e.must(ticket.MarkSending(ticket.FeedbackPath(e.root, feat1), first.Terminal))
 	e.must(ticket.MarkSending(ticket.AnswerPath(e.root, feat1), first.Terminal))
 
-	res, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	res, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestRedispatchCarryoverMarkedForRecordedWorker(t *testing.T) {
 	e.assertNothingCarried(t)
 }
 
-// A mark for a terminal that never came up (it isn't in core and isn't the feature's worker) means
+// A mark for a terminal that never came up (it isn't in core and isn't the job's worker) means
 // the text never went out: the next worker gets it.
 func TestRedispatchCarryoverMarkedForUnbootedWorker(t *testing.T) {
 	e := newEnv(t)
@@ -206,7 +206,7 @@ func TestRedispatchCarryoverMarkedForUnbootedWorker(t *testing.T) {
 	e.must(ticket.SaveFeedback(e.root, feat1, "Fix it."))
 	e.must(ticket.MarkSending(ticket.FeedbackPath(e.root, feat1), "t99"))
 
-	res, err := e.d.RedispatchFeature(t.Context(), 1, "")
+	res, err := e.d.RedispatchJob(t.Context(), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestRedispatchBusyKeepsCarryover(t *testing.T) {
 	e.must(ticket.SaveAnswer(e.root, feat1, "Use flock."))
 	// The core keeps refusing the send for the worker's status: SendWhenReady reports busy.
 	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
-	if _, err := e.d.RedispatchFeature(t.Context(), 1, ""); err == nil {
+	if _, err := e.d.RedispatchJob(t.Context(), 1, ""); err == nil {
 		t.Fatal("want error")
 	}
 	if fb, _ := ticket.PendingFeedback(e.root, feat1); fb != "Fix it." {

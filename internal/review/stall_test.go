@@ -7,13 +7,13 @@ import (
 
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 var stallT0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
-// stalls lists the stalls logged for feature 00001.
+// stalls lists the stalls logged for job 00001.
 func stalls(t *testing.T, root string) []events.Event {
 	t.Helper()
 	evs, err := events.Read(root)
@@ -32,7 +32,7 @@ func stalls(t *testing.T, root string) []events.Event {
 // detected is what escalate finds for the project now.
 func detected(t *testing.T, root string) []string {
 	t.Helper()
-	store, err := feature.Load(root)
+	store, err := job.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 	if got[0].From != "review" || got[0].To != "review" {
 		t.Errorf("event %+v", got[0])
 	}
-	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor feature show 00001" {
+	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor job show 00001" {
 		t.Fatalf("escalations %q", d)
 	}
 	// Later passes (each a fresh watcher, as after a restart) log no second stall for this head,

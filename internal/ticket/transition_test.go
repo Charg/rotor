@@ -18,12 +18,12 @@ type move struct {
 	actor    ticket.Actor
 }
 
-// allowed is a ticket's transition table, written out per actor. Features have their own (see
-// package feature).
+// allowed is a ticket's transition table, written out per actor. Jobs have their own (see
+// package job).
 var allowed = []move{
 	{ticket.Draft, ticket.Ready, ticket.Human},
-	{ticket.Ready, ticket.Done, ticket.Worker}, // a feature's worker checks off a ticket
-	{ticket.Done, ticket.Ready, ticket.Rotor},  // a feature's graders reopen a ticket for revision
+	{ticket.Ready, ticket.Done, ticket.Worker}, // a job's worker checks off a ticket
+	{ticket.Done, ticket.Ready, ticket.Rotor},  // a job's graders reopen a ticket for revision
 }
 
 // TestCheckMatchesTable checks every (from, to, actor) combination: exactly the moves in allowed
@@ -35,7 +35,7 @@ func TestCheckMatchesTable(t *testing.T) {
 	}
 	for _, from := range ticket.Statuses {
 		for _, to := range ticket.Statuses {
-			// Every status, not only TicketStatuses: the feature statuses are never a ticket's.
+			// Every status, not only TicketStatuses: the job statuses are never a ticket's.
 			for _, actor := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor} {
 				err := ticket.Check(from, to, actor)
 				m := move{from, to, actor}
@@ -65,7 +65,7 @@ func TestTransitionEveryAllowedMove(t *testing.T) {
 		t.Run(fmt.Sprintf("%s-%s-%s", m.from, m.to, m.actor), func(t *testing.T) {
 			root := t.TempDir()
 			path := writeTicket(t, root, 1, m.from)
-			id := ticket.ID{Feature: 1, Number: 1}
+			id := ticket.ID{Job: 1, Number: 1}
 			_, ev, err := ticket.Transition(root, ticket.Request{ID: id, To: m.to, Actor: m.actor, Detail: "why"})
 			if err != nil {
 				t.Fatal(err)
@@ -111,7 +111,7 @@ func TestTransitionRejected(t *testing.T) {
 			root := t.TempDir()
 			path := writeTicket(t, root, 1, tt.from)
 			before, _ := os.ReadFile(path)
-			_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: 1}, To: tt.to, Actor: tt.actor})
+			_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Job: 1, Number: 1}, To: tt.to, Actor: tt.actor})
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want %q", err, tt.wantErr)
 			}
@@ -129,7 +129,7 @@ func TestTransitionRejected(t *testing.T) {
 func TestTransitionEditAndAbort(t *testing.T) {
 	root := t.TempDir()
 	path := writeTicket(t, root, 1, ticket.Ready)
-	id := ticket.ID{Feature: 1, Number: 1}
+	id := ticket.ID{Job: 1, Number: 1}
 
 	_, _, err := ticket.Transition(root, ticket.Request{ID: id, To: ticket.Done, Actor: ticket.Worker,
 		Edit: func(*ticket.Ticket) error { return errors.New("boom") }})
@@ -154,14 +154,14 @@ func TestTransitionEditAndAbort(t *testing.T) {
 func TestTransitionFromMismatch(t *testing.T) {
 	root := t.TempDir()
 	writeTicket(t, root, 1, ticket.Draft)
-	_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: 1}, From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor})
+	_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Job: 1, Number: 1}, From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor})
 	if err == nil || err.Error() != "ticket 00001/01 is draft, not done" {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestTransitionMissingTicket(t *testing.T) {
-	_, _, err := ticket.Transition(t.TempDir(), ticket.Request{ID: ticket.ID{Feature: 1, Number: 9}, To: ticket.Ready, Actor: ticket.Human})
+	_, _, err := ticket.Transition(t.TempDir(), ticket.Request{ID: ticket.ID{Job: 1, Number: 9}, To: ticket.Ready, Actor: ticket.Human})
 	if err == nil || !strings.Contains(err.Error(), "no ticket 00001/09") {
 		t.Fatalf("err = %v", err)
 	}
@@ -179,7 +179,7 @@ func TestTransitionConcurrent(t *testing.T) {
 	errs := make(chan error, n)
 	for i := 1; i <= n; i++ {
 		wg.Go(func() {
-			_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Feature: 1, Number: i}, To: ticket.Ready, Actor: ticket.Human})
+			_, _, err := ticket.Transition(root, ticket.Request{ID: ticket.ID{Job: 1, Number: i}, To: ticket.Ready, Actor: ticket.Human})
 			errs <- err
 		})
 	}

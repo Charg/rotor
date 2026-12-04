@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Combine is a feature's verdict from its tickets' verdicts: failed if any is failed,
-// needs_revision if any needs revision, else satisfied. No verdicts at all is satisfied: a feature
+// Combine is a job's verdict from its tickets' verdicts: failed if any is failed,
+// needs_revision if any needs revision, else satisfied. No verdicts at all is satisfied: a job
 // with no tickets has nothing left to judge.
 func Combine(verdicts []string) string {
 	out := Satisfied
@@ -24,17 +24,17 @@ func Combine(verdicts []string) string {
 	return out
 }
 
-// TicketFeedback is one ticket's grader feedback, as a feature's worker gets it.
+// TicketFeedback is one ticket's grader feedback, as a job's worker gets it.
 type TicketFeedback struct {
 	ID       ticket.ID
 	Title    string
 	Feedback string
 }
 
-// FeatureFeedback is the message a feature's worker gets when its graders ask for revision: a line
+// JobFeedback is the message a job's worker gets when its graders ask for revision: a line
 // naming the attempt and the tickets sent back to ready, then each ticket's feedback verbatim under
 // a heading of its own, in the order given.
-func FeatureFeedback(attempt, limit int, items []TicketFeedback) string {
+func JobFeedback(attempt, limit int, items []TicketFeedback) string {
 	nums := make([]string, len(items))
 	for i, it := range items {
 		nums[i] = fmt.Sprintf("%02d", it.ID.Number)
@@ -42,23 +42,23 @@ func FeatureFeedback(attempt, limit int, items []TicketFeedback) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "rotor: revision attempt %d/%d. The graders sent ticket%s %s back to ready; their feedback "+
 		"follows, by ticket. For each one: address it, commit with the ticket's `%s: <NNNNN>/<NN>` trailer and run "+
-		"`rotor ticket done <NN>`. Then verify, update $ROTOR_RESULT and run `rotor feature submit` again.",
-		attempt, limit, plural(len(items), "s"), strings.Join(nums, ", "), feature.TrailerKey)
+		"`rotor ticket done <NN>`. Then verify, update $ROTOR_RESULT and run `rotor job submit` again.",
+		attempt, limit, plural(len(items), "s"), strings.Join(nums, ", "), job.TrailerKey)
 	for _, it := range items {
 		fmt.Fprintf(&b, "\n\n## %s: %s\n\n%s", it.ID, it.Title, strings.TrimSpace(it.Feedback))
 	}
 	return b.String()
 }
 
-// FeatureChecksFeedback is the message a feature's worker gets when its PR's required checks fail:
+// JobChecksFeedback is the message a job's worker gets when its PR's required checks fail:
 // a line naming the attempt, then the feedback verbatim.
-func FeatureChecksFeedback(attempt, limit int, feedback string) string {
+func JobChecksFeedback(attempt, limit int, feedback string) string {
 	return fmt.Sprintf("rotor: revision attempt %d/%d. The feedback follows; address it, commit each fix with the "+
-		"`%s` trailer of the ticket it belongs to, update $ROTOR_RESULT and run `rotor feature submit` again.\n\n%s",
-		attempt, limit, feature.TrailerKey+": <NNNNN>/<NN>", feedback)
+		"`%s` trailer of the ticket it belongs to, update $ROTOR_RESULT and run `rotor job submit` again.\n\n%s",
+		attempt, limit, job.TrailerKey+": <NNNNN>/<NN>", feedback)
 }
 
-// PRConflict is what a feature's worker is told when its PR conflicts with the default branch.
+// PRConflict is what a job's worker is told when its PR conflicts with the default branch.
 type PRConflict struct {
 	URL, Remote, Base, Branch string
 	// Files are the conflicting files, or a note saying why rotor couldn't list them.
@@ -68,31 +68,31 @@ type PRConflict struct {
 	Round, Limit int
 }
 
-// FeatureConflictFeedback is the message a feature's worker gets when its PR conflicts with the
+// JobConflictFeedback is the message a job's worker gets when its PR conflicts with the
 // default branch: how to merge it in, keeping both sides' intent, and resubmit.
-func FeatureConflictFeedback(c PRConflict) string {
+func JobConflictFeedback(c PRConflict) string {
 	upstream := c.Remote + "/" + c.Base
 	return fmt.Sprintf(`rotor: PR %s conflicts with %s and can't merge (PR round %d/%d).
-Main moved under the feature; conflicting files: %s.
+Main moved under the job; conflicting files: %s.
 
 1. `+"`git fetch %s`"+` and `+"`git merge %s`"+` into %s. Merge, don't rebase, and
    never force-push: the per-ticket commits must keep their hashes and trailers.
 2. For each conflict, find out what %s changed and why
    (`+"`git log -p %s..%s -- <file>`"+`) and keep both intents. Don't just take your
    side. If main's change makes a ticket obsolete or contradicts the spec, run
-   `+"`rotor feature ask \"<question>\"`"+` and stop.
+   `+"`rotor job ask \"<question>\"`"+` and stop.
 3. Commit the merge. Fixes beyond conflict markers go in a follow-up commit with the trailer of
    the ticket they belong to.
 4. Run the verify commands until they pass: %s.
 5. Add a "Merged %s" note to $ROTOR_RESULT listing what conflicted and how you resolved it,
-   then run `+"`rotor feature submit`"+`.`,
+   then run `+"`rotor job submit`"+`.`,
 		c.URL, c.Base, c.Round, c.Limit, c.Files,
 		c.Remote, upstream, c.Branch,
 		c.Base, c.Branch, upstream,
 		VerifyList(c.Verify), c.Base)
 }
 
-// PRReview is what a feature's worker is told when a reviewer requests changes on its PR.
+// PRReview is what a job's worker is told when a reviewer requests changes on its PR.
 type PRReview struct {
 	URL          string
 	Reviews      []ReviewNote
@@ -112,18 +112,18 @@ type ReviewComment struct {
 	Line               int
 }
 
-// FeatureReviewFeedback is the message a feature's worker gets when a reviewer requests changes on
+// JobReviewFeedback is the message a job's worker gets when a reviewer requests changes on
 // its PR: what to do, then each review's body and its unresolved inline comments, verbatim.
-func FeatureReviewFeedback(r PRReview) string {
+func JobReviewFeedback(r PRReview) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `rotor: PR %s has changes requested (PR round %d/%d). The review follows.
 
 1. Address each point below. Commit each fix with the `+"`%s: <NNNNN>/<NN>`"+` trailer of the ticket
    it belongs to. A point that needs a person's decision goes to
-   `+"`rotor feature ask \"<question>\"`"+`; then stop.
+   `+"`rotor job ask \"<question>\"`"+`; then stop.
 2. Run the verify commands until they pass: %s.
 3. Add a "Review" note to $ROTOR_RESULT saying how you addressed each point, then run
-   `+"`rotor feature submit`"+`.`, r.URL, r.Round, r.Limit, feature.TrailerKey, VerifyList(r.Verify))
+   `+"`rotor job submit`"+`.`, r.URL, r.Round, r.Limit, job.TrailerKey, VerifyList(r.Verify))
 	for _, n := range r.Reviews {
 		body := strings.TrimSpace(n.Body)
 		if body == "" {
@@ -164,22 +164,22 @@ func plural(n int, suffix string) string {
 	return suffix
 }
 
-// UnitFeedback is the message feature id's worker gets when its whole unit is sent back for
+// UnitFeedback is the message job id's worker gets when its whole unit is sent back for
 // revision: a line naming the attempt, who judged it and how to commit, then the feedback
-// verbatim. With an agent grading mode a grader judged the feature; otherwise rotor ran the verify
-// commands and one failed. Its tickets stay done: the fixes are commits on top, with the feature's
+// verbatim. With an agent grading mode a grader judged the job; otherwise rotor ran the verify
+// commands and one failed. Its tickets stay done: the fixes are commits on top, with the job's
 // bare-serial trailer when it has no tickets, else the trailer of the ticket each belongs to.
-func UnitFeedback(attempt, limit int, id ticket.ID, grading feature.Grading, ticketless bool, feedback string) string {
-	trailer := fmt.Sprintf("`%s: %s`", feature.TrailerKey, id)
+func UnitFeedback(attempt, limit int, id ticket.ID, grading job.Grading, ticketless bool, feedback string) string {
+	trailer := fmt.Sprintf("`%s: %s`", job.TrailerKey, id)
 	if !ticketless {
-		trailer = fmt.Sprintf("the `%s: %s/<NN>` trailer of the ticket it belongs to", feature.TrailerKey, id)
+		trailer = fmt.Sprintf("the `%s: %s/<NN>` trailer of the ticket it belongs to", job.TrailerKey, id)
 	}
-	judged := "The grader judged the whole feature and asks for a revision; its feedback follows."
+	judged := "The grader judged the whole job and asks for a revision; its feedback follows."
 	if !grading.Agent() {
 		judged = "rotor ran the verify commands and one failed; its output follows."
 	}
 	return fmt.Sprintf("rotor: revision attempt %d/%d. %s Address it and commit each fix with %s. Then verify, "+
-		"update $ROTOR_RESULT and run `rotor feature submit` again.\n\n%s",
+		"update $ROTOR_RESULT and run `rotor job submit` again.\n\n%s",
 		attempt, limit, judged, trailer, strings.TrimSpace(feedback))
 }
 
@@ -189,6 +189,6 @@ func UnitFeedback(attempt, limit int, id ticket.ID, grading feature.Grading, tic
 func ReportFeedback(attempt, limit int, feedback string) string {
 	return fmt.Sprintf("rotor: revision attempt %d/%d. The grader judged the report and asks for a revision; its "+
 		"feedback follows. Address it (answer what is missing with evidence, and raise any follow-up not yet raised "+
-		"with `rotor concern`), update $ROTOR_RESULT and run `rotor feature submit` again.\n\n%s",
+		"with `rotor concern`), update $ROTOR_RESULT and run `rotor job submit` again.\n\n%s",
 		attempt, limit, strings.TrimSpace(feedback))
 }

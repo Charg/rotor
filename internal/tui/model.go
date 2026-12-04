@@ -1,6 +1,6 @@
-// Package tui is rotor's board: a Bubble Tea view of a project's features, placed by status with
+// Package tui is rotor's board: a Bubble Tea view of a project's jobs, placed by status with
 // their tickets as a checklist, and the live state of their agents. Tickets still dispatched one
-// by one (their feature is draft) show as cards of their own.
+// by one (their job is draft) show as cards of their own.
 //
 // The Model is pure state: everything it learns arrives as a message, so tests drive it with
 // Update and render View without a terminal. What feeds it lives outside, as Loops that Run starts
@@ -12,8 +12,8 @@
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
-// Action keys (actions.go) run the same internal/action functions as the `rotor feature` and
-// `rotor ticket` commands; the ones that change a feature or ticket are refused on a ReadOnly board.
+// Action keys (actions.go) run the same internal/action functions as the `rotor job` and
+// `rotor ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board.
 package tui
 
 import (
@@ -33,9 +33,9 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -85,11 +85,11 @@ type Options struct {
 	API hc.API
 	// CoreErr is shown when API is nil.
 	CoreErr error
-	// Config is the project's config: the merge key accepts review features by its merge_policy.
+	// Config is the project's config: the merge key accepts review jobs by its merge_policy.
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App
-	// Dispatcher reaps features for the reap key. A board that holds the lock has one; nil refuses
+	// Dispatcher reaps jobs for the reap key. A board that holds the lock has one; nil refuses
 	// the key.
 	Dispatcher *dispatch.Dispatcher
 	// Opener opens a PR in the browser (o); nil means there is none.
@@ -131,7 +131,7 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
-	// sel is the selected card: a feature (its ticket.FeatureID).
+	// sel is the selected card: a job (its ticket.JobID).
 	sel        ticket.ID
 	showDetail bool
 	showDrafts bool
@@ -147,13 +147,13 @@ type Model struct {
 	// running is the action the reconciler is executing, if any.
 	running *reconcile.Action
 
-	// viewing is the feature the feature view shows (its serial), 0 on the board; viewIdx is the
+	// viewing is the job the job view shows (its serial), 0 on the board; viewIdx is the
 	// entry selected in it: 0 the spec, i the i-th ticket. vp scrolls the selected entry.
 	viewing int
 	viewIdx int
 	vp      viewport.Model
 
-	// md renders markdown for the feature view; light is set on a light terminal background.
+	// md renders markdown for the job view; light is set on a light terminal background.
 	md    markdown
 	light bool
 
@@ -162,7 +162,7 @@ type Model struct {
 	hits     []hit
 	mouseOff bool
 
-	// mode is the open form, if any, and target the feature it is about.
+	// mode is the open form, if any, and target the job it is about.
 	mode      mode
 	target    ticket.ID
 	answer    textarea.Model
@@ -181,14 +181,14 @@ type screen struct {
 	err  error
 }
 
-// New returns a board with no features loaded yet.
+// New returns a board with no jobs loaded yet.
 func New(opts Options) *Model {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
 	ti := textinput.New()
 	ti.Prompt = "/"
-	ti.Placeholder = "filter by id, title or feature"
+	ti.Placeholder = "filter by id, title or job"
 	m := &Model{
 		opts:       opts,
 		now:        opts.Now(),
@@ -386,11 +386,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// column is one status column as currently shown: the features in that status. The inbox
+// column is one status column as currently shown: the jobs in that status. The inbox
 // column holds the open concerns instead.
 type column struct {
 	status    ticket.Status
-	cards     []*feature.Feature
+	cards     []*job.Job
 	collapsed bool
 	inbox     bool
 	concerns  []*ticket.Ticket
@@ -419,15 +419,15 @@ func (c column) ids() []ticket.ID {
 	return out
 }
 
-// cardID is a feature card's selection key: the feature's ticket.FeatureID.
-func cardID(f *feature.Feature) ticket.ID { return ticket.FeatureID(f.Serial) }
+// cardID is a job card's selection key: the job's ticket.JobID.
+func cardID(f *job.Job) ticket.ID { return ticket.JobID(f.Serial) }
 
-// cards returns every feature card on the board, by serial. The concern inbox has no card of its
+// cards returns every job card on the board, by serial. The concern inbox has no card of its
 // own: its open concerns are the inbox column's cards.
-func (m *Model) cards() []*feature.Feature {
-	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Features)),
-		func(f *feature.Feature) bool { return feature.IsInbox(f) })
-	slices.SortFunc(out, func(a, b *feature.Feature) int { return cmp.Compare(a.Serial, b.Serial) })
+func (m *Model) cards() []*job.Job {
+	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Jobs)),
+		func(f *job.Job) bool { return job.IsInbox(f) })
+	slices.SortFunc(out, func(a, b *job.Job) int { return cmp.Compare(a.Serial, b.Serial) })
 	return out
 }
 
@@ -461,9 +461,9 @@ func (m *Model) columns() []column {
 }
 
 // inbox returns the concern inbox, or nil.
-func (m *Model) inbox() *feature.Feature {
-	for _, f := range m.files.Features {
-		if feature.IsInbox(f) {
+func (m *Model) inbox() *job.Job {
+	for _, f := range m.files.Jobs {
+		if job.IsInbox(f) {
 			return f
 		}
 	}
@@ -486,7 +486,7 @@ func (m *Model) matchesConcern(t *ticket.Ticket) bool {
 
 // selectedConcern returns the open concern whose card is under the cursor.
 func (m *Model) selectedConcern() *ticket.Ticket {
-	if m.sel.IsFeature() {
+	if m.sel.IsJob() {
 		return nil
 	}
 	for _, c := range m.columns() {
@@ -499,9 +499,9 @@ func (m *Model) selectedConcern() *ticket.Ticket {
 	return nil
 }
 
-// matches reports whether a feature passes the filter, on its id, title, slug or status or any of
+// matches reports whether a job passes the filter, on its id, title, slug or status or any of
 // its tickets' titles.
-func (m *Model) matches(f *feature.Feature) bool {
+func (m *Model) matches(f *job.Job) bool {
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
@@ -587,12 +587,12 @@ func (m *Model) moveCol(d int) {
 	m.sel = cols[ci][ri]
 }
 
-// selectedFeature returns the feature whose card is under the cursor.
-func (m *Model) selectedFeature() *feature.Feature {
-	if m.sel.Feature == 0 || !m.sel.IsFeature() {
+// selectedJob returns the job whose card is under the cursor.
+func (m *Model) selectedJob() *job.Job {
+	if m.sel.Job == 0 || !m.sel.IsJob() {
 		return nil
 	}
-	f := m.files.Features[m.sel.Feature]
+	f := m.files.Jobs[m.sel.Job]
 	if f == nil || !m.matches(f) {
 		return nil
 	}
@@ -601,24 +601,24 @@ func (m *Model) selectedFeature() *feature.Feature {
 
 // selectedWorker returns the worker terminal of the selected card.
 func (m *Model) selectedWorker() (hc.Terminal, bool) {
-	if f := m.selectedFeature(); f != nil {
-		return m.featureWorker(f)
+	if f := m.selectedJob(); f != nil {
+		return m.jobWorker(f)
 	}
 	return hc.Terminal{}, false
 }
 
-// featureWorker finds f's worker terminal: one labelled with the feature that isn't a grader, else
+// jobWorker finds f's worker terminal: one labelled with the job that isn't a grader, else
 // the terminal at f.Worker. Among several it prefers f.Worker, then a live one, then the newest.
-func (m *Model) featureWorker(f *feature.Feature) (hc.Terminal, bool) {
+func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
 	id := f.ID()
 	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Label(hc.LabelFeature) == id && !isGrader(term)
+		return term.Job() == id && !isGrader(term)
 	}, f.Worker)
 }
 
-// featureGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,
-// or the whole feature): for each, one running or finished but not yet removed.
-func (m *Model) featureGraders(f *feature.Feature) []hc.Terminal {
+// jobGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,
+// or the whole job): for each, one running or finished but not yet removed.
+func (m *Model) jobGraders(f *job.Job) []hc.Terminal {
 	var out []hc.Terminal
 	for _, subject := range grade.Subjects(f) {
 		id := subject.String()

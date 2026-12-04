@@ -7,12 +7,12 @@ import (
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Active reports whether a feature in status s has a worker that is (or should be) working on it.
+// Active reports whether a job in status s has a worker that is (or should be) working on it.
 func Active(s ticket.Status) bool {
 	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Review}, s)
 }
@@ -25,28 +25,27 @@ type ReapResult struct {
 	Branch    string // "" if there was none
 }
 
-// Reap removes feature serial's terminals (its worker and its tickets' graders), their tabs, its
-// worktree and its local branch. It refuses an active feature unless force is set. Anything already
-// gone is skipped, so Reap is safe to repeat. It doesn't change the feature's status.
+// Reap removes job serial's terminals (its worker and its tickets' graders), their tabs, its
+// worktree and its local branch. It refuses an active job unless force is set. Anything already
+// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status.
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
 	root := d.root()
-	f, err := feature.Find(root, serial)
+	f, err := job.Find(root, serial)
 	if err != nil {
 		return ReapResult{}, err
 	}
-	plan := FeaturePlanFor(d.Config, f)
+	plan := JobPlanFor(d.Config, f)
 	id := plan.ID
 	worker, worktree, branch := f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
-	labels := map[string]string{hc.LabelProject: d.Config.Project, hc.LabelFeature: f.ID()}
 	if Active(f.Status) && !force {
-		return ReapResult{}, fmt.Errorf("feature %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
+		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
 	rec, err := LoadRecord(root, id)
 	if err != nil {
 		return ReapResult{}, err
 	}
-	terms, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: labels})
+	terms, err := hc.ListJob(ctx, d.Core, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: d.Config.Project}}, f.ID())
 	if err != nil {
 		return ReapResult{}, err
 	}

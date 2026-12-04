@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// gradingProject is project() with both tickets done and feature 00001 submitted for grading,
+// gradingProject is project() with both tickets done and job 00001 submitted for grading,
 // its worktree the linked one.
 func gradingProject(t *testing.T) (repo, wt string) {
 	t.Helper()
@@ -63,7 +63,7 @@ func TestGradeCmd(t *testing.T) {
 	if !strings.Contains(out, "00001: grader t1 for 00001/01; grader t2 for 00001/02\n") || !strings.Contains(out, "00001: grading → review\n") {
 		t.Errorf("output:\n%s", out)
 	}
-	f, err := feature.Find(repo, 1)
+	f, err := job.Find(repo, 1)
 	if err != nil || f.Status != ticket.Review {
 		t.Fatalf("feature = %+v, %v", f, err)
 	}

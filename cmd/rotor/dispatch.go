@@ -10,8 +10,8 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -32,13 +32,13 @@ var (
 	newApp = func() herdrapp.App { return &herdrapp.CLI{} }
 )
 
-// featureArg parses a feature serial argument, <NNNNN>, as its ticket.FeatureID.
-func featureArg(args []string) (ticket.ID, error) {
-	serial, err := feature.ParseSerial(args[0])
+// jobArg parses a job serial argument, <NNNNN>, as its ticket.JobID.
+func jobArg(args []string) (ticket.ID, error) {
+	serial, err := job.ParseSerial(args[0])
 	if err != nil {
 		return ticket.ID{}, err
 	}
-	return ticket.FeatureID(serial), nil
+	return ticket.JobID(serial), nil
 }
 
 // dispatcher builds a Dispatcher for the main checkout. It first takes the board lock, so a
@@ -68,10 +68,10 @@ func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release f
 func newDispatchCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "dispatch <NNNNN>",
-		Short: "Start a worker on a ready feature: worktree, terminal in a new tab, first prompt",
+		Short: "Start a worker on a ready job: worktree, terminal in a new tab, first prompt",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := featureArg(args)
+			id, err := jobArg(args)
 			if err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func newDispatchCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			res, err := d.DispatchFeature(cmd.Context(), id.Feature)
+			res, err := d.DispatchJob(cmd.Context(), id.Job)
 			if err != nil {
 				return fmt.Errorf("dispatch %s: %w", id, err)
 			}

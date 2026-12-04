@@ -1,4 +1,4 @@
-package feature_test
+package job_test
 
 import (
 	"os"
@@ -8,76 +8,76 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 func TestPlaybookFor(t *testing.T) {
-	def, ok := feature.PlaybookFor("")
-	if !ok || def.Kind != feature.KindFeature || !def.Dispatched || len(def.Rules) == 0 {
+	def, ok := job.PlaybookFor("")
+	if !ok || def.Kind != job.KindFeature || !def.Dispatched || len(def.Rules) == 0 {
 		t.Errorf(`PlaybookFor("") = %+v, %v`, def, ok)
 	}
-	named, ok := feature.PlaybookFor("feature")
+	named, ok := job.PlaybookFor("feature")
 	if !ok || !reflect.DeepEqual(named, def) {
 		t.Errorf(`PlaybookFor("feature") = %+v, %v; want %+v`, named, ok, def)
 	}
-	inbox, ok := feature.PlaybookFor("inbox")
-	if !ok || inbox.Kind != feature.KindInbox || inbox.Dispatched || len(inbox.Rules) != 0 {
+	inbox, ok := job.PlaybookFor("inbox")
+	if !ok || inbox.Kind != job.KindInbox || inbox.Dispatched || len(inbox.Rules) != 0 {
 		t.Errorf(`PlaybookFor("inbox") = %+v, %v`, inbox, ok)
 	}
-	if feature.RulesFor("inbox") != nil {
+	if job.RulesFor("inbox") != nil {
 		t.Error("the inbox has rules")
 	}
-	if p, ok := feature.PlaybookFor("other"); ok {
+	if p, ok := job.PlaybookFor("other"); ok {
 		t.Errorf(`PlaybookFor("other") = %+v, true`, p)
 	}
-	if !reflect.DeepEqual(feature.Kinds, []string{"feature", "bug", "chore", "spike", "inbox"}) {
-		t.Errorf("Kinds = %v", feature.Kinds)
+	if !reflect.DeepEqual(job.Kinds, []string{"feature", "bug", "chore", "spike", "inbox"}) {
+		t.Errorf("Kinds = %v", job.Kinds)
 	}
 }
 
 func TestPlaybookForBug(t *testing.T) {
-	bug, ok := feature.PlaybookFor("bug")
-	if !ok || bug.Kind != feature.KindBug || !bug.Dispatched || bug.DefaultType != "fix" ||
-		bug.Tickets != feature.TicketsOptional || !reflect.DeepEqual(bug.SpecSections, []string{"Reproduction"}) {
+	bug, ok := job.PlaybookFor("bug")
+	if !ok || bug.Kind != job.KindBug || !bug.Dispatched || bug.DefaultType != "fix" ||
+		bug.Tickets != job.TicketsOptional || !reflect.DeepEqual(bug.SpecSections, []string{"Reproduction"}) {
 		t.Errorf(`PlaybookFor("bug") = %+v, %v`, bug, ok)
 	}
-	def, _ := feature.PlaybookFor("")
+	def, _ := job.PlaybookFor("")
 	if !reflect.DeepEqual(bug.Rules, def.Rules) {
 		t.Error("a bug doesn't follow the feature state machine")
 	}
-	if def.DefaultType != "feat" || def.Tickets != feature.TicketsRequired || len(def.SpecSections) != 0 {
+	if def.DefaultType != "feat" || def.Tickets != job.TicketsRequired || len(def.SpecSections) != 0 {
 		t.Errorf("feature playbook = %+v", def)
 	}
 }
 
 func TestPlaybookForChore(t *testing.T) {
-	chore, ok := feature.PlaybookFor("chore")
-	if !ok || chore.Kind != feature.KindChore || !chore.Dispatched || chore.DefaultType != "chore" ||
-		chore.Tickets != feature.TicketsOptional || len(chore.SpecSections) != 0 ||
-		chore.Grading != feature.GradeVerify || chore.PromptOverride {
+	chore, ok := job.PlaybookFor("chore")
+	if !ok || chore.Kind != job.KindChore || !chore.Dispatched || chore.DefaultType != "chore" ||
+		chore.Tickets != job.TicketsOptional || len(chore.SpecSections) != 0 ||
+		chore.Grading != job.GradeVerify || chore.PromptOverride {
 		t.Errorf(`PlaybookFor("chore") = %+v, %v`, chore, ok)
 	}
-	def, _ := feature.PlaybookFor("")
+	def, _ := job.PlaybookFor("")
 	if !reflect.DeepEqual(chore.Rules, def.Rules) {
 		t.Error("a chore doesn't follow the feature state machine")
 	}
 }
 
 func TestPlaybookForSpike(t *testing.T) {
-	spike, ok := feature.PlaybookFor("spike")
-	if !ok || spike.Kind != feature.KindSpike || !spike.Dispatched || spike.DefaultType != "" ||
-		spike.Tickets != feature.TicketsNone || !reflect.DeepEqual(spike.SpecSections, []string{"Questions"}) ||
-		spike.Grading != feature.GradeWholeUnit || spike.Deliverable != feature.DeliverReport || spike.PromptOverride {
+	spike, ok := job.PlaybookFor("spike")
+	if !ok || spike.Kind != job.KindSpike || !spike.Dispatched || spike.DefaultType != "" ||
+		spike.Tickets != job.TicketsNone || !reflect.DeepEqual(spike.SpecSections, []string{"Questions"}) ||
+		spike.Grading != job.GradeWholeUnit || spike.Deliverable != job.DeliverReport || spike.PromptOverride {
 		t.Errorf(`PlaybookFor("spike") = %+v, %v`, spike, ok)
 	}
 	if spike.Satisfied() != ticket.Done {
 		t.Errorf("spike Satisfied = %s, want done", spike.Satisfied())
 	}
 	for _, kind := range []string{"feature", "bug", "chore"} {
-		p, _ := feature.PlaybookFor(kind)
-		if p.Deliverable != feature.DeliverPR || p.Satisfied() != ticket.Review {
+		p, _ := job.PlaybookFor(kind)
+		if p.Deliverable != job.DeliverPR || p.Satisfied() != ticket.Review {
 			t.Errorf("%s: Deliverable = %v, Satisfied = %s", kind, p.Deliverable, p.Satisfied())
 		}
 	}
@@ -99,14 +99,14 @@ func TestCheckSpike(t *testing.T) {
 				if from == ticket.Grading && to == ticket.Done && actor == ticket.Rotor {
 					want = true
 				}
-				if got := feature.Check("spike", from, to, actor) == nil; got != want {
+				if got := job.Check("spike", from, to, actor) == nil; got != want {
 					t.Errorf("spike: %s → %s by %s: allowed=%v, want %v", from, to, actor, got, want)
 				}
 			}
 		}
 	}
-	// The feature table is unchanged: a feature still can't skip review.
-	if feature.Check("feature", ticket.Grading, ticket.Done, ticket.Rotor) == nil {
+	// The job table is unchanged: a job still can't skip review.
+	if job.Check("feature", ticket.Grading, ticket.Done, ticket.Rotor) == nil {
 		t.Error("feature grading → done allowed")
 	}
 }
@@ -125,11 +125,11 @@ func TestMissingSections(t *testing.T) {
 		{"deeper heading doesn't count", "bug", "# T\n\n### Reproduction\n", []string{"Reproduction"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: "+tc.kind+"\n---\n"+tc.body), nil)
+			f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: "+tc.kind+"\n---\n"+tc.body), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := feature.MissingSections(f); !reflect.DeepEqual(got, tc.want) {
+			if got := job.MissingSections(f); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("MissingSections = %v, want %v", got, tc.want)
 			}
 		})
@@ -142,7 +142,7 @@ func TestParseKind(t *testing.T) {
 		if kind != "" {
 			data += "kind: " + kind + "\n"
 		}
-		f, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte(data+"---\n"+body), nil)
+		f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data+"---\n"+body), nil)
 		if err != nil {
 			t.Fatalf("kind %q: %v", kind, err)
 		}
@@ -150,7 +150,7 @@ func TestParseKind(t *testing.T) {
 			t.Errorf("kind %q: Kind=%q playbook=%q", kind, f.Kind, f.Playbook().Kind)
 		}
 	}
-	_, err := feature.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: other\n---\n"), nil)
+	_, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\nkind: other\n---\n"), nil)
 	if err == nil || !strings.Contains(err.Error(), "feature") || !strings.Contains(err.Error(), "inbox") {
 		t.Errorf("unknown kind: err = %v", err)
 	}
@@ -186,18 +186,18 @@ func TestCheckByKind(t *testing.T) {
 					for _, a := range featureMoves[[2]ticket.Status{from, to}] {
 						want = want || a == actor
 					}
-					if got := feature.Check(kind, from, to, actor) == nil; got != want {
+					if got := job.Check(kind, from, to, actor) == nil; got != want {
 						t.Errorf("kind %q: %s → %s by %s: allowed=%v, want %v", kind, from, to, actor, got, want)
 					}
 				}
 			}
 		}
 	}
-	err := feature.Check("inbox", ticket.Draft, ticket.Ready, ticket.Human)
+	err := job.Check("inbox", ticket.Draft, ticket.Ready, ticket.Human)
 	if err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Errorf("inbox draft → ready: err = %v", err)
 	}
-	if feature.Check("other", ticket.Draft, ticket.Ready, ticket.Human) == nil {
+	if job.Check("other", ticket.Draft, ticket.Ready, ticket.Human) == nil {
 		t.Error("unknown kind draft → ready allowed")
 	}
 }
@@ -206,7 +206,7 @@ func TestTransitionInboxRefused(t *testing.T) {
 	r := t.TempDir()
 	spec := "---\nstatus: draft\nkind: inbox\n---\n\n# Concern inbox\n"
 	testutil.WriteFile(t, r, ".scratch/inbox-00001/spec.md", spec)
-	_, _, err := feature.Transition(r, feature.Request{Serial: 1, To: ticket.Ready, Actor: ticket.Human})
+	_, _, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Ready, Actor: ticket.Human})
 	if err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Fatalf("err = %v", err)
 	}
@@ -222,7 +222,7 @@ func TestTransitionInboxRefused(t *testing.T) {
 
 func TestIsInbox(t *testing.T) {
 	for kind, want := range map[string]bool{"": false, "feature": false, "inbox": true} {
-		if got := feature.IsInbox(&feature.Feature{Kind: kind}); got != want {
+		if got := job.IsInbox(&job.Job{Kind: kind}); got != want {
 			t.Errorf("IsInbox(kind %q) = %v", kind, got)
 		}
 	}

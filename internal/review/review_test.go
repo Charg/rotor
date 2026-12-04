@@ -11,18 +11,18 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// branch is feature 00001's default branch (dispatch.FeaturePlanFor).
+// branch is job 00001's default branch (dispatch.JobPlanFor).
 const branch = "rotor/00001-feat"
 
-// id1 is feature 00001, the subject of most tests here.
-var id1 = ticket.FeatureID(1)
+// id1 is job 00001, the subject of most tests here.
+var id1 = ticket.JobID(1)
 
 // gitIdentity lets gitx (which runs the real git) commit in tests.
 func gitIdentity(t *testing.T) {
@@ -34,7 +34,7 @@ func gitIdentity(t *testing.T) {
 	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
 }
 
-// project is a repository with feature 00001 ("Do the thing", its one ticket done) in status and
+// project is a repository with job 00001 ("Do the thing", its one ticket done) in status and
 // its branch one commit ahead of main. extra lines go in the spec's frontmatter.
 func project(t *testing.T, policy string, status ticket.Status, extra ...string) config.Config {
 	t.Helper()
@@ -43,14 +43,14 @@ func project(t *testing.T, policy string, status ticket.Status, extra ...string)
 	testutil.WriteFile(t, repo, ".gitignore", ".scratch/\n.rotor/\n")
 	testutil.Git(t, repo, "add", ".gitignore")
 	testutil.Git(t, repo, "commit", "-q", "-m", "ignore")
-	writeFeature(t, repo, status, extra...)
+	writeJob(t, repo, status, extra...)
 	commitOn(t, repo, branch, "work.txt")
 	cfg := config.Default(repo)
 	cfg.MergePolicy = policy
 	return cfg
 }
 
-func writeFeature(t *testing.T, root string, status ticket.Status, extra ...string) {
+func writeJob(t *testing.T, root string, status ticket.Status, extra ...string) {
 	t.Helper()
 	testutil.WriteFile(t, root, ".scratch/feat-00001/spec.md",
 		fmt.Sprintf("---\nstatus: %s\n%s\n---\n# Do the thing\n", status, strings.Join(extra, "\n")))
@@ -89,10 +89,10 @@ func withRemote(t *testing.T, repo string) string {
 	return bare
 }
 
-// status returns feature 00001 as it is on disk.
-func status(t *testing.T, root string) *feature.Feature {
+// status returns job 00001 as it is on disk.
+func status(t *testing.T, root string) *job.Job {
 	t.Helper()
-	f, err := feature.Find(root, id1.Feature)
+	f, err := job.Find(root, id1.Job)
 	if err != nil {
 		t.Fatal(err)
 	}

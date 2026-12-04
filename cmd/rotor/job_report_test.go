@@ -13,14 +13,14 @@ import (
 // with them set.
 func unsetWorkerEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{envFeature, "ROTOR_TICKET", envGrading} {
+	for _, k := range []string{envJob, "ROTOR_TICKET", envGrading} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
 }
 
-// reportProject is a repo with feature 00009, a done spike with a report, and feature 00004, a
-// done feature.
+// reportProject is a repo with job 00009, a done spike with a report, and job 00004, a
+// done job.
 func reportProject(t *testing.T) (repo, report string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
@@ -30,10 +30,10 @@ func reportProject(t *testing.T) (repo, report string) {
 	return repo, filepath.Join(repo, ".scratch/why-00009/report.md")
 }
 
-func TestFeatureReport(t *testing.T) {
+func TestJobReport(t *testing.T) {
 	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
-	out, _, err := run(t, "-C", repo, "feature", "report", "00009")
+	out, _, err := run(t, "-C", repo, "job", "report", "00009")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +41,8 @@ func TestFeatureReport(t *testing.T) {
 		t.Errorf("out = %q, want %q", out, report)
 	}
 
-	out, _, err = run(t, "-C", repo, "feature", "report", "00004")
-	if err == nil || !strings.Contains(err.Error(), "feature 00004 has no report") {
+	out, _, err = run(t, "-C", repo, "job", "report", "00004")
+	if err == nil || !strings.Contains(err.Error(), "job 00004 has no report") {
 		t.Errorf("err = %v, want the action's error", err)
 	}
 	if out != "" {
@@ -50,7 +50,7 @@ func TestFeatureReport(t *testing.T) {
 	}
 }
 
-func TestFeatureReportOpen(t *testing.T) {
+func TestJobReportOpen(t *testing.T) {
 	unsetWorkerEnv(t)
 	repo, report := reportProject(t)
 	dir := t.TempDir()
@@ -60,7 +60,7 @@ func TestFeatureReportOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("EDITOR", editor)
-	out, _, err := run(t, "-C", repo, "feature", "report", "--open", "00009")
+	out, _, err := run(t, "-C", repo, "job", "report", "--open", "00009")
 	if err != nil {
 		t.Fatal(err)
 	}

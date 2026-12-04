@@ -13,11 +13,11 @@ import (
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -25,13 +25,13 @@ import (
 
 const fserial = 2
 
-var fid = ticket.FeatureID(fserial)
+var fid = ticket.JobID(fserial)
 
-func ftid(n int) ticket.ID { return ticket.ID{Feature: fserial, Number: n} }
+func ftid(n int) ticket.ID { return ticket.ID{Job: fserial, Number: n} }
 
 const failedVerdict = `{"verdict":"failed","criteria":[{"text":"it works","met":false}],"feedback":"wrong design"}`
 
-// fproject is a repository with feature 00002 (tickets 01-03, each with a commit on the feature
+// fproject is a repository with job 00002 (tickets 01-03, each with a commit on the job
 // branch) whose worker has submitted it, a fake core and app wired like herdr, and graders that
 // boot idle and start working when prompted. Tests play the graders' part with answer.
 type fproject struct {
@@ -43,7 +43,7 @@ type fproject struct {
 	commits map[int]string
 }
 
-func newFeatureProject(t *testing.T, maxAttempts int) *fproject {
+func newJobProject(t *testing.T, maxAttempts int) *fproject {
 	t.Helper()
 	root := testutil.GitRepo(t)
 	cfg := config.Default(root)
@@ -94,7 +94,7 @@ func newFeatureProject(t *testing.T, maxAttempts int) *fproject {
 	})
 
 	w, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
-		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelFeature: fid.String(),
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: fid.String(),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -130,10 +130,10 @@ func (p *fproject) grader() *grade.Grader {
 	}}
 }
 
-// submit is the worker running `rotor feature submit`.
+// submit is the worker running `rotor job submit`.
 func (p *fproject) submit(t *testing.T) {
 	t.Helper()
-	if _, _, err := feature.Transition(p.root, feature.Request{
+	if _, _, err := job.Transition(p.root, job.Request{
 		Serial: fserial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
 	}); err != nil {
 		t.Fatal(err)
@@ -150,9 +150,9 @@ func (p *fproject) redo(t *testing.T, n int) {
 	}
 }
 
-func (p *fproject) feature(t *testing.T) *feature.Feature {
+func (p *fproject) job(t *testing.T) *job.Job {
 	t.Helper()
-	f, err := feature.Find(p.root, fserial)
+	f, err := job.Find(p.root, fserial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func (p *fproject) feature(t *testing.T) *feature.Feature {
 
 func (p *fproject) statuses(t *testing.T) string {
 	t.Helper()
-	f := p.feature(t)
+	f := p.job(t)
 	out := string(f.Status)
 	for _, tk := range f.Tickets {
 		out += fmt.Sprintf(" %02d:%s", tk.ID.Number, tk.Status)
@@ -246,8 +246,8 @@ func (p *fproject) tabs() []string {
 	return out
 }
 
-func TestFeatureSatisfied(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobSatisfied(t *testing.T) {
+	p := newJobProject(t, 3)
 	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002-01.json", revise) // stale, from nowhere
 
 	detail := p.step(t)
@@ -260,7 +260,7 @@ func TestFeatureSatisfied(t *testing.T) {
 		if !strings.Contains(detail, fmt.Sprintf("grader %s for 00002/%02d", g.Address, n)) {
 			t.Errorf("detail %q lacks grader %s for %02d", detail, g.Address, n)
 		}
-		if g.Label(hc.LabelProject) != "proj" || g.Label(hc.LabelFeature) != "00002" || g.Label(app.LabelTab) == "" {
+		if g.Label(hc.LabelProject) != "proj" || g.Label(hc.LabelJob) != "00002" || g.Label(app.LabelTab) == "" {
 			t.Errorf("grader %02d labels = %v", n, g.Labels)
 		}
 		if tab := fmt.Sprintf("g-00002-%02d", n); !slices.Contains(p.tabs(), tab) {
@@ -271,9 +271,9 @@ func TestFeatureSatisfied(t *testing.T) {
 			t.Fatalf("grader %02d got %q", n, prompt)
 		}
 		for _, want := range []string{
-			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "feature 00002: Feature two", p.feature(t).Tickets[n-1].Path,
-			p.feature(t).Path, "git show " + p.commits[n], "git diff main...HEAD", "`just test`",
-			grade.VerdictPath(p.root, ftid(n)), feature.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat", `rotor concern "<title>"`,
+			fmt.Sprintf("ticket 00002/%02d: T%d", n, n), "job 00002: Feature two", p.job(t).Tickets[n-1].Path,
+			p.job(t).Path, "git show " + p.commits[n], "git diff main...HEAD", "`just test`",
+			grade.VerdictPath(p.root, ftid(n)), job.ResultPath(p.root, fserial), "/wt/00002", "rotor/00002-feat", `rotor concern "<title>"`,
 		} {
 			if !strings.Contains(prompt[0], want) {
 				t.Errorf("grader %02d prompt lacks %q:\n%s", n, want, prompt[0])
@@ -297,7 +297,7 @@ func TestFeatureSatisfied(t *testing.T) {
 	if d := p.step(t); d != "" {
 		t.Fatalf("while working: %q", d)
 	}
-	// Two finish: their graders go, the feature waits for the third.
+	// Two finish: their graders go, the job waits for the third.
 	p.answer(t, 1, satisfied)
 	p.answer(t, 3, satisfied)
 	p.step(t)
@@ -334,8 +334,8 @@ func TestFeatureSatisfied(t *testing.T) {
 	}
 }
 
-func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobRevisionGroupsFeedbackAndReopens(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, satisfied)
 	p.answer(t, 2, revise)
@@ -345,14 +345,14 @@ func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
 	if got := p.statuses(t); got != "in-progress 01:done 02:ready 03:ready" {
 		t.Errorf("statuses = %s", got)
 	}
-	if f := p.feature(t); f.Attempts != 1 {
+	if f := p.job(t); f.Attempts != 1 {
 		t.Errorf("attempts = %d", f.Attempts)
 	}
 	sent := p.core.Sent(p.worker)
 	if len(sent) != 1 {
 		t.Fatalf("worker got %q", sent)
 	}
-	want := grade.FeatureFeedback(1, 3, []grade.TicketFeedback{
+	want := grade.JobFeedback(1, 3, []grade.TicketFeedback{
 		{ID: ftid(2), Title: "T2", Feedback: "TestIt fails:\n  want 2, got 3"},
 		{ID: ftid(3), Title: "T3", Feedback: "three is off"},
 	})
@@ -364,8 +364,8 @@ func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
 	}
 	got := moves(t, p.root)
 	wantTail := []string{
-		"done>ready needs revision: feature 00002 attempt 1/3",
-		"done>ready needs revision: feature 00002 attempt 1/3",
+		"done>ready needs revision: job 00002 attempt 1/3",
+		"done>ready needs revision: job 00002 attempt 1/3",
 		"grading>in-progress needs revision (1/3 criteria met), attempt 1/3: tickets 02, 03 back to ready",
 	}
 	if len(got) < 3 || !slices.Equal(got[len(got)-3:], wantTail) {
@@ -387,7 +387,7 @@ func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
 	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
-	if f := p.feature(t); f.Attempts != 1 {
+	if f := p.job(t); f.Attempts != 1 {
 		t.Errorf("attempts = %d", f.Attempts)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 1 {
@@ -395,8 +395,8 @@ func TestFeatureRevisionGroupsFeedbackAndReopens(t *testing.T) {
 	}
 }
 
-func TestFeatureAttemptsExhausted(t *testing.T) {
-	p := newFeatureProject(t, 1)
+func TestJobAttemptsExhausted(t *testing.T) {
+	p := newJobProject(t, 1)
 	p.step(t)
 	p.answer(t, 1, satisfied)
 	p.answer(t, 2, revise)
@@ -415,7 +415,7 @@ func TestFeatureAttemptsExhausted(t *testing.T) {
 	if got := p.statuses(t); got != "failed 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
-	if f := p.feature(t); f.Attempts != 1 {
+	if f := p.job(t); f.Attempts != 1 {
 		t.Errorf("attempts = %d", f.Attempts)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 1 {
@@ -430,8 +430,8 @@ func TestFeatureAttemptsExhausted(t *testing.T) {
 	}
 }
 
-func TestFeatureFailedBeatsRevision(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobFailedBeatsRevision(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, failedVerdict)
@@ -449,8 +449,8 @@ func TestFeatureFailedBeatsRevision(t *testing.T) {
 	}
 }
 
-func TestFeatureUnusableVerdictRetriesThenFails(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobUnusableVerdictRetriesThenFails(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	first := p.graders(t)[2].Address
 	p.answer(t, 1, satisfied)
@@ -483,8 +483,8 @@ func TestFeatureUnusableVerdictRetriesThenFails(t *testing.T) {
 	}
 }
 
-func TestFeatureWorkerGoneSavesFeedback(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobWorkerGoneSavesFeedback(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, satisfied)
@@ -500,14 +500,14 @@ func TestFeatureWorkerGoneSavesFeedback(t *testing.T) {
 	if last := got[len(got)-1]; !strings.HasSuffix(last, "worker "+p.worker+" is gone, feedback saved for the next worker") {
 		t.Errorf("last event = %q", last)
 	}
-	want := grade.FeatureFeedback(1, 3, []grade.TicketFeedback{{ID: ftid(1), Title: "T1", Feedback: "TestIt fails:\n  want 2, got 3"}})
+	want := grade.JobFeedback(1, 3, []grade.TicketFeedback{{ID: ftid(1), Title: "T1", Feedback: "TestIt fails:\n  want 2, got 3"}})
 	if saved, err := ticket.PendingFeedback(p.root, fid); err != nil || saved != want {
 		t.Errorf("saved feedback = %q, %v; want %q", saved, err, want)
 	}
 }
 
-func TestFeatureWorkerBusyRetriesFeedbackOnce(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobWorkerBusyRetriesFeedbackOnce(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, satisfied)
@@ -536,10 +536,10 @@ func TestFeatureWorkerBusyRetriesFeedbackOnce(t *testing.T) {
 	}
 }
 
-// A board killed after the feedback went out and a ticket was reopened, but before the feature
+// A board killed after the feedback went out and a ticket was reopened, but before the job
 // moved: the next step finishes the job without sending again.
-func TestFeatureResumeAfterFeedbackSent(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobResumeAfterFeedbackSent(t *testing.T) {
+	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
 	p.answer(t, 2, revise)
@@ -572,8 +572,8 @@ func (p *fproject) board() *reconcile.Reconciler {
 }
 
 // A restart while some graders are done and others are running starts only the missing graders.
-func TestFeatureRestartStartsOnlyMissingGraders(t *testing.T) {
-	p := newFeatureProject(t, 3)
+func TestJobRestartStartsOnlyMissingGraders(t *testing.T) {
+	p := newJobProject(t, 3)
 	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"grade 00002"}) {
 		t.Fatalf("board 1 did %q", got)
 	}
@@ -636,7 +636,7 @@ func maps(got, want map[int]int) bool {
 // TestGraderPromptsCheckAgentInstructions checks that the feature and bug graders revise work that
 // creates a convention without recording it in the agent instructions, but not for missing gotchas.
 func TestGraderPromptsCheckAgentInstructions(t *testing.T) {
-	for name, prompt := range map[string]string{"feature": grade.FeaturePrompt, "bug": grade.BugPrompt} {
+	for name, prompt := range map[string]string{"feature": grade.JobPrompt, "bug": grade.BugPrompt} {
 		for _, want := range []string{
 			"creates or changes a convention future agents must follow", "`AGENTS.md`, or whichever file the repo uses",
 			"the verdict is `needs_revision`", "feedback names the missing rule",

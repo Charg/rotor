@@ -4,7 +4,7 @@ import "testing"
 
 func TestPendingFeedback(t *testing.T) {
 	root := t.TempDir()
-	id := ID{Feature: 1, Number: 3}
+	id := ID{Job: 1, Number: 3}
 	if got, err := PendingFeedback(root, id); err != nil || got != "" {
 		t.Fatalf("none waiting: %q, %v", got, err)
 	}
@@ -32,7 +32,7 @@ func TestPendingFeedback(t *testing.T) {
 
 func TestFeedbackSendingMark(t *testing.T) {
 	root := t.TempDir()
-	id := ID{Feature: 1, Number: 3}
+	id := ID{Job: 1, Number: 3}
 	path := FeedbackPath(root, id)
 	if err := SaveFeedback(root, id, "old"); err != nil {
 		t.Fatal(err)

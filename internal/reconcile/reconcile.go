@@ -12,32 +12,32 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Effects carries out actions. Live is the real one; tests use fakes. Every action takes a feature,
-// as its ticket.FeatureID.
+// Effects carries out actions. Live is the real one; tests use fakes. Every action takes a job,
+// as its ticket.JobID.
 type Effects interface {
 	Dispatch(ctx context.Context, id ticket.ID) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
-	// Reap removes what a done feature left behind and describes it ("" if nothing was there).
+	// Reap removes what a done job left behind and describes it ("" if nothing was there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
 	Fail(ctx context.Context, id ticket.ID, reason string) error
 }
 
-// Grader takes the next grading step on a grading feature (grade.Grader): start graders,
+// Grader takes the next grading step on a grading job (grade.Grader): start graders,
 // or act on their verdicts. It returns a detail for the event log, or "" when it did nothing worth logging.
 type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// ReviewWatcher takes the next merge-policy step on a review feature (review.Watcher):
+// ReviewWatcher takes the next merge-policy step on a review job (review.Watcher):
 // opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
 // accepted. It returns a detail for the event log, or "" when nothing changed.
 type ReviewWatcher interface {
@@ -56,7 +56,7 @@ const DeliverAnswer Kind = "deliver-answer"
 
 // EscalationRelay queues escalations to mgmt and delivers waiting ones. A pass runs it after the
 // answers and reports what it delivered or dropped, as outcomes of kind Escalate; it logs them
-// itself. Because it derives escalations from the feature files and event log, it sees every
+// itself. Because it derives escalations from the job files and event log, it sees every
 // failure, whichever code path made it.
 type EscalationRelay interface {
 	Escalate(ctx context.Context) []Outcome
@@ -66,7 +66,7 @@ type EscalationRelay interface {
 const Escalate Kind = "escalate"
 
 // Git is what a pass asks git (gitx.Git does it): the repository's worktrees, and facts about the
-// branches of features that have one.
+// branches of jobs that have one.
 type Git interface {
 	Worktrees(ctx context.Context, dir string) ([]string, error)
 	BranchExists(ctx context.Context, dir, branch string) (bool, error)
@@ -76,26 +76,26 @@ type Git interface {
 	Unmerged(ctx context.Context, dir, branch string) (int, error)
 }
 
-// Live carries out actions with a Dispatcher and feature transitions.
+// Live carries out actions with a Dispatcher and job transitions.
 type Live struct {
 	D *dispatch.Dispatcher
 }
 
-// Dispatch starts a worker on a ready feature.
+// Dispatch starts a worker on a ready job.
 func (l Live) Dispatch(ctx context.Context, id ticket.ID) error {
-	_, err := l.D.DispatchFeature(ctx, id.Feature)
+	_, err := l.D.DispatchJob(ctx, id.Job)
 	return err
 }
 
-// Redispatch replaces a feature's dead worker on the same branch.
+// Redispatch replaces a job's dead worker on the same branch.
 func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error {
-	_, err := l.D.RedispatchFeature(ctx, id.Feature, reason)
+	_, err := l.D.RedispatchJob(ctx, id.Job, reason)
 	return err
 }
 
-// Reap removes a done feature's terminals, tabs, worktree and branch, and then its PR snapshot.
+// Reap removes a done job's terminals, tabs, worktree and branch, and then its PR snapshot.
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
-	res, err := l.D.Reap(ctx, id.Feature, false)
+	res, err := l.D.Reap(ctx, id.Job, false)
 	if err == nil {
 		err = review.RemovePRSnapshot(l.D.Config.Root, id)
 	}
@@ -121,7 +121,7 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 }
 
 // syncDefault fetches the main checkout's default branch and fast-forwards it, now that a merged
-// feature may have moved it. It returns what happened for the reap's detail: "" when up to date or
+// job may have moved it. It returns what happened for the reap's detail: "" when up to date or
 // there is no remote, and a warning, never an error, when git fails.
 func (l Live) syncDefault(ctx context.Context) string {
 	g, root := l.D.Git, l.D.Config.Root
@@ -157,10 +157,10 @@ func warnSync(branch string, err error) string {
 	return "warning: fast-forward " + branch + ": " + gitx.FirstLine(err.Error())
 }
 
-// Fail moves an in-progress feature to failed.
+// Fail moves an in-progress job to failed.
 func (l Live) Fail(_ context.Context, id ticket.ID, reason string) error {
-	_, _, err := feature.Transition(l.D.Config.Root, feature.Request{
-		Serial: id.Feature, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
+	_, _, err := job.Transition(l.D.Config.Root, job.Request{
+		Serial: id.Job, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
 	})
 	return err
 }
@@ -180,7 +180,7 @@ type Pass struct {
 	// Done are the actions the pass took.
 	Done []Outcome
 	// Next are the actions the state after the pass still calls for: what the next pass will do.
-	// Waiting are the features held back.
+	// Waiting are the jobs held back.
 	Next    []Action
 	Waiting []Wait
 	// RecordErr is a failure to write the decision to RecordPath.
@@ -204,7 +204,7 @@ type Reconciler struct {
 	Reviews ReviewWatcher
 	// Answers delivers waiting answers; nil leaves that step out.
 	Answers AnswerRelay
-	// Escalations tells mgmt about failures and finished features; nil leaves that step out.
+	// Escalations tells mgmt about failures and finished jobs; nil leaves that step out.
 	Escalations EscalationRelay
 
 	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
@@ -247,7 +247,7 @@ func (r *Reconciler) now() time.Time {
 // Observe reads the project into a State.
 func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	root := r.Config.Root
-	store, err := feature.Load(root)
+	store, err := job.Load(root)
 	if err != nil {
 		return State{}, err
 	}
@@ -264,10 +264,10 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		wts[i] = filepath.Clean(p)
 	}
 	s := State{
-		Config: r.Config, Features: store.Features, Worktrees: wts, Redispatches: Redispatches(evs),
+		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
-	s.Graded, s.GraderStarted = graded(root, store.Features, evs)
+	s.Graded, s.GraderStarted = graded(root, store.Jobs, evs)
 	_, s.Paused, err = pause.Read(root)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -275,7 +275,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
-	// After the terminals: a feature with only an exited worker left still needs its branch checked.
+	// After the terminals: a job with only an exited worker left still needs its branch checked.
 	s.Git = gitFacts(ctx, r.Git, r.Config, s)
 	r.mu.Lock()
 	for id, f := range r.backoff {
@@ -285,13 +285,13 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	return s, nil
 }
 
-// gitFacts gathers GitFacts for each feature in s whose leftovers block a dispatch (terminals or a
+// gitFacts gathers GitFacts for each job in s whose leftovers block a dispatch (terminals or a
 // worktree): its branch's commits even when the worktree is gone, since reaping deletes the
-// branch. Git failing for one feature marks its facts (GitFacts.Err) rather than failing the pass.
+// branch. Git failing for one job marks its facts (GitFacts.Err) rather than failing the pass.
 func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[ticket.ID]GitFacts {
 	out := map[ticket.ID]GitFacts{}
-	for _, f := range s.features() {
-		u := featureUnit(cfg, f)
+	for _, f := range s.jobs() {
+		u := jobUnit(cfg, f)
 		wt := s.worktree(u)
 		if wt != "" || len(s.terminals(u)) > 0 {
 			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
@@ -300,8 +300,8 @@ func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[tick
 	return out
 }
 
-// branchFacts asks git about feature f's branch, and its worktree at wt unless wt is "".
-func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Feature, wt string) GitFacts {
+// branchFacts asks git about job f's branch, and its worktree at wt unless wt is "".
+func branchFacts(ctx context.Context, git Git, cfg config.Config, f *job.Job, wt string) GitFacts {
 	var g GitFacts
 	var errs []error
 	if wt != "" {
@@ -311,7 +311,7 @@ func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Fea
 	}
 	branch := f.Branch
 	if branch == "" {
-		branch = dispatch.FeaturePlanFor(cfg, f).Branch
+		branch = dispatch.JobPlanFor(cfg, f).Branch
 	}
 	ok, err := git.BranchExists(ctx, cfg.Root, branch)
 	errs = append(errs, err)
@@ -326,10 +326,10 @@ func branchFacts(ctx context.Context, git Git, cfg config.Config, f *feature.Fea
 	return g
 }
 
-// FeatureLeftovers is what of feature f is still around, by the same check a pass makes before
+// JobLeftovers is what of job f is still around, by the same check a pass makes before
 // it dispatches f, with the branch looked up even when there is no worktree. The board lists it
 // before it reaps.
-func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, f *feature.Feature) (Leftovers, error) {
+func JobLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, f *job.Job) (Leftovers, error) {
 	terms, err := core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: cfg.Project}})
 	if err != nil {
 		return Leftovers{}, err
@@ -341,23 +341,23 @@ func FeatureLeftovers(ctx context.Context, cfg config.Config, core hc.API, git G
 	for i, p := range wts {
 		wts[i] = filepath.Clean(p)
 	}
-	u := featureUnit(cfg, f)
-	s := State{Config: cfg, Features: []*feature.Feature{f}, Terminals: terms, Worktrees: wts}
+	u := jobUnit(cfg, f)
+	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: wts}
 	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
 	return s.leftovers(u), nil
 }
 
-// graded finds what the graders of grading features judge (grade.Subjects: their tickets, or the
-// feature itself for a whole-unit grade) whose verdict this round is collected, and those that
+// graded finds what the graders of grading jobs judge (grade.Subjects: their tickets, or the
+// job itself for a whole-unit grade) whose verdict this round is collected, and those that
 // have had a grader this round. A record that can't be read counts as neither: the grading
 // step then reports it.
-func graded(root string, features []*feature.Feature, evs []events.Event) (done, started map[ticket.ID]bool) {
+func graded(root string, jobs []*job.Job, evs []events.Event) (done, started map[ticket.ID]bool) {
 	done, started = map[ticket.ID]bool{}, map[ticket.ID]bool{}
-	for _, f := range features {
+	for _, f := range jobs {
 		if f.Status != ticket.Grading {
 			continue
 		}
-		round := grade.RoundOf(evs, ticket.FeatureID(f.Serial))
+		round := grade.RoundOf(evs, ticket.JobID(f.Serial))
 		for _, id := range grade.Subjects(f) {
 			if ok, _ := grade.Graded(root, id, round); ok {
 				done[id] = true
@@ -422,7 +422,7 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 }
 
 // execute carries out one action and logs it to the event log with actor rotor. Transitions log
-// themselves; other actions are logged here, and a failure is logged and backs the feature off.
+// themselves; other actions are logged here, and a failure is logged and backs the job off.
 func (r *Reconciler) execute(ctx context.Context, a Action) error {
 	var detail string
 	var err error

@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// markdown renders specs, tickets and Q&A for the feature view with glamour, in the board's
+// markdown renders specs, tickets and Q&A for the job view with glamour, in the board's
 // palette, and caches what it rendered: the board re-renders every tick, and a body only changes
 // when its file does.
 type markdown struct {

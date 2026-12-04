@@ -7,7 +7,7 @@ import (
 
 func TestPendingAnswer(t *testing.T) {
 	root := t.TempDir()
-	id := ID{Feature: 1, Number: 3}
+	id := ID{Job: 1, Number: 3}
 	if got, err := PendingAnswer(root, id); err != nil || got != "" {
 		t.Fatalf("none waiting: %q, %v", got, err)
 	}
@@ -36,7 +36,7 @@ func TestPendingAnswer(t *testing.T) {
 
 func TestMarkSending(t *testing.T) {
 	root := t.TempDir()
-	id := ID{Feature: 1, Number: 3}
+	id := ID{Job: 1, Number: 3}
 	path := AnswerPath(root, id)
 	if got, err := SendingTo(path); err != nil || got != "" {
 		t.Fatalf("no mark: %q, %v", got, err)

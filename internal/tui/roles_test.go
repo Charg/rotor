@@ -74,7 +74,7 @@ func TestGoMissingPlanner(t *testing.T) {
 
 func TestGoCancelled(t *testing.T) {
 	b, _ := roleBoard(t, Options{}, hc.RoleMgmt, hc.RolePlanner)
-	b.pickFeature(t, 1)
+	b.pickJob(t, 1)
 	sel := b.sel
 
 	// esc cancels the pending g and does nothing else.

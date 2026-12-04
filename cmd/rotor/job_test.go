@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -13,9 +14,9 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// featureProject is project() plus a spec without frontmatter for rotor-00001 and a second feature
+// jobProject is project() plus a spec without frontmatter for rotor-00001 and a second job
 // with frontmatter.
-func featureProject(t *testing.T) string {
+func jobProject(t *testing.T) string {
 	t.Helper()
 	repo, _ := project(t)
 	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md", "# rotor: spec\n\nbody\n")
@@ -33,9 +34,9 @@ func fields(out string) []string {
 	return rows
 }
 
-func TestFeatureLs(t *testing.T) {
-	repo := featureProject(t)
-	out, _, err := run(t, "-C", repo, "feature", "ls")
+func TestJobLs(t *testing.T) {
+	repo := jobProject(t)
+	out, _, err := run(t, "-C", repo, "job", "ls")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,9 +50,34 @@ func TestFeatureLs(t *testing.T) {
 	}
 }
 
-func TestFeatureLsJSON(t *testing.T) {
-	repo := featureProject(t)
-	out, _, err := run(t, "-C", repo, "feature", "ls", "--json")
+// rotor feature, the job command's name before the rename, is a hidden alias of rotor job.
+func TestFeatureAlias(t *testing.T) {
+	repo := jobProject(t)
+	for _, args := range [][]string{{"ls"}, {"ls", "--json"}, {"show", "1"}} {
+		want, _, err := run(t, append([]string{"-C", repo, "job"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := run(t, append([]string{"-C", repo, "feature"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("rotor feature %v =\n%s\nwant (rotor job)\n%s", args, got, want)
+		}
+	}
+	help, _, err := run(t, "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^\s+job\s`).MatchString(help) || regexp.MustCompile(`(?m)^\s+feature\s`).MatchString(help) {
+		t.Errorf("rotor --help should list job and not feature:\n%s", help)
+	}
+}
+
+func TestJobLsJSON(t *testing.T) {
+	repo := jobProject(t)
+	out, _, err := run(t, "-C", repo, "job", "ls", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,19 +99,19 @@ func TestFeatureLsJSON(t *testing.T) {
 	}
 }
 
-func TestFeatureShow(t *testing.T) {
-	repo := featureProject(t)
-	out, _, err := run(t, "-C", repo, "feature", "show", "1")
+func TestJobShow(t *testing.T) {
+	repo := jobProject(t)
+	out, _, err := run(t, "-C", repo, "job", "show", "1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"feature: 00001 rotor", "title: rotor: spec", "status: draft*", "tickets: 1/2 done",
+	for _, want := range []string{"job: 00001 rotor", "title: rotor: spec", "status: draft*", "tickets: 1/2 done",
 		"00001/01 done Ticket model", "00001/02 ready State machine"} {
 		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	out, _, err = run(t, "-C", repo, "feature", "show", "00002", "--json")
+	out, _, err = run(t, "-C", repo, "job", "show", "00002", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,40 +119,40 @@ func TestFeatureShow(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got["status"] != "ready" {
 		t.Errorf("show --json = %v, %v", got, err)
 	}
-	if _, _, err := run(t, "-C", repo, "feature", "show", "9"); err == nil {
+	if _, _, err := run(t, "-C", repo, "job", "show", "9"); err == nil {
 		t.Error("show of a missing feature succeeded")
 	}
-	if _, _, err := run(t, "-C", repo, "feature", "show", "00001/01"); err == nil {
+	if _, _, err := run(t, "-C", repo, "job", "show", "00001/01"); err == nil {
 		t.Error("show of a ticket id succeeded")
 	}
 }
 
-func TestFeatureFail(t *testing.T) {
-	repo := featureProject(t)
-	// A derived draft feature can't be failed: draft → failed is in no rule.
-	if _, _, err := run(t, "-C", repo, "feature", "fail", "1"); err == nil {
+func TestJobFail(t *testing.T) {
+	repo := jobProject(t)
+	// A derived draft job can't be failed: draft → failed is in no rule.
+	if _, _, err := run(t, "-C", repo, "job", "fail", "1"); err == nil {
 		t.Fatal("draft → failed accepted")
 	}
 	spec := filepath.Join(repo, ".scratch/rotor-00001/spec.md")
 	if data, _ := os.ReadFile(spec); string(data) != "# rotor: spec\n\nbody\n" {
 		t.Errorf("rejected move rewrote spec: %q", data)
 	}
-	out, _, err := run(t, "-C", repo, "feature", "fail", "2", "--reason", "stuck")
+	out, _, err := run(t, "-C", repo, "job", "fail", "2", "--reason", "stuck")
 	if err != nil || out != "00002: ready → failed\n" {
 		t.Fatalf("fail = %q, %v", out, err)
 	}
-	// A worker may not fail a feature, not even its own.
-	t.Setenv(envFeature, "00002")
+	// A worker may not fail a job, not even its own.
+	t.Setenv(envJob, "00002")
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
-	if _, _, err := run(t, "-C", repo, "feature", "fail", "2"); err == nil {
+	if _, _, err := run(t, "-C", repo, "job", "fail", "2"); err == nil {
 		t.Fatal("worker fail accepted")
 	}
 }
 
-func TestFeatureReady(t *testing.T) {
-	repo := featureProject(t)
+func TestJobReady(t *testing.T) {
+	repo := jobProject(t)
 	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
-	out, _, err := run(t, "-C", repo, "feature", "ready", "1")
+	out, _, err := run(t, "-C", repo, "job", "ready", "1")
 	if err != nil || out != "00001: draft → ready (1 draft ticket readied)\n" {
 		t.Fatalf("ready = %q, %v", out, err)
 	}
@@ -144,27 +170,27 @@ func TestFeatureReady(t *testing.T) {
 		t.Errorf("spec = %q", data)
 	}
 	// Already ready: refused with a clear message.
-	if _, _, err := run(t, "-C", repo, "feature", "ready", "2"); err == nil || !strings.Contains(err.Error(), "only a draft or failed feature can be readied") {
+	if _, _, err := run(t, "-C", repo, "job", "ready", "2"); err == nil || !strings.Contains(err.Error(), "only a draft or failed job can be readied") {
 		t.Errorf("ready of a ready feature: %v", err)
 	}
 	testutil.WriteFile(t, repo, ".scratch/inbox-00003/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
-	if _, _, err := run(t, "-C", repo, "feature", "ready", "3"); err == nil || !strings.Contains(err.Error(), "concern inbox") {
+	if _, _, err := run(t, "-C", repo, "job", "ready", "3"); err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Errorf("ready of the inbox: %v", err)
 	}
 }
 
 // show prints the PR's status from the review watcher's snapshot.
-func TestFeatureShowPRStatus(t *testing.T) {
-	repo := featureProject(t)
+func TestJobShowPRStatus(t *testing.T) {
+	repo := jobProject(t)
 	const pr = "https://github.com/o/r/pull/33"
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
 		"---\nstatus: review\npr: \""+pr+"\"\n---\n# Next thing\n")
-	if _, err := review.SavePRSnapshot(repo, ticket.FeatureID(2), review.PRSnapshot{
+	if _, err := review.SavePRSnapshot(repo, ticket.JobID(2), review.PRSnapshot{
 		URL: pr, State: review.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := run(t, "-C", repo, "feature", "show", "2")
+	out, _, err := run(t, "-C", repo, "job", "show", "2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,10 +205,10 @@ func TestFeatureShowPRStatus(t *testing.T) {
 		t.Errorf("ticket show lacks %q:\n%s", want, out)
 	}
 	// Without a snapshot, the recorded PR alone.
-	if err := review.RemovePRSnapshot(repo, ticket.FeatureID(2)); err != nil {
+	if err := review.RemovePRSnapshot(repo, ticket.JobID(2)); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err = run(t, "-C", repo, "feature", "show", "2")
+	out, _, err = run(t, "-C", repo, "job", "show", "2")
 	if err != nil {
 		t.Fatal(err)
 	}

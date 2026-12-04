@@ -9,10 +9,10 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/escalate"
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
@@ -95,8 +95,8 @@ func (e escalationRelay) Escalate(ctx context.Context) []reconcile.Outcome {
 		if res.State != "" {
 			o.Reason += " " + string(res.State)
 		}
-		if serial, err := feature.ParseSerial(res.Subject); err == nil && res.Event == escalate.Failed {
-			o.ID = ticket.FeatureID(serial)
+		if serial, err := job.ParseSerial(res.Subject); err == nil && res.Event == escalate.Failed {
+			o.ID = ticket.JobID(serial)
 		}
 		out = append(out, o)
 	}

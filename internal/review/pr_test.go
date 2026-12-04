@@ -55,7 +55,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 	if flag("--head") != branch || flag("--base") != "main" || flag("--title") != "feat(feat): Do the thing" {
 		t.Fatalf("gh pr create %v", create)
 	}
-	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor feature 00001: Do the thing") {
+	if body := flag("--body"); !strings.Contains(body, "Did the thing.") || !strings.Contains(body, "rotor job 00001: Do the thing") {
 		t.Fatalf("body %q", body)
 	}
 	if gh.called("pr merge") != nil {
@@ -203,7 +203,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor feature merge 00001") {
+			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00001") {
 				t.Fatalf("detail %q", detail)
 			}
 			if fallback := strings.Contains(detail, "falling back to local"); fallback != (policy != config.MergeLocal) {
@@ -250,7 +250,7 @@ func TestWatchReviewBodyWithoutResult(t *testing.T) {
 func TestWatchReviewRejectsTicket(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Review)
 	gh := &fakeGH{}
-	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Feature: 1, Number: 1})
+	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Job: 1, Number: 1})
 	if err == nil || !strings.Contains(err.Error(), "00001/01 is a ticket") {
 		t.Fatalf("WatchReview = %v, want a ticket refusal", err)
 	}

@@ -78,10 +78,10 @@ func TestGoldenMarkdown(t *testing.T) {
 // The view renders a body once: re-rendering (the tick) hits the cache; a new width re-wraps.
 func TestMarkdownCache(t *testing.T) {
 	m, _ := mixed(t)
-	f := m.files.Features[1]
+	f := m.files.Jobs[1]
 	f.Body = []byte(mdFixture)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
-	m.sel = ticket.FeatureID(1)
+	m.sel = ticket.JobID(1)
 	send(t, m, key("enter"))
 	_ = m.Render()
 	n := m.md.renders

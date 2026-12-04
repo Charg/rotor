@@ -27,7 +27,7 @@ branch: ""
 Not frontmatter.
 `
 
-var id04 = ticket.ID{Feature: 1, Number: 4}
+var id04 = ticket.ID{Job: 1, Number: 4}
 
 func parse(t *testing.T, data string) *ticket.Ticket {
 	t.Helper()
@@ -43,7 +43,7 @@ func TestParse(t *testing.T) {
 	if tk.Title != "Dispatch and reap" || tk.Status != ticket.Ready {
 		t.Fatalf("unexpected fields: %+v", tk)
 	}
-	want := []ticket.ID{{Feature: 1, Number: 2}, {Feature: 3, Number: 1}}
+	want := []ticket.ID{{Job: 1, Number: 2}, {Job: 3, Number: 1}}
 	if len(tk.BlockedBy) != 2 || tk.BlockedBy[0] != want[0] || tk.BlockedBy[1] != want[1] {
 		t.Fatalf("BlockedBy = %v, want %v", tk.BlockedBy, want)
 	}
@@ -224,7 +224,7 @@ func TestLoadStore(t *testing.T) {
 	}
 	var ids []string
 	for _, tk := range s.Tickets {
-		ids = append(ids, tk.ID.String()+":"+tk.FeatureSlug+":"+tk.Slug)
+		ids = append(ids, tk.ID.String()+":"+tk.JobSlug+":"+tk.Slug)
 	}
 	if got := strings.Join(ids, " "); got != "00001/01:alpha:first 00001/02:alpha:second 00002/01:beta:first" {
 		t.Fatalf("tickets = %s", got)
@@ -232,7 +232,7 @@ func TestLoadStore(t *testing.T) {
 	if len(s.Problems) != 1 || !strings.Contains(s.Problems[0].Error(), "03-broken.md") {
 		t.Fatalf("problems = %v", s.Problems)
 	}
-	if s.Get(ticket.ID{Feature: 2, Number: 1}) == nil || s.Get(ticket.ID{Feature: 9, Number: 9}) != nil {
+	if s.Get(ticket.ID{Job: 2, Number: 1}) == nil || s.Get(ticket.ID{Job: 9, Number: 9}) != nil {
 		t.Fatal("Get returned the wrong ticket")
 	}
 }

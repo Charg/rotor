@@ -18,7 +18,7 @@ func (r *relay) DeliverAnswers(context.Context) []reconcile.Outcome {
 
 func TestPassDeliversAnswers(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.InProgress)
+	writeJob(t, root, 1, ticket.InProgress)
 	rl := &relay{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root}, Answers: rl}
 	p := r.Pass(t.Context())
@@ -36,7 +36,7 @@ func (e *escalations) Escalate(context.Context) []reconcile.Outcome {
 
 func TestPassEscalates(t *testing.T) {
 	root := t.TempDir()
-	writeFeature(t, root, 1, ticket.Failed)
+	writeJob(t, root, 1, ticket.Failed)
 	es := &escalations{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root}, Escalations: es}
 	p := r.Pass(t.Context())

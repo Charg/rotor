@@ -6,18 +6,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Charg/rotor/internal/feature"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// newSpikeProject is newFeatureProject with feature 00002 a spike: it has questions, no tickets,
+// newSpikeProject is newJobProject with job 00002 a spike: it has questions, no tickets,
 // and a report in its result file.
 func newSpikeProject(t *testing.T, maxAttempts int) *fproject {
 	t.Helper()
-	p := newFeatureProject(t, maxAttempts)
-	spec := p.feature(t).Path
+	p := newJobProject(t, maxAttempts)
+	spec := p.job(t).Path
 	b, err := os.ReadFile(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func newSpikeProject(t *testing.T, maxAttempts int) *fproject {
 		t.Fatal(err)
 	}
 	testutil.WriteFile(t, p.root, ".rotor/results/00002.md", "# Report\n\n## Can we?\n\nYes: main.go:1.\n")
-	if f := p.feature(t); f.Status != ticket.Grading || f.Playbook().Kind != feature.KindSpike {
+	if f := p.job(t); f.Status != ticket.Grading || f.Playbook().Kind != job.KindSpike {
 		t.Fatalf("spike is %s, kind %s", f.Status, f.Playbook().Kind)
 	}
 	return p
@@ -39,7 +39,7 @@ func newSpikeProject(t *testing.T, maxAttempts int) *fproject {
 func TestSpikeGrade(t *testing.T) {
 	t.Run("satisfied", func(t *testing.T) {
 		p := newSpikeProject(t, 3)
-		report := feature.ReportPath(p.feature(t))
+		report := job.ReportPath(p.job(t))
 		testutil.WriteFile(t, p.root, ".scratch/feat-00002/report.md", "an earlier report\n")
 		p.step(t)
 		gs := p.unitGraders(t)
@@ -51,8 +51,8 @@ func TestSpikeGrade(t *testing.T) {
 			t.Fatalf("grader got %q", prompt)
 		}
 		for _, want := range []string{
-			"spike 00002: Feature two", p.feature(t).Path, "Questions", "concrete evidence", "rotor concern ls --all",
-			grade.VerdictPath(p.root, fid), feature.ResultPath(p.root, fserial),
+			"spike 00002: Feature two", p.job(t).Path, "Questions", "concrete evidence", "rotor concern ls --all",
+			grade.VerdictPath(p.root, fid), job.ResultPath(p.root, fserial),
 		} {
 			if !strings.Contains(prompt[0], want) {
 				t.Errorf("prompt lacks %q:\n%s", want, prompt[0])
@@ -63,7 +63,7 @@ func TestSpikeGrade(t *testing.T) {
 		if got := p.statuses(t); got != "done" {
 			t.Errorf("statuses = %s, want done", got)
 		}
-		result, err := os.ReadFile(feature.ResultPath(p.root, fserial))
+		result, err := os.ReadFile(job.ResultPath(p.root, fserial))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +81,7 @@ func TestSpikeGrade(t *testing.T) {
 		if got := p.statuses(t); got != "in-progress" {
 			t.Fatalf("statuses = %s, want in-progress", got)
 		}
-		if _, err := os.Stat(feature.ReportPath(p.feature(t))); !os.IsNotExist(err) {
+		if _, err := os.Stat(job.ReportPath(p.job(t))); !os.IsNotExist(err) {
 			t.Errorf("report written on needs_revision: %v", err)
 		}
 		sent := p.core.Sent(p.worker)

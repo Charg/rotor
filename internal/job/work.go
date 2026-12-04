@@ -1,4 +1,4 @@
-package feature
+package job
 
 import (
 	"context"
@@ -13,22 +13,22 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// TrailerKey is the git trailer that ties a commit on a feature branch to one of its tickets:
+// TrailerKey is the git trailer that ties a commit on a job branch to one of its tickets:
 // "Rotor-Ticket: <NNNNN>/<NN>".
 const TrailerKey = "Rotor-Ticket"
 
-// ResultPath returns where a feature's worker writes its result: <root>/.rotor/results/<NNNNN>.md.
+// ResultPath returns where a job's worker writes its result: <root>/.rotor/results/<NNNNN>.md.
 func ResultPath(root string, serial int) string {
 	return filepath.Join(root, ticket.RotorDir, "results", FormatSerial(serial)+".md")
 }
 
 // ReportPath returns where a done spike's report is kept: report.md in its spec directory, in the
 // main checkout.
-func ReportPath(f *Feature) string { return filepath.Join(f.Dir, "report.md") }
+func ReportPath(f *Job) string { return filepath.Join(f.Dir, "report.md") }
 
-// KeepReport copies feature f's result file (ResultPath) to its ReportPath, replacing any earlier
+// KeepReport copies job f's result file (ResultPath) to its ReportPath, replacing any earlier
 // report. Grading calls it within the move of a spike from grading to done.
-func KeepReport(root string, f *Feature) error {
+func KeepReport(root string, f *Job) error {
 	data, err := os.ReadFile(ResultPath(root, f.Serial))
 	if err != nil {
 		return fmt.Errorf("keep the report: %w", err)
@@ -36,9 +36,9 @@ func KeepReport(root string, f *Feature) error {
 	return ticket.WriteAtomic(ReportPath(f), data)
 }
 
-// Touches returns the paths the feature declares it changes: the spec's touches (SpecTouches) when
+// Touches returns the paths the job declares it changes: the spec's touches (SpecTouches) when
 // it has no tickets, else the union of its tickets' touches, in ticket order without repeats.
-func (f *Feature) Touches() []string {
+func (f *Job) Touches() []string {
 	if len(f.Tickets) == 0 {
 		return slices.Clone(f.SpecTouches)
 	}
@@ -53,8 +53,8 @@ func (f *Feature) Touches() []string {
 	return out
 }
 
-// Ticket returns the feature's ticket number n, or nil.
-func (f *Feature) Ticket(n int) *ticket.Ticket {
+// Ticket returns the job's ticket number n, or nil.
+func (f *Job) Ticket(n int) *ticket.Ticket {
 	for _, t := range f.Tickets {
 		if t.ID.Number == n {
 			return t
@@ -63,10 +63,10 @@ func (f *Feature) Ticket(n int) *ticket.Ticket {
 	return nil
 }
 
-// Ordered returns the feature's tickets that are not done, in blocked_by order: a ticket comes after
-// the tickets of this feature it is blocked by, and otherwise by number. Blockers outside the
-// feature, missing or done are ignored; tickets caught in a cycle follow in number order.
-func (f *Feature) Ordered() []*ticket.Ticket {
+// Ordered returns the job's tickets that are not done, in blocked_by order: a ticket comes after
+// the tickets of this job it is blocked by, and otherwise by number. Blockers outside the
+// job, missing or done are ignored; tickets caught in a cycle follow in number order.
+func (f *Job) Ordered() []*ticket.Ticket {
 	var todo []*ticket.Ticket
 	for _, t := range f.Tickets {
 		if t.Status != ticket.Done {
@@ -135,25 +135,25 @@ func TicketCommits(ctx context.Context, git Git, dir, branch string, id ticket.I
 	return shas, nil
 }
 
-// TicketDone checks off ticket number n of feature serial for the feature's worker: it moves the
-// ticket from ready to done, but only while the feature is in progress and once a commit with the
-// ticket's Rotor-Ticket trailer is on the feature's branch.
+// TicketDone checks off ticket number n of job serial for the job's worker: it moves the
+// ticket from ready to done, but only while the job is in progress and once a commit with the
+// ticket's Rotor-Ticket trailer is on the job's branch.
 func TicketDone(ctx context.Context, git Git, root string, serial, n int) (events.Event, error) {
 	f, err := Find(root, serial)
 	if err != nil {
 		return events.Event{}, err
 	}
-	id := ticket.ID{Feature: serial, Number: n}
+	id := ticket.ID{Job: serial, Number: n}
 	t := f.Ticket(n)
 	switch {
 	case t == nil:
-		return events.Event{}, fmt.Errorf("feature %s has no ticket %02d", f.ID(), n)
+		return events.Event{}, fmt.Errorf("job %s has no ticket %02d", f.ID(), n)
 	case f.Status != ticket.InProgress:
-		return events.Event{}, fmt.Errorf("feature %s is %s, not %s", f.ID(), f.Status, ticket.InProgress)
+		return events.Event{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.InProgress)
 	case t.Status != ticket.Ready:
 		return events.Event{}, fmt.Errorf("ticket %s is %s, not %s", id, t.Status, ticket.Ready)
 	case f.Branch == "":
-		return events.Event{}, fmt.Errorf("feature %s has no branch", f.ID())
+		return events.Event{}, fmt.Errorf("job %s has no branch", f.ID())
 	}
 	sha, err := TicketCommit(ctx, git, root, f.Branch, id)
 	if err != nil {
@@ -169,8 +169,8 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 	return ev, err
 }
 
-// Submit moves feature serial from in-progress to grading for its worker. It refuses while any of
-// the feature's tickets is not done or the result file is missing, and a feature with no tickets
+// Submit moves job serial from in-progress to grading for its worker. It refuses while any of
+// the job's tickets is not done or the result file is missing, and a job with no tickets
 // until a commit with the bare-serial trailer "Rotor-Ticket: <NNNNN>" is on its branch. A kind that
 // takes no tickets (TicketsNone, a spike) needs only the result file.
 func Submit(ctx context.Context, git Git, root string, serial int) (events.Event, error) {
@@ -183,7 +183,7 @@ func Submit(ctx context.Context, git Git, root string, serial int) (events.Event
 	}
 	_, ev, err := Transition(root, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
-		Edit: func(f *Feature) error {
+		Edit: func(f *Job) error {
 			if f.Playbook().Tickets == TicketsNone {
 				return nil
 			}
@@ -206,16 +206,16 @@ func Submit(ctx context.Context, git Git, root string, serial int) (events.Event
 	return ev, err
 }
 
-// ticketlessCommit refuses a feature with no tickets until a commit with its bare-serial trailer
+// ticketlessCommit refuses a job with no tickets until a commit with its bare-serial trailer
 // is on its branch.
-func ticketlessCommit(ctx context.Context, git Git, root string, f *Feature) error {
+func ticketlessCommit(ctx context.Context, git Git, root string, f *Job) error {
 	if f.Branch == "" {
 		return errors.New("it has no branch")
 	}
-	id := ticket.FeatureID(f.Serial)
+	id := ticket.JobID(f.Serial)
 	shas, err := TicketCommits(ctx, git, root, f.Branch, id)
 	if err != nil {
-		return fmt.Errorf("look for the feature's commit: %w", err)
+		return fmt.Errorf("look for the job's commit: %w", err)
 	}
 	if len(shas) == 0 {
 		return fmt.Errorf("it has no tickets and no commit on %s has the trailer \"%s: %s\": commit the work with it first",
