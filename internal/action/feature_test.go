@@ -109,6 +109,42 @@ func TestReadyFeatureRejects(t *testing.T) {
 	}
 }
 
+func TestReadyBug(t *testing.T) {
+	write := func(t *testing.T, spec string) string {
+		t.Helper()
+		root := t.TempDir()
+		testutil.WriteFile(t, root, ".scratch/crash-00006/spec.md", spec)
+		return root
+	}
+	t.Run("no reproduction", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\nkind: bug\n---\n# Crash\n\n## Problem\n\nIt crashes.\n")
+		_, err := ReadyFeature(root, ticket.Human, 6)
+		if err == nil || !strings.Contains(err.Error(), `"## Reproduction"`) {
+			t.Fatalf("err = %v, want the missing section named", err)
+		}
+		if evs := readEvents(t, root); len(evs) != 0 {
+			t.Errorf("rejected ready logged %v", evs)
+		}
+	})
+	t.Run("ticketless with reproduction", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\nkind: bug\n---\n# Crash\n\n## Reproduction\n\n1. Run it.\n")
+		res, err := ReadyFeature(root, ticket.Human, 6)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Event.To != "ready" || len(res.Tickets) != 0 {
+			t.Errorf("result %+v", res)
+		}
+	})
+	t.Run("ticketless feature", func(t *testing.T) {
+		root := write(t, "---\nstatus: draft\n---\n# Thing\n")
+		_, err := ReadyFeature(root, ticket.Human, 6)
+		if err == nil || !strings.Contains(err.Error(), "feature 00006 has no tickets") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
 func TestFailFeature(t *testing.T) {
 	root := featureProject(t, "status: in-progress\nattempts: 1\n")
 	ev, err := FailFeature(root, ticket.Human, 4, "stuck")

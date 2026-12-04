@@ -152,8 +152,9 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 }
 
 // Submit moves feature serial from in-progress to grading for its worker. It refuses while any of
-// the feature's tickets is not done or the result file is missing.
-func Submit(root string, serial int) (events.Event, error) {
+// the feature's tickets is not done or the result file is missing, and a feature with no tickets
+// until a commit with the bare-serial trailer "Rotor-Ticket: <NNNNN>" is on its branch.
+func Submit(ctx context.Context, git Git, root string, serial int) (events.Event, error) {
 	result := ResultPath(root, serial)
 	if _, err := os.Stat(result); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -164,6 +165,9 @@ func Submit(root string, serial int) (events.Event, error) {
 	_, ev, err := Transition(root, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
 		Edit: func(f *Feature) error {
+			if len(f.Tickets) == 0 {
+				return ticketlessCommit(ctx, git, root, f)
+			}
 			var open []string
 			for _, t := range f.Tickets {
 				if t.Status != ticket.Done {
@@ -178,4 +182,22 @@ func Submit(root string, serial int) (events.Event, error) {
 		},
 	})
 	return ev, err
+}
+
+// ticketlessCommit refuses a feature with no tickets until a commit with its bare-serial trailer
+// is on its branch.
+func ticketlessCommit(ctx context.Context, git Git, root string, f *Feature) error {
+	if f.Branch == "" {
+		return errors.New("it has no branch")
+	}
+	id := ticket.FeatureID(f.Serial)
+	shas, err := TicketCommits(ctx, git, root, f.Branch, id)
+	if err != nil {
+		return fmt.Errorf("look for the feature's commit: %w", err)
+	}
+	if len(shas) == 0 {
+		return fmt.Errorf("it has no tickets and no commit on %s has the trailer \"%s: %s\": commit the work with it first",
+			f.Branch, TrailerKey, id)
+	}
+	return nil
 }

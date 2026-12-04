@@ -347,6 +347,25 @@ func TestCommitTitle(t *testing.T) {
 	}
 }
 
+func TestCommitTitleBug(t *testing.T) {
+	for _, tc := range []struct{ name, fm, want string }{
+		{"default fix", "kind: bug\n", "fix(crash): The board crashes"},
+		{"type wins", "kind: bug\ntype: refactor\n", "refactor(crash): The board crashes"},
+		{"breaking", "kind: bug\nbreaking: true\n", "fix!(crash): The board crashes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := "---\nstatus: draft\n" + tc.fm + "---\n# crash-00006 - The board crashes\n"
+			f, err := feature.Parse(6, "crash", "/d", "/d/spec.md", []byte(data), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := feature.CommitTitle(f); got != tc.want {
+				t.Errorf("CommitTitle = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsInvalidType(t *testing.T) {
 	r := t.TempDir()
 	testutil.WriteFile(t, r, ".scratch/demo-00001/spec.md", "---\nstatus: draft\ntype: feature\n---\n# Demo\n")
