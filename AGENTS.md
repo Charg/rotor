@@ -74,12 +74,14 @@ TUI plus a CLI that runs a project's features through agents in herdr terminals 
 Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for features.
 
 A feature (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
-lifecycle (`feature.Rules`). Its tickets are a checklist with status `draft`, `ready` or `done`
-(`ticket.Rules`); the worker makes one commit per ticket with a `Rotor-Ticket: <NNNNN>/<NN>`
-trailer. A feature's `kind` chooses its playbook (`feature.PlaybookFor`): a `bug` is reproduced
-with a failing test first, may have no tickets (then its commits carry the bare serial,
-`Rotor-Ticket: <NNNNN>`) and is graded as a whole. The concern inbox is a standing `kind: inbox`
-feature that is never dispatched. No code path dispatches, grades or reviews a single ticket.
+lifecycle (its playbook's rules, `feature.RulesFor`). Its tickets are a checklist with status
+`draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a
+`Rotor-Ticket: <NNNNN>/<NN>` trailer. A feature's `kind` chooses its playbook
+(`feature.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
+its commits carry the bare serial, `Rotor-Ticket: <NNNNN>`) and is graded as a whole; a `chore` may
+also have no tickets and is graded by `rotor grade verify` alone, with no grader agent. The concern
+inbox is a standing `kind: inbox` feature that is never dispatched. No code path dispatches, grades
+or reviews a single ticket.
 
 ### How to verify
 
@@ -103,11 +105,21 @@ just test   # go test ./...
 - Behaviour that differs by kind comes from the feature's playbook (`feature.PlaybookFor`,
   `(*Feature).Playbook()`, `feature.Check(kind, ...)`); find the concern inbox with
   `feature.IsInbox`. Code outside `internal/feature` never compares `f.Kind`.
+- Adding a kind: register its playbook in `internal/feature/kind.go`, add a worker prompt section
+  `internal/dispatch/prompts/<kind>.md` (it falls back to `feature.md`), and, if it is graded as a
+  whole by an agent, an entry in `grade.unitPrompts`. Loops over what a feature's graders judge go
+  through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
+  `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
+- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers (e.g. the
+  touches glob matcher): compute the input in `cmd/rotor` and pass it in.
 - Features are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a feature is `ticket.FeatureID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsFeature()`).
-- Graders carry `hc.LabelGrades` (the ticket they judge) and `hc.LabelFeature`; workers carry only
-  `hc.LabelFeature`. Find terminals by these labels, not by name.
+- Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
+  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelFeature`; workers carry only
+  `hc.LabelFeature`. Find terminals by these labels, not by name. A whole-unit grader's record is
+  `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
+  record (`grade.LoadRecord`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
@@ -172,6 +184,9 @@ just test   # go test ./...
 - The worker prompt's steps live in `internal/dispatch/prompts/`: `frame.md` holds what every
   kind shares (steps 4-7, with the blocks `conventions`, `verify` and `after` a kind may
   override) and `<kind>.md` each kind's own.
+- `rotor ticket done` reads only the commit message's final trailer block. Keep `Rotor-Ticket:`
+  and `Co-Authored-By:` on adjacent lines with no blank line between them, or rotor won't see the
+  trailer and refuses.
 
 ### Issue tracker
 
