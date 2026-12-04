@@ -1,0 +1,52 @@
+---
+name: vendor-hash-check
+
+# Renovate bumps Go modules, which changes the nix package's vendorHash. This read-only half
+# computes the right hash on the PR branch and, if flake.nix's is stale, uploads {hash, head_sha,
+# branch} as an artifact. vendor-hash-fix.yaml (the default branch's copy, run on workflow_run)
+# validates it and commits the fix. This job runs the branch's code, so it holds no write token.
+on:
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  vendor-hash-check:
+    name: Check vendorHash
+    # Renovate's own branches only: never a fork or a person's branch.
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the PR
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+
+      - name: Compute vendorHash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: nix develop -c just vendor-hash-check "$RUNNER_TEMP/vendor-hash.json"
+
+      - name: Upload the new vendorHash
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vendor-hash
+          path: ${{ runner.temp }}/vendor-hash.json
+          if-no-files-found: ignore
+          retention-days: 1

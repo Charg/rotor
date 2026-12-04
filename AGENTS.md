@@ -47,7 +47,11 @@
 - Renovate groups Go module patches (automerged) and minors (manual); `k8s.io` and `sigs.k8s.io`
   modules move together in one manual group, and the Go toolchain bump is its own manual PR.
 - After changing `go.mod` or `go.sum`, run `just vendor-hash`: the nix package's `vendorHash`
-  goes stale and CI's `nix-build` job fails. (Renovate PRs get it from a workflow.)
+  goes stale and CI's `nix-build` job fails. Renovate PRs get it from two workflows with no stored
+  token: `vendor-hash-check` (read-only, `just vendor-hash --print`) uploads the new hash, and
+  `vendor-hash-fix` (`workflow_run`, the default branch's copy) validates it, commits it through
+  the contents API with `GITHUB_TOKEN` (`just vendor-hash-apply`) and starts `ci.yaml` on the
+  branch.
 
 ## Template
 

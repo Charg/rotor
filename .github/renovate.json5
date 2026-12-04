@@ -6,4 +6,8 @@
     "github>Charg/template//renovate/default.json5",
     "github>Charg/template//renovate/go.json5",
   ],
+  // vendor-hash-fix.yaml commits the vendorHash fix to Renovate's Go branches as the Actions bot.
+  // Ignore those commits, so Renovate keeps rebasing and automerging the branch; a rebase that
+  // drops the fix just runs vendor-hash-check again.
+  gitIgnoredAuthors: ["41898282+github-actions[bot]@users.noreply.github.com"],
 }
