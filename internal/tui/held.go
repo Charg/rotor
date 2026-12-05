@@ -76,7 +76,7 @@ func (m *Model) heldLine(f *job.Job) string {
 	if !ok {
 		return ""
 	}
-	text := "⏸ held: " + heldText(w)
+	text := glyphHeld + " held: " + heldText(w)
 	if m.staleDecision() {
 		return stDim.Render(text + " (stale)")
 	}
@@ -105,7 +105,7 @@ func (m *Model) heldInfo(f *job.Job) []string {
 	if m.staleDecision() {
 		st, stale = stDim, " (stale)"
 	}
-	head := "⏸ held"
+	head := glyphHeld + " held"
 	since := w.Since
 	if since.IsZero() {
 		since = m.decision().At

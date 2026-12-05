@@ -137,6 +137,10 @@ type Model struct {
 	// sel is the selected card: a job (its ticket.JobID), or in the inbox view a concern.
 	sel        ticket.ID
 	showDetail bool
+	// expanded shows the detail pane's PR refs, every ticket and the full event list (tab).
+	expanded bool
+	// showScreen shows the selected worker's screen beside the detail pane (s).
+	showScreen bool
 	showDrafts bool
 	showDone   bool
 
@@ -414,7 +418,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.openView()
 	case "tab":
-		m.showDetail = !m.showDetail
+		// The detail pane, then expanded, then hidden.
+		switch {
+		case !m.showDetail:
+			m.showDetail = true
+		case !m.expanded:
+			m.expanded = true
+		default:
+			m.showDetail, m.expanded = false, false
+		}
+	case "s":
+		m.showScreen = !m.showScreen
 	case "M":
 		m.mouseOff = !m.mouseOff
 	case "b":
@@ -424,7 +438,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.showDone = !m.showDone
 		m.fixSelection()
 	}
-	if m.sel != before || key == "tab" {
+	if m.sel != before || key == "tab" || key == "s" {
 		return m, m.readSelected()
 	}
 	return m, nil
@@ -736,7 +750,7 @@ func (m *Model) readSelected() tea.Cmd {
 }
 
 func (m *Model) readScreen(addr string) tea.Cmd {
-	if !m.showDetail || m.opts.API == nil || m.core != coreUp || m.reading[addr] {
+	if !m.showDetail || !m.showScreen || m.opts.API == nil || m.core != coreUp || m.reading[addr] {
 		return nil
 	}
 	m.reading[addr] = true

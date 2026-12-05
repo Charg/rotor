@@ -78,6 +78,7 @@ func TestStylesUseSlots(t *testing.T) {
 		"blocker":    {stBlocker, th.Warn},
 		"held":       {stHeld, th.Held},
 		"struck":     {stStruck, th.Muted},
+		"border":     {stBorder, th.Border},
 		"error":      {stErrText, th.Err},
 		"pane title": {stPaneTitle, th.Accent},
 		"warn band":  {stWarnBand, th.Base},

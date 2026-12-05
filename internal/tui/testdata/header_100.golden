@@ -1,15 +1,15 @@
 rotor 0.1.0  2 drafts (b)  ✉ 3                                                      ● core · 5 terms
 IN-PROGRESS 1
-▌ 00003 Running job                                                             0/1 done · no worker
+▌00003  Running job
+▌○ 0/1 · ✗ no worker
 INBOX 3  (i to open)
 
 
+─ 00003  Running job ───────────────────────────────────────────────────────────────────────────────
+● in progress   ✗ no worker
 
-─ 00003 Running job ────────────────────────────────────────────────────────────────────────────────
-in-progress · try 0/3 · 0/1 tickets done
-worker: none
-tickets
-  ○ 01 C
+Tickets  ○ 01 C
+
 
 
 l log · x fail · enter open · / filter · ? keys · q quit

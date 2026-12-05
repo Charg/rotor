@@ -123,7 +123,7 @@ func TestActionReadyJob(t *testing.T) {
 	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
 		t.Errorf("hints %v", hints)
 	}
-	if !strings.Contains(b.screen(), "▌00001 rotor") {
+	if !strings.Contains(b.screen(), "▌00001  rotor") {
 		t.Errorf("card not selected:\n%s", b.screen())
 	}
 	b.keys(t, "x")
