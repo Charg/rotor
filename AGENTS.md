@@ -187,6 +187,10 @@ just test   # go test ./...
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
   outside `theme.go`. A new style gets its slot there.
+- Personal choices (the board's theme) go in the user config file, `config.User`
+  (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
+  checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
+  config's `theme`, else `ansi`.
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
   argument to an app call, retry without it on an "unknown argument" error (see #20). They also
   lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip

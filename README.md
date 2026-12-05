@@ -92,6 +92,27 @@ Older rotor releases ran each ticket through its own lifecycle. Tickets left in 
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
 `failed` tickets load as `ready`.
 
+### Themes
+
+The board's colours come from a theme:
+
+- `ansi` (default): the terminal's 16 colours, so the board follows the terminal's own theme.
+- `dracula`
+- `catppuccin`: Latte on a light terminal background, Mocha on a dark one. Each flavour is also a
+  theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
+  `catppuccin-mocha`.
+
+A theme is a personal choice, not a project setting, so it isn't in `rotor.toml`. Choose one with
+`$ROTOR_THEME` (`ROTOR_THEME=dracula rotor`), or set it in your user config file,
+`$XDG_CONFIG_HOME/rotor/config.toml` (default `~/.config/rotor/config.toml`):
+
+```toml
+theme = "catppuccin"
+```
+
+`$ROTOR_THEME` wins over the file. An unknown theme stops the board with the list of valid ones.
+No theme paints the screen's background, and `NO_COLOR` still turns colour off.
+
 ## Development
 
 The toolchain is a nix flake. [direnv](https://direnv.net/) loads it through `.envrc`; otherwise run

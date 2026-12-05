@@ -3,6 +3,8 @@ package tui
 import (
 	"image/color"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -257,5 +259,40 @@ func TestCatppuccinFollowsBackground(t *testing.T) {
 	send(t, m, tea.BackgroundColorMsg{Color: color.Black})
 	if !sameColor(stCursor.GetForeground(), mocha) {
 		t.Errorf("dark background: accent %v, want Mocha's mauve", stCursor.GetForeground())
+	}
+}
+
+// $ROTOR_THEME wins over the user config file, which wins over the default; an unknown name fails.
+func TestChooseTheme(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv(ThemeEnv, "")
+	choose := func() string {
+		t.Helper()
+		th, err := ChooseTheme()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.Name
+	}
+	if got := choose(); got != "ansi" {
+		t.Errorf("no file, no env: %s, want ansi", got)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "rotor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rotor", "config.toml"), []byte("theme = \"dracula\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := choose(); got != "dracula" {
+		t.Errorf("file: %s, want dracula", got)
+	}
+	t.Setenv(ThemeEnv, "catppuccin-mocha")
+	if got := choose(); got != "catppuccin-mocha" {
+		t.Errorf("env over file: %s, want catppuccin-mocha", got)
+	}
+	t.Setenv(ThemeEnv, "nope")
+	if _, err := ChooseTheme(); err == nil || !strings.Contains(err.Error(), "dracula") {
+		t.Errorf("unknown: %v, want an error listing the themes", err)
 	}
 }
