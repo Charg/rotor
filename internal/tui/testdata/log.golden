@@ -1,4 +1,4 @@
-rotor rotor                                                                                                    core: connected (2 terminals)
+rotor                                                                                                                       ● core · 2 terms
 DRAFT 0     │READY 0     │IN-PROGRESS 1                                   │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
 ·           │·           │▌00001 The feature                              │·            │·           │·           │·           │·
             │            │▌booting · 6m · try 2                           │             │            │            │            │
@@ -27,10 +27,10 @@ DRAFT 0     │READY 0     │IN-PROGRESS 1                                   �
             │            │                                                │             │            │            │            │
             │            │                                                │             │            │            │            │
             │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
 ─ log 00001 The feature ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   10m ago  ready → in-progress  rotor: worker t2
    8m ago  ready → done  worker
    7m ago  in-progress → grading  worker
    6m ago  grading → in-progress  rotor: needs_revision: add tests …
-focused worker t2 in the app                                                                                           jk scroll · esc close
+jk scroll · esc close
+focused worker t2 in the app

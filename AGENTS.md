@@ -183,6 +183,10 @@ just test   # go test ./...
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
+- The board's global state (rotor's version, drafts, the inbox badge, the core, the reconciler,
+  notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
+  pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
+  rather than cut a word.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string

@@ -26,7 +26,7 @@ const NarrowWidth = 110
 // The board's styles, built from the active theme's slots by applyTheme (theme.go).
 var (
 	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
-	stErrText, stWarnBand, stErrBand, stPaneTitle                          lipgloss.Style
+	stErrText, stOK, stWarnBand, stErrBand, stPaneTitle                    lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -56,8 +56,7 @@ func (m *Model) Render() string {
 		top = append(top, fit(m.filter.View(), w))
 	}
 	esc, mgmtX := m.escalationLine(w)
-	foot := append(esc, m.reconLines(w)...)
-	foot = append(foot, m.footer(w, m.height-1))
+	foot := append(esc, m.footer(w, m.height-2), m.statusBar(w))
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
@@ -96,31 +95,6 @@ func (m *Model) Render() string {
 		lines[i] = fit(lines[i], w)
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (m *Model) header(w int) string {
-	left := stBold.Render("rotor") + " " + m.opts.Project
-	if m.opts.Version != "" {
-		left += " " + stDim.Render(m.opts.Version)
-	}
-	if n := m.count(ticket.Draft); n > 0 && !m.showDrafts {
-		left += stDim.Render(fmt.Sprintf("  %d draft%s (b)", n, plural(n)))
-	}
-	var right string
-	switch m.core {
-	case coreConnecting:
-		right = stDim.Render("core: connecting")
-	case coreUp:
-		n := len(m.mirror.Terminals)
-		right = phaseStyles[hc.PhaseIdle].Render("core: connected") + stDim.Render(fmt.Sprintf(" (%d terminal%s)", n, plural(n)))
-	case coreDown:
-		right = stErrText.Render("core: unavailable")
-	}
-	gap := w - ansi.StringWidth(left) - ansi.StringWidth(right)
-	if gap < 1 {
-		return fit(left, w)
-	}
-	return left + strings.Repeat(" ", gap) + right
 }
 
 func (m *Model) banners(w int) []string {
@@ -172,26 +146,11 @@ func (m *Model) footerHints() []string {
 		m.boardHints(), []string{"g go to", "q quit"})
 }
 
-// footer renders the notice and key hints on row y, recording each clickable hint's hit.
+// footer renders the key hints on row y, recording each clickable hint's hit.
 func (m *Model) footer(w, y int) string {
 	hints := m.footerHints()
-	plain := strings.Join(hints, " · ")
-	keys := m.styleHints(hints)
-	notice, st := m.notice, stDim
-	switch {
-	case m.mode == modeConfirm:
-		notice, st = m.confirm.prompt, stWarnBand
-	case m.noticeErr:
-		st = stErrText
-	}
-	if notice == "" {
-		m.hintHits(hints, 0, w, y)
-		return fit(keys, w)
-	}
-	// The notice gets what the keys leave, but at least half the line.
-	nw := max(w-ansi.StringWidth(plain)-3, w/2)
-	m.hintHits(hints, nw+3, w, y)
-	return st.Render(fit(notice, nw)) + "   " + fit(keys, w-nw-3)
+	m.hintHits(hints, 0, w, y)
+	return fit(m.styleHints(hints), w)
 }
 
 // styleHints renders the footer's hints dim, striking through on a read-only board the ones whose

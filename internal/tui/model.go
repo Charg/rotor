@@ -8,7 +8,7 @@
 //
 //   - FilesMsg: the ticket files, event log and verdicts, reloaded whole (WatchFiles).
 //   - CoreMsg: one event from the core subscription (WatchCore).
-//   - NoticeMsg: a one-line status for the footer, from any loop.
+//   - NoticeMsg: a one-line status for the status bar, from any loop.
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
@@ -52,7 +52,7 @@ type CoreMsg struct {
 	Event hc.Event
 }
 
-// NoticeMsg sets the footer's status line. An Err is shown as an error; an empty notice clears it.
+// NoticeMsg sets the status bar's notice. An Err is shown as an error; an empty notice clears it.
 type NoticeMsg struct {
 	Text string
 	Err  error

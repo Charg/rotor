@@ -1,0 +1,15 @@
+rotor 0.1.0  2 drafts (b)  ✉ 3                                                                          ● core · 5 terms
+READY 0     │IN-PROGRESS 1       │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0    │INBOX 3
+·           │▌00003 Running job  │·            │·           │·           │(d to show) │·           │ 00004/01 Flaky loc…
+            │▌no worker          │             │            │            │            │            │ from 00003/01 Runn…
+            │▌ ○ 01 C            │             │            │            │            │            │
+            │                    │             │            │            │            │            │ 00004/02 Docs gap
+            │                    │             │            │            │            │            │↓ 4 more
+─ 00003 Running job ────────────────────────────────────────────────────────────────────────────────────────────────────
+in-progress · try 0/3 · 0/1 tickets done
+worker: none
+tickets
+  ○ 01 C
+
+
+l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · …

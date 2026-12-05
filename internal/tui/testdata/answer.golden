@@ -1,11 +1,10 @@
-rotor rotor                                                                                                     core: connected (1 terminal)
+rotor                                                                                                                        ● core · 1 term
 DRAFT 0     │READY 0     │IN-PROGRESS 0│NEEDS-INPUT 1                                   │GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
 ·           │·           │·            │▌00001 The feature                              │·           │·           │(d to show) │·
             │            │             │▌idle · 0s                                      │            │            │            │
             │            │             │▌ ○ 01 draft one                                │            │            │            │
             │            │             │▌ ○ 02 ready two                                │            │            │            │
             │            │             │▌ ✓ 03 done three                               │            │            │            │
-            │            │             │                                                │            │            │            │
             │            │             │                                                │            │            │            │
             │            │             │                                                │            │            │            │
             │            │             │                                                │            │            │            │

@@ -161,12 +161,13 @@ func drain(t *testing.T, m *Model, s hc.Stream) {
 
 func golden(t *testing.T, name, got string) {
 	t.Helper()
-	// Trailing padding is dropped so the files survive whitespace hooks; checkSize covers widths.
+	// Trailing padding and blank lines (an empty status bar) are dropped so the files survive
+	// whitespace hooks; checkSize covers widths and heights.
 	lines := strings.Split(ansi.Strip(got), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " ")
 	}
-	got = strings.Join(lines, "\n") + "\n"
+	got = strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 	path := filepath.Join("testdata", name+".golden")
 	if *update {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
@@ -492,7 +493,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	fake.Restart()
 	drain(t, m, stream)
 	out = ansi.Strip(m.Render())
-	if strings.Contains(out, "CORE UNAVAILABLE") || !strings.Contains(out, "core: connected") {
+	if strings.Contains(out, "CORE UNAVAILABLE") || !strings.Contains(out, "● core") {
 		t.Errorf("after resync: want the banner cleared:\n%s", out)
 	}
 	if strings.Contains(out, "blocked (question)") {

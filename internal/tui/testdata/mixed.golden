@@ -1,4 +1,4 @@
-rotor rotor  1 draft (b)                                                                                                           core: connected (4 terminals)
+rotor  1 draft (b)                                                                                                                              ● core · 4 terms
 READY 1                 │IN-PROGRESS 1           │NEEDS-INPUT 1           │GRADING 1               │REVIEW 1               │DONE 1      │FAILED 1
  00008 Waits on the boa…│▌00001 Board shows feat…│ 00003 Ask the human    │ 00004 Grade per ticket │ 00005 One PR per feat…│(d to show) │ 00007 Gave up
  1h                     │▌working · 11m · try 1  │ blocked (question): wh…│ graders 1 working 1 id…│ 55m                   │            │ 1h · try 3
@@ -6,7 +6,6 @@ READY 1                 │IN-PROGRESS 1           │NEEDS-INPUT 1           �
   ○ 01 Later            │▌ ✓ 02 Ready a feature  │  ○ 02 Relay answers    │  ○ 02 Parallel graders │  ○ 02 Reap            │            │  ○ 02 Failed
   ✓ 02 Earlier          │▌ ○ 03 Feature cards    │                        │                        │                       │            │
                         │▌ ○ 04 Feature keys     │                        │                        │                       │            │
-                        │                        │                        │                        │                       │            │
                         │                        │                        │                        │                       │            │
                         │                        │                        │                        │                       │            │
                         │                        │                        │                        │                       │            │

@@ -1,4 +1,4 @@
-rotor rotor  1 draft (b)                           core: connected (4 terminals)
+rotor  1 draft (b)                                              ● core · 4 terms
 READY 1
   00008 Waits on the board                      1/2 done · 1h · blocked by 00001
 IN-PROGRESS 1
@@ -26,5 +26,4 @@ building
 ok  internal/tui
 tickets
   ✓ 01 Feature record
-  ✓ 02 Ready a feature
 f focus · l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b d…

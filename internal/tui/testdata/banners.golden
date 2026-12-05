@@ -1,4 +1,4 @@
-rotor rotor 0.3.0                                                                                      core: unavailable
+rotor 0.3.0                                                                                                       ✗ core
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
  CORE UNAVAILABLE  herdr-core is not running: no socket · showing jobs from files
  TICKETS  1 file skipped: .scratch/rotor-00001/issues/02-bad.md: missing frontmatter
@@ -6,7 +6,6 @@ READY 1                                 │IN-PROGRESS 0│NEEDS-INPUT 0│GRADI
 ▌00001 Feature model                    │·            │·            │·           │·           │(d to show) │·
 ▌7m                                     │             │             │            │            │            │
 ▌ ○ 01 Ticket model                     │             │             │            │            │            │
-                                        │             │             │            │            │            │
                                         │             │             │            │            │            │
                                         │             │             │            │            │            │
                                         │             │             │            │            │            │

@@ -1,4 +1,4 @@
-rotor rotor                                                                                                                                                                core: connected (0 terminals)
+rotor                                                                                                                                                                                   ● core · 0 terms
 READY 1                                          │IN-PROGRESS 1                                   │NEEDS-INPUT 0│GRADING 0   │REVIEW 5                                        │DONE 0      │FAILED 0
 ▌00007 Unsubmitted                               │ 00006 Bounced                                  │·            │·           │ 00001 Conflicted                               │(d to show) │·
 ▌35m                                             │ no worker · 30m                                │             │            │ 5m                                             │            │
@@ -24,7 +24,6 @@ READY 1                                          │IN-PROGRESS 1               
                                                  │                                                │             │            │ 25m                                            │            │
                                                  │                                                │             │            │ PR #35 · waiting for review (stale)            │            │
                                                  │                                                │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
                                                  │                                                │             │            │                                                │            │
                                                  │                                                │             │            │                                                │            │
                                                  │                                                │             │            │                                                │            │

@@ -1,4 +1,4 @@
-rotor rotor                                                                    core: connected (0 terminals)
+rotor                                                                                       ● core · 0 terms
 READY 1
 ▌ 00007 Unsubmitted                                                                           0/1 done · 35m
 IN-PROGRESS 1
@@ -9,7 +9,6 @@ REVIEW 5
   00003 Reviewing                                               0/1 done · 15m · PR #33 · waiting for review
   00004 Green                                            0/1 done · 20m · PR #34 · all green · auto-merge on
   00005 Quiet                                           0/1 done · 25m · PR #35 · waiting for review (stale)
-
 
 
 

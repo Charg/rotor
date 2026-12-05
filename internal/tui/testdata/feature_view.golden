@@ -1,4 +1,4 @@
-rotor rotor  1 draft (b)                                                                                                           core: connected (4 terminals)
+rotor  1 draft (b)                                                                                                                              ● core · 4 terms
 ─ 00004 Grade per ticket · grading ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  spec                                                │ready · 00004/02 · 1h
  ✓ 01 Combine verdicts                            1/1│Parallel graders
@@ -14,7 +14,6 @@ rotor rotor  1 draft (b)                                                        
                                                      │## Acceptance criteria
                                                      │
                                                      │[ ] it works
-                                                     │
                                                      │
                                                      │
                                                      │
