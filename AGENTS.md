@@ -150,6 +150,10 @@ just test   # go test ./...
   digests (`cost.Load`, `cost.Sum`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
+- `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
+  a symlink (macOS's `/tmp`). Match a worktree against git's list with `dispatch.HasWorktree`,
+  never `slices.Contains`; the reconciler does it in `Observe`/`JobLeftovers` (`jobWorktrees`) so
+  the plan stays pure.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
   `hc.RoleWorker`, ...). Never write label strings inline.
 - Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a

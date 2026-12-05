@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
@@ -108,7 +109,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	if err != nil {
 		return res, err
 	}
-	if slices.Contains(paths, worktree) {
+	if HasWorktree(paths, worktree) {
 		res.Worktree = worktree
 	}
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
@@ -123,6 +124,26 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		res.Branch = branch
 	}
 	return res, nil
+}
+
+// HasWorktree reports whether worktree is one of paths, the worktrees git lists. Git lists them
+// by their symlink-resolved paths, so worktree is resolved before the comparison: a worktree
+// reached through a symlink (macOS's /tmp is /private/tmp) still matches.
+func HasWorktree(paths []string, worktree string) bool {
+	if worktree == "" {
+		return false
+	}
+	clean := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		return filepath.Clean(p)
+	}
+	want := clean(worktree)
+	return slices.ContainsFunc(paths, func(p string) bool { return p == worktree || clean(p) == want })
 }
 
 // terminalExists reports whether the core still has the terminal at addr.
