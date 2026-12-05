@@ -130,6 +130,9 @@ just test   # go test ./...
   `$ROTOR_JOB`, then `$ROTOR_FEATURE`. A whole-unit grader's record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
+- Git lists worktrees by their symlink-resolved paths (on macOS `/tmp` is `/private/tmp`). Compare
+  a path rotor planned or recorded with `gitx.Git.Worktrees`' paths through `gitx.ResolvePath`;
+  the reconciler's pure plan gets the recorded paths of resolved matches from `worktreesFor`.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,

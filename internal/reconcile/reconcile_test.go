@@ -608,6 +608,30 @@ func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 	}
 }
 
+// A worktree root reached through a symlink (macOS's /tmp is one to /private/tmp) still finds
+// the job's worktree, though git lists it by its resolved path.
+func TestJobLeftoversSymlinkedWorktreeRoot(t *testing.T) {
+	p := newProject(t, 3)
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "wt")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	p.cfg.WorktreeRoot = link
+	writeJob(t, p.root, 1, ticket.InProgress)
+	f, _ := job.Find(p.root, 1)
+	plan := dispatch.JobPlanFor(p.cfg, f)
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+
+	left, err := reconcile.JobLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left.Worktree != plan.Worktree {
+		t.Errorf("leftover worktree = %q, want %q", left.Worktree, plan.Worktree)
+	}
+}
+
 // pauseOnDispatch pauses rotor as its first dispatch runs: a pause landing mid-pass.
 type pauseOnDispatch struct {
 	*fakeEffects

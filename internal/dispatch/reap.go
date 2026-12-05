@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -100,7 +101,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	if err != nil {
 		return res, err
 	}
-	if slices.Contains(paths, worktree) {
+	if slices.Contains(paths, gitx.ResolvePath(worktree)) {
 		res.Worktree = worktree
 	}
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {

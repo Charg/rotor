@@ -101,6 +101,17 @@ func (g Git) Worktrees(ctx context.Context, dir string) ([]string, error) {
 	return paths, nil
 }
 
+// ResolvePath returns path cleaned and with its symlinks resolved, as git reports worktree paths
+// (on macOS /tmp is a symlink to /private/tmp). A path that can't be resolved, such as one that
+// doesn't exist, is only cleaned. Compare a path with Worktrees' paths through it.
+func ResolvePath(path string) string {
+	path = filepath.Clean(path)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
 // RemoveWorktree removes the worktree at path, discarding any uncommitted changes in it, and prunes
 // git's record of it. A path that is not a worktree is not an error.
 func (g Git) RemoveWorktree(ctx context.Context, dir, path string) error {
@@ -108,10 +119,7 @@ func (g Git) RemoveWorktree(ctx context.Context, dir, path string) error {
 	if err != nil {
 		return err
 	}
-	path = filepath.Clean(path)
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
+	path = ResolvePath(path)
 	if slices.Contains(paths, path) {
 		if _, err := g.Run(ctx, dir, "worktree", "remove", "--force", "--force", path); err != nil {
 			return err
