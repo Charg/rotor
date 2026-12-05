@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -23,11 +25,15 @@ type ReapResult struct {
 	Tabs      []string
 	Worktree  string // "" if there was none
 	Branch    string // "" if there was none
+	// Digest is a note for the reap's event detail when writing the job's cost digest failed,
+	// else "". A failed digest doesn't stop the reap.
+	Digest string
 }
 
 // Reap removes job serial's terminals (its worker and its tickets' graders), their tabs, its
 // worktree and its local branch. It refuses an active job unless force is set. Anything already
-// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status.
+// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status. Before removing
+// anything it writes the job's cost digest (writeDigest).
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
 	root := d.root()
 	f, err := job.Find(root, serial)
@@ -41,13 +47,16 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
+	var res ReapResult
+	res.Digest = writeDigest(root, f)
+
 	rec, err := LoadRecord(root, id)
 	if err != nil {
-		return ReapResult{}, err
+		return res, err
 	}
 	terms, err := hc.ListJob(ctx, d.Core, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: d.Config.Project}}, f.ID())
 	if err != nil {
-		return ReapResult{}, err
+		return res, err
 	}
 	// Each terminal with the tab it runs in: from the record, else its herdr.tab label.
 	tabOf := map[string]string{}
@@ -69,7 +78,6 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		add(term.Address, term.Label(app.LabelTab))
 	}
 
-	var res ReapResult
 	var errs []error
 	for _, addr := range addrs {
 		existed, err := terminalExists(ctx, d.Core, addr)
@@ -124,4 +132,24 @@ func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error)
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// writeDigest writes job f's cost digest, .rotor/costs/<NNNNN>.json (cost.Write, only when its
+// content changed), from the worker and grader sessions the event log records for it. A job
+// whose log records no session gets none. It returns a note for the reap's detail when it
+// failed, else "".
+func writeDigest(root string, f *job.Job) string {
+	evs, err := events.Read(root)
+	if err == nil {
+		refs := cost.Refs(evs, f.Serial)
+		if len(refs) == 0 {
+			return ""
+		}
+		d := cost.Build(cost.Job{Serial: f.Serial, Slug: f.Slug, Kind: f.Playbook().Kind, Tickets: len(f.Tickets)}, refs, cost.Find)
+		_, err = cost.Write(root, d)
+	}
+	if err != nil {
+		return "cost digest failed: " + err.Error()
+	}
+	return ""
 }
