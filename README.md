@@ -53,8 +53,8 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
 checkout:
 
 - **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
-  finished jobs, and new concerns. rotor types escalations into it. It raises what it notices
-  as concerns rather than writing jobs.
+  finished jobs, workers' questions, and new concerns. rotor types escalations into it. It raises
+  what it notices as concerns rather than writing jobs.
 - **planner**: your tab for planning jobs with an agent (skill `rotor-planner`): shaping them,
   writing specs and tickets, grouping the concern inbox, readying. rotor never types into it.
   `[planner] command` in `rotor.toml` sets its agent (default: mgmt's command).

@@ -50,7 +50,8 @@ project = %q
 # Or claude, with its session recorded:
 #   command = ["claude", "--session-id", "{session}"]
 
-# Handles escalations (failed, stalled, done jobs and concerns), in the space's mgmt tab.
+# Handles escalations (failed, stalled, done jobs, workers' questions and concerns), in the space's
+# mgmt tab.
 [mgmt]
 # command = ["claude"]
 
