@@ -29,7 +29,9 @@ merge_policy = "auto"
 # grade runs in a plain terminal, outside the dev shell, where go is not on PATH.
 verify = ["nix develop -c just lint", "nix develop -c just test"]
 
-# Each agent's command is a program and its arguments, run as given (no shell).
+# Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
+# grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
+# the event log so its transcript can be found later.
 
 # Works one feature, ticket by ticket, in its own worktree.
 [worker]
@@ -41,6 +43,7 @@ command = [
   "nix", "develop", "--command", "claude",
   "--strict-mcp-config", "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
   "--disallowedTools", "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
+  "--session-id", "{session}",
 ]
 # Overrides the built-in worker prompt template.
 # prompt = ".rotor/worker-prompt.md"
@@ -52,6 +55,7 @@ command = [
   "nix", "develop", "--command", "claude",
   "--strict-mcp-config", "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
   "--disallowedTools", "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
+  "--session-id", "{session}",
 ]
 
 # Plans with you and handles escalations, in the space's mgmt tab.

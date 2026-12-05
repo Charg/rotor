@@ -25,7 +25,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Charg/rotor/internal/app"
@@ -119,7 +118,8 @@ type launchSpec struct {
 }
 
 // launch clears any grader of j's ticket left over, removes a stale verdict, starts a grader in a
-// tab of its own in the worktree, waits for it to boot, sends its prompt and records it in rec.
+// tab of its own in the worktree, waits for it to boot, sends its prompt and records it in rec. It
+// returns the grader's address.
 func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, error) {
 	root := g.root()
 	old, err := LoadGraderRecord(root, j.id)
@@ -147,8 +147,9 @@ func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, 
 	if argv == nil {
 		argv = g.D.Config.Grader.Command
 	}
+	argv, session := dispatch.ExpandSession(argv)
 	term, tab, err := app.OpenTerminalTab(ctx, g.D.App, g.D.Core, space, j.tab, hc.RunParams{
-		Argv: slices.Clone(argv),
+		Argv: argv,
 		Cwd:  j.worktree,
 		Env: dispatch.AgentEnv(map[string]string{
 			EnvRoot: root, EnvVerdict: VerdictPath(root, j.id), EnvGrading: j.id.String(),
@@ -163,7 +164,7 @@ func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, 
 		defer cancel()
 		return "", errors.Join(err, app.CloseTerminalTab(cleanup, g.D.App, g.D.Core, term.Address, tab.ID))
 	}
-	rec.Terminal, rec.Space, rec.Tab = term.Address, space, tab.ID
+	rec.Terminal, rec.Space, rec.Tab, rec.Session = term.Address, space, tab.ID, session
 	if j.argv == nil {
 		if err := g.D.Boot(ctx, term.Address); err != nil {
 			return undo(fmt.Errorf("grader %s: %w", term.Address, err))

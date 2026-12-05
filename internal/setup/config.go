@@ -31,17 +31,24 @@ project = %q
 # Commands workers and graders run to check their work.
 # verify = ["just lint", "just test"]
 
-# Each agent's command is a program and its arguments, run as given (no shell).
+# Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
+# grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
+# the event log so its transcript can be found later. claude takes it as --session-id; other agent
+# CLIs may have no such flag, so leave it out for them.
 
 # Works one job, ticket by ticket, in its own worktree.
 [worker]
 # command = ["claude"]
+# With its session recorded:
+#   command = ["claude", "--session-id", "{session}"]
 # Overrides the built-in worker prompt template.
 # prompt = ".rotor/worker-prompt.md"
 
 # Checks each ticket of a submitted job against its acceptance criteria. Best a different agent or model.
 [grader]
 # command = ["codex"]
+# Or claude, with its session recorded:
+#   command = ["claude", "--session-id", "{session}"]
 
 # Handles escalations (failed, stalled, done jobs and concerns), in the space's mgmt tab.
 [mgmt]

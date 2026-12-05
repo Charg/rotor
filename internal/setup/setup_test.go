@@ -452,6 +452,46 @@ func TestDefaultConfigLoads(t *testing.T) {
 	}
 }
 
+var sessionExample = regexp.MustCompile(`(?m)^#   (command = \["claude", "--session-id", "\{session\}"\])$`)
+
+// The default rotor.toml explains {session} and shows it on a claude worker and grader, as
+// examples that load and are not taken for the defaults.
+func TestDefaultConfigSession(t *testing.T) {
+	root := t.TempDir()
+	text := setup.DefaultConfig("proj")
+	if !strings.Contains(text, "{session} becomes a fresh UUID") || !strings.Contains(text, "other agent\n# CLIs may have no such flag") {
+		t.Errorf("default rotor.toml doesn't explain {session}:\n%s", text)
+	}
+	examples := sessionExample.FindAllStringIndex(text, -1)
+	worker, grader := strings.Index(text, "[worker]"), strings.Index(text, "[grader]")
+	mgmt := strings.Index(text, "[mgmt]")
+	if len(examples) != 2 || examples[0][0] < worker || examples[0][0] > grader || examples[1][0] < grader || examples[1][0] > mgmt {
+		t.Fatalf("session examples at %v, want one under [worker] and one under [grader]", examples)
+	}
+	// Each example, put in place of its role's commented default, loads with the placeholder kept.
+	for _, role := range []string{"worker", "grader"} {
+		lines := strings.Split(text, "\n")
+		in := ""
+		for i, l := range lines {
+			if strings.HasPrefix(l, "[") {
+				in = strings.Trim(l, "[]")
+			}
+			if in == role && sessionExample.MatchString(l) {
+				lines[i] = strings.TrimPrefix(l, "#   ")
+			}
+		}
+		testutil.WriteFile(t, root, config.FileName, strings.Join(lines, "\n"))
+		cfg, err := config.Load(root)
+		if err != nil {
+			t.Fatalf("%s example: %v", role, err)
+		}
+		got := map[string][]string{"worker": cfg.Worker.Command, "grader": cfg.Grader.Command}[role]
+		if want := []string{"claude", "--session-id", config.SessionPlaceholder}; !slices.Equal(got, want) {
+			t.Errorf("%s command = %q, want %q", role, got, want)
+		}
+	}
+}
+
 // tabNames returns the names of the project space's tabs, in order.
 func (e *env) tabNames(t *testing.T) []string {
 	t.Helper()

@@ -12,11 +12,13 @@ import (
 )
 
 // Record is what dispatch remembers about a worker beyond the job's frontmatter: the app tab it
-// runs in, which reap closes. It lives at RecordPath in the main checkout.
+// runs in, which reap closes, and its session id. It lives at RecordPath in the main checkout.
 type Record struct {
 	Terminal string `json:"terminal"`
 	Space    string `json:"space,omitempty"`
 	Tab      string `json:"tab,omitempty"`
+	// Session is the agent's session id, when its command carries config.SessionPlaceholder.
+	Session string `json:"session,omitempty"`
 }
 
 // RecordPath is <root>/.rotor/workers/<NNNNN>.json for a job, given as its ticket.JobID.
