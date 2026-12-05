@@ -44,6 +44,26 @@ type Theme struct {
 	Heading color.Color
 	// OnWarn and OnErr are the text on the warn and error bands; nil uses Base.
 	OnWarn, OnErr color.Color
+
+	// lightTheme and darkTheme make an automatic theme: For picks one by the terminal's
+	// background.
+	lightTheme, darkTheme *Theme
+}
+
+// Auto reports whether t picks a theme by the terminal's background (For).
+func (t Theme) Auto() bool { return t.lightTheme != nil }
+
+// For is the theme to apply on a light or dark terminal background: an automatic theme's light
+// or dark one, else t itself.
+func (t Theme) For(light bool) Theme {
+	switch {
+	case !t.Auto():
+		return t
+	case light:
+		return *t.lightTheme
+	default:
+		return *t.darkTheme
+	}
 }
 
 // DefaultTheme is the theme used when none is chosen.
@@ -64,9 +84,53 @@ var themeANSI = Theme{
 	OnErr:   lipgloss.Color("15"),
 }
 
+// hexTheme is a theme from hex colours, in slot order: text, muted, surface, border, accent,
+// info, ok, warn, held, err; base is its background.
+func hexTheme(name string, light bool, base string, slots [10]string) Theme {
+	c := func(i int) color.Color { return lipgloss.Color(slots[i]) }
+	return Theme{Name: name, Light: light, Base: lipgloss.Color(base),
+		Text: c(0), Muted: c(1), Surface: c(2), Border: c(3), Accent: c(4),
+		Info: c(5), OK: c(6), Warn: c(7), Held: c(8), Err: c(9)}
+}
+
+var (
+	themeDracula = hexTheme("dracula", false, "#282a36", [10]string{
+		"#f8f8f2", "#6272a4", "#44475a", "#44475a", "#bd93f9",
+		"#8be9fd", "#50fa7b", "#f1fa8c", "#ffb86c", "#ff5555"})
+
+	// Catppuccin's flavours map text, overlay0, surface0, surface1, mauve, blue, green, yellow,
+	// peach and red; Latte's muted is overlay1, since overlay0 is too faint on its base.
+	themeLatte = withOnWarn(hexTheme("catppuccin-latte", true, "#eff1f5", [10]string{
+		"#4c4f69", "#8c8fa1", "#ccd0da", "#bcc0cc", "#8839ef",
+		"#1e66f5", "#40a02b", "#df8e1d", "#fe640b", "#d20f39"}))
+	themeFrappe = hexTheme("catppuccin-frappe", false, "#303446", [10]string{
+		"#c6d0f5", "#737994", "#414559", "#51576d", "#ca9ee6",
+		"#8caaee", "#a6d189", "#e5c890", "#ef9f76", "#e78284"})
+	themeMacchiato = hexTheme("catppuccin-macchiato", false, "#24273a", [10]string{
+		"#cad3f5", "#6e738d", "#363a4f", "#494d64", "#c6a0f6",
+		"#8aadf4", "#a6da95", "#eed49f", "#f5a97f", "#ed8796"})
+	themeMocha = hexTheme("catppuccin-mocha", false, "#1e1e2e", [10]string{
+		"#cdd6f4", "#6c7086", "#313244", "#45475a", "#cba6f7",
+		"#89b4fa", "#a6e3a1", "#f9e2af", "#fab387", "#f38ba8"})
+
+	// themeCatppuccin is Latte on a light terminal background and Mocha on a dark one.
+	themeCatppuccin = Theme{Name: "catppuccin", lightTheme: &themeLatte, darkTheme: &themeMocha}
+)
+
+// withOnWarn writes the warn band in t's Text: a light theme's base is too pale on its yellow.
+func withOnWarn(t Theme) Theme {
+	t.OnWarn = t.Text
+	return t
+}
+
 // themes is the registry of named themes.
-var themes = map[string]Theme{
-	themeANSI.Name: themeANSI,
+var themes = map[string]Theme{}
+
+func init() {
+	for _, t := range []Theme{themeANSI, themeDracula, themeCatppuccin, themeLatte, themeFrappe, themeMacchiato, themeMocha} {
+		themes[t.Name] = t
+	}
+	applyTheme(themeANSI)
 }
 
 // ThemeNamed returns the registered theme called name. An unknown name is an error that lists
@@ -85,8 +149,6 @@ func ThemeNames() []string {
 
 // activeTheme is the theme the board's styles were last built from (applyTheme).
 var activeTheme Theme
-
-func init() { applyTheme(themeANSI) }
 
 // fg colours st with c, or leaves the terminal's foreground when c is nil.
 func fg(st lipgloss.Style, c color.Color) lipgloss.Style {
@@ -118,8 +180,10 @@ func orBase(c, base color.Color) color.Color {
 	return base
 }
 
-// applyTheme builds every board style from t's slots.
+// applyTheme builds every board style from t's slots. An automatic theme applies its dark one;
+// the board re-applies by the terminal's background (Model.setTheme).
 func applyTheme(t Theme) {
+	t = t.For(false)
 	activeTheme = t
 	base := lipgloss.NewStyle()
 	bold := base.Bold(true)

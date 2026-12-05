@@ -2,9 +2,11 @@ package tui
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/Charg/rotor/internal/hc"
@@ -138,5 +140,122 @@ func TestThemeNamed(t *testing.T) {
 	_, err := ThemeNamed("nope")
 	if err == nil || !strings.Contains(err.Error(), "ansi") {
 		t.Errorf("unknown: %v, want an error listing ansi", err)
+	}
+}
+
+// Every theme the spec names can be looked up, and an unknown name lists them all.
+func TestThemeRegistry(t *testing.T) {
+	names := []string{"ansi", "dracula", "catppuccin", "catppuccin-latte", "catppuccin-frappe",
+		"catppuccin-macchiato", "catppuccin-mocha"}
+	for _, n := range names {
+		if th, err := ThemeNamed(n); err != nil || th.Name != n {
+			t.Errorf("%s: got %q, %v", n, th.Name, err)
+		}
+	}
+	_, err := ThemeNamed("solarized")
+	if err == nil {
+		t.Fatal("solarized: want an error")
+	}
+	for _, n := range names {
+		if !strings.Contains(err.Error(), n) {
+			t.Errorf("error %q doesn't list %s", err, n)
+		}
+	}
+}
+
+// luminance is c's WCAG relative luminance.
+func luminance(c color.Color) float64 {
+	r, g, b, _ := c.RGBA()
+	lin := func(v uint32) float64 {
+		x := float64(v) / 0xffff
+		if x <= 0.04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+// contrast is the WCAG contrast ratio of a and b.
+func contrast(a, b color.Color) float64 {
+	la, lb := luminance(a), luminance(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+// Every hex theme sets every slot, and its text and metadata read on its background.
+func TestHexThemesContrast(t *testing.T) {
+	bases := map[string]string{"dracula": "#282a36", "catppuccin-latte": "#eff1f5",
+		"catppuccin-frappe": "#303446", "catppuccin-macchiato": "#24273a", "catppuccin-mocha": "#1e1e2e"}
+	for name, base := range bases {
+		t.Run(name, func(t *testing.T) {
+			th, err := ThemeNamed(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sameColor(th.Base, lipgloss.Color(base)) {
+				t.Errorf("base %v, want %s", th.Base, base)
+			}
+			for slot, c := range map[string]color.Color{"text": th.Text, "muted": th.Muted,
+				"surface": th.Surface, "border": th.Border, "accent": th.Accent, "info": th.Info,
+				"ok": th.OK, "warn": th.Warn, "held": th.Held, "err": th.Err} {
+				if c == nil {
+					t.Errorf("%s unset", slot)
+				}
+			}
+			bg := lipgloss.Color(base)
+			if r := contrast(th.Text, bg); r < 4.5 {
+				t.Errorf("text contrast %.2f, want >= 4.5", r)
+			}
+			if r := contrast(th.Muted, bg); r < 2.5 {
+				t.Errorf("muted contrast %.2f, want >= 2.5", r)
+			}
+		})
+	}
+	// Only the hex themes and the automatic one are registered besides ansi.
+	for _, n := range ThemeNames() {
+		if _, ok := bases[n]; !ok && n != "ansi" && n != "catppuccin" {
+			t.Errorf("theme %s has no contrast check", n)
+		}
+	}
+}
+
+// No theme paints a background on ordinary text: only the bands have one.
+func TestThemesPaintNoBackground(t *testing.T) {
+	for _, n := range ThemeNames() {
+		th, _ := ThemeNamed(n)
+		useTheme(t, th)
+		styles := []lipgloss.Style{stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld,
+			stStruck, stErrText, stPaneTitle}
+		for _, st := range phaseStyles {
+			styles = append(styles, st)
+		}
+		for i, st := range styles {
+			if _, none := st.GetBackground().(lipgloss.NoColor); !none {
+				t.Errorf("%s: style %d has background %v", n, i, st.GetBackground())
+			}
+		}
+	}
+}
+
+// catppuccin follows the terminal: Latte on a light background, Mocha on a dark one, re-applied
+// when the background arrives.
+func TestCatppuccinFollowsBackground(t *testing.T) {
+	t.Cleanup(func() { applyTheme(themeANSI) })
+	th, err := ThemeNamed("catppuccin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(nil, Options{Theme: th})
+	latte, mocha := lipgloss.Color("#8839ef"), lipgloss.Color("#cba6f7")
+	if !sameColor(stCursor.GetForeground(), mocha) {
+		t.Errorf("before the background arrives: accent %v, want Mocha's mauve", stCursor.GetForeground())
+	}
+	send(t, m, tea.BackgroundColorMsg{Color: whiteColor{}})
+	if !sameColor(stCursor.GetForeground(), latte) {
+		t.Errorf("light background: accent %v, want Latte's mauve", stCursor.GetForeground())
+	}
+	send(t, m, tea.BackgroundColorMsg{Color: color.Black})
+	if !sameColor(stCursor.GetForeground(), mocha) {
+		t.Errorf("dark background: accent %v, want Mocha's mauve", stCursor.GetForeground())
 	}
 }

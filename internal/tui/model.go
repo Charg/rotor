@@ -100,6 +100,9 @@ type Options struct {
 	Edit func(path string) tea.Cmd
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Theme colours the board; the zero Theme means the default (ansi). An automatic theme
+	// follows the terminal's background.
+	Theme Theme
 }
 
 type coreState int
@@ -186,6 +189,9 @@ func New(opts Options) *Model {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Theme.Name == "" {
+		opts.Theme = themeANSI
+	}
 	ti := textinput.New()
 	ti.Prompt = "/"
 	ti.Placeholder = "filter by id, title or job"
@@ -202,11 +208,15 @@ func New(opts Options) *Model {
 	if opts.API == nil {
 		m.core, m.coreErr = coreDown, opts.CoreErr
 	}
+	m.setTheme()
 	return m
 }
 
+// setTheme builds the board's styles from its theme, for the terminal's background.
+func (m *Model) setTheme() { applyTheme(m.opts.Theme.For(m.light)) }
+
 // Init starts the clock and asks the terminal for its background colour, which picks the
-// markdown theme (dark until it answers).
+// markdown style and an automatic theme's palette (dark until it answers).
 func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), tea.RequestBackgroundColor) }
 
 func tick() tea.Cmd {
@@ -245,6 +255,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
+		m.setTheme()
 	case tea.MouseClickMsg:
 		return m.click(msg)
 	case tea.MouseWheelMsg:

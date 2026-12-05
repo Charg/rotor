@@ -38,9 +38,13 @@ type mdKey struct {
 const mdCacheMax = 256
 
 // render returns text as styled lines at most width cells wide, light or dark, in the active
-// theme. Frontmatter is dropped. A render that fails shows the plain text.
+// theme. A theme made for one background (with a Base) uses glamour's style for that background.
+// Frontmatter is dropped. A render that fails shows the plain text.
 func (md *markdown) render(text []byte, width int, light bool) []string {
 	width = max(width, 10)
+	if activeTheme.Base != nil {
+		light = activeTheme.Light
+	}
 	h := fnv.New64a()
 	_, _ = h.Write(text)
 	key := mdKey{h.Sum64(), width, light, activeTheme.Name}
