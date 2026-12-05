@@ -187,6 +187,11 @@ just test   # go test ./...
   notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
   pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
   rather than cut a word.
+- The board's default view is the attention list (`attention`, sections from `sections()`);
+  `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
+  is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change
+  what needs a person there, never in the list. The rest go by status (Running, Queued, Drafts,
+  Done).
 - The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
   Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
   a new key goes there, and a new card action also in `jobHints`.

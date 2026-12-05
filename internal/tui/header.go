@@ -46,7 +46,7 @@ func (m *Model) header(w int) string {
 	if m.opts.Version != "" {
 		left = append(left, headPart{text: stDim.Render(m.opts.Version), drop: dropVersion, tight: true})
 	}
-	if n := m.count(ticket.Draft); n > 0 && !m.showDrafts {
+	if n := m.count(ticket.Draft); n > 0 && m.kanban && !m.showDrafts {
 		b := &target{kind: hitHint, key: "b"}
 		left = append(left, headPart{text: stDim.Render(fmt.Sprintf("%d draft%s", n, plural(n))), drop: dropDrafts, t: b},
 			headPart{text: stDim.Render("(b)"), drop: dropDraftHint, t: b, tight: true})

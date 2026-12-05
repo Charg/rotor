@@ -202,6 +202,13 @@ func checkSize(t *testing.T, out string, w, h int) {
 	}
 }
 
+// onKanban switches m to the kanban (v) with the cursor where the kanban puts it first.
+func onKanban(m *Model) {
+	m.kanban = true
+	m.sel = ticket.ID{}
+	m.fixSelection()
+}
+
 func newModel(api hc.API, opts Options) *Model {
 	opts.Project, opts.Root, opts.MaxAttempts, opts.API = "rotor", "/repo", 3, api
 	opts.Now = func() time.Time { return now }
@@ -402,6 +409,7 @@ func TestGoldenCards(t *testing.T) {
 	m.files.Decision = &reconcile.Record{At: now, Checked: now, Waiting: []reconcile.Wait{{
 		ID: ticket.JobID(2), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.JobID(1)}, Reason: "touches overlap 00001",
 	}}}
+	m.sel = ticket.JobID(8)
 	var b strings.Builder
 	for _, serial := range []int{1, 3, 8, 2, 7} {
 		for _, l := range m.jobCard(m.files.Jobs[serial], 48) {
@@ -585,10 +593,8 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 // again hides it.
 func TestScreenToggle(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("right"))
-	if m.sel != ticket.JobID(1) {
-		t.Fatalf("selected %s, want 00001", m.sel)
-	}
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
+	m.sel = ticket.JobID(1)
 	pane := func() []string {
 		lines := strings.Split(ansi.Strip(m.Render()), "\n")
 		for i, l := range lines {
@@ -653,6 +659,7 @@ func TestGoldenEmpty(t *testing.T) {
 func TestGoldenMixed(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
+	onKanban(m)
 	// Select 00001, the working job, so the detail pane reads its screen.
 	send(t, m, key("right"))
 	if m.sel.String() != "00001" {
@@ -665,7 +672,9 @@ func TestGoldenMixed(t *testing.T) {
 
 func TestGoldenNarrow(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, key("right"))
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	onKanban(m)
+	send(t, m, key("right"))
 	out := m.Render()
 	checkSize(t, out, 80, 30)
 	golden(t, "narrow", out)
@@ -796,6 +805,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 func TestNavigationAndToggles(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	onKanban(m)
 	steps := []struct {
 		keys string
 		want string
@@ -1107,10 +1117,10 @@ func TestInboxView(t *testing.T) {
 
 	// The narrow layout points to i.
 	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "INBOX 2  (i to open)") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "Inbox 2  (i to open)") {
 		t.Errorf("narrow layout lacks the inbox line:\n%s", out)
 	}
-	x, y = at(t, m, "INBOX 2", 0)
+	x, y = at(t, m, "Inbox 2", 0)
 	click(t, m, x, y)
 	if !m.inboxOpen {
 		t.Error("narrow inbox line click: inbox closed")
@@ -1146,6 +1156,7 @@ func TestColumnStrip(t *testing.T) {
 	f.Jobs = map[int]*job.Job{1: jobs[1], 2: jobs[2], 3: jobs[3]}
 	m := newModel(hctest.New(), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 20}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	onKanban(m)
 	out := m.Render()
 	checkSize(t, out, 160, 20)
 	golden(t, "strip", out)

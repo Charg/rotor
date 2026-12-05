@@ -82,6 +82,8 @@ func (m *Model) Render() string {
 			board = m.jobView(w, rest, len(top))
 		case m.inboxOpen:
 			board = m.inboxView(w, rest, len(top))
+		case !m.kanban:
+			board = m.attention(w, rest, len(top))
 		case w < NarrowWidth:
 			board = m.stacked(w, rest, len(top))
 		default:
@@ -157,7 +159,7 @@ func (m *Model) footerHints() []string {
 		return inboxHints(m.mouseHint())
 	}
 	// The selected job's actions, then a few keys to get around; ? lists the rest.
-	return slices.Concat(m.actionHints(), navHints)
+	return slices.Concat(m.actionHints(), m.navHints())
 }
 
 // footer renders the key hints on row y, recording each clickable hint's hit.
@@ -498,6 +500,56 @@ func (m *Model) stacked(w, h, y0 int) []string {
 	if n := len(m.openConcerns()); n > 0 {
 		blocks = append(blocks, block{lines: []string{stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d  (i to open)", n))},
 			hits: line(target{kind: hitInbox})})
+	}
+	if len(blocks) == 0 {
+		return []string{"", stDim.Render(m.emptyText())}
+	}
+	m.addHit(0, y0, w, y0+h, target{kind: hitColumn, col: -1})
+	lines, hits := scrollHits(blocks, h)
+	m.addLineHits(hits, 0, y0, w)
+	return lines
+}
+
+// sectionHead is an attention list section's heading: its title, its card count and how many of
+// them are held.
+func (m *Model) sectionHead(s group) string {
+	head := stColHead.Render(s.title) + stDim.Render(fmt.Sprintf(" %d", len(s.cards)))
+	if n := m.heldCount(column{cards: s.cards}); n > 0 {
+		head += stHeld.Render(fmt.Sprintf(" (%d held)", n))
+	}
+	return head
+}
+
+// attention renders the attention list, the board's default view, in h lines from row y0: the
+// sections in order, each a heading and its cards, with the inbox line under Needs you and Done
+// collapsed to its heading until d.
+func (m *Model) attention(w, h, y0 int) []string {
+	var blocks []block
+	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
+	for i, s := range m.sections() {
+		if i > 0 {
+			blocks = append(blocks, block{lines: []string{""}})
+		}
+		head := m.sectionHead(s)
+		var headHit [][]hit
+		if s.done {
+			headHit = line(target{kind: hitHeader, status: ticket.Done})
+		}
+		if s.collapsed {
+			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
+			continue
+		}
+		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
+		for _, f := range s.cards {
+			lines, hits := m.jobCardHits(f, w)
+			blocks = append(blocks, block{lines: lines, sel: cardID(f) == m.sel, hits: hits})
+		}
+		if i == 0 && s.title == "Needs you" {
+			if n := len(m.openConcerns()); n > 0 {
+				blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
+					hits: line(target{kind: hitInbox})})
+			}
+		}
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}

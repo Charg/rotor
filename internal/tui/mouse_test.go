@@ -49,11 +49,17 @@ func wheel(t *testing.T, m *Model, x, y int, down bool) {
 func TestMouseCardsAndView(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
-	if m.sel != ticket.JobID(8) {
-		t.Fatalf("selected %s", m.sel)
+	if m.sel != ticket.JobID(3) {
+		t.Fatalf("selected %s, want 00003, the first under Needs you", m.sel)
+	}
+	// Click a card in the attention list selects it.
+	x, y := at(t, m, "00008  Waits on the board", 0)
+	click(t, m, x+3, y)
+	if m.sel != ticket.JobID(8) || m.viewing != 0 {
+		t.Fatalf("list click: sel %s, viewing %d", m.sel, m.viewing)
 	}
 	// Click a card selects it; click it again opens the job view.
-	x, y := at(t, m, "00003  Ask the human", 0)
+	x, y = at(t, m, "00003  Ask the human", 0)
 	click(t, m, x+3, y)
 	if m.sel != ticket.JobID(3) || m.viewing != 0 {
 		t.Fatalf("first click: sel %s, viewing %d", m.sel, m.viewing)
@@ -95,8 +101,8 @@ func TestMouseCardsAndView(t *testing.T) {
 	}
 	send(t, m, key("esc"))
 
-	// The strip's done heading toggles the done column; so does the help overlay's "d done".
-	x, y = at(t, m, "done 1", 0)
+	// The Done heading toggles the done section; so does the help overlay's "d done".
+	x, y = at(t, m, "Done 1", 0)
 	click(t, m, x, y)
 	if !m.showDone {
 		t.Error("DONE header click: done still collapsed")
@@ -138,6 +144,7 @@ func TestMouseReferences(t *testing.T) {
 func TestMouseWheelColumn(t *testing.T) {
 	m := heldBoard(t, now.Add(-10*time.Second))
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24})
+	onKanban(m)
 	x, y := at(t, m, "READY", 0)
 	wheel(t, m, x+2, y+10, true)
 	if m.sel != ticket.JobID(3) {

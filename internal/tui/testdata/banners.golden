@@ -2,13 +2,13 @@ rotor 0.3.0                                                                     
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
  CORE UNAVAILABLE  herdr-core is not running: no socket · showing jobs from files
  TICKETS  1 file skipped: .scratch/rotor-00001/issues/02-bad.md: missing frontmatter
-READY 1                                    │in-progress 0 · needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
-▌00001  Feature model                      │
-▌○ 0/1 · 7m                                │
-                                           │
-                                           │
-                                           │
-                                           │
+Queued 1
+▌00001  Feature model
+▌○ 0/1 · 7m
+
+
+
+
 ─ 00001  Feature model ─────────────────────────────────────────────────────────────────────────────────────────────────
 ○ ready · 7m
 
@@ -16,4 +16,4 @@ Tickets  ○ 01 Ticket model
 
 
 
-l log · x fail · enter open · / filter · ? keys · q quit
+l log · x fail · v kanban · enter open · / filter · ? keys · q quit

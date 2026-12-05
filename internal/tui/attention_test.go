@@ -1,0 +1,155 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// attentionBoard is the mixed board plus 00009, a review job whose PR waits for a review: it has a
+// callout, where review job 00005 (no PR read yet) has none.
+func attentionBoard(t *testing.T) *Model {
+	t.Helper()
+	m, _ := mixed(t)
+	f := m.files
+	tt := tk(t, 9, 1, "polish", "Only", "done", "", fmt.Sprintf(body, "01"))
+	f.Jobs[9] = spec(t, 9, "polish", "Polish the board", "status: review\npr: \""+prURLFor(9)+"\"\n", tt)
+	f.Since[ticket.JobID(9)] = now.Add(-25 * time.Minute)
+	f.PRs = map[int]review.PRSnapshot{9: {URL: prURLFor(9), State: review.StateOpen, Base: "main", Head: "abc", CheckedAt: now,
+		ChangedAt: now.Add(-time.Hour), Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED",
+		Checks: review.PRChecks{Passed: 4}}}
+	send(t, m, FilesMsg{Files: f})
+	return m
+}
+
+// sectionIDs maps each attention list section to its jobs' serials.
+func sectionIDs(m *Model) map[string][]string {
+	out := map[string][]string{}
+	for _, s := range m.sections() {
+		for _, f := range s.cards {
+			out[s.title] = append(out[s.title], f.ID())
+		}
+	}
+	return out
+}
+
+// The board opens on the attention list: sections by what a person does, not status columns.
+func TestGoldenAttention(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50})
+	out := m.Render()
+	checkSize(t, out, 150, 50)
+	golden(t, "attention", out)
+	plain := ansi.Strip(out)
+	for _, w := range []string{"Needs you 3", "Running 3", "Queued 1", "Drafts 1", "Done 1  (d to show)"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("lacks %q:\n%s", w, plain)
+		}
+	}
+	if strings.Contains(plain, "IN-PROGRESS") || strings.Contains(plain, "│") && strings.Contains(plain, "READY") {
+		t.Errorf("shows status columns:\n%s", plain)
+	}
+}
+
+// A job with a callout is under Needs you only, whatever its status; drafts show without b.
+func TestAttentionSections(t *testing.T) {
+	m := attentionBoard(t)
+	got := sectionIDs(m)
+	want := map[string][]string{
+		"Needs you": {"00003", "00007", "00009"},
+		"Running":   {"00001", "00004", "00005"},
+		"Queued":    {"00008"},
+		"Drafts":    {"00002"},
+		"Done":      {"00006"},
+	}
+	for title, ids := range want {
+		if !slices.Equal(got[title], ids) {
+			t.Errorf("%s: got %v, want %v", title, got[title], ids)
+		}
+	}
+	seen := map[string]int{}
+	for _, ids := range got {
+		for _, id := range ids {
+			seen[id]++
+		}
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("%s is in %d sections", id, n)
+		}
+	}
+	if m.showDrafts {
+		t.Fatal("drafts toggled on")
+	}
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50})
+	if !strings.Contains(ansi.Strip(m.Render()), "00002  Write the docs") {
+		t.Error("draft not on the list without b")
+	}
+	// The filter narrows every section; an empty one goes.
+	send(t, m, key("/"))
+	for _, r := range "board" {
+		send(t, m, key(string(r)))
+	}
+	send(t, m, key("enter"))
+	if got := sectionIDs(m); len(got) != 3 || !slices.Equal(got["Running"], []string{"00001"}) ||
+		!slices.Equal(got["Needs you"], []string{"00009"}) || !slices.Equal(got["Queued"], []string{"00008"}) {
+		t.Errorf("filtered: %v", got)
+	}
+}
+
+// j and k walk the list in displayed order, across sections; ←→ do nothing on it.
+func TestAttentionNavigation(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50})
+	var order []string
+	for range 10 {
+		order = append(order, m.sel.String())
+		send(t, m, key("j"))
+	}
+	want := []string{"00003", "00007", "00009", "00001", "00004", "00005", "00008", "00002", "00002", "00002"}
+	if !slices.Equal(order, want) {
+		t.Errorf("j order %v, want %v", order, want)
+	}
+	send(t, m, key("k"), key("right"), key("left"))
+	if m.sel != ticket.JobID(8) {
+		t.Errorf("k then ←→: selected %s, want 00008", m.sel)
+	}
+	// Expanding Done makes it visitable after Drafts.
+	send(t, m, key("d"), key("j"), key("j"))
+	if m.sel != ticket.JobID(6) {
+		t.Errorf("after d: selected %s, want 00006", m.sel)
+	}
+	// A job that moves between sections keeps the selection.
+	m.sel = ticket.JobID(1)
+	m.files.Jobs[1].Status = ticket.Failed
+	send(t, m, FilesMsg{Files: m.files})
+	if m.sel != ticket.JobID(1) || !slices.Contains(sectionIDs(m)["Needs you"], "00001") {
+		t.Errorf("moved job: selected %s, sections %v", m.sel, sectionIDs(m))
+	}
+}
+
+// v switches to the kanban and back.
+func TestKanbanToggle(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50}, key("v"))
+	plain := ansi.Strip(m.Render())
+	if !m.kanban || !strings.Contains(plain, "IN-PROGRESS 1") || strings.Contains(plain, "Needs you") {
+		t.Errorf("v: want the kanban:\n%s", plain)
+	}
+	if !strings.Contains(strings.Split(plain, "\n")[0], "1 draft (b)") {
+		t.Errorf("kanban header lacks the draft hint:\n%s", plain)
+	}
+	send(t, m, key("v"))
+	plain = ansi.Strip(m.Render())
+	if m.kanban || !strings.Contains(plain, "Needs you 3") {
+		t.Errorf("v again: want the list:\n%s", plain)
+	}
+}

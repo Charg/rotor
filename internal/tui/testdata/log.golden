@@ -1,32 +1,32 @@
 rotor                                                                                                                       ● core · 2 terms
-draft 0 · ready 0│IN-PROGRESS 1                                                    │needs-input 0 · grading 0 · review 0 · done 0 · failed 0
-                 │▌00001  The feature                                              │
-                 │▌●○○ 1/3 · 6m · try 2 · ○ booting                                │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
-                 │                                                                 │
+Running 1
+▌00001  The feature
+▌●○○ 1/3 · 6m · try 2 · ○ booting
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ─ log 00001 The feature ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   10m ago  ready → in-progress  rotor: worker t2
    8m ago  ready → done  worker

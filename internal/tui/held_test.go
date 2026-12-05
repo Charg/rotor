@@ -44,6 +44,7 @@ func heldBoard(t *testing.T, checked time.Time) *Model {
 func TestGoldenHeld(t *testing.T) {
 	m := heldBoard(t, now.Add(-10*time.Second))
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24})
+	onKanban(m)
 	if m.sel != ticket.JobID(2) {
 		t.Fatalf("selected %s, want 00002", m.sel)
 	}

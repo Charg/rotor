@@ -20,4 +20,4 @@ READY 2 (1 held)                                       │IN-PROGRESS 1         
 Tickets  ○ 01 Held display
 
 
-l log · x fail · enter open · / filter · ? keys · q quit
+l log · x fail · v list · enter open · / filter · ? keys · q quit

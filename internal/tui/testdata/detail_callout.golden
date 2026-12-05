@@ -1,15 +1,15 @@
 rotor                                                                                                                       ● core · 0 terms
-ready 0 · in-progress 0│NEEDS-INPUT 1                                                          │grading 0 · review 0 · done 0 (d) · failed 0
-                       │▌00030  CI runs the tests on macOS · chore                             │
-                       │▌4h · try 1 · ◆ needs input                                            │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
-                       │                                                                       │
+Needs you 1
+▌00030  CI runs the tests on macOS · chore
+▌4h · try 1 · ◆ needs input
+
+
+
+
+
+
+
+
 ─ 00030  CI runs the tests on macOS ────────────────────────────────────────────────────────────────────────────────────── chore · try 1/3 ─
 ◆ needs input · 4h   ✗ no worker   PR #67 ✗ tests failed: ci · auto-merge
 
@@ -20,4 +20,4 @@ Tickets  none
 Verdict  ✓ satisfied 3/3
 Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3
          5h   grading → review
-a answer · l log · x fail · o open PR · enter open · / filter · ? keys · q quit
+a answer · l log · x fail · o open PR · v kanban · enter open · / filter · ? keys · q quit

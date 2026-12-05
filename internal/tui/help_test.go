@@ -11,8 +11,8 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// The board's footer shows the selected job's action keys and at most four others, in 120
-// columns; ? lists every key in groups, including the ones the footer used to show.
+// The board's footer shows the selected job's action keys and at most five others (v, the view
+// to switch to, among them), in 120 columns; ? lists every key in groups, including the ones the footer used to show.
 func TestGoldenFooterAndHelp(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -30,7 +30,7 @@ func TestGoldenFooterAndHelp(t *testing.T) {
 	if !slices.Contains(actions, "a answer") || !slices.Equal(hints[:len(actions)], actions) {
 		t.Errorf("footer %v doesn't start with the actions %v", hints, actions)
 	}
-	if rest := hints[len(actions):]; len(rest) > 4 {
+	if rest := hints[len(actions):]; len(rest) > 5 || rest[0] != "v kanban" {
 		t.Errorf("footer has %d keys besides the actions: %v", len(rest), rest)
 	}
 

@@ -1,6 +1,6 @@
-// Package tui is rotor's board: a Bubble Tea view of a project's jobs, placed by status with
-// their tickets as a checklist, and the live state of their agents. Tickets still dispatched one
-// by one (their job is draft) show as cards of their own.
+// Package tui is rotor's board: a Bubble Tea view of a project's jobs, grouped by what a person
+// has to do with them (or, behind v, placed by status), with their tickets as a checklist and the
+// live state of their agents.
 //
 // The Model is pure state: everything it learns arrives as a message, so tests drive it with
 // Update and render View without a terminal. What feeds it lives outside, as Loops that Run starts
@@ -141,6 +141,9 @@ type Model struct {
 	expanded bool
 	// showScreen shows the selected worker's screen beside the detail pane (s).
 	showScreen bool
+	// kanban shows the status columns in place of the attention list (v); showDrafts shows the
+	// kanban's draft column (b). The attention list always shows drafts.
+	kanban     bool
 	showDrafts bool
 	showDone   bool
 
@@ -412,9 +415,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "k", "up":
 		m.moveRow(-1)
 	case "right":
-		m.moveCol(1)
+		if m.kanban {
+			m.moveCol(1)
+		}
 	case "left":
-		m.moveCol(-1)
+		if m.kanban {
+			m.moveCol(-1)
+		}
+	case "v":
+		m.kanban = !m.kanban
+		m.fixSelection()
 	case "enter":
 		m.openView()
 	case "tab":
@@ -501,6 +511,64 @@ func (m *Model) columns() []column {
 	return out
 }
 
+// group is one section of the attention list: the jobs that need the same thing from a person.
+type group struct {
+	title     string
+	cards     []*job.Job
+	collapsed bool
+	// done marks the Done section, whose heading toggles it (d).
+	done bool
+}
+
+// ids are the selection keys of the section's cards, in order.
+func (s group) ids() []ticket.ID {
+	var out []ticket.ID
+	for _, f := range s.cards {
+		out = append(out, cardID(f))
+	}
+	return out
+}
+
+// sections returns the attention list's sections in order, after the done toggle and the filter:
+// Needs you (every job with a jobCallout, whatever its status), Running, Queued, Drafts and Done.
+// Empty sections are left out, except Needs you while the inbox has open concerns.
+func (m *Model) sections() []group {
+	needs := group{title: "Needs you"}
+	running := group{title: "Running"}
+	queued := group{title: "Queued"}
+	drafts := group{title: "Drafts"}
+	done := group{title: "Done", collapsed: !m.showDone, done: true}
+	for _, f := range m.cards() {
+		if !m.matches(f) {
+			continue
+		}
+		if _, ok := m.jobCallout(f); ok {
+			needs.cards = append(needs.cards, f)
+			continue
+		}
+		switch f.Status {
+		case ticket.Ready:
+			queued.cards = append(queued.cards, f)
+		case ticket.Draft:
+			drafts.cards = append(drafts.cards, f)
+		case ticket.Done:
+			done.cards = append(done.cards, f)
+		default:
+			running.cards = append(running.cards, f)
+		}
+	}
+	var out []group
+	if len(needs.cards) > 0 || len(m.openConcerns()) > 0 {
+		out = append(out, needs)
+	}
+	for _, s := range []group{running, queued, drafts, done} {
+		if len(s.cards) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // inbox returns the concern inbox, or nil.
 func (m *Model) inbox() *job.Job {
 	for _, f := range m.files.Jobs {
@@ -579,8 +647,8 @@ func (m *Model) matches(f *job.Job) bool {
 	return false
 }
 
-// selectable returns the cards the cursor can visit, column by column: in the inbox view, its
-// concerns as one column.
+// selectable returns the cards the cursor can visit, column by column (on the attention list,
+// section by section): in the inbox view, its concerns as one column.
 func (m *Model) selectable() [][]ticket.ID {
 	if m.inboxOpen {
 		var ids []ticket.ID
@@ -593,6 +661,14 @@ func (m *Model) selectable() [][]ticket.ID {
 		return [][]ticket.ID{ids}
 	}
 	var out [][]ticket.ID
+	if !m.kanban {
+		for _, s := range m.sections() {
+			if !s.collapsed && len(s.cards) > 0 {
+				out = append(out, s.ids())
+			}
+		}
+		return out
+	}
 	for _, c := range m.columns() {
 		if c.cardless() {
 			continue

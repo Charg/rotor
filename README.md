@@ -92,14 +92,29 @@ Older rotor releases ran each ticket through its own lifecycle. Tickets left in 
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
 `failed` tickets load as `ready`.
 
+### Board
+
+The board opens on a list of jobs grouped by what you do with them, each section hidden when
+empty:
+
+- **Needs you**: every job waiting on a person (a question, a failure, a PR to review or merge, a
+  worker to reap), whatever its status, then the inbox's open concerns.
+- **Running**: in-progress, grading and review jobs that need nothing from you.
+- **Queued**: ready jobs, with what blocks them.
+- **Drafts**: draft jobs.
+- **Done**: collapsed to one line until `d`.
+
+`v` switches to a kanban of status columns and back.
+
 ### Board keys
 
 `?` on the board lists every key. The ones that change what the board shows:
 
+- `v`: switch between the list and the kanban.
 - `tab`: expand the detail pane (the PR's refs and checks, every ticket with its verdict, every
   event), then hide it, then show it again.
 - `s`: show or hide the selected worker's screen beside the detail pane.
-- `b` / `d`: show or hide the draft and done jobs.
+- `b` / `d`: show or hide the kanban's draft column, and the done jobs.
 - `M`: turn mouse support off or on.
 
 ### Themes

@@ -1,34 +1,34 @@
-rotor  1 draft (b)                                                                                      ● core · 4 terms
-READY 1           │IN-PROGRESS 1     │NEEDS-INPUT 1    │GRADING 1        │REVIEW 1         │done 1 (d)│FAILED 1
- 00008  Waits on …│ 00001  Board sho…│▌00003  Ask the …│ 00004  Grade pe…│ 00005  One PR p…│          │ 00007  Gave up
- ⧗ blocked by 000…│ 2/4 · ● working  │▌◆ needs input   │ ● graders 1 wor…│ ●○ 1/2 · 55m    │          │ 1/2 · ✗ failed
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
-                  │                  │                 │                 │                 │          │
+rotor                                                                                                   ● core · 4 terms
+Needs you 2
+▌00003  Ask the human
+▌●○ 1/2 · 33m · ◆ needs input
+ 00007  Gave up
+ ●○ 1/2 · 1h · try 3 · ✗ failed
+
+Running 3
+ 00001  Board shows features
+ ●●○○ 2/4 · 11m · try 1 · ● working
+ 00004  Grade per ticket
+ ●○ 1/2 · 44m · ● graders 1 working 1 idle
+ 00005  One PR per feature
+ ●○ 1/2 · 55m
+
+Queued 1
+ 00008  Waits on the board
+ ●○ 1/2 · 1h · ⧗ blocked by 00001
+
+Drafts 1
+ 00002  Write the docs
+ ●○ 1/2 · 22m
+
+Done 1  (d to show)
+
+
+
+
+
+
+
 ─ 00003  Ask the human ─────────────────────────────────────────────────────────────────────────────────────────────────
 ◆ needs input · 33m   worker t2 ◆ blocked (question): which colour?
 
@@ -36,4 +36,4 @@ READY 1           │IN-PROGRESS 1     │NEEDS-INPUT 1    │GRADING 1        �
 ┃ asked on 00003/02                                                                                  a answer · f focus
 
 Tickets  ✓ 01  ○ 02 Relay answers
-a answer · f focus · l log · x fail · enter open · / filter · ? keys · q quit
+a answer · f focus · l log · x fail · v kanban · enter open · / filter · ? keys · q quit

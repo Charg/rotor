@@ -40,4 +40,4 @@ Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys
 Recent   10m  grading → in-progress   needs_revision: add tests
          20m  in-progress → grading
          40m  01 ready → done
-f focus · l log · x fail · enter open · / filter · ? keys · q quit
+f focus · l log · x fail · v list · enter open · / filter · ? keys · q quit
