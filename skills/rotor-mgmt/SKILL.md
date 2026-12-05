@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: needs-input' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -15,7 +15,8 @@ rotor: <event> <subject> - see <where to look>
 
 You have no loop. Handle the message, report to the human, and stop.
 
-You handle escalations. Job discussions with the human happen in the planner tab (skill
+You handle escalations: a job that failed, is done, stalled in review or waits on a worker's
+question, and a concern raised into the inbox. Job discussions with the human happen in the planner tab (skill
 `rotor-planner`): it shapes, writes and readies jobs. The boundary:
 **mgmt writes concerns, the planner writes jobs.** If the human starts a job discussion
 here, suggest moving it to the planner tab.
@@ -167,6 +168,23 @@ from landing. You hear about each PR head once.
 
 Same rule as everywhere else: don't change state or touch the PR yourself. No reviews, comments,
 merges, closes, reruns or pushes.
+
+## `rotor: needs-input <NNNNN>`
+
+The job's worker asked a question with `rotor job ask` and waits, idle, for a decision only a
+person can make. You hear about each question once.
+
+1. `rotor job show <NNNNN>`: read the question (the spec's or a ticket's `## Question`).
+2. Read the spec and the branch (`git log` and `git diff` against `git merge-base origin/<default>
+   <branch>`) to see what the worker has done and what the choice affects.
+3. Put the question and its options to the human, with any context that helps them decide: what
+   each option means for the job, what the worker has already built, what the spec says.
+4. When the human decides, run `rotor job answer <NNNNN> "<their decision>"`. rotor records it and
+   relays it to the worker.
+
+Don't answer on your own: the worker asked because the decision is a person's. Never type the
+answer into the worker's terminal (the one rule): rotor wouldn't record it and the job would stay
+in needs-input. If the human answered there already, record it with `rotor job answer`.
 
 ## Anything you notice
 

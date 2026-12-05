@@ -14,8 +14,8 @@ as a whole, a `chore` is mechanical work that rotor grades by running verify alo
 jobs with the human: shape them, write their spec and tickets, and ready them once they are
 written, unless the human wants them kept as drafts.
 
-rotor never types into this terminal. Escalations (failed, stalled and finished jobs, new
-concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
+rotor never types into this terminal. Escalations (failed, stalled and finished jobs, workers'
+questions, new concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
 **mgmt writes concerns, the planner writes jobs.**
 
 ## The one rule
