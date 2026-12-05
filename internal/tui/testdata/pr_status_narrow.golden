@@ -1,4 +1,4 @@
-rotor rotor                                                                    core: connected (0 terminals)
+rotor                                                                                       ● core · 0 terms
 READY 1
 ▌ 00007 Unsubmitted                                                                           0/1 done · 35m
 IN-PROGRESS 1
@@ -12,5 +12,4 @@ REVIEW 5
 
 
 
-
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause …
+l log · x fail · enter open · / filter · ? keys · q quit

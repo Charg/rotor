@@ -19,12 +19,13 @@ func hasHint(hints []string, h string) bool { return slices.Contains(hints, h) }
 func TestPauseKey(t *testing.T) {
 	t.Setenv("USER", "chris")
 	b := newActionBoard(t, Options{Reconciling: true})
-	keys := func() []string { return b.footerHints() } // what the footer shows
+	keys := func() []string { return b.helpHints() } // what the help overlay shows
 	if !hasHint(keys(), "p pause") {
 		t.Errorf("hints %v", keys())
 	}
-	x, y := at(t, b.Model, "p pause", 0)
-	click(t, b.Model, x, y) // the footer hint acts as the key
+	b.keys(t, "?")
+	x, y := at(t, b.Model, "p      pause", 0)
+	click(t, b.Model, x, y) // the help's entry acts as the key
 	b.wantNotice(t, "paused by chris at ", false)
 	if s, ok, _ := pause.Read(b.root); !ok || s.By != "chris" {
 		t.Fatalf("flag %+v %v", s, ok)

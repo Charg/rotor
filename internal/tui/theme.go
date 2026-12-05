@@ -197,6 +197,7 @@ func applyTheme(t Theme) {
 	stHeld = fg(base, t.Held)
 	stStruck = t.muted(base.Strikethrough(true))
 	stErrText = fg(base, t.Err)
+	stOK = fg(base, t.OK)
 	stWarnBand = fg(bold, orBase(t.OnWarn, t.Base)).Background(t.Warn)
 	stErrBand = fg(bold, orBase(t.OnErr, t.Base)).Background(t.Err)
 	stPaneTitle = fg(bold, t.heading())

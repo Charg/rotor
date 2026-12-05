@@ -29,6 +29,7 @@ const (
 	hitViewport                    // the job view's viewport (wheel)
 	hitPR                          // a card's PR line: opens job id's PR
 	hitRole                        // a project terminal's state (key is its role): focuses it
+	hitInbox                       // the header's inbox badge, or the narrow list's inbox line: opens the inbox view
 )
 
 // target is what a hit acts on.
@@ -38,7 +39,6 @@ type target struct {
 	idx    int
 	col    int
 	status ticket.Status
-	inbox  bool
 	key    string
 }
 
@@ -133,9 +133,13 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	switch t.kind {
 	case hitHint:
+		if m.helpOpen && t.key != "?" && t.key != "esc" {
+			// An entry of the help overlay: close it and act as the key.
+			m.helpOpen = false
+		}
 		return m.handleKey(keyMsg(t.key))
 	case hitHeader:
-		if t.status == ticket.Done && !t.inbox {
+		if t.status == ticket.Done {
 			m.showDone = !m.showDone
 			m.fixSelection()
 		}
@@ -159,6 +163,8 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 	case hitRole:
 		return m, m.focusRole(t.key)
+	case hitInbox:
+		m.openInbox()
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)

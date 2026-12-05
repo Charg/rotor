@@ -1,30 +1,29 @@
-rotor rotor                                                                                                    core: connected (0 terminals)
-READY 0            │IN-PROGRESS 0      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 0             │FAILED 0
-·                  │·                  │·                  │·                  │·                  │(d to show)        │·
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit
+rotor                                                                                                                       ● core · 0 terms
+ready 0 · in-progress 0 · needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
+
+  no jobs yet: plan one with the planner (rotor init opens its tab)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enter open · / filter · ? keys · q quit

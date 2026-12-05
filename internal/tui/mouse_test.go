@@ -94,16 +94,17 @@ func TestMouseCardsAndView(t *testing.T) {
 	}
 	send(t, m, key("esc"))
 
-	// The DONE header toggles the done column; so does the "d done" hint.
-	x, y = at(t, m, "DONE", 0)
+	// The strip's done heading toggles the done column; so does the help overlay's "d done".
+	x, y = at(t, m, "done 1", 0)
 	click(t, m, x, y)
 	if !m.showDone {
 		t.Error("DONE header click: done still collapsed")
 	}
-	x, y = at(t, m, "d done", 0)
+	send(t, m, key("?"))
+	x, y = at(t, m, "d      done", 0)
 	click(t, m, x, y)
-	if m.showDone {
-		t.Error("d done hint: done still shown")
+	if m.showDone || m.helpOpen {
+		t.Errorf("d done in the help: done shown %v, help open %v", m.showDone, m.helpOpen)
 	}
 }
 
@@ -163,15 +164,16 @@ func TestMouseToggle(t *testing.T) {
 	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
 		t.Errorf("mouse mode %v, want cell motion", v.MouseMode)
 	}
-	if !strings.Contains(ansi.Strip(m.Render()), "M mouse on") {
-		t.Error("footer lacks the mouse state")
+	send(t, m, key("?"))
+	if !strings.Contains(ansi.Strip(m.Render()), "M      mouse on") {
+		t.Error("help lacks the mouse state")
 	}
-	send(t, m, key("M"))
+	send(t, m, key("esc"), key("M"), key("?"))
 	if v := m.View(); v.MouseMode != tea.MouseModeNone {
 		t.Errorf("after M: mouse mode %v, want none", v.MouseMode)
 	}
-	if !strings.Contains(ansi.Strip(m.Render()), "M mouse off") {
-		t.Error("footer lacks the mouse state")
+	if !strings.Contains(ansi.Strip(m.Render()), "M      mouse off") {
+		t.Error("help lacks the mouse state")
 	}
 }
 
@@ -192,11 +194,12 @@ func TestMouseReadOnlyHint(t *testing.T) {
 	}
 }
 
-// The board footer advertises g, and clicking the hint starts the g chord like pressing g.
+// The help overlay lists g, and clicking it starts the g chord like pressing g.
 func TestMouseGoHint(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 44})
-	x, y := at(t, m, "g go to", 0)
+	send(t, m, key("?"))
+	x, y := at(t, m, "g      go to", 0)
 	click(t, m, x, y)
 	if !m.goPending {
 		t.Fatal("clicking g go to: g not pending")
