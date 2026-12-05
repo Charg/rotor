@@ -661,3 +661,47 @@ func TestDetectStalled(t *testing.T) {
 		t.Fatalf("detected %v for a feature out of review", names(got))
 	}
 }
+
+// A worker's question escalates once per ask, and stops once the job is answered.
+func TestDetectNeedsInput(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.InProgress)
+	writeTicket(t, root, "feat-00001", 1, ticket.Ready)
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v before a question", names(got))
+	}
+	if _, err := job.Ask(root, 1, 0, "Which way?"); err != nil {
+		t.Fatal(err)
+	}
+	got := escalate.Detect(load(t, root))
+	if !slices.Equal(names(got), []string{"needs-input 00001"}) {
+		t.Fatalf("detected %v", names(got))
+	}
+	if l := got[0].Line(); l != "rotor: needs-input 00001 - see rotor job show 00001" {
+		t.Errorf("line %q", l)
+	}
+	first := got[0].Key
+	if again := escalate.Detect(load(t, root)); len(again) != 1 || again[0].Key != first {
+		t.Fatalf("detected %+v on a second pass, want the same key", again)
+	}
+
+	// Answered: nothing more to tell.
+	if _, _, err := job.Transition(root, job.Request{
+		Serial: 1, From: ticket.NeedsInput, To: ticket.InProgress, Actor: ticket.Human, Detail: "this way",
+		Edit: func(f *job.Job) error { _, err := job.RecordAnswer(f, "this way"); return err },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v after the answer", names(got))
+	}
+
+	// Asked again: a new key.
+	time.Sleep(time.Millisecond)
+	if _, err := job.Ask(root, 1, 0, "And now?"); err != nil {
+		t.Fatal(err)
+	}
+	if got := escalate.Detect(load(t, root)); len(got) != 1 || got[0].Event != "needs-input" || got[0].Key == first {
+		t.Fatalf("detected %+v, want a new needs-input key", got)
+	}
+}
