@@ -92,6 +92,8 @@ type Result struct {
 	Plan
 	// Terminal is the worker's core address.
 	Terminal string
+	// Session is the worker's session id, "" when its command has no config.SessionPlaceholder.
+	Session string
 	// Space and TabID place the worker in the app; both "" when headless.
 	Space, TabID string
 	// Headless says why the worker has no tab, when it hasn't.

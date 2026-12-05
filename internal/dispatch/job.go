@@ -256,7 +256,7 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 	}
 	if redispatch != "" {
 		_, _, err = job.Update(root, serial, ticket.InProgress, ticket.Rotor,
-			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal, edit)
+			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
 		if err == nil && feedback != "" {
 			err = ticket.ClearFeedback(root, plan.ID)
 		}
@@ -267,7 +267,7 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 	}
 	_, _, err = job.Transition(root, job.Request{
 		Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor,
-		Detail: "worker " + res.Terminal, Edit: edit,
+		Detail: "worker " + res.Terminal + SessionDetail(res.Session), Edit: edit,
 	})
 	if err == nil {
 		// Feedback left from an earlier run of a job reset to ready is stale: this worker starts

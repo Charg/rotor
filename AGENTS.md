@@ -132,6 +132,11 @@ just test   # go test ./...
   `$ROTOR_JOB`, then `$ROTOR_FEATURE`. A whole-unit grader's record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
+- A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch
+  replaces it with a fresh UUID through `dispatch.ExpandSession`, so launch code never passes
+  `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
+  record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
+  Code that needs an agent's session reads it from the record or, after reap, the event log.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,

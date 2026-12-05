@@ -202,7 +202,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", id, err)
 		}
-		return nil, fmt.Sprintf("grader %s for %s", addr, id), nil
+		return nil, fmt.Sprintf("grader %s for %s%s", addr, id, g.session(id)), nil
 	}
 	if rec.Done {
 		if rec.Unusable != "" {
@@ -239,7 +239,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 			if err != nil {
 				return nil, "", fmt.Errorf("%s: %w", id, err)
 			}
-			return nil, fmt.Sprintf("%s: %s; retrying with grader %s", id, problem, addr), nil
+			return nil, fmt.Sprintf("%s: %s; retrying with grader %s%s", id, problem, addr, g.session(id)), nil
 		}
 		rec.Done, rec.Unusable = true, problem
 		if err := saveGraderRecord(root, id, rec); err != nil {
@@ -252,6 +252,16 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		return nil, "", err
 	}
 	return &v, "", nil
+}
+
+// session is what the note on starting id's grader gains for its session (dispatch.SessionDetail),
+// read back from the record launch just wrote.
+func (g *Grader) session(id ticket.ID) string {
+	rec, err := LoadGraderRecord(g.root(), id)
+	if err != nil {
+		return ""
+	}
+	return dispatch.SessionDetail(rec.Session)
 }
 
 // unusable is the verdict of a ticket whose graders gave no usable verdict twice.
