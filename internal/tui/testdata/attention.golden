@@ -1,11 +1,11 @@
 rotor                                                                                                                                 ● core · 4 terms
-Needs you 3
-▌00003  Ask the human
+Needs you 3                                                  ─ 00003  Ask the human ──────────────────────────────────────────────────────────────────
+▌00003  Ask the human                                        ◆ needs input · 33m   worker t2 ◆ blocked (question): which colour?
 ▌●○ 1/2 · 33m · ◆ needs input
- 00007  Gave up
- ●○ 1/2 · 1h · try 3 · ✗ failed
+ 00007  Gave up                                              ┃ Which colour should the board be?
+ ●○ 1/2 · 1h · try 3 · ✗ failed                              ┃ asked on 00003/02                                                   a answer · f focus
  00009  Polish the board
- ● 1/1 · 25m · ◆ PR #9 · waiting for review
+ ● 1/1 · 25m · ◆ PR #9 · waiting for review                  Tickets  ✓ 01  ○ 02 Relay answers
 
 Running 3
  00001  Board shows features
@@ -39,11 +39,11 @@ Done 1  (d to show)
 
 
 
-─ 00003  Ask the human ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-◆ needs input · 33m   worker t2 ◆ blocked (question): which colour?
 
-┃ Which colour should the board be?
-┃ asked on 00003/02                                                                                                                a answer · f focus
 
-Tickets  ✓ 01  ○ 02 Relay answers
+
+
+
+
+
 a answer · f focus · l log · x fail · v kanban · enter open · / filter · ? keys · q quit

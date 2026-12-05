@@ -65,15 +65,30 @@ func (m *Model) Render() string {
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
+	onBoard := m.viewing == 0 && !m.helpOpen && !m.inboxOpen && m.showDetail && m.selectedJob() != nil
+	var board []string
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.viewing == 0 && !m.helpOpen && m.showDetail && m.selectedJob() != nil && rest >= 10 {
+	} else if onBoard && !m.kanban && w >= NarrowWidth && rest > 1 {
+		// The attention list on the left, the detail pane on the right, both full height.
+		lw := listWidth(w)
+		list := m.attention(lw, rest, len(top))
+		pane := m.detail(lw+1, w-lw-1, rest, len(top), true)
+		board = make([]string, rest)
+		for i := range board {
+			l := ""
+			if i < len(list) {
+				l = list[i]
+			}
+			board[i] = fit(l, lw) + " " + pane[i]
+		}
+		rest = 0
+	} else if onBoard && rest >= 10 {
 		dh := m.detailHeight(w, rest)
 		rest -= dh
-		detail = m.detail(w, dh, len(top)+rest)
+		detail = m.detail(0, w, dh, len(top)+rest, false)
 	}
-	var board []string
 	if rest > 0 {
 		switch {
 		case m.helpOpen:
@@ -641,6 +656,16 @@ func (m *Model) screenShown() (hc.Terminal, bool) {
 // narrowScreen is how many screen lines the narrow detail pane shows under the body.
 const narrowScreen = 5
 
+// minList is the narrowest the attention list gets beside the detail pane: room for a card with a
+// 40-character title, its serial and a kind.
+const minList = 60
+
+// listWidth is how wide the attention list is beside the detail pane in a board w cells wide:
+// two fifths of it, at least minList, leaving the pane at least half.
+func listWidth(w int) int {
+	return min(max(w*2/5, minList), w/2)
+}
+
 // detailHeight is how tall the detail pane is with rest lines below the board's top: as tall as
 // its body (and the screen, when shown), at least 7 lines, at most half of rest (three fifths
 // expanded) and 18 lines (36 expanded).
@@ -666,10 +691,11 @@ func (m *Model) detailHeight(w, rest int) int {
 	return min(max(want, 7), max(rest/2, 7), 18)
 }
 
-// detail renders the selected job's pane in exactly h lines from row y0: its title rule, then its
-// body, with the worker's screen in a titled border beside it (or, narrow, under it) when s
-// shows it. It records the body's hits.
-func (m *Model) detail(w, h, y0 int) []string {
+// detail renders the selected job's pane w cells wide in exactly h lines from row y0, column x0:
+// its title rule, then its body, with the worker's screen in a titled border when s shows it.
+// Under the board the screen sits beside the body (narrow, under it); on the side (right of the
+// attention list) it sits under the body at the pane's width. It records the body's hits.
+func (m *Model) detail(x0, w, h, y0 int, side bool) []string {
 	f := m.selectedJob()
 	head := m.detailTitle(f, w)
 	body := h - 1
@@ -678,29 +704,38 @@ func (m *Model) detail(w, h, y0 int) []string {
 	if !screen {
 		info, hits := m.detailLines(f, w)
 		for i := range lines {
+			lines[i] = fit("", w)
 			if i < len(info) {
-				lines[i] = info[i]
+				lines[i] = fit(info[i], w)
 			}
 		}
-		m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, w)
+		m.addLineHits(hits[:min(len(hits), body)], x0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
 	title := "screen · " + term.Address
-	if w < NarrowWidth {
-		// Narrow: the body, then the last few screen lines in a box under it.
+	if side || w < NarrowWidth {
+		// The body, then the screen's last lines in a box under it: on the side as many as
+		// there are, narrow only a few.
 		scr := m.screenLines()
-		scr = scr[max(len(scr)-narrowScreen, 0):]
+		if !side {
+			scr = scr[max(len(scr)-narrowScreen, 0):]
+		}
 		info, hits := m.detailLines(f, w)
-		keep := max(body-len(scr)-2, 0)
+		boxH := len(scr) + 2
+		if side {
+			boxH = min(boxH, max(body-len(info), narrowScreen+2))
+		}
+		keep := max(body-boxH, 0)
 		info, hits = info[:min(len(info), keep)], hits[:min(len(hits), keep)]
-		box := screenBox(title, scr, w, len(scr)+2)
+		box := screenBox(title, scr, w, min(boxH, body))
 		all := append(info, box...)
 		for i := range lines {
+			lines[i] = fit("", w)
 			if i < len(all) {
-				lines[i] = all[i]
+				lines[i] = fit(all[i], w)
 			}
 		}
-		m.addLineHits(hits, 0, y0+1, w)
+		m.addLineHits(hits, x0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
 	lw := w * 11 / 20
@@ -714,7 +749,7 @@ func (m *Model) detail(w, h, y0 int) []string {
 		}
 		lines[i] = fit(l, lw) + " " + box[i]
 	}
-	m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, lw)
+	m.addLineHits(hits[:min(len(hits), body)], x0, y0+1, lw)
 	return append([]string{head}, lines...)
 }
 

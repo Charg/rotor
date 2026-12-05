@@ -153,3 +153,73 @@ func TestKanbanToggle(t *testing.T) {
 		t.Errorf("v again: want the list:\n%s", plain)
 	}
 }
+
+// At wide widths the detail pane is right of the list, full height; at 80 columns, and on the
+// kanban, it is under the board.
+func TestGoldenDetailPlacement(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 40})
+	out := m.Render()
+	lines := strings.Split(ansi.Strip(out), "\n")
+	title := "─ 00003  Ask the human"
+	if !strings.Contains(lines[1], "Needs you 3") || !strings.Contains(lines[1], title) {
+		t.Errorf("detail not right of the list at the top:\n%s", lines[1])
+	}
+	if col := strings.Index(lines[1], title); ansi.StringWidth(lines[1][:col]) != listWidth(150)+1 {
+		t.Errorf("pane starts at column %d, want %d", ansi.StringWidth(lines[1][:col]), listWidth(150)+1)
+	}
+	for _, tc := range []struct {
+		name   string
+		w, h   int
+		kanban bool
+	}{{"attention_narrow", 80, 40, false}, {"attention_kanban", 150, 40, true}} {
+		m := attentionBoard(t)
+		send(t, m, tea.WindowSizeMsg{Width: tc.w, Height: tc.h})
+		if tc.kanban {
+			send(t, m, key("v"))
+		}
+		out := m.Render()
+		checkSize(t, out, tc.w, tc.h)
+		golden(t, tc.name, out)
+		for i, l := range strings.Split(ansi.Strip(out), "\n") {
+			if strings.Contains(l, title) && !strings.HasPrefix(l, title) {
+				t.Errorf("%s: pane title not at column 0 on line %d: %q", tc.name, i, l)
+			}
+		}
+	}
+}
+
+// Clicks in the right-hand pane land on its callout keys and tickets.
+func TestMouseDetailRight(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 40})
+	x, y := at(t, m, "a answer · f focus", 0)
+	if x <= listWidth(150) {
+		t.Fatalf("callout keys at column %d, not in the right pane", x)
+	}
+	click(t, m, x, y)
+	if m.mode != modeAnswer || m.target != ticket.JobID(3) {
+		t.Errorf("callout key click: mode %v, target %s", m.mode, m.target)
+	}
+	send(t, m, key("esc"))
+	x, y = at(t, m, "○ 02 Relay answers", 0)
+	if x <= listWidth(150) {
+		t.Fatalf("ticket at column %d, not in the right pane", x)
+	}
+	click(t, m, x+2, y)
+	if m.viewing != 3 || m.viewIdx != 2 {
+		t.Errorf("ticket click: viewing %d at %d", m.viewing, m.viewIdx)
+	}
+}
+
+// Beside the detail pane, the list has room for titles of 40 characters.
+func TestListTitlesFit(t *testing.T) {
+	m := attentionBoard(t)
+	title := strings.Repeat("abcdefghij", 4)
+	old := m.files.Jobs[9]
+	m.files.Jobs[9] = spec(t, 9, "polish", title, "status: review\npr: \""+prURLFor(9)+"\"\n", old.Tickets...)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 40})
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00009  "+title+" ") {
+		t.Errorf("title cut:\n%s", out)
+	}
+}

@@ -1,0 +1,39 @@
+rotor  1 draft (b)                                                                                                                    ● core · 4 terms
+READY 1                │IN-PROGRESS 1          │NEEDS-INPUT 1         │GRADING 1             │REVIEW 2              │done 1 (d)│FAILED 1
+ 00008  Waits on the b…│ 00001  Board shows fe…│▌00003  Ask the human │ 00004  Grade per tic…│ 00005  One PR per fe…│          │ 00007  Gave up
+ ⧗ blocked by 00001    │ 2/4 · 11m · ● working │▌1/2 · ◆ needs input  │ ● graders 1 working …│ ●○ 1/2 · 55m         │          │ 1/2 · 1h · ✗ failed
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │ 00009  Polish the bo…│          │
+                       │                       │                      │                      │ ◆ PR #9 · waiting fo…│          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+                       │                       │                      │                      │                      │          │
+─ 00003  Ask the human ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+◆ needs input · 33m   worker t2 ◆ blocked (question): which colour?
+
+┃ Which colour should the board be?
+┃ asked on 00003/02                                                                                                                a answer · f focus
+
+Tickets  ✓ 01  ○ 02 Relay answers
+a answer · f focus · l log · x fail · v list · enter open · / filter · ? keys · q quit

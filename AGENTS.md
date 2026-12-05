@@ -199,7 +199,10 @@ just test   # go test ./...
   waits on a person for (a question, a failure, a PR to review or merge, a worker to reap) is a
   case of `jobCallout`, whose keys are a subset of `actionHints`; facts only needed when digging
   (PR refs and checks, every ticket, every event) go in the expanded pane (`m.expanded`, `tab`).
-  A card's second line has one state (`cardState`, a glyph and a short phrase).
+  A card's second line has one state (`cardState`, a glyph and a short phrase). On the attention
+  list at `NarrowWidth` and wider the pane sits right of the list (`listWidth`), full height, with
+  the worker's screen (`s`) under its body; narrower, and on the kanban, it sits under the board.
+  `detail` takes the pane's x origin, so its hits land where it is drawn.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string

@@ -1,11 +1,11 @@
 rotor                                                                                                                        ● core · 1 term
-Needs you 1
-▌00001  Ticket model
+Needs you 1                                                  ─ 00001  Ticket model ─────────────────────────────────────────────────────────
+▌00001  Ticket model                                         ✗ failed
 ▌○ 0/1 · ✗ failed
+                                                             ┃ failed
+Done 1  (d to show)                                          ┃                                                              l log · R retry
 
-Done 1  (d to show)
-
-
+                                                             Tickets  ○ 01 Ticket model
 
 escalations 2 waiting for mgmt (mgmt working): failed 00001 4m · job-done docs-00002 1m
 l log · R retry · v kanban · enter open · / filter · ? keys · q quit

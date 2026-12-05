@@ -589,22 +589,33 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 	}
 }
 
-// The worker's screen is hidden until s shows it in a titled border beside the detail pane; s
-// again hides it.
+// paneLines are the lines of the detail pane whose title starts with title, from the column the
+// title is at: the right of the attention list, or under the board at column 0. The footer and
+// status bar are left out.
+func paneLines(t *testing.T, out, title string) []string {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(out), "\n")
+	for i, l := range lines {
+		if before, _, ok := strings.Cut(l, title); ok {
+			col := ansi.StringWidth(before)
+			var pane []string
+			for _, pl := range lines[i+1 : len(lines)-2] {
+				pane = append(pane, ansi.Cut(pl, col, ansi.StringWidth(pl)))
+			}
+			return pane
+		}
+	}
+	t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
+	return nil
+}
+
+// The worker's screen is hidden until s shows it in a titled border: under the detail body in the
+// pane right of the attention list, and beside it on the kanban; s again hides it.
 func TestScreenToggle(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
 	m.sel = ticket.JobID(1)
-	pane := func() []string {
-		lines := strings.Split(ansi.Strip(m.Render()), "\n")
-		for i, l := range lines {
-			if strings.HasPrefix(l, "─ 00001") {
-				return lines[i+1 : len(lines)-2]
-			}
-		}
-		t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
-		return nil
-	}
+	pane := func() []string { return paneLines(t, m.Render(), "─ 00001") }
 	// By default: no screen, and the body spans the full width.
 	for _, l := range pane() {
 		if strings.ContainsAny(l, "│╭╰") || strings.Contains(l, "building") {
@@ -625,6 +636,24 @@ func TestScreenToggle(t *testing.T) {
 			t.Errorf("screen pane lacks %q:\n%s", w, got)
 		}
 	}
+	// On the right the box is under the body, as wide as the pane.
+	p := pane()
+	body := slices.IndexFunc(p, func(l string) bool { return strings.HasPrefix(l, "Tickets") })
+	box := slices.IndexFunc(p, func(l string) bool { return strings.HasPrefix(l, "╭─ screen") })
+	if body < 0 || box <= body || strings.Contains(p[body], "│") {
+		t.Errorf("screen not under the body:\n%s", got)
+	}
+	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-1; bw != pw {
+		t.Errorf("screen box is %d wide, want the pane's %d", bw, pw)
+	}
+	// The kanban keeps it beside the body.
+	send(t, m, key("v"))
+	golden(t, "screen_kanban", m.Render())
+	if got := strings.Join(pane(), "\n"); !strings.Contains(got, "Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards") ||
+		!strings.Contains(got, "│building") {
+		t.Errorf("kanban screen:\n%s", got)
+	}
+	send(t, m, key("v"))
 	// Narrow: under the body.
 	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 34})
 	out = m.Render()

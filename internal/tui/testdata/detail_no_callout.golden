@@ -1,9 +1,9 @@
 rotor                                                                                                   ● core · 4 terms
-Needs you 2
- 00003  Ask the human
+Needs you 2                                                  ─ 00004  Grade per ticket ─────────────────────────────────
+ 00003  Ask the human                                        ● grading · 44m   graders 1 working 1 idle
  ●○ 1/2 · 33m · ◆ needs input
- 00007  Gave up
- ●○ 1/2 · 1h · try 3 · ✗ failed
+ 00007  Gave up                                              Tickets  ✓ 01  ○ 02 Parallel graders
+ ●○ 1/2 · 1h · try 3 · ✗ failed                              Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 · …
 
 Running 3
  00001  Board shows features
@@ -18,12 +18,12 @@ Queued 1
  ●○ 1/2 · 1h · ⧗ blocked by 00001
 
 Drafts 1
-↓ 4 more
-─ 00004  Grade per ticket ──────────────────────────────────────────────────────────────────────────────────────────────
-● grading · 44m   graders 1 working 1 idle
+ 00002  Write the docs
+ ●○ 1/2 · 22m
 
-Tickets  ✓ 01  ○ 02 Parallel graders
-Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 · graders run in parallel
+Done 1  (d to show)
+
+
 
 
 l log · x fail · v kanban · enter open · / filter · ? keys · q quit
