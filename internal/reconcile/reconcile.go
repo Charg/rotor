@@ -112,6 +112,9 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	if res.Branch != "" {
 		parts = append(parts, "branch "+res.Branch)
 	}
+	if res.Digest != "" {
+		parts = append(parts, res.Digest)
+	}
 	if err == nil {
 		if sync := l.syncDefault(ctx); sync != "" {
 			parts = append(parts, sync)

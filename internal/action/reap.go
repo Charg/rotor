@@ -39,5 +39,8 @@ func Reap(ctx context.Context, d *dispatch.Dispatcher, serial int, force bool) (
 	if len(removed) == 0 {
 		return res, "", err
 	}
+	if res.Digest != "" {
+		removed = append(removed, res.Digest)
+	}
 	return res, job.FormatSerial(serial) + ": removed " + strings.Join(removed, "; "), err
 }

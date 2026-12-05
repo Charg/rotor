@@ -137,6 +137,17 @@ just test   # go test ./...
   `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
   record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
   Code that needs an agent's session reads it from the record or, after reap, the event log.
+- Reap writes a job's cost digest, `.rotor/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
+  before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
+  session the event log's start events record (`cost.Refs`: id, role, the ticket or `unit` a
+  grader judged, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
+  Code's transcript is gone; and totals by role (`totals.roles`) and overall (`totals.all`), in
+  tokens and dollars by token type. Missing sessions count in no total. It is rewritten only when
+  its content changes (`cost.Write`), a job whose log records no session gets none, and a failure
+  goes into the reap's detail (`ReapResult.Digest`) without stopping the reap. Read transcripts
+  only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
+  `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
+  digests (`cost.Load`, `cost.Sum`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
