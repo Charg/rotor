@@ -5,18 +5,21 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // phaseOrder is the order a job card counts its graders' phases in.
 var phaseOrder = []hc.Phase{hc.PhaseWorking, hc.PhaseBooting, hc.PhaseBlocked, hc.PhaseIdle, hc.PhaseError, hc.PhaseExited, hc.PhaseUnknown}
 
-// jobTitle is a job's card title: its serial and title, and its kind when it has one.
+// jobTitle is a job's title as the job view heads it: its serial and title, and its kind when it
+// has one.
 func jobTitle(f *job.Job) string {
 	title := f.ID() + " " + f.Title()
 	if f.Kind != "" {
@@ -25,68 +28,227 @@ func jobTitle(f *job.Job) string {
 	return title
 }
 
-// jobCard renders a job for a column w cells wide: its title, its one-line state, its PR's
-// status, its unfinished blockers and its tickets as a checklist.
+// kindSuffix is the kind a card and the detail pane name after the title: "" for a feature.
+func kindSuffix(f *job.Job) string {
+	if k := f.Playbook().Kind; k != job.KindFeature {
+		return k
+	}
+	return ""
+}
+
+// jobCard renders a job for a column w cells wide: its serial and title, then its ticket
+// progress, age and state.
 func (m *Model) jobCard(f *job.Job, w int) []string {
 	lines, _ := m.jobCardHits(f, w)
 	return lines
 }
 
-// jobCardHits is jobCard with each line's hits: the card, each blocker and held id, the PR
-// line, and each checklist row.
+// jobCardHits is jobCard with each line's hits: the card, and on the second line each blocker
+// and held id and the PR status.
+//
+//	00034  Per-job cost digest at reap, and rotor stats
+//	●○○ 1/3 · 4h · ⧗ blocked by 00033
 func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 	id := ticket.JobID(f.Serial)
-	mark, title := " ", jobTitle(f)
-	if id == m.sel {
-		mark = stCursor.Render("▌")
-		title = stCursor.Render(title)
-	}
+	sel := id == m.sel
 	card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: id}}}
-	lines := []string{mark + fit(title, w-1)}
-	hits := [][]hit{card}
-	// refs is the card with a hit on each id, the ids starting at cell x0 one space apart.
-	refs := func(x0 int, ids []ticket.ID) []hit {
-		out := slices.Clone(card)
-		for _, r := range ids {
-			x1 := min(x0+ansi.StringWidth(r.String()), w)
-			if x0 < x1 {
-				out = append(out, hit{x0: x0, x1: x1, t: target{kind: hitRef, id: r}})
+
+	title := stText.Render(f.ID() + "  " + f.Title())
+	if k := kindSuffix(f); k != "" {
+		title += stDim.Render(" · " + k)
+	}
+
+	st, refs := m.cardState(f)
+	meta, x0 := m.cardMeta(f, ansi.StringWidth(st), w-1)
+	stateHits := slices.Clone(card)
+	for _, r := range refs {
+		if x1 := min(1+x0+r.x1, w); 1+x0+r.x0 < x1 {
+			stateHits = append(stateHits, hit{x0: 1 + x0 + r.x0, x1: x1, t: r.t})
+		}
+	}
+	meta += st
+	lines := []string{cardLine(title, w, sel), cardLine(meta, w, sel)}
+	return lines, [][]hit{card, stateHits}
+}
+
+// cardMeta is what a card's second line shows before its state, in room cells with the state
+// stateW wide after it, and the state's offset in the line. It is the ticket progress, age and
+// try; when the state wouldn't fit it drops the try, then the progress dots, then the age.
+func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
+	id := ticket.JobID(f.Serial)
+	var dots, count, ago, try string
+	if p := progress(f); p != "" {
+		count = fmt.Sprintf("%d/%d", f.DoneTickets(), len(f.Tickets))
+		dots = p
+	}
+	if since, ok := m.files.Since[id]; ok {
+		ago = age(m.now.Sub(since))
+	}
+	if f.Attempts > 0 {
+		try = fmt.Sprintf("try %d", f.Attempts)
+	}
+	var meta string
+	for _, parts := range [][]string{{dots, ago, try}, {dots, ago}, {count, ago}, {count}, nil} {
+		var keep []string
+		for _, p := range parts {
+			if p != "" {
+				keep = append(keep, p)
 			}
+		}
+		meta = strings.Join(keep, " · ")
+		if meta != "" && stateW > 0 {
+			meta += " · "
+		}
+		if ansi.StringWidth(meta)+stateW <= room {
+			break
+		}
+	}
+	return stDim.Render(meta), ansi.StringWidth(meta)
+}
+
+// cardLine lays out one line of a card w cells wide: a one-cell mark, then text. A selected
+// card's line has the accent bar and the surface background.
+func cardLine(text string, w int, sel bool) string {
+	if !sel {
+		return " " + fit(text, w-1)
+	}
+	return stCursor.Render("▌") + onSurface(fit(text, w-1))
+}
+
+// onSurface paints s on the theme's surface, through any styles inside it.
+func onSurface(s string) string {
+	pre, _, _ := strings.Cut(stSurface.Render("x"), "x")
+	if pre == "" {
+		return s
+	}
+	for _, reset := range []string{"\x1b[m", "\x1b[0m"} {
+		s = strings.ReplaceAll(s, reset, reset+pre)
+	}
+	return pre + s + "\x1b[m"
+}
+
+// maxDots is the most tickets progress draws as dots; more show only the count.
+const maxDots = 10
+
+// progress is a job's ticket progress, "●●○ 2/3": a dot per ticket, done first, then the count.
+// It is "" for a job with no tickets.
+func progress(f *job.Job) string {
+	n := len(f.Tickets)
+	if n == 0 {
+		return ""
+	}
+	done := f.DoneTickets()
+	count := fmt.Sprintf("%d/%d", done, n)
+	if n > maxDots {
+		return count
+	}
+	return strings.Repeat("●", done) + strings.Repeat("○", n-done) + " " + count
+}
+
+// The state glyphs a card and the detail pane lead a job's state with.
+const (
+	glyphWorking = "●"
+	glyphInput   = "◆"
+	glyphBlocked = "⧗"
+	glyphHeld    = "⚠"
+	glyphFailed  = "✗"
+	glyphDone    = "✓"
+	glyphIdle    = "○"
+)
+
+// cardState is the one state a card shows, a glyph and a short phrase, with the hits on the
+// ids and PR in it (x relative to its start): failed, held, blocked by, needs input, the PR's
+// status, the graders', else the worker's.
+func (m *Model) cardState(f *job.Job) (string, []hit) {
+	id := ticket.JobID(f.Serial)
+	refs := func(x0 int, ids []ticket.ID) []hit {
+		var out []hit
+		for _, r := range ids {
+			x1 := x0 + ansi.StringWidth(r.String())
+			out = append(out, hit{x0: x0, x1: x1, t: target{kind: hitRef, id: r}})
 			x0 = x1 + 1
 		}
 		return out
 	}
+	if f.Status == ticket.Failed {
+		return stErrText.Render(glyphFailed + " failed"), nil
+	}
 	if h := m.heldLine(f); h != "" {
-		lines = append(lines, mark+fit(h, w-1))
 		var on []ticket.ID
 		if wt, _ := m.held(f); wt.Kind == reconcile.WaitOverlap {
 			on = wt.On
 		}
-		hits = append(hits, refs(1+ansi.StringWidth("⏸ held: touches overlap "), on))
-	}
-	if s := m.jobStatus(f); s != "" {
-		lines = append(lines, mark+fit(s, w-1))
-		hits = append(hits, card)
-	}
-	if p := m.prLine(f); p != "" {
-		lines = append(lines, mark+fit(p, w-1))
-		hits = append(hits, append(slices.Clone(card), hit{x0: 1, x1: w, t: target{kind: hitPR, id: id}}))
+		return h, refs(ansi.StringWidth(glyphHeld+" held: touches overlap "), on)
 	}
 	if b := m.jobBlockers(f); b != "" {
-		lines = append(lines, mark+fit(stBlocker.Render("blocked by "+b), w-1))
 		var ids []ticket.ID
 		for s := range strings.FieldsSeq(b) {
 			if n, err := job.ParseSerial(s); err == nil {
 				ids = append(ids, ticket.JobID(n))
 			}
 		}
-		hits = append(hits, refs(1+ansi.StringWidth("blocked by "), ids))
+		prefix := glyphBlocked + " blocked by "
+		return stWarn.Render(prefix + b), refs(ansi.StringWidth(prefix), ids)
 	}
-	for i, t := range f.Tickets {
-		lines = append(lines, mark+fit(" "+checkItem(t), w-1))
-		hits = append(hits, []hit{{x0: 0, x1: w, t: target{kind: hitCheck, id: id, idx: i + 1}}})
+	term, hasWorker := m.jobWorker(f)
+	if f.Status == ticket.NeedsInput || hasWorker && term.LiveState().Phase == hc.PhaseBlocked {
+		return stWarn.Render(glyphInput + " needs input"), nil
 	}
-	return lines, hits
+	if p := m.prLine(f); p != "" {
+		text := stErrText.Render(glyphFailed+" ") + p
+		if s, ok := m.prSnapshot(f); ok && s.Bounced == "" {
+			tone := review.Status(s).Tone
+			text = toneStyles[tone].Render(toneGlyph(tone)+" ") + p
+		}
+		return text, []hit{{x0: 0, x1: ansi.StringWidth(text), t: target{kind: hitPR, id: id}}}
+	}
+	if f.Status == ticket.Grading {
+		if gs := m.jobGraders(f); len(gs) > 0 {
+			return stInfo.Render(glyphWorking) + " graders " + phaseCounts(gs), nil
+		}
+	}
+	if hasWorker {
+		ls := term.LiveState()
+		return phaseStyle(ls.Phase).Render(phaseGlyph(ls.Phase)) + " " + phase(ls), nil
+	}
+	if active(f.Status) && m.core == coreUp {
+		return stErrText.Render(glyphFailed + " no worker"), nil
+	}
+	return "", nil
+}
+
+// phaseGlyph is the glyph for an agent in phase p.
+func phaseGlyph(p hc.Phase) string {
+	switch p {
+	case hc.PhaseWorking:
+		return glyphWorking
+	case hc.PhaseBlocked:
+		return glyphInput
+	case hc.PhaseError, hc.PhaseExited, hc.PhaseUnknown:
+		return glyphFailed
+	}
+	return glyphIdle
+}
+
+// phaseStyle is phase p's style, or muted for one without.
+func phaseStyle(p hc.Phase) lipgloss.Style {
+	if st, ok := phaseStyles[p]; ok {
+		return st
+	}
+	return stDim
+}
+
+// toneGlyph is the glyph for a PR status of tone t.
+func toneGlyph(t review.Tone) string {
+	switch t {
+	case review.ToneGood:
+		return glyphDone
+	case review.ToneWaiting:
+		return glyphInput
+	case review.ToneBad:
+		return glyphFailed
+	}
+	return glyphWorking
 }
 
 // checkItem renders one ticket of a job's checklist: done or to do, its number and title.
@@ -96,62 +258,6 @@ func checkItem(t *ticket.Ticket) string {
 		return phaseStyles[hc.PhaseIdle].Render("✓") + " " + stDim.Render(text)
 	}
 	return "○ " + text
-}
-
-// jobLine renders a job as one line of the narrow layout, with its ticket progress.
-func (m *Model) jobLine(f *job.Job, w int) string {
-	mark, title := "  ", jobTitle(f)
-	if ticket.JobID(f.Serial) == m.sel {
-		mark = stCursor.Render("▌ ")
-		title = stCursor.Render(title)
-	}
-	sep := stDim.Render(" · ")
-	meta := stDim.Render(fmt.Sprintf("%d/%d done", f.DoneTickets(), len(f.Tickets)))
-	if s := m.jobStatus(f); s != "" {
-		meta += sep + s
-	}
-	if p := m.prLine(f); p != "" {
-		meta += sep + p
-	}
-	if b := m.jobBlockers(f); b != "" {
-		meta += sep + stBlocker.Render("blocked by "+b)
-	}
-	if h := m.heldLine(f); h != "" {
-		meta += sep + h
-	}
-	return line(mark, title, meta, w)
-}
-
-// jobStatus is a job's one-line state: live agent state, time in status, attempts.
-func (m *Model) jobStatus(f *job.Job) string {
-	var parts []string
-	if live := m.jobLive(f); live != "" {
-		parts = append(parts, live)
-	}
-	if since, ok := m.files.Since[ticket.JobID(f.Serial)]; ok {
-		parts = append(parts, stDim.Render(age(m.now.Sub(since))))
-	}
-	if f.Attempts > 0 {
-		parts = append(parts, stDim.Render(fmt.Sprintf("try %d", f.Attempts)))
-	}
-	return strings.Join(parts, stDim.Render(" · "))
-}
-
-// jobLive renders the agent state shown on a job card: its graders' while grading, else
-// its worker's.
-func (m *Model) jobLive(f *job.Job) string {
-	if f.Status == ticket.Grading {
-		if gs := m.jobGraders(f); len(gs) > 0 {
-			return "graders " + phaseCounts(gs)
-		}
-	}
-	if term, ok := m.jobWorker(f); ok {
-		return phase(term.LiveState())
-	}
-	if active(f.Status) && m.core == coreUp {
-		return stErrText.Render("no worker")
-	}
-	return ""
 }
 
 // phaseCounts summarises terminals by phase: "2 working 1 idle".

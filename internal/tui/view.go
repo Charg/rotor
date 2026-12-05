@@ -27,6 +27,11 @@ const NarrowWidth = 110
 var (
 	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
 	stErrText, stOK, stWarnBand, stErrBand, stPaneTitle                    lipgloss.Style
+	stText, stInfo, stWarn                                                 lipgloss.Style
+
+	// stSurface is the selected card's and the callout's background (onSurface): the theme's
+	// Surface slot, or no background when the theme has none.
+	stSurface lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -469,8 +474,8 @@ func phase(s hc.LiveState) string {
 	return st.Render(s.String())
 }
 
-// stacked renders the narrow layout in h lines from row y0: one section per status, one line per
-// card.
+// stacked renders the narrow layout in h lines from row y0: one section per status, its cards
+// as on the board.
 func (m *Model) stacked(w, h, y0 int) []string {
 	var blocks []block
 	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
@@ -486,8 +491,8 @@ func (m *Model) stacked(w, h, y0 int) []string {
 		}
 		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
 		for _, f := range c.cards {
-			blocks = append(blocks, block{lines: []string{m.jobLine(f, w)}, sel: cardID(f) == m.sel,
-				hits: line(target{kind: hitCard, id: cardID(f)})})
+			lines, hits := m.jobCardHits(f, w)
+			blocks = append(blocks, block{lines: lines, sel: cardID(f) == m.sel, hits: hits})
 		}
 	}
 	if n := len(m.openConcerns()); n > 0 {
@@ -511,14 +516,6 @@ func (m *Model) emptyText() string {
 		return "  loading jobs…"
 	}
 	return "  no jobs yet: plan one with the planner (rotor init opens its tab)"
-}
-
-// line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
-func line(mark, title, meta string, w int) string {
-	room := w - 2
-	mw := min(ansi.StringWidth(meta), room/2)
-	meta = fit(meta, mw)
-	return mark + fit(title, room-mw-1) + " " + meta
 }
 
 // scroll flattens blocks into at most h lines, keeping the selected block in view and marking cut

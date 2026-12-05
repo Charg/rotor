@@ -1,10 +1,10 @@
 rotor                                                                                                                       ● core · 2 terms
 draft 0 · ready 0│IN-PROGRESS 1                                                    │needs-input 0 · grading 0 · review 0 · done 0 · failed 0
-                 │▌00001 The feature                                               │
-                 │▌booting · 0s · try 2                                            │
-                 │▌ ○ 01 draft one                                                 │
-                 │▌ ○ 02 ready two                                                 │
-                 │▌ ✓ 03 done three                                                │
+                 │▌00001  The feature                                              │
+                 │▌●○○ 1/3 · 0s · try 2 · ○ booting                                │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
                  │                                                                 │
                  │                                                                 │
                  │                                                                 │

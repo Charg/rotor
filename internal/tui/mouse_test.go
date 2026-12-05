@@ -53,12 +53,12 @@ func TestMouseCardsAndView(t *testing.T) {
 		t.Fatalf("selected %s", m.sel)
 	}
 	// Click a card selects it; click it again opens the job view.
-	x, y := at(t, m, "00003 Ask the human", 0)
+	x, y := at(t, m, "00003  Ask the human", 0)
 	click(t, m, x+3, y)
 	if m.sel != ticket.JobID(3) || m.viewing != 0 {
 		t.Fatalf("first click: sel %s, viewing %d", m.sel, m.viewing)
 	}
-	click(t, m, x+3, y+1) // the card's status line is the card too
+	click(t, m, x+3, y+1) // the card's second line is the card too
 	if m.viewing != 3 || m.viewIdx != 0 {
 		t.Fatalf("second click: viewing %d at %d", m.viewing, m.viewIdx)
 	}
@@ -86,14 +86,6 @@ func TestMouseCardsAndView(t *testing.T) {
 		t.Errorf("esc hint: viewing %d, sel %s", m.viewing, m.sel)
 	}
 
-	// A checklist row opens the view on that ticket.
-	x, y = at(t, m, "02 Parallel grade", 0)
-	click(t, m, x, y)
-	if m.viewing != 4 || m.viewIdx != 2 || m.sel != ticket.JobID(4) {
-		t.Errorf("checklist click: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
-	}
-	send(t, m, key("esc"))
-
 	// The strip's done heading toggles the done column; so does the help overlay's "d done".
 	x, y = at(t, m, "done 1", 0)
 	click(t, m, x, y)
@@ -112,8 +104,8 @@ func TestMouseReferences(t *testing.T) {
 	// Wide enough that the held and blocked-by lines aren't cut.
 	m := heldBoard(t, now.Add(-10*time.Second))
 	send(t, m, tea.WindowSizeMsg{Width: 240, Height: 30})
-	x, y := at(t, m, "⏸ held: touches overlap 00001", 0)
-	click(t, m, x+ansi.StringWidth("⏸ held: touches overlap ")+2, y)
+	x, y := at(t, m, "⚠ held: touches overlap 00001", 0)
+	click(t, m, x+ansi.StringWidth("⚠ held: touches overlap ")+2, y)
 	if m.sel != ticket.JobID(1) {
 		t.Errorf("held reference: selected %s, want 00001", m.sel)
 	}

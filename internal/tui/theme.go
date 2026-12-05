@@ -201,6 +201,13 @@ func applyTheme(t Theme) {
 	stWarnBand = fg(bold, orBase(t.OnWarn, t.Base)).Background(t.Warn)
 	stErrBand = fg(bold, orBase(t.OnErr, t.Base)).Background(t.Err)
 	stPaneTitle = fg(bold, t.heading())
+	stText = fg(base, t.Text)
+	stInfo = fg(base, t.Info)
+	stWarn = fg(base, t.Warn)
+	stSurface = base
+	if t.Surface != nil {
+		stSurface = base.Background(t.Surface)
+	}
 
 	phaseStyles = map[hc.Phase]lipgloss.Style{
 		hc.PhaseBooting: t.muted(base),

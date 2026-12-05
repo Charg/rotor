@@ -1,14 +1,14 @@
 rotor                                                                                                                       ● core · 0 terms
 READY 1 (1 held)                                       │IN-PROGRESS 1                                          │needs-input 0 · grading 0
-▌00002 State machine                                   │ 00001 Ticket model                                    │review 0 · done 0 (d)
-▌⏸ held: max_workers (1) reached                       │ no worker · 7m                                        │failed 0
-▌14m                                                   │  ○ 01 Ticket model                                    │
-▌ ○ 01 Transitions                                     │                                                       │
+▌00002  State machine                                  │ 00001  Ticket model                                   │review 0 · done 0 (d)
+▌○ 0/1 · 14m · ⚠ held: max_workers (1) reached         │ ○ 0/1 · 7m · ✗ no worker                              │failed 0
+                                                       │                                                       │
+                                                       │                                                       │
                                                        │                                                       │
 ─ 00002 State machine ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ready · 14m · try 0/3 · 0/1 tickets done
 worker: none
-⏸ held 3s: max_workers (1) reached
+⚠ held 3s: max_workers (1) reached
 tickets
   ○ 01 Transitions
 

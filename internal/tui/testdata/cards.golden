@@ -1,0 +1,14 @@
+ 00001  Board shows features
+ ●●○○ 2/4 · 11m · try 1 · ● working
+
+ 00003  Ask the human
+ ●○ 1/2 · 33m · ◆ needs input
+
+▌00008  Waits on the board
+▌●○ 1/2 · 1h · ⧗ blocked by 00001
+
+ 00002  Write the docs
+ ●○ 1/2 · 22m · ⚠ held: touches overlap 00001
+
+ 00007  Gave up
+ ●○ 1/2 · 1h · try 3 · ✗ failed

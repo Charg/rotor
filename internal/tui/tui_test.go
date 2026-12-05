@@ -25,6 +25,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -317,17 +318,19 @@ func TestColumnsPlaceJobs(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("columns\n got %v\nwant %v", got, want)
 	}
-	// Every job card shows its whole checklist, done and to do.
+	// A card is two lines: its ticket progress, not its checklist.
 	m.width = 200
 	for _, ft := range m.files.Jobs {
 		card := cardText(m, ft)
+		if n := strings.Count(card, "\n"); n != 2 {
+			t.Errorf("card %s has %d lines, want 2:\n%s", ft.ID(), n, card)
+		}
+		if want := fmt.Sprintf("%d/%d", ft.DoneTickets(), len(ft.Tickets)); !strings.Contains(card, want) {
+			t.Errorf("card %s lacks its progress %q:\n%s", ft.ID(), want, card)
+		}
 		for _, tc := range ft.Tickets {
-			mark := "○"
-			if tc.Status == ticket.Done {
-				mark = "✓"
-			}
-			if want := fmt.Sprintf("%s %02d %s", mark, tc.ID.Number, tc.Title); !strings.Contains(card, want) {
-				t.Errorf("card %s lacks %q:\n%s", ft.ID(), want, card)
+			if strings.Contains(card, tc.Title) {
+				t.Errorf("card %s lists ticket %q:\n%s", ft.ID(), tc.Title, card)
 			}
 		}
 	}
@@ -345,11 +348,12 @@ func cardText(m *Model, f *job.Job) string {
 func TestJobCardState(t *testing.T) {
 	m, _ := mixed(t)
 	for serial, want := range map[int][]string{
-		1: {"00001 Board shows features", "working · 11m · try 1"},
-		3: {"blocked (question)"},
-		4: {"graders 1 working 1 idle"},
-		5: {"00005 One PR per feature", "55m"},
-		8: {"blocked by 00001\n"},
+		1: {"00001  Board shows features\n", "●●○○ 2/4 · 11m · try 1 · ● working"},
+		3: {"●○ 1/2 · 33m · ◆ needs input"},
+		4: {"● graders 1 working 1 idle"},
+		5: {"00005  One PR per feature\n", "●○ 1/2 · 55m\n"},
+		7: {"●○ 1/2 · 1h · try 3 · ✗ failed"},
+		8: {"⧗ blocked by 00001\n"},
 	} {
 		card := cardText(m, m.files.Jobs[serial])
 		for _, w := range want {
@@ -357,16 +361,75 @@ func TestJobCardState(t *testing.T) {
 				t.Errorf("card %05d lacks %q:\n%s", serial, w, card)
 			}
 		}
+		// The title line has the title, not the slug.
+		if slug := m.files.Jobs[serial].Slug; strings.Contains(card, slug+"-") || strings.Contains(card, " "+slug+" ") {
+			t.Errorf("card %05d shows its slug %q:\n%s", serial, slug, card)
+		}
 	}
 	// No worker for an active job is worth showing; a done blocker isn't.
 	ft := m.files.Jobs[7]
 	ft.Status = ticket.InProgress
-	if card := cardText(m, ft); !strings.Contains(card, "no worker") {
-		t.Errorf("active feature without a worker:\n%s", card)
+	if card := cardText(m, ft); !strings.Contains(card, "✗ no worker") {
+		t.Errorf("active job without a worker:\n%s", card)
 	}
 	m.files.Jobs[1].Status = ticket.Done
 	if card := cardText(m, m.files.Jobs[8]); strings.Contains(card, "blocked by") {
 		t.Errorf("done blocker still shown:\n%s", card)
+	}
+	// A non-feature kind follows the title, muted.
+	m.files.Jobs[5].Kind = job.KindChore
+	if card := cardText(m, m.files.Jobs[5]); !strings.Contains(card, "00005  One PR per feature · chore\n") {
+		t.Errorf("chore card lacks its kind:\n%s", card)
+	}
+	// A narrow card keeps its state and drops the try, then the dots, then the age.
+	for w, want := range map[int]string{
+		34: "●●○○ 2/4 · 11m · ● working",
+		26: "2/4 · 11m · ● working",
+		20: "2/4 · ● working",
+		12: "● working",
+	} {
+		line := strings.TrimRight(ansi.Strip(m.jobCard(m.files.Jobs[1], w)[1]), " ")
+		if line != " "+want {
+			t.Errorf("width %d: %q, want %q", w, line, " "+want)
+		}
+	}
+}
+
+// A card for each state glyph: working, needs input, blocked, held and failed.
+func TestGoldenCards(t *testing.T) {
+	m, _ := mixed(t)
+	m.files.Decision = &reconcile.Record{At: now, Checked: now, Waiting: []reconcile.Wait{{
+		ID: ticket.JobID(2), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.JobID(1)}, Reason: "touches overlap 00001",
+	}}}
+	var b strings.Builder
+	for _, serial := range []int{1, 3, 8, 2, 7} {
+		for _, l := range m.jobCard(m.files.Jobs[serial], 48) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
+	}
+	golden(t, "cards", b.String())
+}
+
+// The selected card is on the surface with an accent bar; the others have neither.
+func TestJobCardSelected(t *testing.T) {
+	m, _ := mixed(t)
+	th := slotTheme()
+	useTheme(t, th)
+	bg := "48;2;0;0;3"
+	m.sel = ticket.JobID(1)
+	for _, l := range m.jobCard(m.files.Jobs[1], 40) {
+		if !strings.Contains(l, bg) {
+			t.Errorf("selected card line lacks the surface background: %q", l)
+		}
+		if !strings.HasPrefix(l, stCursor.Render("▌")) {
+			t.Errorf("selected card line lacks the accent bar: %q", l)
+		}
+	}
+	for _, l := range m.jobCard(m.files.Jobs[3], 40) {
+		if strings.Contains(l, bg) || strings.Contains(l, "▌") {
+			t.Errorf("unselected card line is marked: %q", l)
+		}
 	}
 }
 
@@ -464,6 +527,7 @@ func TestGoldenBanners(t *testing.T) {
 func TestCoreDisconnectAndResync(t *testing.T) {
 	m, fake := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	m.sel = ticket.JobID(3) // its detail shows its worker's live state
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "blocked (question)") || strings.Contains(out, "CORE UNAVAILABLE") {
 		t.Fatalf("before disconnect: want live state and no banner:\n%s", out)
 	}
@@ -481,7 +545,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	f.Jobs = maps.Clone(f.Jobs)
 	f.Jobs[10] = spec(t, 10, "offline", "Added offline", "status: in-progress\n")
 	send(t, m, FilesMsg{Files: f})
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00010 Added") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00010  Added") {
 		t.Errorf("file update while core is down not shown:\n%s", out)
 	}
 

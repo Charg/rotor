@@ -1,11 +1,11 @@
 rotor  1 draft (b)                                                                                      ● core · 4 terms
 READY 1           │IN-PROGRESS 1     │NEEDS-INPUT 1    │GRADING 1        │REVIEW 1         │done 1 (d)│FAILED 1
- 00008 Waits on t…│ 00001 Board show…│▌00003 Ask the h…│ 00004 Grade per…│ 00005 One PR pe…│          │ 00007 Gave up
- 1h               │ working · 11m · …│▌blocked (questi…│ graders 1 worki…│ 55m             │          │ 1h · try 3
- blocked by 00001 │  ✓ 01 Feature re…│▌ ✓ 01 Record qu…│  ✓ 01 Combine v…│  ✓ 01 PR body   │          │  ✓ 01 Tried
-  ○ 01 Later      │  ✓ 02 Ready a fe…│▌ ○ 02 Relay ans…│  ○ 02 Parallel …│  ○ 02 Reap      │          │  ○ 02 Failed
-  ✓ 02 Earlier    │  ○ 03 Feature ca…│                 │                 │                 │          │
-                  │  ○ 04 Feature ke…│                 │                 │                 │          │
+ 00008  Waits on …│ 00001  Board sho…│▌00003  Ask the …│ 00004  Grade pe…│ 00005  One PR p…│          │ 00007  Gave up
+ ⧗ blocked by 000…│ 2/4 · ● working  │▌◆ needs input   │ ● graders 1 wor…│ ●○ 1/2 · 55m    │          │ 1/2 · ✗ failed
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
                   │                  │                 │                 │                 │          │
                   │                  │                 │                 │                 │          │
                   │                  │                 │                 │                 │          │
