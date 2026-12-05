@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -263,9 +264,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	for i, p := range wts {
-		wts[i] = filepath.Clean(p)
-	}
+	wts = jobWorktrees(r.Config, store.Jobs, wts)
 	s := State{
 		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
@@ -341,13 +340,28 @@ func JobLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, 
 	if err != nil {
 		return Leftovers{}, err
 	}
+	u := jobUnit(cfg, f)
+	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: jobWorktrees(cfg, []*job.Job{f}, wts)}
+	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
+	return s.leftovers(u), nil
+}
+
+// jobWorktrees cleans wts, the worktrees git lists, and adds each of jobs' worktree paths that is
+// one of them by another spelling (dispatch.HasWorktree): git lists resolved paths, and a
+// worktree reached through a symlink must still match in the pure plan.
+func jobWorktrees(cfg config.Config, jobs []*job.Job, wts []string) []string {
 	for i, p := range wts {
 		wts[i] = filepath.Clean(p)
 	}
-	u := jobUnit(cfg, f)
-	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: wts}
-	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
-	return s.leftovers(u), nil
+	listed := wts
+	for _, f := range jobs {
+		for _, p := range jobUnit(cfg, f).worktrees {
+			if p = filepath.Clean(p); p != "." && !slices.Contains(wts, p) && dispatch.HasWorktree(listed, p) {
+				wts = append(wts, p)
+			}
+		}
+	}
+	return wts
 }
 
 // graded finds what the graders of grading jobs judge (grade.Subjects: their tickets, or the
