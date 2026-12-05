@@ -25,8 +25,7 @@ merge_policy = "auto"
 # Where feature worktrees go, relative to this file. {project} is replaced by the project name.
 # worktree_root = "../{project}-wt"
 
-# Commands workers and graders run to check their work. Through nix develop: a chore's verify-only
-# grade runs in a plain terminal, outside the dev shell, where go is not on PATH.
+# Commands workers and graders run to check their work.
 verify = ["nix develop -c just lint", "nix develop -c just test"]
 
 # Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
@@ -40,10 +39,17 @@ verify = ["nix develop -c just lint", "nix develop -c just test"]
 # the system prompt so worktrees share one cached prefix (spike 00028: ~55k-token prefix → ~14k).
 # Keep ToolSearch: disallowing it loads every deferred tool inline.
 command = [
-  "nix", "develop", "--command", "claude",
-  "--strict-mcp-config", "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
-  "--disallowedTools", "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
-  "--session-id", "{session}",
+  "nix",
+  "develop",
+  "--command",
+  "claude",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--exclude-dynamic-system-prompt-sections",
+  "--disallowedTools",
+  "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
+  "--session-id",
+  "{session}",
 ]
 # Overrides the built-in worker prompt template.
 # prompt = ".rotor/worker-prompt.md"
@@ -52,10 +58,17 @@ command = [
 [grader]
 # Launched lean, like the worker.
 command = [
-  "nix", "develop", "--command", "claude",
-  "--strict-mcp-config", "--disable-slash-commands", "--exclude-dynamic-system-prompt-sections",
-  "--disallowedTools", "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
-  "--session-id", "{session}",
+  "nix",
+  "develop",
+  "--command",
+  "claude",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--exclude-dynamic-system-prompt-sections",
+  "--disallowedTools",
+  "Artifact,Workflow,ScheduleWakeup,ReportFindings,ShareOnboardingGuide,ListAgents,AskUserQuestion,Agent",
+  "--session-id",
+  "{session}",
 ]
 
 # Plans with you and handles escalations, in the space's mgmt tab.
