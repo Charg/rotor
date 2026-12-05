@@ -230,6 +230,9 @@ just test   # go test ./...
   `just test` with them set.
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
+- macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
+  under test (`cfg.WorktreeRoot`, or `TMPDIR` for a whole run) at an `os.Symlink` to a real
+  directory under `t.TempDir()`.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
