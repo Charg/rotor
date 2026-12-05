@@ -1,0 +1,43 @@
+ rotor   1 draft (b)                                                                                                                            ● core · 4 terms
+READY 1                 │IN-PROGRESS 1           │NEEDS-INPUT 1           │GRADING 1               │REVIEW 1                │done 1 (d)│FAILED 1
+ 00008  Waits on the b… │ 00001  Board shows fe… │ 00003  Ask the human   │ 00004  Grade per tick… │ 00005  One PR per fea… │          │ 00007  Gave up
+ ⧗ blocked by 00001     │ 2/4 · 11m · ● working  │ 1/2 · ◆ needs input    │ ● graders 1 working 1… │ ●○ 1/2 · 55m           │          │ ●○ 1/2 · 1h · ✗ failed
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+─ 00001  Board shows features ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── try 1/3 ─
+● in progress · 11m   worker t1 ● working                                                ╭─ screen · t1 ───────────────────────────────────────────────────────╮
+                                                                                         │building                                                             │
+Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys                               │  go test ./...                                                      │
+Recent   10m  grading → in-progress   needs_revision: add tests                          │ok  internal/tui                                                     │
+         20m  in-progress → grading                                                      │                                                                     │
+         40m  01 ready → done                                                            ╰─────────────────────────────────────────────────────────────────────╯
+                                         f focus · l log · x fail  │  v list · enter open · / filter · ? keys · q quit

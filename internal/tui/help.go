@@ -11,8 +11,15 @@ import (
 // overlay, which lists every board key in groups. Its single-key entries are clickable like the
 // footer's hints.
 
-// navHints are the keys the board's footer always shows, after the selected job's actions.
-var navHints = []string{"enter open", "/ filter", "? keys", "q quit"}
+// navHints are the keys the board's footer always shows, after the selected job's actions: v
+// names the view it switches to.
+func (m *Model) navHints() []string {
+	v := "v kanban"
+	if m.kanban {
+		v = "v list"
+	}
+	return []string{v, "enter open", "/ filter", "? keys", "q quit"}
+}
 
 // helpGroup is one titled group of the help overlay's keys, as footer hints ("r ready").
 type helpGroup struct {
@@ -29,7 +36,7 @@ func (m *Model) helpGroups() []helpGroup {
 	return []helpGroup{
 		{"Job", jobHints},
 		{"Board", []string{"←→↑↓ move", "enter open", "/ filter", "esc clear filter", "i inbox"}},
-		{"View", []string{"tab detail", "s screen", "b drafts", "d done", m.mouseHint()}},
+		{"View", []string{"v kanban", "tab detail", "s screen", "b drafts", "d done", m.mouseHint()}},
 		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g m mgmt", "g p planner", "? keys", "q quit"})},
 	}
 }

@@ -67,7 +67,7 @@ func (t Theme) For(light bool) Theme {
 }
 
 // DefaultTheme is the theme used when none is chosen.
-const DefaultTheme = "ansi"
+const DefaultTheme = "catppuccin"
 
 // themeANSI is the terminal's own 16 colours, so the board follows the terminal's theme: the
 // board as it was before themes.
@@ -130,7 +130,7 @@ func init() {
 	for _, t := range []Theme{themeANSI, themeDracula, themeCatppuccin, themeLatte, themeFrappe, themeMacchiato, themeMocha} {
 		themes[t.Name] = t
 	}
-	applyTheme(themeANSI)
+	applyTheme(themes[DefaultTheme])
 }
 
 // ThemeNamed returns the registered theme called name. An unknown name is an error that lists
@@ -208,10 +208,19 @@ func applyTheme(t Theme) {
 	if t.Border == nil {
 		stBorder = t.muted(base)
 	}
-	stSurface = base
+	// A theme without a Surface (ansi) still shows the selected card as a block: on the
+	// terminal's bright black, which every palette has.
+	stSurface = base.Background(lipgloss.Color("8"))
 	if t.Surface != nil {
 		stSurface = base.Background(t.Surface)
 	}
+	// Pills (the header's "rotor", the attention list's headings): the theme's base on its
+	// accent, or reversed when it has no accent.
+	stPill = fg(bold, t.Base).Background(t.Accent)
+	if t.Accent == nil {
+		stPill = bold.Reverse(true)
+	}
+	stKey = fg(bold, t.Accent)
 
 	phaseStyles = map[hc.Phase]lipgloss.Style{
 		hc.PhaseBooting: t.muted(base),

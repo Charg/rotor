@@ -202,6 +202,13 @@ func checkSize(t *testing.T, out string, w, h int) {
 	}
 }
 
+// onKanban switches m to the kanban (v) with the cursor where the kanban puts it first.
+func onKanban(m *Model) {
+	m.kanban = true
+	m.sel = ticket.ID{}
+	m.fixSelection()
+}
+
 func newModel(api hc.API, opts Options) *Model {
 	opts.Project, opts.Root, opts.MaxAttempts, opts.API = "rotor", "/repo", 3, api
 	opts.Now = func() time.Time { return now }
@@ -402,6 +409,7 @@ func TestGoldenCards(t *testing.T) {
 	m.files.Decision = &reconcile.Record{At: now, Checked: now, Waiting: []reconcile.Wait{{
 		ID: ticket.JobID(2), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.JobID(1)}, Reason: "touches overlap 00001",
 	}}}
+	m.sel = ticket.JobID(8)
 	var b strings.Builder
 	for _, serial := range []int{1, 3, 8, 2, 7} {
 		for _, l := range m.jobCard(m.files.Jobs[serial], 48) {
@@ -412,24 +420,34 @@ func TestGoldenCards(t *testing.T) {
 	golden(t, "cards", b.String())
 }
 
-// The selected card is on the surface with an accent bar; the others have neither.
+// The selected card is a block on the surface, padding and all, across the card's width, in every
+// theme (ansi, with no Surface, on bright black); the others have no background.
 func TestJobCardSelected(t *testing.T) {
 	m, _ := mixed(t)
-	th := slotTheme()
-	useTheme(t, th)
-	bg := "48;2;0;0;3"
-	m.sel = ticket.JobID(1)
-	for _, l := range m.jobCard(m.files.Jobs[1], 40) {
-		if !strings.Contains(l, bg) {
-			t.Errorf("selected card line lacks the surface background: %q", l)
+	for _, tc := range []struct {
+		th Theme
+		bg string
+	}{{slotTheme(), "\x1b[48;2;0;0;3m"}, {themeANSI, "\x1b[100m"}, {themeMocha, "\x1b[48;2;49;50;68m"}} {
+		useTheme(t, tc.th)
+		m.sel = ticket.JobID(1)
+		for _, l := range m.jobCard(m.files.Jobs[1], 40) {
+			if !strings.HasPrefix(l, tc.bg+" ") || ansi.StringWidth(l) != 40 {
+				t.Errorf("%s: selected card line isn't a 40-cell block on the surface: %q", tc.th.Name, l)
+			}
+			// Every run of text after a reset gets the surface back, up to the last cell.
+			for _, seg := range strings.Split(strings.TrimSuffix(l, "\x1b[m"), "\x1b[m")[1:] {
+				if !strings.HasPrefix(seg, tc.bg) {
+					t.Errorf("%s: selected card loses the surface: %q", tc.th.Name, l)
+				}
+			}
+			if strings.Contains(l, "▌") {
+				t.Errorf("%s: selected card has a bar: %q", tc.th.Name, l)
+			}
 		}
-		if !strings.HasPrefix(l, stCursor.Render("▌")) {
-			t.Errorf("selected card line lacks the accent bar: %q", l)
-		}
-	}
-	for _, l := range m.jobCard(m.files.Jobs[3], 40) {
-		if strings.Contains(l, bg) || strings.Contains(l, "▌") {
-			t.Errorf("unselected card line is marked: %q", l)
+		for _, l := range m.jobCard(m.files.Jobs[3], 40) {
+			if strings.Contains(l, "\x1b[4") || strings.Contains(l, "\x1b[10") {
+				t.Errorf("%s: unselected card line has a background: %q", tc.th.Name, l)
+			}
 		}
 	}
 }
@@ -581,24 +599,33 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 	}
 }
 
-// The worker's screen is hidden until s shows it in a titled border beside the detail pane; s
-// again hides it.
+// paneLines are the lines of the detail pane whose title starts with title, from the column the
+// title is at: the right of the attention list, or under the board at column 0. The footer and
+// status bar are left out.
+func paneLines(t *testing.T, out, title string) []string {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(out), "\n")
+	for i, l := range lines {
+		if before, _, ok := strings.Cut(l, title); ok {
+			col := ansi.StringWidth(before)
+			var pane []string
+			for _, pl := range lines[i+1 : len(lines)-2] {
+				pane = append(pane, ansi.Cut(pl, col, ansi.StringWidth(pl)))
+			}
+			return pane
+		}
+	}
+	t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
+	return nil
+}
+
+// The worker's screen is hidden until s shows it in a titled border: under the detail body in the
+// pane right of the attention list, and beside it on the kanban; s again hides it.
 func TestScreenToggle(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("right"))
-	if m.sel != ticket.JobID(1) {
-		t.Fatalf("selected %s, want 00001", m.sel)
-	}
-	pane := func() []string {
-		lines := strings.Split(ansi.Strip(m.Render()), "\n")
-		for i, l := range lines {
-			if strings.HasPrefix(l, "─ 00001") {
-				return lines[i+1 : len(lines)-2]
-			}
-		}
-		t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
-		return nil
-	}
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
+	m.sel = ticket.JobID(1)
+	pane := func() []string { return paneLines(t, m.Render(), "─ 00001") }
 	// By default: no screen, and the body spans the full width.
 	for _, l := range pane() {
 		if strings.ContainsAny(l, "│╭╰") || strings.Contains(l, "building") {
@@ -619,6 +646,24 @@ func TestScreenToggle(t *testing.T) {
 			t.Errorf("screen pane lacks %q:\n%s", w, got)
 		}
 	}
+	// On the right the box is under the body, as wide as the pane.
+	p := pane()
+	body := slices.IndexFunc(p, func(l string) bool { return strings.HasPrefix(l, "Tickets") })
+	box := slices.IndexFunc(p, func(l string) bool { return strings.HasPrefix(l, "╭─ screen") })
+	if body < 0 || box <= body || strings.Contains(p[body], "│") {
+		t.Errorf("screen not under the body:\n%s", got)
+	}
+	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-1; bw != pw {
+		t.Errorf("screen box is %d wide, want the pane's %d", bw, pw)
+	}
+	// The kanban keeps it beside the body.
+	send(t, m, key("v"))
+	golden(t, "screen_kanban", m.Render())
+	if got := strings.Join(pane(), "\n"); !strings.Contains(got, "Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards") ||
+		!strings.Contains(got, "│building") {
+		t.Errorf("kanban screen:\n%s", got)
+	}
+	send(t, m, key("v"))
 	// Narrow: under the body.
 	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 34})
 	out = m.Render()
@@ -653,6 +698,7 @@ func TestGoldenEmpty(t *testing.T) {
 func TestGoldenMixed(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44})
+	onKanban(m)
 	// Select 00001, the working job, so the detail pane reads its screen.
 	send(t, m, key("right"))
 	if m.sel.String() != "00001" {
@@ -665,7 +711,9 @@ func TestGoldenMixed(t *testing.T) {
 
 func TestGoldenNarrow(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, key("right"))
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	onKanban(m)
+	send(t, m, key("right"))
 	out := m.Render()
 	checkSize(t, out, 80, 30)
 	golden(t, "narrow", out)
@@ -796,6 +844,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 func TestNavigationAndToggles(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	onKanban(m)
 	steps := []struct {
 		keys string
 		want string
@@ -1107,10 +1156,10 @@ func TestInboxView(t *testing.T) {
 
 	// The narrow layout points to i.
 	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "INBOX 2  (i to open)") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "Inbox 2  (i to open)") {
 		t.Errorf("narrow layout lacks the inbox line:\n%s", out)
 	}
-	x, y = at(t, m, "INBOX 2", 0)
+	x, y = at(t, m, "Inbox 2", 0)
 	click(t, m, x, y)
 	if !m.inboxOpen {
 		t.Error("narrow inbox line click: inbox closed")
@@ -1146,6 +1195,7 @@ func TestColumnStrip(t *testing.T) {
 	f.Jobs = map[int]*job.Job{1: jobs[1], 2: jobs[2], 3: jobs[3]}
 	m := newModel(hctest.New(), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 20}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	onKanban(m)
 	out := m.Render()
 	checkSize(t, out, 160, 20)
 	golden(t, "strip", out)

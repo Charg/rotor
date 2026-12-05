@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -60,18 +59,6 @@ func (m *Model) addLineHits(lines [][]hit, x0, y0, w int) {
 		for _, h := range hs {
 			m.addHit(x0+h.x0, y0+i, x0+min(h.x1, w), y0+i+1, h.t)
 		}
-	}
-}
-
-// hintHits records the clickable footer hints, laid out from x0 one " · " apart, up to x w.
-func (m *Model) hintHits(hints []string, x0, w, y int) {
-	x := x0
-	for _, h := range hints {
-		hw := ansi.StringWidth(h)
-		if k, ok := hintKey(h); ok && x < w {
-			m.addHit(x, y, min(x+hw, w), y+1, target{kind: hitHint, key: k})
-		}
-		x += hw + 3
 	}
 }
 

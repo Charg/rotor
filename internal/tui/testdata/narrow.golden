@@ -1,10 +1,10 @@
-rotor  1 draft (b)                                              ● core · 4 terms
+ rotor   1 draft (b)                                            ● core · 4 terms
 READY 1
  00008  Waits on the board
  ●○ 1/2 · 1h · ⧗ blocked by 00001
 IN-PROGRESS 1
-▌00001  Board shows features
-▌●●○○ 2/4 · 11m · try 1 · ● working
+ 00001  Board shows features
+ ●●○○ 2/4 · 11m · try 1 · ● working
 NEEDS-INPUT 1
  00003  Ask the human
  ●○ 1/2 · 33m · ◆ needs input
@@ -26,4 +26,4 @@ Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys
 Recent   10m  grading → in-progress   needs_revision: add tests
          20m  in-progress → grading
          40m  01 ready → done
-f focus · l log · x fail · enter open · / filter · ? keys · q quit
+ f focus · l log · x fail  │  v list · enter open · / filter · ? keys · q quit

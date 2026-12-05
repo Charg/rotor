@@ -92,32 +92,47 @@ Older rotor releases ran each ticket through its own lifecycle. Tickets left in 
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
 `failed` tickets load as `ready`.
 
+### Board
+
+The board opens on a list of jobs grouped by what you do with them, each section hidden when
+empty:
+
+- **Needs you**: every job waiting on a person (a question, a failure, a PR to review or merge, a
+  worker to reap), whatever its status, then the inbox's open concerns.
+- **Running**: in-progress, grading and review jobs that need nothing from you.
+- **Queued**: ready jobs, with what blocks them.
+- **Drafts**: draft jobs.
+- **Done**: collapsed to one line until `d`.
+
+`v` switches to a kanban of status columns and back.
+
 ### Board keys
 
 `?` on the board lists every key. The ones that change what the board shows:
 
+- `v`: switch between the list and the kanban.
 - `tab`: expand the detail pane (the PR's refs and checks, every ticket with its verdict, every
   event), then hide it, then show it again.
 - `s`: show or hide the selected worker's screen beside the detail pane.
-- `b` / `d`: show or hide the draft and done jobs.
+- `b` / `d`: show or hide the kanban's draft column, and the done jobs.
 - `M`: turn mouse support off or on.
 
 ### Themes
 
 The board's colours come from a theme:
 
-- `ansi` (default): the terminal's 16 colours, so the board follows the terminal's own theme.
-- `dracula`
-- `catppuccin`: Latte on a light terminal background, Mocha on a dark one. Each flavour is also a
-  theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
+- `catppuccin` (default): Latte on a light terminal background, Mocha on a dark one. Each flavour
+  is also a theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
   `catppuccin-mocha`.
+- `ansi`: the terminal's 16 colours, so the board follows the terminal's own theme.
+- `dracula`
 
 A theme is a personal choice, not a project setting, so it isn't in `rotor.toml`. Choose one with
 `$ROTOR_THEME` (`ROTOR_THEME=dracula rotor`), or set it in your user config file,
 `$XDG_CONFIG_HOME/rotor/config.toml` (default `~/.config/rotor/config.toml`):
 
 ```toml
-theme = "catppuccin"
+theme = "dracula"
 ```
 
 `$ROTOR_THEME` wins over the file. An unknown theme stops the board with the list of valid ones.

@@ -127,7 +127,7 @@ func TestGoldenPRStatus(t *testing.T) {
 	}
 
 	// Narrow: the row carries the label after the status.
-	send(t, m, tea.WindowSizeMsg{Width: 108, Height: 16})
+	send(t, m, tea.WindowSizeMsg{Width: 108, Height: 24})
 	out = m.Render()
 	golden(t, "pr_status_narrow", out)
 	if !strings.Contains(ansi.Strip(out), "PR #31 · has conflicts") {

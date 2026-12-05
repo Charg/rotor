@@ -1,15 +1,15 @@
-rotor 0.1.0  2 drafts (b)  ✉ 3                                                                          ● core · 5 terms
-ready 0│IN-PROGRESS 1                                      │needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
-       │▌00003  Running job                                │
-       │▌○ 0/1 · ✗ no worker                               │
-       │                                                   │
-       │                                                   │
-       │                                                   │
-─ 00003  Running job ───────────────────────────────────────────────────────────────────────────────────────────────────
-● in progress   ✗ no worker
+ rotor  0.1.0  ✉ 3                                                                                      ● core · 5 terms
+   Needs you  0                                              ─ 00003  Running job ──────────────────────────────────────
+   Inbox 3  (i to open)                                      ● in progress   ✗ no worker
 
-Tickets  ○ 01 C
+   Running  1                                                Tickets  ○ 01 C
+   00003  Running job
+   ○ 0/1 · ✗ no worker
 
+   Drafts  2
+   00001  First draft
+   ○ 0/1
 
-
-l log · x fail · enter open · / filter · ? keys · q quit
+   00002  Second draft
+   ○ 0/1
+                         l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit

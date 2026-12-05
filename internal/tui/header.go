@@ -39,14 +39,14 @@ const (
 // the project when it isn't rotor), the draft count, the inbox badge, and the core's state on the
 // right. It drops parts rather than cut one mid-word.
 func (m *Model) header(w int) string {
-	left := []headPart{{text: stBold.Render("rotor")}}
+	left := []headPart{{text: stPill.Render(" rotor ")}}
 	if p := m.opts.Project; p != "" && p != "rotor" {
 		left = append(left, headPart{text: p, drop: dropProject, tight: true})
 	}
 	if m.opts.Version != "" {
 		left = append(left, headPart{text: stDim.Render(m.opts.Version), drop: dropVersion, tight: true})
 	}
-	if n := m.count(ticket.Draft); n > 0 && !m.showDrafts {
+	if n := m.count(ticket.Draft); n > 0 && m.kanban && !m.showDrafts {
 		b := &target{kind: hitHint, key: "b"}
 		left = append(left, headPart{text: stDim.Render(fmt.Sprintf("%d draft%s", n, plural(n))), drop: dropDrafts, t: b},
 			headPart{text: stDim.Render("(b)"), drop: dropDraftHint, t: b, tight: true})

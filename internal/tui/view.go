@@ -32,6 +32,8 @@ var (
 	// stSurface is the selected card's and the callout's background (onSurface): the theme's
 	// Surface slot, or no background when the theme has none.
 	stSurface lipgloss.Style
+	// stPill is a heading on the accent's background; stKey a footer hint's key.
+	stPill, stKey lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -65,15 +67,30 @@ func (m *Model) Render() string {
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
+	onBoard := m.viewing == 0 && !m.helpOpen && !m.inboxOpen && m.showDetail && m.selectedJob() != nil
+	var board []string
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.viewing == 0 && !m.helpOpen && m.showDetail && m.selectedJob() != nil && rest >= 10 {
+	} else if onBoard && !m.kanban && w >= NarrowWidth && rest > 1 {
+		// The attention list on the left, the detail pane on the right, both full height.
+		lw := listWidth(w)
+		list := m.attention(lw, rest, len(top))
+		pane := m.detail(lw+1, w-lw-1, rest, len(top), true)
+		board = make([]string, rest)
+		for i := range board {
+			l := ""
+			if i < len(list) {
+				l = list[i]
+			}
+			board[i] = fit(l, lw) + " " + pane[i]
+		}
+		rest = 0
+	} else if onBoard && rest >= 10 {
 		dh := m.detailHeight(w, rest)
 		rest -= dh
-		detail = m.detail(w, dh, len(top)+rest)
+		detail = m.detail(0, w, dh, len(top)+rest, false)
 	}
-	var board []string
 	if rest > 0 {
 		switch {
 		case m.helpOpen:
@@ -82,6 +99,8 @@ func (m *Model) Render() string {
 			board = m.jobView(w, rest, len(top))
 		case m.inboxOpen:
 			board = m.inboxView(w, rest, len(top))
+		case !m.kanban:
+			board = m.attention(w, rest, len(top))
 		case w < NarrowWidth:
 			board = m.stacked(w, rest, len(top))
 		default:
@@ -142,7 +161,7 @@ func (m *Model) banners(w int) []string {
 // the inbox view's or the board's.
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
-		return []string{keys}
+		return strings.Split(keys, " · ")
 	}
 	if m.goPending {
 		return goHints
@@ -157,29 +176,75 @@ func (m *Model) footerHints() []string {
 		return inboxHints(m.mouseHint())
 	}
 	// The selected job's actions, then a few keys to get around; ? lists the rest.
-	return slices.Concat(m.actionHints(), navHints)
+	return slices.Concat(m.actionHints(), m.navHints())
 }
 
-// footer renders the key hints on row y, recording each clickable hint's hit.
-func (m *Model) footer(w, y int) string {
+// footerGroups are the footer's hints in the groups it separates with a │: on the board the
+// selected job's actions, then navHints; elsewhere one group.
+func (m *Model) footerGroups() [][]string {
 	hints := m.footerHints()
-	m.hintHits(hints, 0, w, y)
-	return fit(m.styleHints(hints), w)
+	if m.modalKeys() != "" || m.goPending || m.viewing != 0 || m.helpOpen || m.inboxOpen {
+		return [][]string{hints}
+	}
+	n := len(m.actionHints())
+	if n == 0 {
+		return [][]string{hints}
+	}
+	return [][]string{hints[:n], hints[n:]}
 }
 
-// styleHints renders the footer's hints dim, striking through on a read-only board the ones whose
-// key it refuses.
-func (m *Model) styleHints(hints []string) string {
-	out := make([]string, len(hints))
-	for i, h := range hints {
-		k, ok := hintKey(h)
-		if m.opts.ReadOnly && m.mode == modeBoard && ok && isActionKey(k) && mutates(k) {
-			out[i] = stStruck.Render(h)
-		} else {
-			out[i] = stDim.Render(h)
+// The footer separates hints with hintSep, and groups with groupSep; their widths in cells.
+const (
+	hintSep   = " · "
+	groupSep  = "  │  "
+	hintSepW  = 3
+	groupSepW = 5
+)
+
+// footer renders the key hints centred on row y, recording each clickable hint's hit.
+func (m *Model) footer(w, y int) string {
+	var b strings.Builder
+	type placed struct {
+		x int
+		h string
+	}
+	var hints []placed
+	x := 0
+	for gi, g := range m.footerGroups() {
+		if gi > 0 {
+			b.WriteString(stDim.Render(groupSep))
+			x += groupSepW
+		}
+		for i, h := range g {
+			if i > 0 {
+				b.WriteString(stDim.Render(hintSep))
+				x += hintSepW
+			}
+			hints = append(hints, placed{x: x, h: h})
+			b.WriteString(m.styleHint(h))
+			x += ansi.StringWidth(h)
 		}
 	}
-	return strings.Join(out, stDim.Render(" · "))
+	x0 := max((w-x)/2, 0)
+	for _, p := range hints {
+		if k, ok := hintKey(p.h); ok && x0+p.x < w {
+			m.addHit(x0+p.x, y, min(x0+p.x+ansi.StringWidth(p.h), w), y+1, target{kind: hitHint, key: k})
+		}
+	}
+	return fit(strings.Repeat(" ", x0)+b.String(), w)
+}
+
+// styleHint renders a footer hint: its key in the accent, what it does muted. On a read-only
+// board a hint whose key it refuses is struck through.
+func (m *Model) styleHint(h string) string {
+	if k, ok := hintKey(h); m.opts.ReadOnly && m.mode == modeBoard && ok && isActionKey(k) && mutates(k) {
+		return stStruck.Render(h)
+	}
+	k, what := helpHint(h)
+	if what == "" {
+		return stKey.Render(k)
+	}
+	return stKey.Render(k) + stDim.Render(" "+what)
 }
 
 // count is how many cards are in status s.
@@ -508,6 +573,66 @@ func (m *Model) stacked(w, h, y0 int) []string {
 	return lines
 }
 
+// sectionHead is an attention list section's heading: its title as a pill, its card count and
+// how many of them are held.
+func (m *Model) sectionHead(s group) string {
+	head := stPill.Render(" "+s.title+" ") + stDim.Render(fmt.Sprintf(" %d", len(s.cards)))
+	if n := m.heldCount(column{cards: s.cards}); n > 0 {
+		head += stHeld.Render(fmt.Sprintf(" (%d held)", n))
+	}
+	return head
+}
+
+// listMargin is the attention list's left margin.
+const listMargin = 2
+
+// attention renders the attention list, the board's default view, w cells wide in h lines from
+// row y0: the sections in order, each a heading and its cards a blank line apart, with the inbox
+// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left.
+func (m *Model) attention(fullW, h, y0 int) []string {
+	w := fullW - listMargin
+	var blocks []block
+	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
+	for i, s := range m.sections() {
+		if last := len(blocks) - 1; i > 0 && !blocks[last].endsBlank() {
+			blocks = append(blocks, block{lines: []string{""}})
+		}
+		head := m.sectionHead(s)
+		var headHit [][]hit
+		if s.done {
+			headHit = line(target{kind: hitHeader, status: ticket.Done})
+		}
+		if s.collapsed {
+			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
+			continue
+		}
+		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
+		for _, f := range s.cards {
+			lines, hits := m.jobCardHits(f, w)
+			blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
+		}
+		if i == 0 && s.title == "Needs you" {
+			if n := len(m.openConcerns()); n > 0 {
+				blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
+					hits: line(target{kind: hitInbox})})
+			}
+		}
+	}
+	if len(blocks) == 0 {
+		return []string{"", stDim.Render(m.emptyText())}
+	}
+	m.addHit(0, y0, fullW, y0+h, target{kind: hitColumn, col: -1})
+	lines, hits := scrollHits(blocks, h)
+	m.addLineHits(hits, listMargin, y0, w)
+	for i, l := range lines {
+		lines[i] = strings.Repeat(" ", listMargin) + l
+	}
+	return lines
+}
+
+// endsBlank reports whether the block's last line is blank.
+func (b block) endsBlank() bool { return len(b.lines) > 0 && b.lines[len(b.lines)-1] == "" }
+
 func (m *Model) emptyText() string {
 	if m.filter.Value() != "" {
 		return "  nothing matches the filter (esc clears it)"
@@ -589,6 +714,16 @@ func (m *Model) screenShown() (hc.Terminal, bool) {
 // narrowScreen is how many screen lines the narrow detail pane shows under the body.
 const narrowScreen = 5
 
+// minList is the narrowest the attention list gets beside the detail pane: room for a card with a
+// 40-character title, its serial and a kind.
+const minList = 60
+
+// listWidth is how wide the attention list is beside the detail pane in a board w cells wide:
+// two fifths of it, at least minList, leaving the pane at least half.
+func listWidth(w int) int {
+	return min(max(w*2/5, minList), w/2)
+}
+
 // detailHeight is how tall the detail pane is with rest lines below the board's top: as tall as
 // its body (and the screen, when shown), at least 7 lines, at most half of rest (three fifths
 // expanded) and 18 lines (36 expanded).
@@ -614,10 +749,11 @@ func (m *Model) detailHeight(w, rest int) int {
 	return min(max(want, 7), max(rest/2, 7), 18)
 }
 
-// detail renders the selected job's pane in exactly h lines from row y0: its title rule, then its
-// body, with the worker's screen in a titled border beside it (or, narrow, under it) when s
-// shows it. It records the body's hits.
-func (m *Model) detail(w, h, y0 int) []string {
+// detail renders the selected job's pane w cells wide in exactly h lines from row y0, column x0:
+// its title rule, then its body, with the worker's screen in a titled border when s shows it.
+// Under the board the screen sits beside the body (narrow, under it); on the side (right of the
+// attention list) it sits under the body at the pane's width. It records the body's hits.
+func (m *Model) detail(x0, w, h, y0 int, side bool) []string {
 	f := m.selectedJob()
 	head := m.detailTitle(f, w)
 	body := h - 1
@@ -626,29 +762,38 @@ func (m *Model) detail(w, h, y0 int) []string {
 	if !screen {
 		info, hits := m.detailLines(f, w)
 		for i := range lines {
+			lines[i] = fit("", w)
 			if i < len(info) {
-				lines[i] = info[i]
+				lines[i] = fit(info[i], w)
 			}
 		}
-		m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, w)
+		m.addLineHits(hits[:min(len(hits), body)], x0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
 	title := "screen · " + term.Address
-	if w < NarrowWidth {
-		// Narrow: the body, then the last few screen lines in a box under it.
+	if side || w < NarrowWidth {
+		// The body, then the screen's last lines in a box under it: on the side as many as
+		// there are, narrow only a few.
 		scr := m.screenLines()
-		scr = scr[max(len(scr)-narrowScreen, 0):]
+		if !side {
+			scr = scr[max(len(scr)-narrowScreen, 0):]
+		}
 		info, hits := m.detailLines(f, w)
-		keep := max(body-len(scr)-2, 0)
+		boxH := len(scr) + 2
+		if side {
+			boxH = min(boxH, max(body-len(info), narrowScreen+2))
+		}
+		keep := max(body-boxH, 0)
 		info, hits = info[:min(len(info), keep)], hits[:min(len(hits), keep)]
-		box := screenBox(title, scr, w, len(scr)+2)
+		box := screenBox(title, scr, w, min(boxH, body))
 		all := append(info, box...)
 		for i := range lines {
+			lines[i] = fit("", w)
 			if i < len(all) {
-				lines[i] = all[i]
+				lines[i] = fit(all[i], w)
 			}
 		}
-		m.addLineHits(hits, 0, y0+1, w)
+		m.addLineHits(hits, x0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
 	lw := w * 11 / 20
@@ -662,7 +807,7 @@ func (m *Model) detail(w, h, y0 int) []string {
 		}
 		lines[i] = fit(l, lw) + " " + box[i]
 	}
-	m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, lw)
+	m.addLineHits(hits[:min(len(hits), body)], x0, y0+1, lw)
 	return append([]string{head}, lines...)
 }
 

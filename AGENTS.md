@@ -187,6 +187,11 @@ just test   # go test ./...
   notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
   pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
   rather than cut a word.
+- The board's default view is the attention list (`attention`, sections from `sections()`);
+  `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
+  is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change
+  what needs a person there, never in the list. The rest go by status (Running, Queued, Drafts,
+  Done).
 - The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
   Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
   a new key goes there, and a new card action also in `jobHints`.
@@ -194,16 +199,22 @@ just test   # go test ./...
   waits on a person for (a question, a failure, a PR to review or merge, a worker to reap) is a
   case of `jobCallout`, whose keys are a subset of `actionHints`; facts only needed when digging
   (PR refs and checks, every ticket, every event) go in the expanded pane (`m.expanded`, `tab`).
-  A card's second line has one state (`cardState`, a glyph and a short phrase).
+  A card's second line has one state (`cardState`, a glyph and a short phrase). On the attention
+  list at `NarrowWidth` and wider the pane sits right of the list (`listWidth`), full height, with
+  the worker's screen (`s`) under its body; narrower, and on the kanban, it sits under the board.
+  `detail` takes the pane's x origin, so its hits land where it is drawn.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
   outside `theme.go`. A new style gets its slot there. Paint a line on the surface (the selected
-  card, the callout) with `onSurface`, which keeps the background through the styles inside it.
+  card, the callout) with `onSurface`, which keeps the background through the styles inside it;
+  a theme with no `Surface` (`ansi`) gets bright black there, so the selected card always shows as
+  a block. Pills (the header's "rotor", the attention list's headings) are `stPill`, footer keys
+  `stKey`.
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
   checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
-  config's `theme`, else `ansi`.
+  config's `theme`, else `catppuccin` (`DefaultTheme`).
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
   argument to an app call, retry without it on an "unknown argument" error (see #20). They also
   lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip

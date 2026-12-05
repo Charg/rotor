@@ -1,7 +1,7 @@
-rotor                                                                                                                                           ● core · 0 terms
+ rotor                                                                                                                                          ● core · 0 terms
 READY 1                                          │IN-PROGRESS 2                                    │needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
-▌00001  Job 1                                    │ 00002  Job 2                                    │
-▌○ 0/1                                           │ ○ 0/1 · ✗ no worker                             │
+ 00001  Job 1                                    │ 00002  Job 2                                    │
+ ○ 0/1                                           │ ○ 0/1 · ✗ no worker                             │
                                                  │                                                 │
                                                  │ 00003  Job 3                                    │
                                                  │ ○ 0/1 · ✗ no worker                             │
@@ -16,4 +16,4 @@ Tickets  ○ 01 Job 1
 
 
 
-l log · x fail · enter open · / filter · ? keys · q quit
+                                              l log · x fail  │  v list · enter open · / filter · ? keys · q quit

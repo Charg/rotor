@@ -27,7 +27,7 @@ func slotTheme() Theme {
 func useTheme(t *testing.T, th Theme) {
 	t.Helper()
 	applyTheme(th)
-	t.Cleanup(func() { applyTheme(themeANSI) })
+	t.Cleanup(func() { applyTheme(themes[DefaultTheme]) })
 }
 
 func sameColor(a, b color.Color) bool {
@@ -96,12 +96,20 @@ func TestStylesUseSlots(t *testing.T) {
 	}
 }
 
+// catppuccin is the default theme: the board starts in its dark flavour, Mocha.
+func TestCatppuccinIsTheDefault(t *testing.T) {
+	if DefaultTheme != "catppuccin" {
+		t.Fatalf("default theme %q, want catppuccin", DefaultTheme)
+	}
+	if m := newModel(nil, Options{}); m.opts.Theme.Name != "catppuccin" || activeTheme.Name != "catppuccin-mocha" {
+		t.Errorf("zero Theme: board theme %q, active %q; want catppuccin, Mocha", m.opts.Theme.Name, activeTheme.Name)
+	}
+}
+
 // ansi keeps the board's colours from before themes: faint metadata, cyan headings, magenta
 // cursor.
-func TestANSIThemeIsTheDefault(t *testing.T) {
-	if activeTheme.Name != DefaultTheme || DefaultTheme != "ansi" {
-		t.Fatalf("active theme %q, want ansi", activeTheme.Name)
-	}
+func TestANSITheme(t *testing.T) {
+	useTheme(t, themeANSI)
 	if _, none := stDim.GetForeground().(lipgloss.NoColor); !stDim.GetFaint() || !none {
 		t.Error("dim: want faint with no colour")
 	}
@@ -243,7 +251,7 @@ func TestThemesPaintNoBackground(t *testing.T) {
 // catppuccin follows the terminal: Latte on a light background, Mocha on a dark one, re-applied
 // when the background arrives.
 func TestCatppuccinFollowsBackground(t *testing.T) {
-	t.Cleanup(func() { applyTheme(themeANSI) })
+	t.Cleanup(func() { applyTheme(themes[DefaultTheme]) })
 	th, err := ThemeNamed("catppuccin")
 	if err != nil {
 		t.Fatal(err)
@@ -276,8 +284,8 @@ func TestChooseTheme(t *testing.T) {
 		}
 		return th.Name
 	}
-	if got := choose(); got != "ansi" {
-		t.Errorf("no file, no env: %s, want ansi", got)
+	if got := choose(); got != "catppuccin" {
+		t.Errorf("no file, no env: %s, want catppuccin", got)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "rotor"), 0o755); err != nil {
 		t.Fatal(err)

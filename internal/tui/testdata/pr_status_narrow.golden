@@ -1,15 +1,23 @@
-rotor                                                                                       ● core · 0 terms
-READY 1
-▌00007  Unsubmitted
-▌○ 0/1 · 35m
-IN-PROGRESS 1
- 00006  Bounced
- ○ 0/1 · 30m · ✗ PR bounced: changes requested
-REVIEW 5
- 00001  Conflicted
- ○ 0/1 · 5m · ✗ PR #31 · has conflicts
- 00002  Testing
- ○ 0/1 · 10m · ● PR #32 · running tests
- 00003  Reviewing
-↓ 5 more
-l log · x fail · enter open · / filter · ? keys · q quit
+ rotor                                                                                      ● core · 0 terms
+   Needs you  3
+   00003  Reviewing
+   ○ 0/1 · 15m · ◆ PR #33 · waiting for review
+
+   00005  Quiet
+   ○ 0/1 · 25m · ◆ PR #35 · waiting for review (stale)
+
+   00006  Bounced
+   ○ 0/1 · 30m · ✗ PR bounced: changes requested
+
+   Running  3
+   00001  Conflicted
+   ○ 0/1 · 5m · ✗ PR #31 · has conflicts
+
+   00002  Testing
+   ○ 0/1 · 10m · ● PR #32 · running tests
+
+   00004  Green
+   ○ 0/1 · 20m · ✓ PR #34 · all green · auto-merge on
+
+  ↓ 3 more
+        l log · x fail · m merge · o open PR  │  v kanban · enter open · / filter · ? keys · q quit

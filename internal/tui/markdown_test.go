@@ -40,7 +40,9 @@ func main() {
 ` + "```" + `
 `
 
+// Rendered in the ansi theme, whose light and dark markdown styles differ.
 func TestGoldenMarkdown(t *testing.T) {
+	useTheme(t, themeANSI)
 	for _, tc := range []struct {
 		name  string
 		width int

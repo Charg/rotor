@@ -1,10 +1,8 @@
-rotor  1 draft (b)                                                                                                          ● core · 3 terms
-ready 0 · in-progress 0 · needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
-
-  no jobs yet: plan one with the planner (rotor init opens its tab)
-
-
-
+ rotor                                                                                                                      ● core · 3 terms
+   Drafts  1                                                 ─ 00001  rotor ────────────────────────────────────────────────────────────────
+   00001  rotor                                              ○ draft
+   ●○○ 1/3
+                                                             Tickets  ○ 01 draft one  ○ 02 ready two  ✓ 03
 
 
 
@@ -32,4 +30,6 @@ ready 0 · in-progress 0 · needs-input 0 · grading 0 · review 0 · done 0 (d)
 
 
 
-g m mgmt · g p planner · esc cancel
+
+
+                                                    g m mgmt · g p planner · esc cancel

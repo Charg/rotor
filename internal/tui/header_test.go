@@ -43,12 +43,13 @@ func inboxBoard(t *testing.T, project string) *Model {
 
 // The header names rotor (and a project that isn't rotor) once, then the drafts, the inbox and
 // the core. Narrower, it drops the terminal count, the draft hint and the version in turn, and
-// never ends a line mid-word.
+// never ends a line mid-word. The drafts are counted on the kanban, which hides them.
 func TestGoldenHeader(t *testing.T) {
 	var out []string
 	for _, project := range []string{"rotor", "shop"} {
 		m := inboxBoard(t, project)
 		send(t, m, tea.WindowSizeMsg{Width: 220, Height: 30})
+		onKanban(m)
 		full := strings.Fields(ansi.Strip(m.header(220)))
 		for _, w := range []int{220, 120, 100, 50, 40, 34, 28, 20, 12} {
 			h := m.header(w)
@@ -92,6 +93,11 @@ func TestGoldenHeader(t *testing.T) {
 func TestMouseHeaderBadges(t *testing.T) {
 	m := inboxBoard(t, "rotor")
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 30})
+	// The attention list shows drafts, so only the kanban counts them in the header.
+	if strings.Contains(ansi.Strip(m.header(160)), "draft") {
+		t.Errorf("attention list's header counts drafts: %q", ansi.Strip(m.header(160)))
+	}
+	onKanban(m)
 	x, y := at(t, m, "2 drafts", 0)
 	click(t, m, x, y)
 	if !m.showDrafts {

@@ -13,7 +13,8 @@ import (
 
 func TestJobViewKeys(t *testing.T) {
 	m, _ := mixed(t)
-	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("right"), key("right"), key("right"))
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	m.sel = ticket.JobID(4)
 	if m.sel != ticket.JobID(4) {
 		t.Fatalf("selected %s, want 00004", m.sel)
 	}

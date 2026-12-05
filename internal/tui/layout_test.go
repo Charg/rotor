@@ -40,6 +40,7 @@ func TestGoldenLayout(t *testing.T) {
 
 	m := newModel(hctest.New(), Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 30}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	onKanban(m)
 	if m.sel != ticket.JobID(4) {
 		t.Fatalf("selected %s", m.sel)
 	}
@@ -55,7 +56,7 @@ func TestGoldenLayout(t *testing.T) {
 	var detail []string
 	for i, l := range lines {
 		if strings.HasPrefix(l, "─ 00004") {
-			detail = lines[i+1 : len(lines)-1]
+			detail = lines[i+1 : len(lines)-2]
 		}
 	}
 	for _, l := range detail {

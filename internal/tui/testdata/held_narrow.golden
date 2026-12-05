@@ -1,8 +1,8 @@
-rotor                                                                               ● core · 0 terms
+ rotor                                                                              ● core · 0 terms
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
 READY 2 (1 held)
-▌00002  Show held work
-▌○ 0/1 · 20m · ⚠ held: touches overlap 00001
+ 00002  Show held work
+ ○ 0/1 · 20m · ⚠ held: touches overlap 00001
  00003  Write docs
  ○ 0/1 · 30m
 IN-PROGRESS 1
@@ -20,4 +20,4 @@ IN-PROGRESS 1
 Tickets  ○ 01 Held display
 
 
-l log · x fail · enter open · / filter · ? keys · q quit
+                l log · x fail  │  v list · enter open · / filter · ? keys · q quit
