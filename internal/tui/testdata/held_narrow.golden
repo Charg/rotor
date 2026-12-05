@@ -1,24 +1,23 @@
-rotor rotor                                                            core: connected (0 terminals)
+rotor                                                                               ● core · 0 terms
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
 READY 2 (1 held)
-▌ 00002 Show held work                                0/1 done · 20m · ⏸ held: touches overlap 00001
-  00003 Write docs                                                                    0/1 done · 30m
+▌00002  Show held work
+▌○ 0/1 · 20m · ⚠ held: touches overlap 00001
+ 00003  Write docs
+ ○ 0/1 · 30m
 IN-PROGRESS 1
-  00001 Board cards                                                       0/1 done · no worker · 10m
+ 00001  Board cards
+ ○ 0/1 · 10m · ✗ no worker
 
 
 
 
 
+─ 00002  Show held work ────────────────────────────────────────────────────────────────────────────
+○ ready · 20m
+⚠ held 5m: touches overlap 00001
+
+Tickets  ○ 01 Held display
 
 
-
-─ 00002 Show held work ─────────────────────────────────────────────────────────────────────────────
-ready · 20m · try 0/3 · 0/1 tickets done
-worker: none
-⏸ held 5m: touches overlap 00001
-  00001 in-progress Board cards
-  paths internal/tui/view.go
-tickets
-  ○ 01 Held display
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · …
+l log · x fail · enter open · / filter · ? keys · q quit

@@ -1,4 +1,4 @@
-rotor rotor                                        core: connected (0 terminals)
+rotor                                                           ● core · 0 terms
 
   no jobs yet: plan one with the planner (rotor init opens its tab)
 
@@ -20,5 +20,4 @@ rotor rotor                                        core: connected (0 terminals)
 
 
 
-
-←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on…
+enter open · / filter · ? keys · q quit

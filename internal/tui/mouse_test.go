@@ -53,12 +53,12 @@ func TestMouseCardsAndView(t *testing.T) {
 		t.Fatalf("selected %s", m.sel)
 	}
 	// Click a card selects it; click it again opens the job view.
-	x, y := at(t, m, "00003 Ask the human", 0)
+	x, y := at(t, m, "00003  Ask the human", 0)
 	click(t, m, x+3, y)
 	if m.sel != ticket.JobID(3) || m.viewing != 0 {
 		t.Fatalf("first click: sel %s, viewing %d", m.sel, m.viewing)
 	}
-	click(t, m, x+3, y+1) // the card's status line is the card too
+	click(t, m, x+3, y+1) // the card's second line is the card too
 	if m.viewing != 3 || m.viewIdx != 0 {
 		t.Fatalf("second click: viewing %d at %d", m.viewing, m.viewIdx)
 	}
@@ -86,24 +86,26 @@ func TestMouseCardsAndView(t *testing.T) {
 		t.Errorf("esc hint: viewing %d, sel %s", m.viewing, m.sel)
 	}
 
-	// A checklist row opens the view on that ticket.
-	x, y = at(t, m, "02 Parallel grade", 0)
-	click(t, m, x, y)
+	// A ticket on the detail pane's Tickets line opens the view on it.
+	m.sel = ticket.JobID(4)
+	x, y = at(t, m, "○ 02 Parallel graders", 0)
+	click(t, m, x+2, y)
 	if m.viewing != 4 || m.viewIdx != 2 || m.sel != ticket.JobID(4) {
-		t.Errorf("checklist click: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
+		t.Errorf("ticket click: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
 	}
 	send(t, m, key("esc"))
 
-	// The DONE header toggles the done column; so does the "d done" hint.
-	x, y = at(t, m, "DONE", 0)
+	// The strip's done heading toggles the done column; so does the help overlay's "d done".
+	x, y = at(t, m, "done 1", 0)
 	click(t, m, x, y)
 	if !m.showDone {
 		t.Error("DONE header click: done still collapsed")
 	}
-	x, y = at(t, m, "d done", 0)
+	send(t, m, key("?"))
+	x, y = at(t, m, "d      done", 0)
 	click(t, m, x, y)
-	if m.showDone {
-		t.Error("d done hint: done still shown")
+	if m.showDone || m.helpOpen {
+		t.Errorf("d done in the help: done shown %v, help open %v", m.showDone, m.helpOpen)
 	}
 }
 
@@ -111,8 +113,8 @@ func TestMouseReferences(t *testing.T) {
 	// Wide enough that the held and blocked-by lines aren't cut.
 	m := heldBoard(t, now.Add(-10*time.Second))
 	send(t, m, tea.WindowSizeMsg{Width: 240, Height: 30})
-	x, y := at(t, m, "⏸ held: touches overlap 00001", 0)
-	click(t, m, x+ansi.StringWidth("⏸ held: touches overlap ")+2, y)
+	x, y := at(t, m, "⚠ held: touches overlap 00001", 0)
+	click(t, m, x+ansi.StringWidth("⚠ held: touches overlap ")+2, y)
 	if m.sel != ticket.JobID(1) {
 		t.Errorf("held reference: selected %s, want 00001", m.sel)
 	}
@@ -163,15 +165,16 @@ func TestMouseToggle(t *testing.T) {
 	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
 		t.Errorf("mouse mode %v, want cell motion", v.MouseMode)
 	}
-	if !strings.Contains(ansi.Strip(m.Render()), "M mouse on") {
-		t.Error("footer lacks the mouse state")
+	send(t, m, key("?"))
+	if !strings.Contains(ansi.Strip(m.Render()), "M      mouse on") {
+		t.Error("help lacks the mouse state")
 	}
-	send(t, m, key("M"))
+	send(t, m, key("esc"), key("M"), key("?"))
 	if v := m.View(); v.MouseMode != tea.MouseModeNone {
 		t.Errorf("after M: mouse mode %v, want none", v.MouseMode)
 	}
-	if !strings.Contains(ansi.Strip(m.Render()), "M mouse off") {
-		t.Error("footer lacks the mouse state")
+	if !strings.Contains(ansi.Strip(m.Render()), "M      mouse off") {
+		t.Error("help lacks the mouse state")
 	}
 }
 
@@ -192,11 +195,12 @@ func TestMouseReadOnlyHint(t *testing.T) {
 	}
 }
 
-// The board footer advertises g, and clicking the hint starts the g chord like pressing g.
+// The help overlay lists g, and clicking it starts the g chord like pressing g.
 func TestMouseGoHint(t *testing.T) {
 	m, _ := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 44})
-	x, y := at(t, m, "g go to", 0)
+	send(t, m, key("?"))
+	x, y := at(t, m, "g      go to", 0)
 	click(t, m, x, y)
 	if !m.goPending {
 		t.Fatal("clicking g go to: g not pending")

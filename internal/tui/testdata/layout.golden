@@ -1,30 +1,29 @@
-rotor rotor                                                                                                                        core: connected (0 terminals)
-READY 1                                        │IN-PROGRESS 1                                 │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-▌00004 The board explains held work and opens …│ 00003 Agents raise concerns into an inbox    │·            │·           │·           │(d to show) │·
-▌11m                                           │ no worker · 30m                              │             │            │            │            │
-▌ ○ 01 Structured waits                        │  ○ 01 Raise concerns into the inbox          │             │            │            │            │
-▌ ○ 02 Held display                            │                                              │             │            │            │            │
-▌ ○ 03 Feature view                            │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-─ 00004 The board explains held work and opens features ────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 11m · try 0/3 · 0/3 tickets done
-worker: none
-tickets
-  ○ 01 Structured waits
-  ○ 02 Held display
-  ○ 03 Feature view
-events
-  11m ago  job     draft→ready human
-  11m ago  01–03   draft→ready human: readied with job 00004
+rotor                                                                                                                                           ● core · 0 terms
+READY 1                                          │IN-PROGRESS 1                                    │needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
+▌00004  The board explains held work and opens f…│ 00003  Agents raise concerns into an inbox      │
+▌○○○ 0/3 · 11m                                   │ ○ 0/1 · 30m · ✗ no worker                       │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+─ 00004  The board explains held work and opens features ───────────────────────────────────────────────────────────────────────────────────────────────────────
+○ ready · 11m
 
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit
+Tickets  ○ 01 Structured waits  ○ 02 Held display  ○ 03 Feature view
+Recent   11m  draft → ready
+         11m  01–03 draft → ready   readied with job 00004
+
+l log · x fail · enter open · / filter · ? keys · q quit

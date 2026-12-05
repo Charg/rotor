@@ -1,0 +1,96 @@
+package cost_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/events"
+)
+
+func TestRefs(t *testing.T) {
+	evs := []events.Event{
+		{Ticket: "00007", From: "ready", To: "in-progress", Detail: "worker t1, session w1"},
+		{Ticket: "00008", From: "ready", To: "in-progress", Detail: "worker t9, session other"},
+		{Ticket: "00007", From: "in-progress", To: "grading"},
+		{Ticket: "00007", Detail: "grade: grader t2 for 00007/01, session g1; grader t3 for 00007/02, session g2"},
+		{Ticket: "00007", Detail: "grade: 00007/02: no verdict; retrying with grader t4, session g3"},
+		{Ticket: "00007", Detail: "grade: grader t2 for 00007/01, session g1; 00007/02: no verdict: bad; json; retrying with grader t8, session g4"},
+		{Ticket: "00007", From: "grading", To: "in-progress"},
+		{Ticket: "00007", From: "in-progress", To: "in-progress", Detail: "redispatched: died; worker t5, session w2"},
+		{Ticket: "00007", From: "in-progress", To: "grading"},
+		{Ticket: "00007", Detail: "grade: grader t6 for 00007, session u1"},
+		{Ticket: "00007", Detail: "reap: terminals t1 t2, worktree 00007"},
+		{Ticket: "00007", From: "ready", To: "in-progress", Detail: "worker t7"}, // no session
+	}
+	want := []cost.Ref{
+		{Session: "w1", Role: cost.RoleWorker, Round: 1},
+		{Session: "g1", Role: cost.RoleGrader, Subject: "00007/01", Round: 1},
+		{Session: "g2", Role: cost.RoleGrader, Subject: "00007/02", Round: 1},
+		{Session: "g3", Role: cost.RoleGrader, Subject: "00007/02", Round: 1},
+		{Session: "g4", Role: cost.RoleGrader, Subject: "00007/02", Round: 1},
+		{Session: "w2", Role: cost.RoleWorker, Round: 2},
+		{Session: "u1", Role: cost.RoleGrader, Subject: cost.SubjectUnit, Round: 2},
+	}
+	if got := cost.Refs(evs, 7); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Refs =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestBuildAndWrite(t *testing.T) {
+	transcripts := map[string]string{"w": "testdata/opus.jsonl", "g": "testdata/mixed.jsonl"}
+	find := func(id string) (string, error) {
+		if p, ok := transcripts[id]; ok {
+			return p, nil
+		}
+		return "", cost.ErrNoTranscript
+	}
+	refs := []cost.Ref{
+		{Session: "w", Role: cost.RoleWorker, Round: 1},
+		{Session: "g", Role: cost.RoleGrader, Subject: "00007/01", Round: 1},
+		{Session: "gone", Role: cost.RoleGrader, Subject: "00007/02", Round: 1},
+	}
+	d := cost.Build(cost.Job{Serial: 7, Slug: "x", Kind: "feature", Tickets: 2}, refs, find)
+	if len(d.Sessions) != 3 || !d.Sessions[2].Missing || d.Sessions[2].Session != nil || d.Missing != 1 {
+		t.Fatalf("sessions = %+v", d.Sessions)
+	}
+	if w := d.Totals.Roles[cost.RoleWorker]; w.Sessions != 1 || !near(w.Dollars.Total, 0.02186) {
+		t.Errorf("worker total = %+v", w)
+	}
+	if g := d.Totals.Roles[cost.RoleGrader]; g.Sessions != 1 || !near(g.Dollars.Total, 32.73) {
+		t.Errorf("grader total = %+v", g)
+	}
+	if a := d.Totals.All; a.Sessions != 2 || a.Requests != 4 || !near(a.Dollars.Total, 32.75186) || a.Tokens.Output != 2000150 {
+		t.Errorf("all = %+v", a)
+	}
+
+	root := t.TempDir()
+	if wrote, err := cost.Write(root, d); err != nil || !wrote {
+		t.Fatalf("Write = %v, %v", wrote, err)
+	}
+	path := cost.DigestPath(root, 7)
+	if path != filepath.Join(root, ".rotor/costs/00007.json") {
+		t.Errorf("DigestPath = %s", path)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := cost.Write(root, d); err != nil || wrote {
+		t.Fatalf("second Write = %v, %v; want no write", wrote, err)
+	}
+	if fi, _ := os.Stat(path); !fi.ModTime().Equal(old) {
+		t.Errorf("unchanged digest rewritten")
+	}
+}
+
+func TestBuildUnreadableTranscript(t *testing.T) {
+	d := cost.Build(cost.Job{Serial: 1}, []cost.Ref{{Session: "s", Role: cost.RoleWorker}},
+		func(string) (string, error) { return "testdata/does-not-exist.jsonl", nil })
+	if e := d.Sessions[0]; e.Error == "" || e.Missing || d.Missing != 1 || d.Totals.All.Sessions != 0 {
+		t.Fatalf("digest = %+v", d)
+	}
+}

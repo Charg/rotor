@@ -39,11 +39,12 @@ func TestJobViewKeys(t *testing.T) {
 	if m.viewing != 0 || m.sel != ticket.JobID(4) {
 		t.Errorf("esc: viewing %d, sel %s; want the board on 00004", m.viewing, m.sel)
 	}
-	// tab, not enter, toggles the detail pane.
-	before := m.showDetail
-	send(t, m, key("tab"))
-	if m.showDetail == before || m.viewing != 0 {
-		t.Errorf("tab: showDetail %v (was %v), viewing %d", m.showDetail, before, m.viewing)
+	// tab, not enter, expands the detail pane, then hides it, then shows it again.
+	for i, want := range [][2]bool{{true, true}, {false, false}, {true, false}} {
+		send(t, m, key("tab"))
+		if m.showDetail != want[0] || m.expanded != want[1] || m.viewing != 0 {
+			t.Errorf("tab %d: shown %v expanded %v viewing %d, want %v %v", i+1, m.showDetail, m.expanded, m.viewing, want[0], want[1])
+		}
 	}
 }
 

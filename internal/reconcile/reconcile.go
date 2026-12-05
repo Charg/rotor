@@ -113,6 +113,9 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	if res.Branch != "" {
 		parts = append(parts, "branch "+res.Branch)
 	}
+	if res.Digest != "" {
+		parts = append(parts, res.Digest)
+	}
 	if err == nil {
 		if sync := l.syncDefault(ctx); sync != "" {
 			parts = append(parts, sync)
@@ -261,8 +264,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	wts = jobWorktrees(r.Config, store.Jobs, wts)
 	s := State{
-		Config: r.Config, Jobs: store.Jobs, Worktrees: worktreesFor(r.Config, store.Jobs, wts), Redispatches: Redispatches(evs),
+		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(root, store.Jobs, evs)
@@ -324,28 +328,6 @@ func branchFacts(ctx context.Context, git Git, cfg config.Config, f *job.Job, wt
 	return g
 }
 
-// worktreesFor is git's worktree paths wts, cleaned, plus each of jobs' worktree paths whose
-// symlinks resolve to one of them, so the pure plan finds a job's worktree by the path rotor
-// recorded for it even when git reports the resolved path (gitx.ResolvePath).
-func worktreesFor(cfg config.Config, jobs []*job.Job, wts []string) []string {
-	out := make([]string, 0, len(wts))
-	for _, p := range wts {
-		out = append(out, filepath.Clean(p))
-	}
-	for _, f := range jobs {
-		for _, p := range jobUnit(cfg, f).worktrees {
-			if p == "" {
-				continue
-			}
-			p = filepath.Clean(p)
-			if !slices.Contains(out, p) && slices.Contains(out, gitx.ResolvePath(p)) {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
 // JobLeftovers is what of job f is still around, by the same check a pass makes before
 // it dispatches f, with the branch looked up even when there is no worktree. The board lists it
 // before it reaps.
@@ -359,9 +341,27 @@ func JobLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, 
 		return Leftovers{}, err
 	}
 	u := jobUnit(cfg, f)
-	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: worktreesFor(cfg, []*job.Job{f}, wts)}
+	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: jobWorktrees(cfg, []*job.Job{f}, wts)}
 	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
 	return s.leftovers(u), nil
+}
+
+// jobWorktrees cleans wts, the worktrees git lists, and adds each of jobs' worktree paths that is
+// one of them by another spelling (dispatch.HasWorktree): git lists resolved paths, and a
+// worktree reached through a symlink must still match in the pure plan.
+func jobWorktrees(cfg config.Config, jobs []*job.Job, wts []string) []string {
+	for i, p := range wts {
+		wts[i] = filepath.Clean(p)
+	}
+	listed := wts
+	for _, f := range jobs {
+		for _, p := range jobUnit(cfg, f).worktrees {
+			if p = filepath.Clean(p); p != "." && !slices.Contains(wts, p) && dispatch.HasWorktree(listed, p) {
+				wts = append(wts, p)
+			}
+		}
+	}
+	return wts
 }
 
 // graded finds what the graders of grading jobs judge (grade.Subjects: their tickets, or the

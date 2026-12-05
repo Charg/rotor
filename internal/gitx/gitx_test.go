@@ -219,3 +219,44 @@ func TestConflicts(t *testing.T) {
 		t.Fatal("Conflicts with an unknown ref: want error")
 	}
 }
+
+func TestChangedFilesAndReadFile(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	g := gitx.Git{}
+	ctx := t.Context()
+	commit := func(msg string) {
+		testutil.Git(t, repo, "add", "-A")
+		testutil.Git(t, repo, "commit", "-q", "-m", msg)
+	}
+	testutil.WriteFile(t, repo, "README.md", "readme\n")
+	testutil.WriteFile(t, repo, "gone.txt", "gone\n")
+	testutil.WriteFile(t, repo, "old name.txt", "renamed\n")
+	commit("base")
+	testutil.Git(t, repo, "checkout", "-q", "-b", "spike")
+	testutil.WriteFile(t, repo, "README.md", "changed\n")
+	testutil.WriteFile(t, repo, "proto/x/a b.py", "print(1)\n")
+	testutil.Git(t, repo, "rm", "-q", "gone.txt")
+	testutil.Git(t, repo, "mv", "old name.txt", "new name.txt")
+	commit("spike")
+	testutil.Git(t, repo, "checkout", "-q", "main")
+	testutil.WriteFile(t, repo, "main-only.txt", "main\n")
+	commit("main moves on")
+
+	got, err := g.ChangedFiles(ctx, repo, "main", "spike")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"README.md", "new name.txt", "proto/x/a b.py"}; !slices.Equal(got, want) {
+		t.Fatalf("ChangedFiles = %q, want %q", got, want)
+	}
+	if got, err := g.ChangedFiles(ctx, repo, "main", "main"); err != nil || len(got) != 0 {
+		t.Fatalf("ChangedFiles of an unchanged branch = %q, %v", got, err)
+	}
+	data, err := g.ReadFile(ctx, repo, "spike", "proto/x/a b.py")
+	if err != nil || string(data) != "print(1)\n" {
+		t.Fatalf("ReadFile = %q, %v", data, err)
+	}
+	if _, err := g.ReadFile(ctx, repo, "spike", "gone.txt"); err == nil {
+		t.Fatal("ReadFile of a deleted file: want error")
+	}
+}

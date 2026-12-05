@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
@@ -73,10 +72,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	}
 
 	*step = "run"
+	argv, session := ExpandSession(d.Config.Worker.Command)
 	labels := d.labels(plan.ID)
 	labels[hc.LabelRole] = hc.RoleWorker
 	term, tab, err := app.OpenTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
-		Argv:   append(slices.Clone(d.Config.Worker.Command), "--settings", settings),
+		Argv:   append(argv, "--settings", settings),
 		Cwd:    plan.Worktree,
 		Env:    l.env,
 		Labels: labels,
@@ -85,7 +85,7 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	if err != nil {
 		return err
 	}
-	res.Terminal = term.Address
+	res.Terminal, res.Session = term.Address, session
 	if tab.ID != "" {
 		res.Space, res.TabID = space, tab.ID
 	} else if res.Headless == "" {
@@ -97,7 +97,7 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	})
 
 	*step = "record"
-	if err := saveRecord(root, plan.ID, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID}); err != nil {
+	if err := saveRecord(root, plan.ID, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID, Session: session}); err != nil {
 		return err
 	}
 	u.push(func(context.Context) error { return removeRecord(root, plan.ID) })

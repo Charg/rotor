@@ -82,6 +82,7 @@ rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
 rotor ticket ready <id>             # Mark one draft ticket ready
+rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (.rotor/costs/): dollars and tokens per job and kind (--json)
 ```
 
 `rotor feature ...`, the old name of `rotor job ...`, still works as a deprecated alias.
@@ -90,6 +91,37 @@ Older rotor releases ran each ticket through its own lifecycle. Tickets left in 
 `needs-input`, `grading` or `review` by such a release stop the board and `rotor doctor` from
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
 `failed` tickets load as `ready`.
+
+### Board keys
+
+`?` on the board lists every key. The ones that change what the board shows:
+
+- `tab`: expand the detail pane (the PR's refs and checks, every ticket with its verdict, every
+  event), then hide it, then show it again.
+- `s`: show or hide the selected worker's screen beside the detail pane.
+- `b` / `d`: show or hide the draft and done jobs.
+- `M`: turn mouse support off or on.
+
+### Themes
+
+The board's colours come from a theme:
+
+- `ansi` (default): the terminal's 16 colours, so the board follows the terminal's own theme.
+- `dracula`
+- `catppuccin`: Latte on a light terminal background, Mocha on a dark one. Each flavour is also a
+  theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
+  `catppuccin-mocha`.
+
+A theme is a personal choice, not a project setting, so it isn't in `rotor.toml`. Choose one with
+`$ROTOR_THEME` (`ROTOR_THEME=dracula rotor`), or set it in your user config file,
+`$XDG_CONFIG_HOME/rotor/config.toml` (default `~/.config/rotor/config.toml`):
+
+```toml
+theme = "catppuccin"
+```
+
+`$ROTOR_THEME` wins over the file. An unknown theme stops the board with the list of valid ones.
+No theme paints the screen's background, and `NO_COLOR` still turns colour off.
 
 ## Development
 

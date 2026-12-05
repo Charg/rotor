@@ -51,12 +51,20 @@ func TestGoldenHeld(t *testing.T) {
 	checkSize(t, out, 140, 24)
 	golden(t, "held", out)
 	plain := ansi.Strip(out)
-	for _, w := range []string{"READY 2 (1 held)", "⏸ held: touches o", "⏸ held 5m: touches overlap 00001",
-		"00001 in-progress Board cards", "paths internal/tui/view.go"} {
+	for _, w := range []string{"READY 2 (1 held)", "⚠ held: touches o", "⚠ held 5m: touches overlap 00001"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("lacks %q", w)
 		}
 	}
+	// tab expands the hold: what it waits on and the paths.
+	send(t, m, key("tab"))
+	plain = ansi.Strip(m.Render())
+	for _, w := range []string{"00001 in-progress Board cards", "paths internal/tui/view.go"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("expanded lacks %q:\n%s", w, plain)
+		}
+	}
+	send(t, m, key("tab"), key("tab"))
 	// A ready job with no wait shows no held line.
 	if card := cardText(m, m.files.Jobs[3]); strings.Contains(card, "held") {
 		t.Errorf("unheld card:\n%s", card)
@@ -65,7 +73,7 @@ func TestGoldenHeld(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 100, Height: 24})
 	out = m.Render()
 	golden(t, "held_narrow", out)
-	if !strings.Contains(ansi.Strip(out), "⏸ held: touches overlap 00001") {
+	if !strings.Contains(ansi.Strip(out), "⚠ held: touches overlap 00001") {
 		t.Errorf("narrow row lacks the held line:\n%s", ansi.Strip(out))
 	}
 }
@@ -73,14 +81,14 @@ func TestGoldenHeld(t *testing.T) {
 func TestHeldStale(t *testing.T) {
 	m := heldBoard(t, now.Add(-3*time.Minute))
 	line := m.heldLine(m.files.Jobs[2])
-	if !strings.Contains(ansi.Strip(line), "⏸ held: touches overlap 00001 (stale)") {
+	if !strings.Contains(ansi.Strip(line), "⚠ held: touches overlap 00001 (stale)") {
 		t.Errorf("stale held line %q", ansi.Strip(line))
 	}
 	if line != stDim.Render(ansi.Strip(line)) {
 		t.Errorf("stale held line not dim: %q", line)
 	}
 	fresh := heldBoard(t, now.Add(-10*time.Second))
-	if l := fresh.heldLine(fresh.files.Jobs[2]); l != stHeld.Render("⏸ held: touches overlap 00001") {
+	if l := fresh.heldLine(fresh.files.Jobs[2]); l != stHeld.Render("⚠ held: touches overlap 00001") {
 		t.Errorf("fresh held line %q", l)
 	}
 }
@@ -94,7 +102,7 @@ func TestHeldFromLivePass(t *testing.T) {
 	if _, ok := m.held(m.files.Jobs[2]); ok {
 		t.Error("00002 still held: the newer pass doesn't hold it")
 	}
-	if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != "⏸ held: max_workers (1) reached" {
+	if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != "⚠ held: max_workers (1) reached" {
 		t.Errorf("held line %q", got)
 	}
 }

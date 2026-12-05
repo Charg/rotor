@@ -8,7 +8,7 @@
 //
 //   - FilesMsg: the ticket files, event log and verdicts, reloaded whole (WatchFiles).
 //   - CoreMsg: one event from the core subscription (WatchCore).
-//   - NoticeMsg: a one-line status for the footer, from any loop.
+//   - NoticeMsg: a one-line status for the status bar, from any loop.
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
 //     the lock.
 //
@@ -52,7 +52,7 @@ type CoreMsg struct {
 	Event hc.Event
 }
 
-// NoticeMsg sets the footer's status line. An Err is shown as an error; an empty notice clears it.
+// NoticeMsg sets the status bar's notice. An Err is shown as an error; an empty notice clears it.
 type NoticeMsg struct {
 	Text string
 	Err  error
@@ -100,6 +100,9 @@ type Options struct {
 	Edit func(path string) tea.Cmd
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Theme colours the board; the zero Theme means the default (ansi). An automatic theme
+	// follows the terminal's background.
+	Theme Theme
 }
 
 type coreState int
@@ -131,11 +134,23 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
-	// sel is the selected card: a job (its ticket.JobID).
+	// sel is the selected card: a job (its ticket.JobID), or in the inbox view a concern.
 	sel        ticket.ID
 	showDetail bool
+	// expanded shows the detail pane's PR refs, every ticket and the full event list (tab).
+	expanded bool
+	// showScreen shows the selected worker's screen beside the detail pane (s).
+	showScreen bool
 	showDrafts bool
 	showDone   bool
+
+	// inboxOpen shows the inbox view in place of the board; boardSel is the board's selection
+	// to return to.
+	inboxOpen bool
+	boardSel  ticket.ID
+
+	// helpOpen shows the help overlay, which lists every board key, in place of the board.
+	helpOpen bool
 
 	filter    textinput.Model
 	filtering bool
@@ -186,6 +201,9 @@ func New(opts Options) *Model {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.Theme.Name == "" {
+		opts.Theme = themeANSI
+	}
 	ti := textinput.New()
 	ti.Prompt = "/"
 	ti.Placeholder = "filter by id, title or job"
@@ -202,11 +220,15 @@ func New(opts Options) *Model {
 	if opts.API == nil {
 		m.core, m.coreErr = coreDown, opts.CoreErr
 	}
+	m.setTheme()
 	return m
 }
 
+// setTheme builds the board's styles from its theme, for the terminal's background.
+func (m *Model) setTheme() { applyTheme(m.opts.Theme.For(m.light)) }
+
 // Init starts the clock and asks the terminal for its background colour, which picks the
-// markdown theme (dark until it answers).
+// markdown style and an automatic theme's palette (dark until it answers).
 func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), tea.RequestBackgroundColor) }
 
 func tick() tea.Cmd {
@@ -245,6 +267,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
+		m.setTheme()
 	case tea.MouseClickMsg:
 		return m.click(msg)
 	case tea.MouseWheelMsg:
@@ -332,6 +355,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.fixSelection()
 		return m, m.readSelected()
 	}
+	if m.helpOpen {
+		switch key {
+		case "?", "esc":
+			m.helpOpen = false
+		case "q", "ctrl+c":
+			m.helpOpen = false
+			return m.handleKey(msg)
+		}
+		return m, nil
+	}
 	if m.viewing != 0 {
 		if cmd, ok := m.viewKey(key); ok {
 			return m, cmd
@@ -356,9 +389,24 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.filtering = true
 		return m, m.filter.Focus()
+	case "?":
+		m.helpOpen = true
 	case "esc":
+		if m.inboxOpen && m.filter.Value() == "" {
+			m.closeInbox()
+			break
+		}
 		m.filter.SetValue("")
 		m.fixSelection()
+	case "i":
+		switch {
+		case m.inboxOpen:
+			m.closeInbox()
+		case len(m.openConcerns()) == 0:
+			m.notice, m.noticeErr = "no open concerns", false
+		default:
+			m.openInbox()
+		}
 	case "j", "down":
 		m.moveRow(1)
 	case "k", "up":
@@ -370,7 +418,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.openView()
 	case "tab":
-		m.showDetail = !m.showDetail
+		// The detail pane, then expanded, then hidden.
+		switch {
+		case !m.showDetail:
+			m.showDetail = true
+		case !m.expanded:
+			m.expanded = true
+		default:
+			m.showDetail, m.expanded = false, false
+		}
+	case "s":
+		m.showScreen = !m.showScreen
 	case "M":
 		m.mouseOff = !m.mouseOff
 	case "b":
@@ -380,41 +438,34 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.showDone = !m.showDone
 		m.fixSelection()
 	}
-	if m.sel != before || key == "tab" {
+	if m.sel != before || key == "tab" || key == "s" {
 		return m, m.readSelected()
 	}
 	return m, nil
 }
 
-// column is one status column as currently shown: the jobs in that status. The inbox
-// column holds the open concerns instead.
+// column is one status column as currently shown: the jobs in that status.
 type column struct {
 	status    ticket.Status
 	cards     []*job.Job
 	collapsed bool
-	inbox     bool
-	concerns  []*ticket.Ticket
 }
 
 // title is the column's heading.
-func (c column) title() string {
-	if c.inbox {
-		return "INBOX"
-	}
-	return strings.ToUpper(string(c.status))
-}
+func (c column) title() string { return strings.ToUpper(string(c.status)) }
 
 // size is how many cards the column holds.
-func (c column) size() int { return len(c.cards) + len(c.concerns) }
+func (c column) size() int { return len(c.cards) }
+
+// cardless reports whether the column shows no cards: it is empty or collapsed. The board draws
+// a run of these as one strip.
+func (c column) cardless() bool { return c.collapsed || len(c.cards) == 0 }
 
 // ids are the selection keys of the column's cards, in order.
 func (c column) ids() []ticket.ID {
 	var out []ticket.ID
 	for _, f := range c.cards {
 		out = append(out, cardID(f))
-	}
-	for _, t := range c.concerns {
-		out = append(out, t.ID)
 	}
 	return out
 }
@@ -423,7 +474,7 @@ func (c column) ids() []ticket.ID {
 func cardID(f *job.Job) ticket.ID { return ticket.JobID(f.Serial) }
 
 // cards returns every job card on the board, by serial. The concern inbox has no card of its
-// own: its open concerns are the inbox column's cards.
+// own: its open concerns are in the inbox view.
 func (m *Model) cards() []*job.Job {
 	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Jobs)),
 		func(f *job.Job) bool { return job.IsInbox(f) })
@@ -447,17 +498,7 @@ func (m *Model) columns() []column {
 		}
 		out = append(out, c)
 	}
-	inbox := m.inbox()
-	if inbox == nil {
-		return out
-	}
-	c := column{inbox: true}
-	for _, t := range inbox.Tickets {
-		if t.Status != ticket.Done && m.matchesConcern(t) {
-			c.concerns = append(c.concerns, t)
-		}
-	}
-	return append(out, c)
+	return out
 }
 
 // inbox returns the concern inbox, or nil.
@@ -484,19 +525,39 @@ func (m *Model) matchesConcern(t *ticket.Ticket) bool {
 	return false
 }
 
-// selectedConcern returns the open concern whose card is under the cursor.
+// selectedConcern returns the open concern under the cursor in the inbox view.
 func (m *Model) selectedConcern() *ticket.Ticket {
 	if m.sel.IsJob() {
 		return nil
 	}
-	for _, c := range m.columns() {
-		for _, t := range c.concerns {
-			if t.ID == m.sel {
-				return t
-			}
+	for _, t := range m.shownConcerns() {
+		if t.ID == m.sel {
+			return t
 		}
 	}
 	return nil
+}
+
+// shownConcerns are the open concerns the inbox view lists: those that pass the filter.
+func (m *Model) shownConcerns() []*ticket.Ticket {
+	return slices.DeleteFunc(m.openConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
+}
+
+// openInbox shows the inbox view, remembering the board's selection for when it closes.
+func (m *Model) openInbox() {
+	if m.inboxOpen {
+		return
+	}
+	m.inboxOpen, m.boardSel = true, m.sel
+	m.sel = ticket.ID{}
+	m.fixSelection()
+}
+
+// closeInbox returns from the inbox view to the board, where its cursor was.
+func (m *Model) closeInbox() {
+	m.inboxOpen = false
+	m.sel = m.boardSel
+	m.fixSelection()
 }
 
 // matches reports whether a job passes the filter, on its id, title, slug or status or any of
@@ -518,11 +579,22 @@ func (m *Model) matches(f *job.Job) bool {
 	return false
 }
 
-// selectable returns the cards the cursor can visit, column by column.
+// selectable returns the cards the cursor can visit, column by column: in the inbox view, its
+// concerns as one column.
 func (m *Model) selectable() [][]ticket.ID {
+	if m.inboxOpen {
+		var ids []ticket.ID
+		for _, t := range m.shownConcerns() {
+			ids = append(ids, t.ID)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		return [][]ticket.ID{ids}
+	}
 	var out [][]ticket.ID
 	for _, c := range m.columns() {
-		if c.collapsed || c.size() == 0 {
+		if c.cardless() {
 			continue
 		}
 		out = append(out, c.ids())
@@ -678,7 +750,7 @@ func (m *Model) readSelected() tea.Cmd {
 }
 
 func (m *Model) readScreen(addr string) tea.Cmd {
-	if !m.showDetail || m.opts.API == nil || m.core != coreUp || m.reading[addr] {
+	if !m.showDetail || !m.showScreen || m.opts.API == nil || m.core != coreUp || m.reading[addr] {
 		return nil
 	}
 	m.reading[addr] = true

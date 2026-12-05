@@ -25,6 +25,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -161,12 +163,13 @@ func drain(t *testing.T, m *Model, s hc.Stream) {
 
 func golden(t *testing.T, name, got string) {
 	t.Helper()
-	// Trailing padding is dropped so the files survive whitespace hooks; checkSize covers widths.
+	// Trailing padding and blank lines (an empty status bar) are dropped so the files survive
+	// whitespace hooks; checkSize covers widths and heights.
 	lines := strings.Split(ansi.Strip(got), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " ")
 	}
-	got = strings.Join(lines, "\n") + "\n"
+	got = strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 	path := filepath.Join("testdata", name+".golden")
 	if *update {
 		if err := os.MkdirAll("testdata", 0o755); err != nil {
@@ -316,17 +319,19 @@ func TestColumnsPlaceJobs(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("columns\n got %v\nwant %v", got, want)
 	}
-	// Every job card shows its whole checklist, done and to do.
+	// A card is two lines: its ticket progress, not its checklist.
 	m.width = 200
 	for _, ft := range m.files.Jobs {
 		card := cardText(m, ft)
+		if n := strings.Count(card, "\n"); n != 2 {
+			t.Errorf("card %s has %d lines, want 2:\n%s", ft.ID(), n, card)
+		}
+		if want := fmt.Sprintf("%d/%d", ft.DoneTickets(), len(ft.Tickets)); !strings.Contains(card, want) {
+			t.Errorf("card %s lacks its progress %q:\n%s", ft.ID(), want, card)
+		}
 		for _, tc := range ft.Tickets {
-			mark := "○"
-			if tc.Status == ticket.Done {
-				mark = "✓"
-			}
-			if want := fmt.Sprintf("%s %02d %s", mark, tc.ID.Number, tc.Title); !strings.Contains(card, want) {
-				t.Errorf("card %s lacks %q:\n%s", ft.ID(), want, card)
+			if strings.Contains(card, tc.Title) {
+				t.Errorf("card %s lists ticket %q:\n%s", ft.ID(), tc.Title, card)
 			}
 		}
 	}
@@ -344,11 +349,12 @@ func cardText(m *Model, f *job.Job) string {
 func TestJobCardState(t *testing.T) {
 	m, _ := mixed(t)
 	for serial, want := range map[int][]string{
-		1: {"00001 Board shows features", "working · 11m · try 1"},
-		3: {"blocked (question)"},
-		4: {"graders 1 working 1 idle"},
-		5: {"00005 One PR per feature", "55m"},
-		8: {"blocked by 00001\n"},
+		1: {"00001  Board shows features\n", "●●○○ 2/4 · 11m · try 1 · ● working"},
+		3: {"●○ 1/2 · 33m · ◆ needs input"},
+		4: {"● graders 1 working 1 idle"},
+		5: {"00005  One PR per feature\n", "●○ 1/2 · 55m\n"},
+		7: {"●○ 1/2 · 1h · try 3 · ✗ failed"},
+		8: {"⧗ blocked by 00001\n"},
 	} {
 		card := cardText(m, m.files.Jobs[serial])
 		for _, w := range want {
@@ -356,16 +362,75 @@ func TestJobCardState(t *testing.T) {
 				t.Errorf("card %05d lacks %q:\n%s", serial, w, card)
 			}
 		}
+		// The title line has the title, not the slug.
+		if slug := m.files.Jobs[serial].Slug; strings.Contains(card, slug+"-") || strings.Contains(card, " "+slug+" ") {
+			t.Errorf("card %05d shows its slug %q:\n%s", serial, slug, card)
+		}
 	}
 	// No worker for an active job is worth showing; a done blocker isn't.
 	ft := m.files.Jobs[7]
 	ft.Status = ticket.InProgress
-	if card := cardText(m, ft); !strings.Contains(card, "no worker") {
-		t.Errorf("active feature without a worker:\n%s", card)
+	if card := cardText(m, ft); !strings.Contains(card, "✗ no worker") {
+		t.Errorf("active job without a worker:\n%s", card)
 	}
 	m.files.Jobs[1].Status = ticket.Done
 	if card := cardText(m, m.files.Jobs[8]); strings.Contains(card, "blocked by") {
 		t.Errorf("done blocker still shown:\n%s", card)
+	}
+	// A non-feature kind follows the title, muted.
+	m.files.Jobs[5].Kind = job.KindChore
+	if card := cardText(m, m.files.Jobs[5]); !strings.Contains(card, "00005  One PR per feature · chore\n") {
+		t.Errorf("chore card lacks its kind:\n%s", card)
+	}
+	// A narrow card keeps its state and drops the try, then the dots, then the age.
+	for w, want := range map[int]string{
+		34: "●●○○ 2/4 · 11m · ● working",
+		26: "2/4 · 11m · ● working",
+		20: "2/4 · ● working",
+		12: "● working",
+	} {
+		line := strings.TrimRight(ansi.Strip(m.jobCard(m.files.Jobs[1], w)[1]), " ")
+		if line != " "+want {
+			t.Errorf("width %d: %q, want %q", w, line, " "+want)
+		}
+	}
+}
+
+// A card for each state glyph: working, needs input, blocked, held and failed.
+func TestGoldenCards(t *testing.T) {
+	m, _ := mixed(t)
+	m.files.Decision = &reconcile.Record{At: now, Checked: now, Waiting: []reconcile.Wait{{
+		ID: ticket.JobID(2), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.JobID(1)}, Reason: "touches overlap 00001",
+	}}}
+	var b strings.Builder
+	for _, serial := range []int{1, 3, 8, 2, 7} {
+		for _, l := range m.jobCard(m.files.Jobs[serial], 48) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
+	}
+	golden(t, "cards", b.String())
+}
+
+// The selected card is on the surface with an accent bar; the others have neither.
+func TestJobCardSelected(t *testing.T) {
+	m, _ := mixed(t)
+	th := slotTheme()
+	useTheme(t, th)
+	bg := "48;2;0;0;3"
+	m.sel = ticket.JobID(1)
+	for _, l := range m.jobCard(m.files.Jobs[1], 40) {
+		if !strings.Contains(l, bg) {
+			t.Errorf("selected card line lacks the surface background: %q", l)
+		}
+		if !strings.HasPrefix(l, stCursor.Render("▌")) {
+			t.Errorf("selected card line lacks the accent bar: %q", l)
+		}
+	}
+	for _, l := range m.jobCard(m.files.Jobs[3], 40) {
+		if strings.Contains(l, bg) || strings.Contains(l, "▌") {
+			t.Errorf("unselected card line is marked: %q", l)
+		}
 	}
 }
 
@@ -376,19 +441,20 @@ func TestJobDetail(t *testing.T) {
 		serial int
 		want   []string
 	}{
-		{1, []string{"─ 00001 Board shows features", "in-progress · 11m · try 1/3 · 2/4 tickets done", "worker t1 rotor-00001 · working", "branch rotor/00001-board",
-			"✓ 01 Feature record", "○ 03 Feature cards", "events", "job     in-progress→grading worker", "01      ready→done",
-			"building", "ok  internal/tui"}},
-		{3, []string{"question on 00003/02", "Which colour should the board be?", "blocked (question)"}},
-		{4, []string{"✓ 01 Combine verdicts · satisfied (1/1 met)", "○ 02 Parallel graders · needs_revision (1/2 met)",
-			"✗ graders run in parallel", "graders 1 working 1 idle"}},
-		{5, []string{"pr #42"}},
-		{8, []string{"blocked by", "00001 in-progress Board shows features"}},
+		{1, []string{"─ 00001  Board shows features ", " try 1/3 ─", "● in progress · 11m   worker t1 ● working",
+			"Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys",
+			"Recent   10m  grading → in-progress   needs_revision: add tests", "40m  01 ready → done"}},
+		{3, []string{"◆ needs input · 33m   worker t2 ◆ blocked (question)", "┃ Which colour should the board be?",
+			"asked on 00003/02", "a answer · f focus"}},
+		{4, []string{"graders 1 working 1 idle", "Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 · graders run in parallel"}},
+		{5, []string{"PR #42"}},
+		{7, []string{"✗ failed · 1h", "┃ failed", "R retry"}},
+		{8, []string{"⧗ blocked by 00001 Board shows features · in-progress"}},
 	} {
 		m.sel = ticket.JobID(tc.serial)
 		settle(t, m, m.readSelected())
 		out := ansi.Strip(m.Render())
-		if tc.serial == 8 && strings.Contains(out, "00006 done") {
+		if tc.serial == 8 && strings.Contains(out, "00006 Shipped") {
 			t.Errorf("detail %05d lists a done blocker:\n%s", tc.serial, out)
 		}
 		for _, w := range tc.want {
@@ -397,16 +463,174 @@ func TestJobDetail(t *testing.T) {
 			}
 		}
 	}
-	// An answered question shows with its answer.
+	// At most three recent events.
+	m.sel = ticket.JobID(1)
+	if out := ansi.Strip(m.Render()); strings.Contains(out, "50m  ready → in-progress") {
+		t.Errorf("more than three recent events:\n%s", out)
+	}
+	// Expanded: the branch, every ticket and the full event list.
+	send(t, m, key("tab"))
+	out := ansi.Strip(m.Render())
+	for _, w := range []string{"Branch   rotor/00001-board", "✓ 01 Feature record", "○ 03 Feature cards", "Events",
+		"50m ago  job     ready→in-progress rotor"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("expanded detail lacks %q:\n%s", w, out)
+		}
+	}
+	// An answered question shows with its answer when expanded.
 	f := m.files.Jobs[3]
 	q := f.Tickets[1]
 	q.Body = append(q.Body, "\n## Answer\n\nBlue.\n"...)
 	m.sel = ticket.JobID(3)
-	out := ansi.Strip(m.Render())
+	out = ansi.Strip(m.Render())
 	for _, w := range []string{"question on 00003/02", "Which colour should the board be?", "answer", "Blue."} {
 		if !strings.Contains(out, w) {
 			t.Errorf("answered detail lacks %q:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "┃") {
+		t.Errorf("answered question still in a callout:\n%s", out)
+	}
+}
+
+// detailBoard is a board on 00030, a chore waiting on its worker's question with a PR whose
+// checks failed, its event log repeating the question.
+func detailBoard(t *testing.T) *Model {
+	t.Helper()
+	question := "test-macos fails on one test, TestActionReapActiveForces. My guess is the temp dir differs on macOS: skip it there?"
+	f := files()
+	f.Jobs = map[int]*job.Job{30: spec(t, 30, "macos-ci", "CI runs the tests on macOS",
+		"status: needs-input\nkind: chore\nattempts: 1\nbranch: rotor/00030-macos-ci\ntouches: [\".github/**\"]\npr: \""+prURLFor(67)+"\"\n")}
+	f.Jobs[30].Body = append(f.Jobs[30].Body, "\n## Question\n\n"+question+"\n"...)
+	f.Since[ticket.JobID(30)] = now.Add(-4 * time.Hour)
+	f.Verdicts[ticket.JobID(30)] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Met: true}, {Met: true}, {Met: true}}}
+	f.PRs = map[int]review.PRSnapshot{30: {URL: prURLFor(67), State: review.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
+		Base: "main", Head: "1aa532dfeedface", AutoMerge: true, CheckedAt: now.Add(-7 * time.Second), ChangedAt: now.Add(-time.Hour),
+		Checks: review.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
+	f.Events = []events.Event{
+		{TS: now.Add(-6 * time.Hour), Ticket: "00030", From: "ready", To: "in-progress", Actor: "rotor"},
+		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "in-progress", To: "grading", Actor: "worker"},
+		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "grading", To: "review", Actor: "rotor"},
+		{TS: now.Add(-4*time.Hour - time.Minute), Ticket: "00030", From: "review", To: "in-progress", Actor: "rotor", Detail: "PR checks failed (ci), attempt 1/3"},
+		{TS: now.Add(-4 * time.Hour), Ticket: "00030", From: "in-progress", To: "needs-input", Actor: "worker", Detail: question},
+	}
+	m := newModel(hctest.New(), Options{})
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	return m
+}
+
+// A job waiting on a person leads its pane with a callout: a title line, a status line, the
+// callout, the tickets and verdict, then at most three recent events that don't repeat it.
+func TestGoldenDetailCallout(t *testing.T) {
+	m := detailBoard(t)
+	out := m.Render()
+	checkSize(t, out, 140, 24)
+	golden(t, "detail_callout", out)
+	plain := ansi.Strip(out)
+	_, pane, _ := strings.Cut(plain, "─ 00030  CI runs the tests on macOS")
+	for _, w := range []string{"chore · try 1/3 ─", "◆ needs input · 4h", "PR #67 ✗ tests failed: ci · auto-merge",
+		"┃ test-macos fails on one test", "a answer · o open PR", "Tickets  none", "Verdict  ✓ satisfied 3/3",
+		"Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3"} {
+		if !strings.Contains(pane, w) {
+			t.Errorf("pane lacks %q:\n%s", w, pane)
+		}
+	}
+	// The question is in the callout once, not again in the events.
+	if n := strings.Count(pane, "TestActionReapActiveForces"); n != 1 {
+		t.Errorf("question shown %d times, want once:\n%s", n, pane)
+	}
+	if strings.Contains(pane, "in-progress → needs-input") {
+		t.Errorf("recent events repeat the callout:\n%s", pane)
+	}
+	if n := strings.Count(pane, " → "); n > recentEvents {
+		t.Errorf("%d recent events, want at most %d:\n%s", n, recentEvents, pane)
+	}
+	// The callout's keys are clickable.
+	x, y := at(t, m, "o open PR", 0)
+	click(t, m, x, y)
+	if m.notice == "" {
+		t.Error("clicking o open PR in the callout did nothing")
+	}
+}
+
+// tab expands the pane: branch, base and head, when the PR was checked, and every event.
+func TestGoldenDetailExpanded(t *testing.T) {
+	m := detailBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 40}, key("tab"))
+	out := m.Render()
+	checkSize(t, out, 140, 40)
+	golden(t, "detail_expanded", out)
+	plain := ansi.Strip(out)
+	for _, w := range []string{"Branch   rotor/00030-macos-ci", "base main · head 1aa532d", "checked 7s ago", "Events",
+		"6h ago  job     ready→in-progress rotor", "5h ago  job     grading→review rotor"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("expanded pane lacks %q:\n%s", w, plain)
+		}
+	}
+}
+
+// A job nothing waits on a person for has no callout.
+func TestGoldenDetailNoCallout(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.sel = ticket.JobID(4)
+	out := m.Render()
+	golden(t, "detail_no_callout", out)
+	if strings.Contains(ansi.Strip(out), "┃") {
+		t.Errorf("grading job has a callout:\n%s", ansi.Strip(out))
+	}
+}
+
+// The worker's screen is hidden until s shows it in a titled border beside the detail pane; s
+// again hides it.
+func TestScreenToggle(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("right"))
+	if m.sel != ticket.JobID(1) {
+		t.Fatalf("selected %s, want 00001", m.sel)
+	}
+	pane := func() []string {
+		lines := strings.Split(ansi.Strip(m.Render()), "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, "─ 00001") {
+				return lines[i+1 : len(lines)-2]
+			}
+		}
+		t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
+		return nil
+	}
+	// By default: no screen, and the body spans the full width.
+	for _, l := range pane() {
+		if strings.ContainsAny(l, "│╭╰") || strings.Contains(l, "building") {
+			t.Errorf("screen shown by default: %q", l)
+		}
+	}
+	if got := strings.Join(pane(), "\n"); !strings.Contains(got, "Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys") {
+		t.Errorf("body not at full width:\n%s", got)
+	}
+
+	send(t, m, key("s"))
+	out := m.Render()
+	checkSize(t, out, 160, 44)
+	golden(t, "screen", out)
+	got := strings.Join(pane(), "\n")
+	for _, w := range []string{"╭─ screen · t1 ─", "│building", "│ok  internal/tui", "╰─"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("screen pane lacks %q:\n%s", w, got)
+		}
+	}
+	// Narrow: under the body.
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 34})
+	out = m.Render()
+	checkSize(t, out, 80, 34)
+	golden(t, "screen_narrow", out)
+	if !strings.Contains(ansi.Strip(out), "╭─ screen · t1 ─") {
+		t.Errorf("narrow pane lacks the screen:\n%s", ansi.Strip(out))
+	}
+
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("s"))
+	if strings.Contains(strings.Join(pane(), "\n"), "screen · ") {
+		t.Errorf("s again: screen still shown:\n%s", ansi.Strip(m.Render()))
 	}
 }
 
@@ -463,6 +687,7 @@ func TestGoldenBanners(t *testing.T) {
 func TestCoreDisconnectAndResync(t *testing.T) {
 	m, fake := mixed(t)
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	m.sel = ticket.JobID(3) // its detail shows its worker's live state
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "blocked (question)") || strings.Contains(out, "CORE UNAVAILABLE") {
 		t.Fatalf("before disconnect: want live state and no banner:\n%s", out)
 	}
@@ -480,7 +705,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	f.Jobs = maps.Clone(f.Jobs)
 	f.Jobs[10] = spec(t, 10, "offline", "Added offline", "status: in-progress\n")
 	send(t, m, FilesMsg{Files: f})
-	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00010 Added") {
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00010  Added") {
 		t.Errorf("file update while core is down not shown:\n%s", out)
 	}
 
@@ -492,7 +717,7 @@ func TestCoreDisconnectAndResync(t *testing.T) {
 	fake.Restart()
 	drain(t, m, stream)
 	out = ansi.Strip(m.Render())
-	if strings.Contains(out, "CORE UNAVAILABLE") || !strings.Contains(out, "core: connected") {
+	if strings.Contains(out, "CORE UNAVAILABLE") || !strings.Contains(out, "● core") {
 		t.Errorf("after resync: want the banner cleared:\n%s", out)
 	}
 	if strings.Contains(out, "blocked (question)") {
@@ -804,9 +1029,10 @@ func TestRelevant(t *testing.T) {
 	}
 }
 
-// The inbox is its own column, after the statuses: one card per open concern, naming the job
-// that raised it. The inbox job has no card, and resolved concerns don't show.
-func TestInboxColumn(t *testing.T) {
+// The inbox is a view, not a column: i (or the header's badge) lists one card per open concern,
+// naming the job that raised it, and esc returns to the board where it was. The inbox job has
+// no card, and resolved concerns don't show.
+func TestInboxView(t *testing.T) {
 	feat := spec(t, 1, "rotor", "Dispatch features", "status: in-progress\n", tk(t, 1, 1, "rotor", "A", "ready", "", ""))
 	c1 := tk(t, 2, 1, "inbox", "Flaky lock test", "draft", "raised_by: \"00001/01\"\nraised_branch: \"rotor/00001\"\n", "")
 	c2 := tk(t, 2, 2, "inbox", "Docs gap", "draft", "", "")
@@ -818,24 +1044,16 @@ func TestInboxColumn(t *testing.T) {
 	send(t, m, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
 	m.showDrafts, m.showDone = true, true
 
-	cols := m.columns()
-	last := cols[len(cols)-1]
-	if !last.inbox || last.title() != "INBOX" {
-		t.Fatalf("last column %+v", last)
-	}
-	var got []string
-	for _, id := range last.ids() {
-		got = append(got, id.String())
-	}
-	if want := []string{"00002/01", "00002/02"}; !slices.Equal(got, want) {
-		t.Errorf("inbox cards %v, want %v", got, want)
-	}
-	for _, c := range cols[:len(cols)-1] {
+	for _, c := range m.columns() {
 		for _, f := range c.cards {
 			if f.Serial == 2 {
 				t.Errorf("%s column has the inbox's card", c.title())
 			}
 		}
+	}
+	board := ansi.Strip(m.Render())
+	if strings.Contains(board, "INBOX") || !strings.Contains(strings.Split(board, "\n")[0], "✉ 2") {
+		t.Errorf("board shows an inbox column, or no badge:\n%s", board)
 	}
 	card := ansi.Strip(strings.Join(m.concernCard(c1, 60), "\n"))
 	if !strings.Contains(card, "00002/01 Flaky lock test") || !strings.Contains(card, "from 00001/01 Dispatch features") {
@@ -844,18 +1062,131 @@ func TestInboxColumn(t *testing.T) {
 	if card := ansi.Strip(strings.Join(m.concernCard(c2, 60), "\n")); !strings.Contains(card, "from a person") {
 		t.Errorf("card:\n%s", card)
 	}
-	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "INBOX 2") {
-		t.Errorf("view lacks the inbox column:\n%s", view)
+
+	send(t, m, key("i"))
+	if !m.inboxOpen || m.sel != c1.ID {
+		t.Fatalf("after i: open %v, selected %s", m.inboxOpen, m.sel)
+	}
+	out := m.Render()
+	checkSize(t, out, 200, 30)
+	golden(t, "inbox", out)
+	send(t, m, key("down"))
+	if m.sel != c2.ID {
+		t.Errorf("down: selected %s", m.sel)
 	}
 
 	// A selected concern offers no action keys, and refuses them.
-	m.sel = c1.ID
 	if hints := m.actionHints(); len(hints) != 0 {
 		t.Errorf("hints %q", hints)
 	}
 	send(t, m, key("r"))
-	if !m.noticeErr || !strings.Contains(m.notice, "00002/01 is a concern: resolve it with rotor concern resolve") {
+	if !m.noticeErr || !strings.Contains(m.notice, "00002/02 is a concern: resolve it with rotor concern resolve") {
 		t.Errorf("notice %q", m.notice)
 	}
+	// enter opens the concern in the job view; esc comes back to the inbox, then to the board.
+	send(t, m, key("enter"))
+	if m.viewing != 2 || m.viewIdx != 2 {
+		t.Errorf("enter: viewing %d at %d", m.viewing, m.viewIdx)
+	}
+	send(t, m, key("esc"))
+	if m.viewing != 0 || !m.inboxOpen {
+		t.Errorf("esc from the job view: viewing %d, inbox open %v", m.viewing, m.inboxOpen)
+	}
+	send(t, m, key("esc"))
+	if m.inboxOpen || m.sel != ticket.JobID(1) {
+		t.Errorf("esc from the inbox: open %v, selected %s", m.inboxOpen, m.sel)
+	}
+
+	// The header's badge opens it too.
+	x, y := at(t, m, "✉ 2", 0)
+	click(t, m, x, y)
+	if !m.inboxOpen {
+		t.Error("badge click: inbox closed")
+	}
+	send(t, m, key("i"))
+
+	// The narrow layout points to i.
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "INBOX 2  (i to open)") {
+		t.Errorf("narrow layout lacks the inbox line:\n%s", out)
+	}
+	x, y = at(t, m, "INBOX 2", 0)
+	click(t, m, x, y)
+	if !m.inboxOpen {
+		t.Error("narrow inbox line click: inbox closed")
+	}
+
+	// With no open concerns there is no badge, and i says so.
+	m2 := newModel(hctest.New(), Options{})
+	send(t, m2, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
+	m2.files.Jobs = map[int]*job.Job{1: feat}
+	if out := ansi.Strip(m2.Render()); strings.Contains(out, "✉") {
+		t.Errorf("badge without concerns:\n%s", out)
+	}
+	send(t, m2, key("i"))
+	if m2.inboxOpen || m2.notice != "no open concerns" {
+		t.Errorf("i without concerns: open %v, notice %q", m2.inboxOpen, m2.notice)
+	}
+}
+
+// Consecutive columns without cards share one strip naming each with its count; the columns with
+// cards share the width, and ←→ skips the strip.
+func TestColumnStrip(t *testing.T) {
+	jobs := map[int]*job.Job{}
+	var all []*ticket.Ticket
+	for _, j := range []struct {
+		n      int
+		status string
+	}{{1, "ready"}, {2, "in-progress"}, {3, "in-progress"}, {4, "failed"}} {
+		tc := tk(t, j.n, 1, "j", fmt.Sprintf("Job %d", j.n), "ready", "", "")
+		jobs[j.n] = spec(t, j.n, "j", fmt.Sprintf("Job %d", j.n), "status: "+j.status+"\n", tc)
+		all = append(all, tc)
+	}
+	f := files(all...)
+	f.Jobs = map[int]*job.Job{1: jobs[1], 2: jobs[2], 3: jobs[3]}
+	m := newModel(hctest.New(), Options{})
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 20}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	out := m.Render()
+	checkSize(t, out, 160, 20)
+	golden(t, "strip", out)
+	head := strings.Split(ansi.Strip(out), "\n")[1]
+	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0") {
+		t.Errorf("want two wide columns and one strip:\n%s", head)
+	}
+
+	// With a failed job the strip stops before FAILED; → from IN-PROGRESS jumps over it.
+	m.files.Jobs[4] = jobs[4]
+	m.sel = ticket.JobID(2)
+	send(t, m, key("right"))
+	if m.sel != ticket.JobID(4) {
+		t.Errorf("right from in-progress: selected %s, want 00004", m.sel)
+	}
+	send(t, m, key("left"))
+	if m.sel != ticket.JobID(2) {
+		t.Errorf("left from failed: selected %s, want 00002", m.sel)
+	}
+	// A click on the strip's done heading shows the done column; the wheel over a column still
+	// lands in it.
+	x, y := at(t, m, "done 0", 0)
+	for _, h := range m.hits {
+		if h.t.kind == hitHeader {
+			t.Logf("%+v", h)
+		}
+	}
+	t.Logf("x %d y %d", x, y)
+	click(t, m, x, y)
+	if !m.showDone {
+		t.Error("strip done click: done still collapsed")
+	}
+	x, y = at(t, m, "IN-PROGRESS", 0)
+	m.sel = ticket.JobID(1)
+	wheel(t, m, x+2, y+3, true)
+	if m.sel != ticket.JobID(2) {
+		t.Errorf("wheel over in-progress: selected %s", m.sel)
+	}
+	// Narrow, the strip wraps its headings onto more lines.
+	send(t, m, tea.WindowSizeMsg{Width: 112, Height: 20})
+	out = m.Render()
+	checkSize(t, out, 112, 20)
+	golden(t, "strip_narrow", out)
 }

@@ -23,29 +23,17 @@ import (
 // NarrowWidth is the width below which the board stacks its columns into one list.
 const NarrowWidth = 110
 
+// The board's styles, built from the active theme's slots by applyTheme (theme.go).
 var (
-	stBold      = lipgloss.NewStyle().Bold(true)
-	stDim       = lipgloss.NewStyle().Faint(true)
-	stColHead   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
-	stJob       = lipgloss.NewStyle().Faint(true).Italic(true)
-	stCursor    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("5"))
-	stBlocker   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	stHeld      = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	stStruck    = lipgloss.NewStyle().Faint(true).Strikethrough(true)
-	stErrText   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
-	stWarnBand  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
-	stErrBand   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
-	stPaneTitle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
+	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
+	stErrText, stOK, stWarnBand, stErrBand, stPaneTitle                    lipgloss.Style
+	stText, stInfo, stWarn, stBorder                                       lipgloss.Style
 
-	phaseStyles = map[hc.Phase]lipgloss.Style{
-		hc.PhaseBooting: lipgloss.NewStyle().Faint(true),
-		hc.PhaseWorking: lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
-		hc.PhaseIdle:    lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		hc.PhaseBlocked: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3")),
-		hc.PhaseError:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("1")),
-		hc.PhaseExited:  lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
-		hc.PhaseUnknown: lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
-	}
+	// stSurface is the selected card's and the callout's background (onSurface): the theme's
+	// Surface slot, or no background when the theme has none.
+	stSurface lipgloss.Style
+
+	phaseStyles map[hc.Phase]lipgloss.Style
 )
 
 // View renders the board.
@@ -73,24 +61,27 @@ func (m *Model) Render() string {
 		top = append(top, fit(m.filter.View(), w))
 	}
 	esc, mgmtX := m.escalationLine(w)
-	foot := append(esc, m.reconLines(w)...)
-	foot = append(foot, m.footer(w, m.height-1))
+	foot := append(esc, m.footer(w, m.height-2), m.statusBar(w))
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.viewing == 0 && m.showDetail && m.selectedJob() != nil && rest >= 10 {
-		dh := min(max(rest*2/5, 7), 18)
-		detail = m.detail(w, dh)
-		rest -= len(detail)
+	} else if m.viewing == 0 && !m.helpOpen && m.showDetail && m.selectedJob() != nil && rest >= 10 {
+		dh := m.detailHeight(w, rest)
+		rest -= dh
+		detail = m.detail(w, dh, len(top)+rest)
 	}
 	var board []string
 	if rest > 0 {
 		switch {
+		case m.helpOpen:
+			board = m.helpView(w, rest, len(top))
 		case m.viewing != 0:
 			board = m.jobView(w, rest, len(top))
+		case m.inboxOpen:
+			board = m.inboxView(w, rest, len(top))
 		case w < NarrowWidth:
 			board = m.stacked(w, rest, len(top))
 		default:
@@ -113,31 +104,6 @@ func (m *Model) Render() string {
 		lines[i] = fit(lines[i], w)
 	}
 	return strings.Join(lines, "\n")
-}
-
-func (m *Model) header(w int) string {
-	left := stBold.Render("rotor") + " " + m.opts.Project
-	if m.opts.Version != "" {
-		left += " " + stDim.Render(m.opts.Version)
-	}
-	if n := m.count(ticket.Draft); n > 0 && !m.showDrafts {
-		left += stDim.Render(fmt.Sprintf("  %d draft%s (b)", n, plural(n)))
-	}
-	var right string
-	switch m.core {
-	case coreConnecting:
-		right = stDim.Render("core: connecting")
-	case coreUp:
-		n := len(m.mirror.Terminals)
-		right = phaseStyles[hc.PhaseIdle].Render("core: connected") + stDim.Render(fmt.Sprintf(" (%d terminal%s)", n, plural(n)))
-	case coreDown:
-		right = stErrText.Render("core: unavailable")
-	}
-	gap := w - ansi.StringWidth(left) - ansi.StringWidth(right)
-	if gap < 1 {
-		return fit(left, w)
-	}
-	return left + strings.Repeat(" ", gap) + right
 }
 
 func (m *Model) banners(w int) []string {
@@ -172,7 +138,8 @@ func (m *Model) banners(w int) []string {
 	return out
 }
 
-// footerHints are the footer's key hints: the open form's, the job view's or the board's.
+// footerHints are the footer's key hints: the open form's, the job view's, the help overlay's,
+// the inbox view's or the board's.
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
 		return []string{keys}
@@ -183,32 +150,21 @@ func (m *Model) footerHints() []string {
 	if m.viewing != 0 {
 		return m.viewHints()
 	}
-	// The selected ticket's actions first: they matter most on a narrow screen.
-	return slices.Concat(m.actionHints(),
-		[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint()},
-		m.boardHints(), []string{"g go to", "q quit"})
+	if m.helpOpen {
+		return []string{"esc close", "q quit"}
+	}
+	if m.inboxOpen {
+		return inboxHints(m.mouseHint())
+	}
+	// The selected job's actions, then a few keys to get around; ? lists the rest.
+	return slices.Concat(m.actionHints(), navHints)
 }
 
-// footer renders the notice and key hints on row y, recording each clickable hint's hit.
+// footer renders the key hints on row y, recording each clickable hint's hit.
 func (m *Model) footer(w, y int) string {
 	hints := m.footerHints()
-	plain := strings.Join(hints, " · ")
-	keys := m.styleHints(hints)
-	notice, st := m.notice, stDim
-	switch {
-	case m.mode == modeConfirm:
-		notice, st = m.confirm.prompt, stWarnBand
-	case m.noticeErr:
-		st = stErrText
-	}
-	if notice == "" {
-		m.hintHits(hints, 0, w, y)
-		return fit(keys, w)
-	}
-	// The notice gets what the keys leave, but at least half the line.
-	nw := max(w-ansi.StringWidth(plain)-3, w/2)
-	m.hintHits(hints, nw+3, w, y)
-	return st.Render(fit(notice, nw)) + "   " + fit(keys, w-nw-3)
+	m.hintHits(hints, 0, w, y)
+	return fit(m.styleHints(hints), w)
 }
 
 // styleHints renders the footer's hints dim, striking through on a read-only board the ones whose
@@ -237,25 +193,61 @@ func (m *Model) count(s ticket.Status) int {
 	return n
 }
 
-// board renders the columns side by side in h lines starting at row y0, recording their hits.
-func (m *Model) board(w, h, y0 int) []string {
-	cols := m.columns()
-	sep := stDim.Render("│")
-	widths := m.columnWidths(cols, w)
-	rendered := make([][]string, len(cols))
-	x0 := 0
+// lane is one column of the board as drawn: a status column with cards, or a strip of the
+// consecutive columns that show none (empty or collapsed), headed by each one's name and count.
+type lane struct {
+	first int      // the index in columns() of its first column
+	cols  []column // the column with cards, or the strip's columns
+	strip bool
+}
+
+// lanes groups cols for drawing: each column with cards is a lane, and each run of cardless ones
+// is one strip.
+func lanes(cols []column) []lane {
+	var out []lane
 	for i, c := range cols {
+		switch n := len(out); {
+		case !c.cardless():
+			out = append(out, lane{first: i, cols: []column{c}})
+		case n > 0 && out[n-1].strip:
+			out[n-1].cols = append(out[n-1].cols, c)
+		default:
+			out = append(out, lane{first: i, cols: []column{c}, strip: true})
+		}
+	}
+	return out
+}
+
+// board renders the lanes side by side in h lines starting at row y0, recording their hits.
+func (m *Model) board(w, h, y0 int) []string {
+	ls := lanes(m.columns())
+	sep := stDim.Render("│")
+	widths := m.laneWidths(ls, w)
+	rendered := make([][]string, len(ls))
+	wide := false
+	x0 := 0
+	for i, l := range ls {
 		var hits [][]hit
 		cw := widths[i]
-		rendered[i], hits = m.columnLines(c, cw, h)
-		m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: i, status: c.status, inbox: c.inbox})
+		if l.strip {
+			rendered[i], hits = m.stripLines(l, cw)
+		} else {
+			wide = true
+			c := l.cols[0]
+			rendered[i], hits = m.columnLines(c, cw, h)
+			m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: l.first, status: c.status})
+		}
 		m.addLineHits(hits, x0, y0, cw)
 		x0 += cw + 1
+	}
+	if !wide && len(ls) == 1 {
+		// Nothing to show: say why under the strip.
+		rendered[0] = append(rendered[0], "", stDim.Render(m.emptyText()))
 	}
 	out := make([]string, h)
 	for row := range h {
 		var b strings.Builder
-		for i := range cols {
+		for i := range ls {
 			if i > 0 {
 				b.WriteString(sep)
 			}
@@ -270,27 +262,48 @@ func (m *Model) board(w, h, y0 int) []string {
 	return out
 }
 
-// minColumn is the narrowest an empty or collapsed column gets.
-const minColumn = 12
+// minColumn is the narrowest a column with cards gets before the board gives up sharing;
+// roomyColumn the narrowest it gets before the strips wrap their headings to give it room.
+const (
+	minColumn   = 12
+	roomyColumn = 40
+)
 
-// columnWidths shares w (less the separators) among cols: an empty or collapsed column takes just
-// its heading's width, at least minColumn, and the columns with cards share the rest equally (all
-// columns do, when none has cards). Leftover cells go to the first columns.
-func (m *Model) columnWidths(cols []column, w int) []int {
-	room := w - (len(cols) - 1)
-	widths := make([]int, len(cols))
+// laneWidths shares w (less the separators) among ls: a strip takes its heading's width, on one
+// line while the columns with cards keep roomyColumn each, else wrapped into at most a fifth of
+// the board (or its widest item), and the columns with cards share the rest equally. A board of
+// only one strip gives it all of w. Leftover cells go to the first columns.
+func (m *Model) laneWidths(ls []lane, w int) []int {
+	widths := make([]int, len(ls))
 	var wide []int
-	for i, c := range cols {
-		if c.collapsed || c.size() == 0 {
-			widths[i] = max(ansi.StringWidth(m.columnHead(c)), minColumn)
+	share := func(wrap bool) int {
+		room := w - (len(ls) - 1)
+		wide = wide[:0]
+		for i, l := range ls {
+			if !l.strip {
+				wide = append(wide, i)
+				continue
+			}
+			one, item := m.stripWidth(l)
+			widths[i] = one
+			if wrap {
+				widths[i] = min(one, max(item, w/5))
+			}
 			room -= widths[i]
-			continue
 		}
-		wide = append(wide, i)
+		return room
 	}
-	if len(wide) == 0 || room < len(wide)*minColumn {
-		// Nothing to give room to, or too little room: equal columns, as before.
-		cw := (w - (len(cols) - 1)) / len(cols)
+	room := share(false)
+	if len(wide) > 0 && room < len(wide)*roomyColumn {
+		room = share(true)
+	}
+	switch {
+	case len(wide) == 0 && len(ls) == 1:
+		widths[0] = w
+		return widths
+	case len(wide) == 0 || room < len(wide)*minColumn:
+		// Nothing to give room to, or too little room: equal lanes.
+		cw := (w - (len(ls) - 1)) / len(ls)
 		for i := range widths {
 			widths[i] = cw
 		}
@@ -303,6 +316,64 @@ func (m *Model) columnWidths(cols []column, w int) []int {
 		}
 	}
 	return widths
+}
+
+// stripItems are a strip's headings, one per column: "grading 0", and a collapsed column's
+// "done 3 (d)".
+func (m *Model) stripItems(l lane) []string {
+	out := make([]string, len(l.cols))
+	for i, c := range l.cols {
+		out[i] = stColHead.Render(strings.ToLower(c.title())) + stDim.Render(fmt.Sprintf(" %d", c.size()))
+		if c.collapsed {
+			out[i] += stDim.Render(" (d)")
+		}
+	}
+	return out
+}
+
+// stripSep separates a strip's items on one line; sepW is its width in cells.
+const (
+	stripSep = " · "
+	sepW     = 3
+)
+
+// stripWidth is how wide the strip's heading is on one line, and its widest item.
+func (m *Model) stripWidth(l lane) (one, item int) {
+	items := m.stripItems(l)
+	for i, s := range items {
+		iw := ansi.StringWidth(s)
+		item = max(item, iw)
+		one += iw
+		if i > 0 {
+			one += sepW
+		}
+	}
+	return one, item
+}
+
+// stripLines lays out the strip's items in w cells, wrapping onto more lines as needed, each
+// item a hit that acts as its column's heading.
+func (m *Model) stripLines(l lane, w int) ([]string, [][]hit) {
+	var lines []string
+	var hits [][]hit
+	var cur string
+	var curHits []hit
+	x := 0
+	for i, s := range m.stripItems(l) {
+		iw := ansi.StringWidth(s)
+		if x > 0 && x+sepW+iw > w {
+			lines, hits = append(lines, cur), append(hits, curHits)
+			cur, curHits, x = "", nil, 0
+		}
+		if x > 0 {
+			cur += stDim.Render(stripSep)
+			x += sepW
+		}
+		curHits = append(curHits, hit{x0: x, x1: x + iw, t: target{kind: hitHeader, status: l.cols[i].status}})
+		cur += s
+		x += iw
+	}
+	return append(lines, cur), append(hits, curHits)
 }
 
 // block is a run of lines that scrolls as one; sel marks the cursor's. hits, if set, are what
@@ -325,28 +396,45 @@ func (m *Model) columnHead(c column) string {
 // columnLines renders a column in at most h lines, with each line's hits.
 func (m *Model) columnLines(c column, w, h int) ([]string, [][]hit) {
 	head := m.columnHead(c)
-	headHits := []hit{{x0: 0, x1: w, t: target{kind: hitHeader, status: c.status, inbox: c.inbox}}}
-	if c.collapsed {
-		return []string{head, stDim.Render("(d to show)")}, [][]hit{headHits, headHits}
-	}
-	if c.size() == 0 {
-		return []string{head, stDim.Render("·")}, [][]hit{headHits}
-	}
+	headHits := []hit{{x0: 0, x1: w, t: target{kind: hitHeader, status: c.status}}}
 	var blocks []block
 	for _, f := range c.cards {
 		lines, hits := m.jobCardHits(f, w)
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 	}
-	for _, t := range c.concerns {
-		lines := append(m.concernCard(t, w), "")
-		card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: t.ID}}}
-		blocks = append(blocks, block{lines: lines, sel: t.ID == m.sel, hits: [][]hit{card, card}})
-	}
 	lines, hits := scrollHits(blocks, h-1)
 	return append([]string{head}, lines...), append([][]hit{headHits}, hits...)
 }
 
-// concernCard renders an open concern for the inbox column: its title and who raised it.
+// inboxHints are the footer's keys in the inbox view.
+func inboxHints(mouse string) []string {
+	return []string{"↑↓ select", "enter open", "/ filter", "esc back", mouse, "q quit"}
+}
+
+// inboxView renders the inbox view in h lines from row y0: a heading, then a card per open
+// concern that passes the filter. It records the cards' hits.
+func (m *Model) inboxView(w, h, y0 int) []string {
+	cs := m.shownConcerns()
+	head := stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d open concern%s", len(cs), plural(len(cs))))
+	if len(cs) == 0 {
+		text := "  no open concerns"
+		if m.filter.Value() != "" {
+			text = "  no concern matches the filter (esc clears it)"
+		}
+		return []string{head, "", stDim.Render(text)}
+	}
+	var blocks []block
+	for _, t := range cs {
+		card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: t.ID}}}
+		blocks = append(blocks, block{lines: append(m.concernCard(t, w), ""), sel: t.ID == m.sel, hits: [][]hit{card, card}})
+	}
+	m.addHit(0, y0+1, w, y0+h, target{kind: hitColumn, col: -1})
+	lines, hits := scrollHits(blocks, h-1)
+	m.addLineHits(hits, 0, y0+1, w)
+	return append([]string{head}, lines...)
+}
+
+// concernCard renders an open concern for the inbox view: its title and who raised it.
 func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
 	mark := " "
 	title := fmt.Sprintf("%s %s", t.ID, t.Title)
@@ -355,17 +443,6 @@ func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
 		title = stCursor.Render(title)
 	}
 	return []string{mark + fit(title, w-1), mark + fit(stDim.Render(m.raisedBy(t)), w-1)}
-}
-
-// concernRow renders an open concern as one line of the narrow layout.
-func (m *Model) concernRow(t *ticket.Ticket, w int) string {
-	mark := "  "
-	title := fmt.Sprintf("%s %s", t.ID, t.Title)
-	if t.ID == m.sel {
-		mark = stCursor.Render("▌ ")
-		title = stCursor.Render(title)
-	}
-	return line(mark, title, stDim.Render(m.raisedBy(t)), w)
 }
 
 // raisedBy names who raised a concern: "from" the job (and ticket), with the job's title
@@ -397,8 +474,8 @@ func phase(s hc.LiveState) string {
 	return st.Render(s.String())
 }
 
-// stacked renders the narrow layout in h lines from row y0: one section per status, one line per
-// card.
+// stacked renders the narrow layout in h lines from row y0: one section per status, its cards
+// as on the board.
 func (m *Model) stacked(w, h, y0 int) []string {
 	var blocks []block
 	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
@@ -407,20 +484,20 @@ func (m *Model) stacked(w, h, y0 int) []string {
 			continue
 		}
 		head := m.columnHead(c)
-		headHit := line(target{kind: hitHeader, status: c.status, inbox: c.inbox})
+		headHit := line(target{kind: hitHeader, status: c.status})
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
 			continue
 		}
 		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
 		for _, f := range c.cards {
-			blocks = append(blocks, block{lines: []string{m.jobLine(f, w)}, sel: cardID(f) == m.sel,
-				hits: line(target{kind: hitCard, id: cardID(f)})})
+			lines, hits := m.jobCardHits(f, w)
+			blocks = append(blocks, block{lines: lines, sel: cardID(f) == m.sel, hits: hits})
 		}
-		for _, t := range c.concerns {
-			blocks = append(blocks, block{lines: []string{m.concernRow(t, w)}, sel: t.ID == m.sel,
-				hits: line(target{kind: hitCard, id: t.ID})})
-		}
+	}
+	if n := len(m.openConcerns()); n > 0 {
+		blocks = append(blocks, block{lines: []string{stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d  (i to open)", n))},
+			hits: line(target{kind: hitInbox})})
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}
@@ -439,14 +516,6 @@ func (m *Model) emptyText() string {
 		return "  loading jobs…"
 	}
 	return "  no jobs yet: plan one with the planner (rotor init opens its tab)"
-}
-
-// line lays out one row of the narrow layout: the marked title, then meta in at most half the room.
-func line(mark, title, meta string, w int) string {
-	room := w - 2
-	mw := min(ansi.StringWidth(meta), room/2)
-	meta = fit(meta, mw)
-	return mark + fit(title, room-mw-1) + " " + meta
 }
 
 // scroll flattens blocks into at most h lines, keeping the selected block in view and marking cut
@@ -508,86 +577,165 @@ func scrollHits(blocks []block, h int) ([]string, [][]hit) {
 	return out, outHits
 }
 
-// detail renders the selected card's pane in exactly h lines.
-func (m *Model) detail(w, h int) []string {
-	f := m.selectedJob()
-	title := fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
-	facts, sections := m.jobInfo(f)
-	title = ansi.Truncate(title, w-1, "… ")
-	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
-	body := h - 1
-	info := slices.Concat(facts, sections)
-	var lines []string
-	if _, ok := m.selectedWorker(); !ok {
-		// No screen to show: the info takes the full width.
-		for i := range body {
-			l := ""
-			if i < len(info) {
-				l = info[i]
-			}
-			lines = append(lines, fit(l, w))
+// screenShown reports whether the detail pane shows the selected worker's screen: s is on and
+// the job has a worker.
+func (m *Model) screenShown() (hc.Terminal, bool) {
+	if !m.showScreen {
+		return hc.Terminal{}, false
+	}
+	return m.selectedWorker()
+}
+
+// narrowScreen is how many screen lines the narrow detail pane shows under the body.
+const narrowScreen = 5
+
+// detailHeight is how tall the detail pane is with rest lines below the board's top: as tall as
+// its body (and the screen, when shown), at least 7 lines, at most half of rest (three fifths
+// expanded) and 18 lines (36 expanded).
+func (m *Model) detailHeight(w, rest int) int {
+	bw := w
+	_, screen := m.screenShown()
+	if screen && w >= NarrowWidth {
+		bw = w * 11 / 20
+	}
+	body, _ := m.detailLines(m.selectedJob(), bw)
+	want := len(body) + 1
+	if screen {
+		scr := len(m.screenLines())
+		if w >= NarrowWidth {
+			want = max(want, 3+scr)
+		} else {
+			want += 2 + min(scr, narrowScreen)
 		}
+	}
+	if m.expanded {
+		return min(max(want, 7), max(rest*3/5, 7), 36)
+	}
+	return min(max(want, 7), max(rest/2, 7), 18)
+}
+
+// detail renders the selected job's pane in exactly h lines from row y0: its title rule, then its
+// body, with the worker's screen in a titled border beside it (or, narrow, under it) when s
+// shows it. It records the body's hits.
+func (m *Model) detail(w, h, y0 int) []string {
+	f := m.selectedJob()
+	head := m.detailTitle(f, w)
+	body := h - 1
+	lines := make([]string, body)
+	term, screen := m.screenShown()
+	if !screen {
+		info, hits := m.detailLines(f, w)
+		for i := range lines {
+			if i < len(info) {
+				lines[i] = info[i]
+			}
+		}
+		m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
-	scr := m.screenLines()
-	if w >= NarrowWidth {
-		lw := w * 11 / 20
-		rw := w - lw - 1
-		right := append([]string{stDim.Render("screen")}, scr...)
-		for i := range body {
-			l, r := "", ""
-			if i < len(info) {
-				l = info[i]
+	title := "screen · " + term.Address
+	if w < NarrowWidth {
+		// Narrow: the body, then the last few screen lines in a box under it.
+		scr := m.screenLines()
+		scr = scr[max(len(scr)-narrowScreen, 0):]
+		info, hits := m.detailLines(f, w)
+		keep := max(body-len(scr)-2, 0)
+		info, hits = info[:min(len(info), keep)], hits[:min(len(hits), keep)]
+		box := screenBox(title, scr, w, len(scr)+2)
+		all := append(info, box...)
+		for i := range lines {
+			if i < len(all) {
+				lines[i] = all[i]
 			}
-			if i < len(right) {
-				r = right[i]
-			}
-			lines = append(lines, fit(l, lw)+stDim.Render("│")+fit(r, rw))
 		}
-	} else {
-		// Narrow: the facts, then the last few screen lines, then the rest.
-		lines = append(lines, facts...)
-		if keep := min(len(scr), body-len(facts)-1, 5); keep > 0 {
-			lines = append(lines, stDim.Render("screen"))
-			lines = append(lines, scr[len(scr)-keep:]...)
-		}
-		lines = append(lines, sections...)
-		for len(lines) < body {
-			lines = append(lines, "")
-		}
-		lines = lines[:body]
+		m.addLineHits(hits, 0, y0+1, w)
+		return append([]string{head}, lines...)
 	}
+	lw := w * 11 / 20
+	rw := w - lw - 1
+	info, hits := m.detailLines(f, lw)
+	box := screenBox(title, m.screenLines(), rw, body)
+	for i := range lines {
+		l := ""
+		if i < len(info) {
+			l = info[i]
+		}
+		lines[i] = fit(l, lw) + " " + box[i]
+	}
+	m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, lw)
 	return append([]string{head}, lines...)
+}
+
+// screenBox draws scr in a rounded border w cells wide and h lines tall, titled, in the border
+// slot: its last lines when they don't all fit.
+func screenBox(title string, scr []string, w, h int) []string {
+	if h <= 0 || w < 4 {
+		return make([]string, max(h, 0))
+	}
+	t := ansi.Truncate(" "+title+" ", w-3, "… ")
+	top := stBorder.Render("╭─") + stDim.Render(t) + stBorder.Render(strings.Repeat("─", max(w-3-ansi.StringWidth(t), 0))+"╮")
+	out := []string{top}
+	inner := h - 2
+	scr = scr[max(len(scr)-inner, 0):]
+	for i := range max(inner, 0) {
+		l := ""
+		if i < len(scr) {
+			l = scr[i]
+		}
+		out = append(out, stBorder.Render("│")+fit(l, w-2)+stBorder.Render("│"))
+	}
+	if h >= 2 {
+		out = append(out, stBorder.Render("╰"+strings.Repeat("─", w-2)+"╯"))
+	}
+	return out
+}
+
+// eventEntry is one line of a job's or ticket's event list: the event, and the tickets it is
+// about ("job" for the job itself, "02", "01–03").
+type eventEntry struct {
+	ev      events.Event
+	tickets string
+}
+
+// eventEntries are id's events, newest first. For a job they include its tickets' events, and
+// when named is set consecutive tickets with the same transition, actor and detail within a
+// minute (a job readied with its tickets) are one entry naming the range.
+func (m *Model) eventEntries(id ticket.ID, named bool) []eventEntry {
+	evs := action.Log(m.files.Events, id)
+	var out []eventEntry
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		nums := []int{}
+		if eid, err := ticket.ParseID(e.Ticket); named && err == nil {
+			nums = append(nums, eid.Number)
+			for i > 0 && sameEvent(evs[i-1], e) {
+				prev, err := ticket.ParseID(evs[i-1].Ticket)
+				if err != nil {
+					break
+				}
+				i--
+				nums = append(nums, prev.Number)
+			}
+		}
+		out = append(out, eventEntry{ev: e, tickets: ticketRange(nums)})
+	}
+	return out
 }
 
 // eventLines renders id's last n events, newest first, under an "events" heading (none when it has
 // none). For a job they include its tickets' events, and show which one each is about when
 // named is set.
 func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
-	evs := action.Log(m.files.Events, id)
-	if len(evs) == 0 {
+	entries := m.eventEntries(id, named)
+	if len(entries) == 0 {
 		return nil
 	}
 	out := []string{stBold.Render("events")}
-	for i := len(evs) - 1; i >= 0 && len(out) <= n; i-- {
-		e := evs[i]
+	for _, en := range entries[:min(n, len(entries))] {
+		e := en.ev
 		line := fmt.Sprintf("  %s ago  ", age(m.now.Sub(e.TS)))
 		if named {
-			// Consecutive tickets with the same transition, actor and detail within a minute (a
-			// job readied with its tickets) are one line naming the range.
-			nums := []int{}
-			if eid, err := ticket.ParseID(e.Ticket); err == nil {
-				nums = append(nums, eid.Number)
-				for i > 0 && sameEvent(evs[i-1], e) {
-					prev, err := ticket.ParseID(evs[i-1].Ticket)
-					if err != nil {
-						break
-					}
-					i--
-					nums = append(nums, prev.Number)
-				}
-			}
-			line += stJob.Render(fmt.Sprintf("%-7s", ticketRange(nums))) + " "
+			line += stJob.Render(fmt.Sprintf("%-7s", en.tickets)) + " "
 		}
 		line += fmt.Sprintf("%s→%s", orDash(e.From), orDash(e.To))
 		if e.Actor != "" {

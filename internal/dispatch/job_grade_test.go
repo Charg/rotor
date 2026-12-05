@@ -116,6 +116,11 @@ func TestReapDoneSpikeDeletesUnmergedBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The worker is told where its prototypes are kept: the spike's directory in the main checkout.
+	kept := filepath.Join(e.root, ".scratch/rotor-00001/prototypes")
+	if sent := e.core.Sent(res.Terminal); len(sent) != 1 || !strings.Contains(sent[0], kept+"/<repo path>") {
+		t.Errorf("spike worker prompt lacks the prototypes path %s: %q", kept, sent)
+	}
 	testutil.Git(t, res.Worktree, "commit", "-q", "--allow-empty", "-m", "prototype")
 	if out := testutil.Git(t, e.root, "branch", "--no-merged", "main", "--list", res.Branch); !strings.Contains(out, res.Branch) {
 		t.Fatalf("branch %s has no unmerged commit: %q", res.Branch, out)

@@ -45,9 +45,22 @@ func TestGoldenReconciler(t *testing.T) {
 		Next:    []reconcile.Action{{Kind: reconcile.Redispatch, ID: id(1), Reason: "worker t1 is gone"}},
 		Waiting: []reconcile.Wait{{ID: id(2), Reason: "max_workers (1) reached"}},
 	}})
+	send(t, m, NoticeMsg{Text: "focused worker t1 in the app"})
 	out := m.Render()
 	checkSize(t, out, 140, 16)
 	golden(t, "reconciler", out)
+	// The status bar holds the notice and the reconciler; nothing of the reconciler sits between
+	// the detail pane and the footer.
+	lines := strings.Split(ansi.Strip(out), "\n")
+	bar := lines[len(lines)-1]
+	if !strings.HasPrefix(bar, "focused worker t1 in the app") || !strings.Contains(bar, "reconciler last pass") {
+		t.Errorf("status bar %q", bar)
+	}
+	for _, l := range lines[:len(lines)-1] {
+		if strings.Contains(l, "reconciler") || strings.Contains(l, "next:") || strings.Contains(l, "focused worker") {
+			t.Errorf("global state above the status bar: %q", l)
+		}
+	}
 
 	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Err: errors.New("core: connection refused")}})
 	if got := ansi.Strip(m.Render()); !strings.Contains(got, "failed: core: connection refused") ||

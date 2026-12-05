@@ -1,4 +1,4 @@
-rotor rotor  1 draft (b)                                                                                                           core: connected (4 terminals)
+rotor  1 draft (b)                                                                                                                              ● core · 4 terms
 ─ 00009 Why is the board slow? (spike) · done ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ▌spec                                                │done · 2h · try 0/3 · 0/0 tickets done
                                                      │worker: none
@@ -11,7 +11,6 @@ rotor rotor  1 draft (b)                                                        
                                                      │  Reloading every file on each event: files.go:61.
                                                      │
                                                      │# Why is the board slow?
-                                                     │
                                                      │
                                                      │
                                                      │

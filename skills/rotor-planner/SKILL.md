@@ -91,6 +91,11 @@ touches: ["internal/foo/**", "cmd/rotor/foo.go"]
 
 # <NN> - <title>
 
+**Where to look:**
+
+- `path:line` <the code to change, and why>
+- `path:line` <a test or golden that pins wording or a list this changes, and how to update it>
+
 **What to build:**
 
 **Acceptance criteria:**
@@ -101,6 +106,11 @@ touches: ["internal/foo/**", "cmd/rotor/foo.go"]
 
 End the acceptance criteria with the project's verify commands (`verify` in `rotor.toml`, or the
 "How to verify" section of `AGENTS.md`).
+
+**Where to look** hands the worker what you read while shaping, so it starts editing instead of
+searching: `path:line` pointers to the code to change, and to the tests and goldens that pin its
+wording, lists or behaviour (the project's `AGENTS.md` may list them), with how to update each.
+A bug or chore with no tickets gets a `## Where to look` section in its spec the same way.
 
 ## Writing a bug
 
@@ -133,6 +143,10 @@ touches: ["internal/foo/**"]   # only when it has no tickets
 - Actual: <what happens instead: the output, the error, the wrong state>
 - Where: <the command, screen or package it shows up in, and the version or commit>
 
+## Where to look
+
+- `path:line` <the code at fault, and the tests that pin it>
+
 ### Out of scope
 ```
 
@@ -145,6 +159,8 @@ touches: ["internal/foo/**"]   # only when it has no tickets
 - A bug with no tickets declares its `touches` in the spec, so it doesn't run alongside a job
   on the same files; rotor allows leaving them out. A bug with tickets puts them on the tickets
   and none in the spec.
+- Its `## Where to look` belongs in the spec only when it has no tickets; otherwise each ticket
+  carries its own **Where to look**.
 - Keep it to one bug. Several bugs are several bugs, unless one root cause explains them all.
 
 ## Writing a chore
@@ -171,6 +187,10 @@ touches: ["go.mod", "go.sum"]   # only when it has no tickets
 
 ## Solution
 
+## Where to look
+
+- `path:line` <the files to change, and the tests that pin them>
+
 ### Out of scope
 ```
 
@@ -181,6 +201,7 @@ touches: ["go.mod", "go.sum"]   # only when it has no tickets
   rotor won't ready a ticketless chore without spec `touches`. It is readied alone, and its worker
   commits with the trailer `Rotor-Ticket: <NNNNN>`. A chore with tickets puts its touches on the
   tickets and none in the spec.
+- As for a bug, `## Where to look` goes in the spec only when it has no tickets.
 - Its worker makes no behaviour change and raises any it finds it needs as a concern.
 
 ## Writing a spike
@@ -189,7 +210,8 @@ Write a `kind: spike` when the work is a question to answer, not a change to mak
 X?", "why is Y slow?", "which of A or B?". A spike produces a report, never a PR. Its worker
 answers each question with evidence (code references, command output, measurements, prototype
 commits), writes the report and raises each follow-up it recommends with `rotor concern`. Its
-commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done.
+commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done,
+keeping the files it changed under `prototypes/` in the spike's directory.
 A grader checks every question is answered with evidence; rotor then keeps the report as
 `report.md` in the spike's directory: `rotor job report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
 docs), write a feature instead.
@@ -230,6 +252,10 @@ What we need to know, and why now.
 - A grader judges each ticket from its diff and the tests alone, so every criterion must be
   checkable that way: name the behaviour, the test, the file. Not "works well", "is clean".
 - A job is one PR a human can review. Split jobs that would be too big to read.
+- Before writing touches, grep for the tests that assert the text, lists or behaviour the ticket
+  changes (phrase pins, command lists, goldens). Name them under **Where to look** and include
+  them in touches: a test the ticket doesn't name is the usual cause of a worker's surprise
+  verify failure.
 
 ## touches
 

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -170,6 +171,37 @@ func TestActionReapNamesUnsafe(t *testing.T) {
 	}
 	b.keys(t, "y")
 	b.wantNotice(t, "00001: removed terminals "+w, false)
+}
+
+// D on an active job whose worktree root is reached through a symlink still lists and reports
+// the worktree: git prints worktrees by their resolved paths (macOS's /tmp is /private/tmp).
+func TestActionReapSymlinkedWorktree(t *testing.T) {
+	b, w, _ := reapBoard(t, Options{}, "in-progress", false)
+	link := filepath.Join(t.TempDir(), "wt")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	cfg := b.opts.Config
+	cfg.WorktreeRoot = link
+	b.opts.Config, b.opts.Dispatcher = cfg, NewDispatcher(cfg, b.core, b.app)
+	wt := dispatchWorktree(b, t)
+	testutil.Git(t, b.root, "worktree", "add", "-q", "-b", "rotor/00001-rotor", wt)
+	testutil.WriteFile(t, wt, "wip.txt", "uncommitted\n")
+
+	b.keys(t, "D")
+	if b.mode != modeConfirm {
+		t.Fatalf("D on an in-progress feature: no confirmation (notice %q)", b.notice)
+	}
+	for _, s := range []string{"terminal " + w, "worktree " + wt, "branch rotor/00001-rotor"} {
+		if !strings.Contains(b.confirm.prompt, s) {
+			t.Errorf("prompt %q lacks %q", b.confirm.prompt, s)
+		}
+	}
+	b.keys(t, "y")
+	b.wantNotice(t, "worktree "+wt, false)
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("worktree %s still there: %v", wt, err)
+	}
 }
 
 func dispatchWorktree(b *actionBoard, t *testing.T) string {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/reconcile"
 )
@@ -47,18 +48,18 @@ func (m *Model) pausedBand() string {
 // actionName is "dispatch 00004".
 func actionName(a reconcile.Action) string { return string(a.Kind) + " " + a.ID.String() }
 
-// reconLines renders the reconciler's last pass and what it means to do next, on a board that
-// hosts it: two lines above the footer.
-func (m *Model) reconLines(w int) []string {
+// reconStatus is the status bar's account of the reconciler, on a board that hosts it: its last
+// pass, what it did and what it means to do next, muted with failures in the err slot. It is ""
+// on a board that doesn't host it.
+func (m *Model) reconStatus() string {
 	if !m.opts.Reconciling {
-		return nil
+		return ""
 	}
-	head := stPaneTitle.Render("reconciler") + " "
 	p := m.recon
 	if p == nil {
-		return []string{fit(head+stDim.Render("starting"), w), ""}
+		return stDim.Render("reconciler starting")
 	}
-	last := stDim.Render(fmt.Sprintf("last pass %s (%s ago): ", p.At.Format(time.TimeOnly), age(m.now.Sub(p.At))))
+	last := stDim.Render(fmt.Sprintf("reconciler last pass %s (%s ago): ", p.At.Format(time.TimeOnly), age(m.now.Sub(p.At))))
 	var done string
 	switch {
 	case p.Err != nil:
@@ -68,13 +69,13 @@ func (m *Model) reconLines(w int) []string {
 	default:
 		parts := make([]string, len(p.Done))
 		for i, o := range p.Done {
-			parts[i] = string(o.Kind) + " " + o.ID.String()
+			parts[i] = stDim.Render(string(o.Kind) + " " + o.ID.String())
 			if o.Kind == reconcile.Escalate {
 				// Not always about a ticket: the reason names it.
-				parts[i] = string(o.Kind) + " " + o.Reason
+				parts[i] = stDim.Render(string(o.Kind) + " " + o.Reason)
 			}
 			if o.Err != nil {
-				parts[i] = stErrText.Render(parts[i] + " failed: " + firstLine(o.Err.Error()))
+				parts[i] = stErrText.Render(ansi.Strip(parts[i]) + " failed: " + firstLine(o.Err.Error()))
 			}
 		}
 		done = strings.Join(parts, stDim.Render(" · "))
@@ -83,17 +84,15 @@ func (m *Model) reconLines(w int) []string {
 		done += stDim.Render(" · ") + stErrText.Render("record failed: "+firstLine(p.RecordErr.Error()))
 	}
 
-	next := stDim.Render("next: ")
 	var parts []string
 	for _, a := range p.Next {
 		parts = append(parts, a.String())
 	}
 	for _, wt := range p.Waiting {
-		parts = append(parts, stDim.Render("waiting "+wt.String()))
+		parts = append(parts, "waiting "+wt.String())
 	}
 	if len(parts) == 0 {
-		parts = []string{stDim.Render("nothing")}
+		parts = []string{"nothing"}
 	}
-	next += strings.Join(parts, stDim.Render(" · "))
-	return []string{fit(head+last+done, w), fit(next, w)}
+	return last + done + stDim.Render(" · next: "+strings.Join(parts, " · "))
 }

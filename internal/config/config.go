@@ -50,9 +50,15 @@ type Config struct {
 	Path string `toml:"-"`
 }
 
+// SessionPlaceholder, in a worker's or grader's command, is replaced by the agent's session id: a
+// fresh UUID each launch (dispatch.ExpandSession).
+const SessionPlaceholder = "{session}"
+
 // Agent configures an agent rotor starts in a core terminal.
 type Agent struct {
-	// Command is the program and its arguments, run as given (no shell).
+	// Command is the program and its arguments, run as given (no shell). For a worker or grader,
+	// SessionPlaceholder in any argument becomes a fresh UUID at each launch, recorded in the
+	// agent's record and start event (e.g. "--session-id", "{session}" for claude).
 	Command []string `toml:"command"`
 	// Prompt optionally overrides the built-in prompt template (workers and graders), relative to
 	// the main checkout. It applies only to jobs of the feature kind: other kinds (bug) always

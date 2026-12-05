@@ -64,7 +64,7 @@ func TestGoldenLayout(t *testing.T) {
 		}
 	}
 	got := strings.Join(detail, "\n")
-	if !strings.Contains(got, "11m ago  01–03   draft→ready human: readied with job 00004") {
+	if !strings.Contains(got, "11m  01–03 draft → ready   readied with job 00004") {
 		t.Errorf("events not collapsed:\n%s", got)
 	}
 	if strings.Count(got, "readied with job") != 1 {

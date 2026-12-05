@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -24,11 +26,15 @@ type ReapResult struct {
 	Tabs      []string
 	Worktree  string // "" if there was none
 	Branch    string // "" if there was none
+	// Digest is a note for the reap's event detail when writing the job's cost digest failed,
+	// else "". A failed digest doesn't stop the reap.
+	Digest string
 }
 
 // Reap removes job serial's terminals (its worker and its tickets' graders), their tabs, its
 // worktree and its local branch. It refuses an active job unless force is set. Anything already
-// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status.
+// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status. Before removing
+// anything it writes the job's cost digest (writeDigest).
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
 	root := d.root()
 	f, err := job.Find(root, serial)
@@ -42,13 +48,16 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
+	var res ReapResult
+	res.Digest = writeDigest(root, f)
+
 	rec, err := LoadRecord(root, id)
 	if err != nil {
-		return ReapResult{}, err
+		return res, err
 	}
 	terms, err := hc.ListJob(ctx, d.Core, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: d.Config.Project}}, f.ID())
 	if err != nil {
-		return ReapResult{}, err
+		return res, err
 	}
 	// Each terminal with the tab it runs in: from the record, else its herdr.tab label.
 	tabOf := map[string]string{}
@@ -70,7 +79,6 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		add(term.Address, term.Label(app.LabelTab))
 	}
 
-	var res ReapResult
 	var errs []error
 	for _, addr := range addrs {
 		existed, err := terminalExists(ctx, d.Core, addr)
@@ -101,7 +109,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	if err != nil {
 		return res, err
 	}
-	if slices.Contains(paths, gitx.ResolvePath(worktree)) {
+	if HasWorktree(paths, worktree) {
 		res.Worktree = worktree
 	}
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
@@ -118,6 +126,26 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	return res, nil
 }
 
+// HasWorktree reports whether worktree is one of paths, the worktrees git lists. Git lists them
+// by their symlink-resolved paths, so worktree is resolved before the comparison: a worktree
+// reached through a symlink (macOS's /tmp is /private/tmp) still matches.
+func HasWorktree(paths []string, worktree string) bool {
+	if worktree == "" {
+		return false
+	}
+	clean := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		return filepath.Clean(p)
+	}
+	want := clean(worktree)
+	return slices.ContainsFunc(paths, func(p string) bool { return p == worktree || clean(p) == want })
+}
+
 // terminalExists reports whether the core still has the terminal at addr.
 func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error) {
 	_, err := core.Get(ctx, addr)
@@ -125,4 +153,24 @@ func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error)
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// writeDigest writes job f's cost digest, .rotor/costs/<NNNNN>.json (cost.Write, only when its
+// content changed), from the worker and grader sessions the event log records for it. A job
+// whose log records no session gets none. It returns a note for the reap's detail when it
+// failed, else "".
+func writeDigest(root string, f *job.Job) string {
+	evs, err := events.Read(root)
+	if err == nil {
+		refs := cost.Refs(evs, f.Serial)
+		if len(refs) == 0 {
+			return ""
+		}
+		d := cost.Build(cost.Job{Serial: f.Serial, Slug: f.Slug, Kind: f.Playbook().Kind, Tickets: len(f.Tickets)}, refs, cost.Find)
+		_, err = cost.Write(root, d)
+	}
+	if err != nil {
+		return "cost digest failed: " + err.Error()
+	}
+	return ""
 }

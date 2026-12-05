@@ -202,7 +202,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", id, err)
 		}
-		return nil, fmt.Sprintf("grader %s for %s", addr, id), nil
+		return nil, fmt.Sprintf("grader %s for %s%s", addr, id, g.session(id)), nil
 	}
 	if rec.Done {
 		if rec.Unusable != "" {
@@ -239,7 +239,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 			if err != nil {
 				return nil, "", fmt.Errorf("%s: %w", id, err)
 			}
-			return nil, fmt.Sprintf("%s: %s; retrying with grader %s", id, problem, addr), nil
+			return nil, fmt.Sprintf("%s: %s; retrying with grader %s%s", id, problem, addr, g.session(id)), nil
 		}
 		rec.Done, rec.Unusable = true, problem
 		if err := saveGraderRecord(root, id, rec); err != nil {
@@ -252,6 +252,16 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		return nil, "", err
 	}
 	return &v, "", nil
+}
+
+// session is what the note on starting id's grader gains for its session (dispatch.SessionDetail),
+// read back from the record launch just wrote.
+func (g *Grader) session(id ticket.ID) string {
+	rec, err := LoadGraderRecord(g.root(), id)
+	if err != nil {
+		return ""
+	}
+	return dispatch.SessionDetail(rec.Session)
 }
 
 // unusable is the verdict of a ticket whose graders gave no usable verdict twice.
@@ -393,7 +403,10 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		satisfied := pb.Satisfied()
 		if report {
 			return g.finishJob(f, satisfied, "satisfied: report kept, "+criteria, func(f *job.Job) error {
-				return job.KeepReport(root, f)
+				if err := job.KeepReport(root, f); err != nil {
+					return err
+				}
+				return g.keepPrototypes(ctx, f)
 			})
 		}
 		if whole {
@@ -489,4 +502,22 @@ func (g *Grader) finishJob(f *job.Job, to ticket.Status, detail string, edit fun
 		return err
 	}
 	return removeRecord(root, fid)
+}
+
+// keepPrototypes copies the files spike f's branch changed against the base, at the branch tip,
+// to job.PrototypesPath(f): the branch is deleted once the spike is done.
+func (g *Grader) keepPrototypes(ctx context.Context, f *job.Job) error {
+	root := g.root()
+	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
+	base, err := g.base(ctx)
+	if err != nil {
+		return err
+	}
+	files, err := g.D.Git.ChangedFiles(ctx, root, base, branch)
+	if err != nil {
+		return fmt.Errorf("list the spike's prototypes: %w", err)
+	}
+	return job.KeepPrototypes(f, files, func(path string) ([]byte, error) {
+		return g.D.Git.ReadFile(ctx, root, branch, path)
+	})
 }

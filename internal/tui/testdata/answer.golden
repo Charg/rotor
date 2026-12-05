@@ -1,28 +1,27 @@
-rotor rotor                                                                                                     core: connected (1 terminal)
-DRAFT 0     │READY 0     │IN-PROGRESS 0│NEEDS-INPUT 1                                   │GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-·           │·           │·            │▌00001 The feature                              │·           │·           │(d to show) │·
-            │            │             │▌idle · 0s                                      │            │            │            │
-            │            │             │▌ ○ 01 draft one                                │            │            │            │
-            │            │             │▌ ○ 02 ready two                                │            │            │            │
-            │            │             │▌ ✓ 03 done three                               │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
-            │            │             │                                                │            │            │            │
+rotor                                                                                                                        ● core · 1 term
+draft 0 · ready 0 · in-progress 0│NEEDS-INPUT 1                                                │grading 0 · review 0 · done 0 (d) · failed 0
+                                 │▌00001  The feature                                          │
+                                 │▌●○○ 1/3 · 0s · ◆ needs input                                │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
+                                 │                                                             │
 ─ answer 00001 The feature · asked on 00001/01 ─────────────────────────────────────────────────────────────────────────────────────────────
 question
   Which lock should the board take?

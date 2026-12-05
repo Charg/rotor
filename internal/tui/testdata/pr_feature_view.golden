@@ -1,4 +1,4 @@
-rotor rotor                                                                                                                        core: connected (0 terminals)
+rotor                                                                                                                                           ● core · 0 terms
 ─ 00001 Conflicted · review ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ▌spec                                                │review · 5m · try 0/3 · 0/1 tickets done
  ○ 01 Only                                           │worker: none
@@ -10,7 +10,6 @@ rotor rotor                                                                     
                                                      │  checked 7s ago · unchanged for 2h
                                                      │
                                                      │# Conflicted
-                                                     │
                                                      │
                                                      │
                                                      │

@@ -86,7 +86,9 @@ with neither (`Playbook.NeedsTouches`). A `spike` is a question to answer, not a
 its spec needs a `## Questions` section and it has no tickets; its worker writes a report (the result file) and raises follow-ups as concerns, and its
 commits are prototypes that never merge. A grader judges the report as a whole, and a satisfied
 spike goes straight to done with no review and no PR: rotor keeps the result as `report.md` in the
-spike's directory (`job.KeepReport`) and the reaper deletes its worktree and branch. The concern
+spike's directory (`job.KeepReport`) and the files its branch changed, at the branch tip, under
+`prototypes/<repo path>` beside it (`job.PrototypesPath`, `job.KeepPrototypes`), and the reaper
+deletes its worktree and branch. Concerns cite a prototype by its kept path, never the branch. The concern
 inbox is a standing `kind: inbox` job that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
 
@@ -130,11 +132,28 @@ just test   # go test ./...
   `$ROTOR_JOB`, then `$ROTOR_FEATURE`. A whole-unit grader's record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
-- Git lists worktrees by their symlink-resolved paths (on macOS `/tmp` is `/private/tmp`). Compare
-  a path rotor planned or recorded with `gitx.Git.Worktrees`' paths through `gitx.ResolvePath`;
-  the reconciler's pure plan gets the recorded paths of resolved matches from `worktreesFor`.
+- A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch
+  replaces it with a fresh UUID through `dispatch.ExpandSession`, so launch code never passes
+  `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
+  record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
+  Code that needs an agent's session reads it from the record or, after reap, the event log.
+- Reap writes a job's cost digest, `.rotor/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
+  before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
+  session the event log's start events record (`cost.Refs`: id, role, the ticket or `unit` a
+  grader judged, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
+  Code's transcript is gone; and totals by role (`totals.roles`) and overall (`totals.all`), in
+  tokens and dollars by token type. Missing sessions count in no total. It is rewritten only when
+  its content changes (`cost.Write`), a job whose log records no session gets none, and a failure
+  goes into the reap's detail (`ReapResult.Digest`) without stopping the reap. Read transcripts
+  only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
+  `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
+  digests (`cost.Load`, `cost.Sum`).
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
+- `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
+  a symlink (macOS's `/tmp`). Match a worktree against git's list with `dispatch.HasWorktree`,
+  never `slices.Contains`; the reconciler does it in `Observe`/`JobLeftovers` (`jobWorktrees`) so
+  the plan stays pure.
 - Terminal labels and roles are the constants in `internal/hc/labels.go` (`hc.LabelProject`,
   `hc.RoleWorker`, ...). Never write label strings inline.
 - Open and close agent tabs with `app.OpenTerminalTab` / `app.CloseTerminalTab`. They handle a
@@ -164,6 +183,27 @@ just test   # go test ./...
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
+- The board's global state (rotor's version, drafts, the inbox badge, the core, the reconciler,
+  notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
+  pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
+  rather than cut a word.
+- The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
+  Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
+  a new key goes there, and a new card action also in `jobHints`.
+- The detail pane (`internal/tui/detail.go`) leads with what needs a person. Anything a job
+  waits on a person for (a question, a failure, a PR to review or merge, a worker to reap) is a
+  case of `jobCallout`, whose keys are a subset of `actionHints`; facts only needed when digging
+  (PR refs and checks, every ticket, every event) go in the expanded pane (`m.expanded`, `tab`).
+  A card's second line has one state (`cardState`, a glyph and a short phrase).
+- Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
+  `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
+  style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
+  outside `theme.go`. A new style gets its slot there. Paint a line on the surface (the selected
+  card, the callout) with `onSurface`, which keeps the background through the styles inside it.
+- Personal choices (the board's theme) go in the user config file, `config.User`
+  (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
+  checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
+  config's `theme`, else `ansi`.
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
   argument to an app call, retry without it on an "unknown argument" error (see #20). They also
   lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip
@@ -194,11 +234,23 @@ just test   # go test ./...
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
+- Tests that pin wording and lists. A change to that wording or list updates the test with it
+  (never drops the expectation), and a planner's ticket names the ones it touches:
+  - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
+    `SKILL.md` files, checked with `strings.Contains`. Edit the `want` (or `gone`) list to match.
+  - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
+    `rotor ticket` and `rotor job` (through its `feature` alias). Add or remove the name there.
+  - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
+    `go test ./internal/dispatch -update`.
+  - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
+    `go test ./internal/tui -update`.
 
 ### Working a job
 
 - If a ticket needs a change outside its `touches`, keep it minimal and list it under
   "Outside touches" in `$ROTOR_RESULT`.
+- A job's branch is cut from `origin/<default>`, and the main checkout's local `main` can lag it.
+  To list the job's own changes, diff against `git merge-base origin/main HEAD`, not `main`.
 - If the work creates or changes a convention future agents must follow (an interface to go
   through, a rule, a command), record it in this file in the commit that introduces it; graders
   send the work back when it's missing. One-off discoveries go in the result's notes for future

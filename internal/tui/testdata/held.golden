@@ -1,24 +1,23 @@
-rotor rotor                                                                                                    core: connected (0 terminals)
+rotor                                                                                                                       ● core · 0 terms
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
-READY 2 (1 held)                     │IN-PROGRESS 1                       │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-▌00002 Show held work                │ 00001 Board cards                  │·            │·           │·           │(d to show) │·
-▌⏸ held: touches overlap 00001       │ no worker · 10m                    │             │            │            │            │
-▌20m                                 │  ○ 01 Cards                        │             │            │            │            │
-▌ ○ 01 Held display                  │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
- 00003 Write docs                    │                                    │             │            │            │            │
- 30m                                 │                                    │             │            │            │            │
-  ○ 01 Docs                          │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-─ 00002 Show held work ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 20m · try 0/3 · 0/1 tickets done
-worker: none
-⏸ held 5m: touches overlap 00001
-  00001 in-progress Board cards
-  paths internal/tui/view.go
-tickets
-  ○ 01 Held display
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · g go to · q quit
+READY 2 (1 held)                                       │IN-PROGRESS 1                                          │needs-input 0 · grading 0
+▌00002  Show held work                                 │ 00001  Board cards                                    │review 0 · done 0 (d)
+▌○ 0/1 · 20m · ⚠ held: touches overlap 00001           │ ○ 0/1 · 10m · ✗ no worker                             │failed 0
+                                                       │                                                       │
+ 00003  Write docs                                     │                                                       │
+ ○ 0/1 · 30m                                           │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+─ 00002  Show held work ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+○ ready · 20m
+⚠ held 5m: touches overlap 00001
+
+Tickets  ○ 01 Held display
+
+
+l log · x fail · enter open · / filter · ? keys · q quit
