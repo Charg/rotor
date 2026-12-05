@@ -23,29 +23,12 @@ import (
 // NarrowWidth is the width below which the board stacks its columns into one list.
 const NarrowWidth = 110
 
+// The board's styles, built from the active theme's slots by applyTheme (theme.go).
 var (
-	stBold      = lipgloss.NewStyle().Bold(true)
-	stDim       = lipgloss.NewStyle().Faint(true)
-	stColHead   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
-	stJob       = lipgloss.NewStyle().Faint(true).Italic(true)
-	stCursor    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("5"))
-	stBlocker   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	stHeld      = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	stStruck    = lipgloss.NewStyle().Faint(true).Strikethrough(true)
-	stErrText   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
-	stWarnBand  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
-	stErrBand   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
-	stPaneTitle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
+	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
+	stErrText, stWarnBand, stErrBand, stPaneTitle                          lipgloss.Style
 
-	phaseStyles = map[hc.Phase]lipgloss.Style{
-		hc.PhaseBooting: lipgloss.NewStyle().Faint(true),
-		hc.PhaseWorking: lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
-		hc.PhaseIdle:    lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		hc.PhaseBlocked: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3")),
-		hc.PhaseError:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("1")),
-		hc.PhaseExited:  lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
-		hc.PhaseUnknown: lipgloss.NewStyle().Foreground(lipgloss.Color("1")),
-	}
+	phaseStyles map[hc.Phase]lipgloss.Style
 )
 
 // View renders the board.

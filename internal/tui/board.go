@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os"
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
@@ -25,8 +26,12 @@ import (
 // holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
 //
 // version is rotor's, shown in the header. It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
-// (ticket.CheckLegacy), which rotor no longer runs.
+// (ticket.CheckLegacy), which rotor no longer runs, and with an unknown theme (ChooseTheme).
 func Board(ctx context.Context, cfg config.Config, version string) error {
+	theme, err := ChooseTheme()
+	if err != nil {
+		return err
+	}
 	if err := ticket.CheckLegacyAt(cfg.Root); err != nil {
 		return err
 	}
@@ -36,7 +41,7 @@ func Board(ctx context.Context, cfg config.Config, version string) error {
 	}
 	defer release()
 	opts := Options{Project: cfg.Project, Version: version, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
-		Opener: action.BrowserOpener{}}
+		Opener: action.BrowserOpener{}, Theme: theme}
 	loops := []Loop{WatchFiles(cfg.Root)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err
@@ -51,6 +56,26 @@ func Board(ctx context.Context, cfg config.Config, version string) error {
 		}
 	}
 	return Run(ctx, New(opts), loops...)
+}
+
+// ThemeEnv names the board's theme, over the user config file's.
+const ThemeEnv = "ROTOR_THEME"
+
+// ChooseTheme is the board's theme: $ROTOR_THEME, else the user config file's theme, else the
+// default. An unknown name, or a user config file that doesn't load, is an error.
+func ChooseTheme() (Theme, error) {
+	name := os.Getenv(ThemeEnv)
+	if name == "" {
+		u, err := config.LoadUser()
+		if err != nil {
+			return Theme{}, err
+		}
+		name = u.Theme
+	}
+	if name == "" {
+		name = DefaultTheme
+	}
+	return ThemeNamed(name)
 }
 
 // NewDispatcher returns the dispatcher a board that holds the lock uses, for its reconciler and
