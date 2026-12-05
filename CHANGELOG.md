@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.2.0](https://github.com/Charg/rotor/compare/v0.1.0...v0.2.0) (2026-12-05)
+
+
+### Features
+
+* **agents-md-in-feature:** Workers record the conventions their feature creates in AGENTS.md ([#54](https://github.com/Charg/rotor/issues/54)) ([5cdc3a7](https://github.com/Charg/rotor/commit/5cdc3a76f4a6c7c040a080fb358e915ea5d8cebb))
+* **bug-kind:** A bug kind: reproduce first, fix, and judge the whole fix at once ([#47](https://github.com/Charg/rotor/issues/47)) ([14d3620](https://github.com/Charg/rotor/commit/14d3620cc874531c4edfdc0965e77ae93c9e953f))
+* **chore-kind:** A chore kind graded by verify alone, with no grader agent ([#49](https://github.com/Charg/rotor/issues/49)) ([84eecd3](https://github.com/Charg/rotor/commit/84eecd3ead4daf7122ddb68315804ec301b448e0))
+* **cost-digest:** Per-job cost digest at reap, and rotor stats ([#73](https://github.com/Charg/rotor/issues/73)) ([3e345f9](https://github.com/Charg/rotor/commit/3e345f9b8756d88ada9faa72ede7705b3de2f8ff))
+* **go-hint:** The board footer advertises the g (go to) keys ([#58](https://github.com/Charg/rotor/issues/58)) ([f23861c](https://github.com/Charg/rotor/commit/f23861ca9354c3716614a76307b71f4978cf994e))
+* **init-tab-order:** `rotor init` keeps the role tabs in the order mgmt, planner, board ([#64](https://github.com/Charg/rotor/issues/64)) ([fac4ab2](https://github.com/Charg/rotor/commit/fac4ab24e3d5080cbf9b01a330fc44c144ebc152))
+* **job-rename:** Rename the unit of work from feature to job ([#62](https://github.com/Charg/rotor/issues/62)) ([322ab05](https://github.com/Charg/rotor/commit/322ab05bb08a6c97f9642219d440c1dab5f55229))
+* **planner-ready:** Planner readies the features it writes unless told they are draft work ([#52](https://github.com/Charg/rotor/issues/52)) ([448df4b](https://github.com/Charg/rotor/commit/448df4bd9d3c6ac9300763f1451474042e2f57b0))
+* **session-ids:** rotor records the agent session id of every worker and grader ([#72](https://github.com/Charg/rotor/issues/72)) ([4e77378](https://github.com/Charg/rotor/commit/4e7737850da73541d517abbf3936cea097276fed))
+* **spec-touches:** Ticketless features declare touches in their spec ([#60](https://github.com/Charg/rotor/issues/60)) ([1482b4e](https://github.com/Charg/rotor/commit/1482b4e6fce2aee050731663374df769d5f69c24))
+* **spike-kind:** A spike kind that answers questions with a report, not a PR ([#51](https://github.com/Charg/rotor/issues/51)) ([0ff82b8](https://github.com/Charg/rotor/commit/0ff82b863c7b2f8e8e70c84fddde98f4f8b04f20))
+* **spike-prototypes:** A done spike keeps its prototypes next to its report ([#71](https://github.com/Charg/rotor/issues/71)) ([f0219e9](https://github.com/Charg/rotor/commit/f0219e9ae284b5416eb7e9d0aaa40dc284e0a6ed))
+* **spike-report-cmd:** `rotor feature report` opens a done spike's report ([#57](https://github.com/Charg/rotor/issues/57)) ([1331924](https://github.com/Charg/rotor/commit/1331924bde2d27eaf14d0e287b468ae5b936f64f))
+* **sync-main:** Fast-forward the local default branch when features merge ([#53](https://github.com/Charg/rotor/issues/53)) ([d14d8db](https://github.com/Charg/rotor/commit/d14d8db2dc686912a04f945474c8ba1ba7d101dd))
+* **tui-detail:** Two-line cards and a detail pane that leads with what needs you ([#77](https://github.com/Charg/rotor/issues/77)) ([ca50375](https://github.com/Charg/rotor/commit/ca503751be89ebc6a629a3adae80d02c1f2a1d7f))
+* **tui-layout:** Board layout: global state in the header and status bar, inbox out of the pipeline, contextual keys ([#76](https://github.com/Charg/rotor/issues/76)) ([b8b5632](https://github.com/Charg/rotor/commit/b8b5632b6b266214cde9195a116a1918a1257283))
+* **tui-themes:** Semantic palette and themes for the board (Dracula, Catppuccin) ([#75](https://github.com/Charg/rotor/issues/75)) ([3bfe5e3](https://github.com/Charg/rotor/commit/3bfe5e35119662be0ddfed22c96d7b8b6fb1d4a3))
+
+
+### Bug Fixes
+
+* **ci:** skip release PR CI dispatch cleanly when no PR was opened ([#56](https://github.com/Charg/rotor/issues/56)) ([eb34d17](https://github.com/Charg/rotor/commit/eb34d1712f116bdcac1732cc0f2f3722714ba8a3))
+* **core-socket:** rotor can't find the herdr-core socket outside an hc terminal on macOS ([#68](https://github.com/Charg/rotor/issues/68)) ([8c88c52](https://github.com/Charg/rotor/commit/8c88c52cc0fef11fc60fc706270ed948f3808aa2))
+* **reap-symlink-worktree:** Reap doesn't report a worktree whose path goes through a symlink ([#74](https://github.com/Charg/rotor/issues/74)) ([71bae6a](https://github.com/Charg/rotor/commit/71bae6a443a60d674a9c3db3faee1396fe9c4219))
+* **verify-grader-exit:** A verify grader that exits quickly is retried forever and its verdict is lost ([#63](https://github.com/Charg/rotor/issues/63)) ([e54f2d2](https://github.com/Charg/rotor/commit/e54f2d2ba41496b66b1b6e72efdcf3ea42923655))
+
 ## 0.1.0 (2026-12-04)
 
 
