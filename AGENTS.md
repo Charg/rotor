@@ -246,6 +246,9 @@ just test   # go test ./...
   directory under `t.TempDir()`.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+- The board's styles are package globals that `applyTheme` rebuilds, and `New` applies the model's
+  theme (the default when it is zero). A test that checks colours calls `useTheme`
+  (`internal/tui/theme_test.go`) after building the model; it restores the theme in `t.Cleanup`.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
