@@ -1,0 +1,39 @@
+rotor  1 draft (b)                                                                                      ● core · 4 terms
+READY 1           │IN-PROGRESS 1     │NEEDS-INPUT 1    │GRADING 1        │REVIEW 1         │done 1 (d)│FAILED 1
+ 00008 Waits on t…│ 00001 Board show…│▌00003 Ask the h…│ 00004 Grade per…│ 00005 One PR pe…│          │ 00007 Gave up
+ 1h               │ working · 11m · …│▌blocked (questi…│ graders 1 worki…│ 55m             │          │ 1h · try 3
+ blocked by 00001 │  ✓ 01 Feature re…│▌ ✓ 01 Record qu…│  ✓ 01 Combine v…│  ✓ 01 PR body   │          │  ✓ 01 Tried
+  ○ 01 Later      │  ✓ 02 Ready a fe…│▌ ○ 02 Relay ans…│  ○ 02 Parallel …│  ○ 02 Reap      │          │  ○ 02 Failed
+  ✓ 02 Earlier    │  ○ 03 Feature ca…│                 │                 │                 │          │
+                  │  ○ 04 Feature ke…│                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+─ 00003 Ask the human ──────────────────────────────────────────────────────────────────────────────────────────────────
+needs-input · 33m · try 0/3 · 1/2 tickets done                    │screen
+worker t2 rotor-00003 · blocked (question): which colour?         │reading…
+question on 00003/02                                              │
+  Which colour should the board be?                               │
+tickets                                                           │
+  ✓ 01 Record questions                                           │
+  ○ 02 Relay answers                                              │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+a answer · f focus · l log · x fail · enter open · / filter · ? keys · q quit

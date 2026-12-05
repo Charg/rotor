@@ -145,6 +145,9 @@ type Model struct {
 	inboxOpen bool
 	boardSel  ticket.ID
 
+	// helpOpen shows the help overlay, which lists every board key, in place of the board.
+	helpOpen bool
+
 	filter    textinput.Model
 	filtering bool
 
@@ -348,6 +351,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.fixSelection()
 		return m, m.readSelected()
 	}
+	if m.helpOpen {
+		switch key {
+		case "?", "esc":
+			m.helpOpen = false
+		case "q", "ctrl+c":
+			m.helpOpen = false
+			return m.handleKey(msg)
+		}
+		return m, nil
+	}
 	if m.viewing != 0 {
 		if cmd, ok := m.viewKey(key); ok {
 			return m, cmd
@@ -372,6 +385,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.filtering = true
 		return m, m.filter.Focus()
+	case "?":
+		m.helpOpen = true
 	case "esc":
 		if m.inboxOpen && m.filter.Value() == "" {
 			m.closeInbox()

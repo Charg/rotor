@@ -30,4 +30,4 @@ READY 1                                           │IN-PROGRESS 1              
                                                   │                                                  │                         │                                                  │
                                                   │                                                  │                         │                                                  │
                                                   │                                                  │                         │                                                  │
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit
+l log · x fail · enter open · / filter · ? keys · q quit

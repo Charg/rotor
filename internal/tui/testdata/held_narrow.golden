@@ -20,4 +20,4 @@ worker: none
   paths internal/tui/view.go
 tickets
   ○ 01 Held display
-l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · …
+l log · x fail · enter open · / filter · ? keys · q quit

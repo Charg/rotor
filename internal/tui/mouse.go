@@ -133,6 +133,10 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	switch t.kind {
 	case hitHint:
+		if m.helpOpen && t.key != "?" && t.key != "esc" {
+			// An entry of the help overlay: close it and act as the key.
+			m.helpOpen = false
+		}
 		return m.handleKey(keyMsg(t.key))
 	case hitHeader:
 		if t.status == ticket.Done {

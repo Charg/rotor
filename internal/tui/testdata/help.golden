@@ -1,0 +1,39 @@
+rotor  1 draft (b)                                                                                      ● core · 4 terms
+─ keys (? or esc closes) ───────────────────────────────────────────────────────────────────────────────────────────────
+Job                       Board                     View                      App
+r      ready              ←→↑↓   move               tab    detail             p      pause
+a      answer             enter  open               b      drafts             g      go to
+f      focus              /      filter             d      done               g m    mgmt
+l      log                esc    clear filter       M      mouse on           g p    planner
+x      fail               i      inbox                                        ?      keys
+R      retry                                                                  q      quit
+m      merge
+o      open PR
+D      reap
+e      report
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+esc close · q quit

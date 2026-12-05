@@ -187,6 +187,9 @@ just test   # go test ./...
   notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
   pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
   rather than cut a word.
+- The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
+  Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
+  a new key goes there, and a new card action also in `jobHints`.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string

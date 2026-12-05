@@ -8,5 +8,5 @@ ready 0 · in-progress 0 · needs-input 0 · grading 0 · review 0 · done 1 (d)
                                                                            │
                                                                            │
 escalations 2 waiting for mgmt (mgmt working): failed 00001 4m · job-done docs-00002 1m
-l log · R retry · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit
+l log · R retry · enter open · / filter · ? keys · q quit
                                              reconciler last pass 15:04:04 (1s ago): escalate job-done rotor-00003 delivered · next: nothing

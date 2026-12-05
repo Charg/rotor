@@ -1,0 +1,91 @@
+package tui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// The board's footer shows the selected job's action keys and at most four others, in 120
+// columns; ? lists every key in groups, including the ones the footer used to show.
+func TestGoldenFooterAndHelp(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	m.sel = ticket.JobID(3) // needs-input
+	out := m.Render()
+	checkSize(t, out, 120, 40)
+	golden(t, "footer", out)
+	lines := strings.Split(ansi.Strip(out), "\n")
+	foot := strings.TrimRight(lines[len(lines)-2], " ")
+	hints := m.footerHints()
+	if want := strings.Join(hints, " · "); foot != want {
+		t.Errorf("footer %q, want all of %q", foot, want)
+	}
+	actions := m.actionHints()
+	if !slices.Contains(actions, "a answer") || !slices.Equal(hints[:len(actions)], actions) {
+		t.Errorf("footer %v doesn't start with the actions %v", hints, actions)
+	}
+	if rest := hints[len(actions):]; len(rest) > 4 {
+		t.Errorf("footer has %d keys besides the actions: %v", len(rest), rest)
+	}
+
+	// Every key the footer used to list.
+	old := []string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint(), "g go to", "q quit"}
+	old = append(old, m.boardHints()...)
+	for _, f := range m.cards() {
+		m.sel = cardID(f)
+		old = append(old, m.actionHints()...)
+	}
+	m.sel = ticket.JobID(3)
+
+	send(t, m, key("?"))
+	if !m.helpOpen {
+		t.Fatal("? didn't open the help")
+	}
+	out = m.Render()
+	checkSize(t, out, 120, 40)
+	golden(t, "help", out)
+	plain := ansi.Strip(out)
+	for _, h := range old {
+		k, what := helpHint(h)
+		if !slices.Contains(m.helpHints(), h) || !strings.Contains(plain, fit(k, helpKeyWidth)+" "+what) {
+			t.Errorf("help lacks %q:\n%s", h, plain)
+		}
+	}
+	for _, g := range []string{"Job", "Board", "View", "App"} {
+		if !strings.Contains(plain, g) {
+			t.Errorf("help lacks the %s group", g)
+		}
+	}
+	// Keys other than ? and esc do nothing while it is open.
+	send(t, m, key("d"))
+	if m.showDone || !m.helpOpen {
+		t.Errorf("d in the help: done shown %v, help open %v", m.showDone, m.helpOpen)
+	}
+	send(t, m, key("?"))
+	if m.helpOpen {
+		t.Error("? didn't close the help")
+	}
+	send(t, m, key("?"), key("esc"))
+	if m.helpOpen {
+		t.Error("esc didn't close the help")
+	}
+
+	// The footer's hints still act as their keys when clicked.
+	x, y := at(t, m, "? keys", 0)
+	click(t, m, x, y)
+	if !m.helpOpen {
+		t.Error("? keys hint: help closed")
+	}
+	send(t, m, key("esc"))
+	x, y = at(t, m, "a answer", 0)
+	click(t, m, x, y)
+	if m.mode != modeAnswer {
+		t.Errorf("a answer hint: mode %v", m.mode)
+	}
+}

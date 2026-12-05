@@ -63,7 +63,7 @@ func (m *Model) Render() string {
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
 		rest -= len(detail)
-	} else if m.viewing == 0 && m.showDetail && m.selectedJob() != nil && rest >= 10 {
+	} else if m.viewing == 0 && !m.helpOpen && m.showDetail && m.selectedJob() != nil && rest >= 10 {
 		dh := min(max(rest*2/5, 7), 18)
 		detail = m.detail(w, dh)
 		rest -= len(detail)
@@ -71,6 +71,8 @@ func (m *Model) Render() string {
 	var board []string
 	if rest > 0 {
 		switch {
+		case m.helpOpen:
+			board = m.helpView(w, rest, len(top))
 		case m.viewing != 0:
 			board = m.jobView(w, rest, len(top))
 		case m.inboxOpen:
@@ -131,7 +133,8 @@ func (m *Model) banners(w int) []string {
 	return out
 }
 
-// footerHints are the footer's key hints: the open form's, the job view's or the board's.
+// footerHints are the footer's key hints: the open form's, the job view's, the help overlay's,
+// the inbox view's or the board's.
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
 		return []string{keys}
@@ -142,13 +145,14 @@ func (m *Model) footerHints() []string {
 	if m.viewing != 0 {
 		return m.viewHints()
 	}
+	if m.helpOpen {
+		return []string{"esc close", "q quit"}
+	}
 	if m.inboxOpen {
 		return inboxHints(m.mouseHint())
 	}
-	// The selected ticket's actions first: they matter most on a narrow screen.
-	return slices.Concat(m.actionHints(),
-		[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint()},
-		m.boardHints(), []string{"g go to", "q quit"})
+	// The selected job's actions, then a few keys to get around; ? lists the rest.
+	return slices.Concat(m.actionHints(), navHints)
 }
 
 // footer renders the key hints on row y, recording each clickable hint's hit.
