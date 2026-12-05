@@ -183,6 +183,10 @@ just test   # go test ./...
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
+- Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
+  `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
+  style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
+  outside `theme.go`. A new style gets its slot there.
 - Older herdr-app versions reject arguments they don't recognise. When adding an optional
   argument to an app call, retry without it on an "unknown argument" error (see #20). They also
   lack newer commands: when a command is missing (`app.IsUnknownCommand`, e.g. `tab.move`), skip

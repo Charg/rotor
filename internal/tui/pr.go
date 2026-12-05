@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
@@ -19,14 +18,9 @@ import (
 // rendered as its one derived status (review.Status), coloured by tone. The board never asks
 // GitHub itself.
 
-// toneStyles colour a PR status by tone: good green, working blue (as a working agent), waiting on
-// a person amber (as held work), bad red.
-var toneStyles = map[review.Tone]lipgloss.Style{
-	review.ToneGood:    phaseStyles[hc.PhaseIdle],
-	review.ToneWorking: phaseStyles[hc.PhaseWorking],
-	review.ToneWaiting: stHeld,
-	review.ToneBad:     stErrText,
-}
+// toneStyles colour a PR status by tone (applyTheme): good as an idle agent, working as a working
+// one, waiting on a person as held work, bad as an error.
+var toneStyles map[review.Tone]lipgloss.Style
 
 // prSnapshot is f's PR snapshot, if the watcher wrote one.
 func (m *Model) prSnapshot(f *job.Job) (review.PRSnapshot, bool) {
