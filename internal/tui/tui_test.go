@@ -443,8 +443,7 @@ func TestJobDetail(t *testing.T) {
 	}{
 		{1, []string{"─ 00001  Board shows features ", " try 1/3 ─", "● in progress · 11m   worker t1 ● working",
 			"Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys",
-			"Recent   10m  grading → in-progress   needs_revision: add tests", "40m  01 ready → done",
-			"building", "ok  internal/tui"}},
+			"Recent   10m  grading → in-progress   needs_revision: add tests", "40m  01 ready → done"}},
 		{3, []string{"◆ needs input · 33m   worker t2 ◆ blocked (question)", "┃ Which colour should the board be?",
 			"asked on 00003/02", "a answer · f focus"}},
 		{4, []string{"graders 1 working 1 idle", "Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 · graders run in parallel"}},
@@ -579,6 +578,59 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 	golden(t, "detail_no_callout", out)
 	if strings.Contains(ansi.Strip(out), "┃") {
 		t.Errorf("grading job has a callout:\n%s", ansi.Strip(out))
+	}
+}
+
+// The worker's screen is hidden until s shows it in a titled border beside the detail pane; s
+// again hides it.
+func TestScreenToggle(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("right"))
+	if m.sel != ticket.JobID(1) {
+		t.Fatalf("selected %s, want 00001", m.sel)
+	}
+	pane := func() []string {
+		lines := strings.Split(ansi.Strip(m.Render()), "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, "─ 00001") {
+				return lines[i+1 : len(lines)-2]
+			}
+		}
+		t.Fatalf("no detail pane:\n%s", strings.Join(lines, "\n"))
+		return nil
+	}
+	// By default: no screen, and the body spans the full width.
+	for _, l := range pane() {
+		if strings.ContainsAny(l, "│╭╰") || strings.Contains(l, "building") {
+			t.Errorf("screen shown by default: %q", l)
+		}
+	}
+	if got := strings.Join(pane(), "\n"); !strings.Contains(got, "Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys") {
+		t.Errorf("body not at full width:\n%s", got)
+	}
+
+	send(t, m, key("s"))
+	out := m.Render()
+	checkSize(t, out, 160, 44)
+	golden(t, "screen", out)
+	got := strings.Join(pane(), "\n")
+	for _, w := range []string{"╭─ screen · t1 ─", "│building", "│ok  internal/tui", "╰─"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("screen pane lacks %q:\n%s", w, got)
+		}
+	}
+	// Narrow: under the body.
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 34})
+	out = m.Render()
+	checkSize(t, out, 80, 34)
+	golden(t, "screen_narrow", out)
+	if !strings.Contains(ansi.Strip(out), "╭─ screen · t1 ─") {
+		t.Errorf("narrow pane lacks the screen:\n%s", ansi.Strip(out))
+	}
+
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 44}, key("s"))
+	if strings.Contains(strings.Join(pane(), "\n"), "screen · ") {
+		t.Errorf("s again: screen still shown:\n%s", ansi.Strip(m.Render()))
 	}
 }
 

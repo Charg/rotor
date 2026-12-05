@@ -27,7 +27,7 @@ const NarrowWidth = 110
 var (
 	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
 	stErrText, stOK, stWarnBand, stErrBand, stPaneTitle                    lipgloss.Style
-	stText, stInfo, stWarn                                                 lipgloss.Style
+	stText, stInfo, stWarn, stBorder                                       lipgloss.Style
 
 	// stSurface is the selected card's and the callout's background (onSurface): the theme's
 	// Surface slot, or no background when the theme has none.
@@ -577,22 +577,35 @@ func scrollHits(blocks []block, h int) ([]string, [][]hit) {
 	return out, outHits
 }
 
+// screenShown reports whether the detail pane shows the selected worker's screen: s is on and
+// the job has a worker.
+func (m *Model) screenShown() (hc.Terminal, bool) {
+	if !m.showScreen {
+		return hc.Terminal{}, false
+	}
+	return m.selectedWorker()
+}
+
+// narrowScreen is how many screen lines the narrow detail pane shows under the body.
+const narrowScreen = 5
+
 // detailHeight is how tall the detail pane is with rest lines below the board's top: as tall as
-// its body (or the screen beside it), at least 7 lines, at most half of rest (three fifths
+// its body (and the screen, when shown), at least 7 lines, at most half of rest (three fifths
 // expanded) and 18 lines (36 expanded).
 func (m *Model) detailHeight(w, rest int) int {
-	f := m.selectedJob()
 	bw := w
-	_, screen := m.selectedWorker()
+	_, screen := m.screenShown()
 	if screen && w >= NarrowWidth {
 		bw = w * 11 / 20
 	}
-	body, _ := m.detailLines(f, bw)
+	body, _ := m.detailLines(m.selectedJob(), bw)
 	want := len(body) + 1
 	if screen {
-		want = max(want, 2+len(m.screenLines()))
-		if w < NarrowWidth {
-			want += 1 + min(len(m.screenLines()), 5)
+		scr := len(m.screenLines())
+		if w >= NarrowWidth {
+			want = max(want, 3+scr)
+		} else {
+			want += 2 + min(scr, narrowScreen)
 		}
 	}
 	if m.expanded {
@@ -602,47 +615,79 @@ func (m *Model) detailHeight(w, rest int) int {
 }
 
 // detail renders the selected job's pane in exactly h lines from row y0: its title rule, then its
-// body beside (or, narrow, above) the worker's screen. It records the body's hits.
+// body, with the worker's screen in a titled border beside it (or, narrow, under it) when s
+// shows it. It records the body's hits.
 func (m *Model) detail(w, h, y0 int) []string {
 	f := m.selectedJob()
 	head := m.detailTitle(f, w)
 	body := h - 1
-	var lines []string
-	if _, ok := m.selectedWorker(); !ok || w < NarrowWidth {
+	lines := make([]string, body)
+	term, screen := m.screenShown()
+	if !screen {
 		info, hits := m.detailLines(f, w)
-		if _, ok := m.selectedWorker(); ok {
-			// Narrow: the last few screen lines after the body.
-			if scr := m.screenLines(); len(scr) > 0 {
-				keep := min(len(scr), 5)
-				info = append(append(info, stDim.Render("screen")), scr[len(scr)-keep:]...)
-			}
-		}
-		for i := range body {
-			l := ""
+		for i := range lines {
 			if i < len(info) {
-				l = info[i]
+				lines[i] = info[i]
 			}
-			lines = append(lines, fit(l, w))
 		}
 		m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, w)
+		return append([]string{head}, lines...)
+	}
+	title := "screen · " + term.Address
+	if w < NarrowWidth {
+		// Narrow: the body, then the last few screen lines in a box under it.
+		scr := m.screenLines()
+		scr = scr[max(len(scr)-narrowScreen, 0):]
+		info, hits := m.detailLines(f, w)
+		keep := max(body-len(scr)-2, 0)
+		info, hits = info[:min(len(info), keep)], hits[:min(len(hits), keep)]
+		box := screenBox(title, scr, w, len(scr)+2)
+		all := append(info, box...)
+		for i := range lines {
+			if i < len(all) {
+				lines[i] = all[i]
+			}
+		}
+		m.addLineHits(hits, 0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
 	lw := w * 11 / 20
 	rw := w - lw - 1
 	info, hits := m.detailLines(f, lw)
-	right := append([]string{stDim.Render("screen")}, m.screenLines()...)
-	for i := range body {
-		l, r := "", ""
+	box := screenBox(title, m.screenLines(), rw, body)
+	for i := range lines {
+		l := ""
 		if i < len(info) {
 			l = info[i]
 		}
-		if i < len(right) {
-			r = right[i]
-		}
-		lines = append(lines, fit(l, lw)+stDim.Render("│")+fit(r, rw))
+		lines[i] = fit(l, lw) + " " + box[i]
 	}
 	m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, lw)
 	return append([]string{head}, lines...)
+}
+
+// screenBox draws scr in a rounded border w cells wide and h lines tall, titled, in the border
+// slot: its last lines when they don't all fit.
+func screenBox(title string, scr []string, w, h int) []string {
+	if h <= 0 || w < 4 {
+		return make([]string, max(h, 0))
+	}
+	t := ansi.Truncate(" "+title+" ", w-3, "… ")
+	top := stBorder.Render("╭─") + stDim.Render(t) + stBorder.Render(strings.Repeat("─", max(w-3-ansi.StringWidth(t), 0))+"╮")
+	out := []string{top}
+	inner := h - 2
+	scr = scr[max(len(scr)-inner, 0):]
+	for i := range max(inner, 0) {
+		l := ""
+		if i < len(scr) {
+			l = scr[i]
+		}
+		out = append(out, stBorder.Render("│")+fit(l, w-2)+stBorder.Render("│"))
+	}
+	if h >= 2 {
+		out = append(out, stBorder.Render("╰"+strings.Repeat("─", w-2)+"╯"))
+	}
+	return out
 }
 
 // eventEntry is one line of a job's or ticket's event list: the event, and the tickets it is

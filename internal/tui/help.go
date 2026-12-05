@@ -29,7 +29,7 @@ func (m *Model) helpGroups() []helpGroup {
 	return []helpGroup{
 		{"Job", jobHints},
 		{"Board", []string{"←→↑↓ move", "enter open", "/ filter", "esc clear filter", "i inbox"}},
-		{"View", []string{"tab detail", "b drafts", "d done", m.mouseHint()}},
+		{"View", []string{"tab detail", "s screen", "b drafts", "d done", m.mouseHint()}},
 		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g m mgmt", "g p planner", "? keys", "q quit"})},
 	}
 }

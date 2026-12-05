@@ -92,6 +92,16 @@ Older rotor releases ran each ticket through its own lifecycle. Tickets left in 
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
 `failed` tickets load as `ready`.
 
+### Board keys
+
+`?` on the board lists every key. The ones that change what the board shows:
+
+- `tab`: expand the detail pane (the PR's refs and checks, every ticket with its verdict, every
+  event), then hide it, then show it again.
+- `s`: show or hide the selected worker's screen beside the detail pane.
+- `b` / `d`: show or hide the draft and done jobs.
+- `M`: turn mouse support off or on.
+
 ### Themes
 
 The board's colours come from a theme:
