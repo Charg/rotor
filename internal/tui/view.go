@@ -32,6 +32,8 @@ var (
 	// stSurface is the selected card's and the callout's background (onSurface): the theme's
 	// Surface slot, or no background when the theme has none.
 	stSurface lipgloss.Style
+	// stPill is a heading on the accent's background; stKey a footer hint's key.
+	stPill, stKey lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -159,7 +161,7 @@ func (m *Model) banners(w int) []string {
 // the inbox view's or the board's.
 func (m *Model) footerHints() []string {
 	if keys := m.modalKeys(); keys != "" {
-		return []string{keys}
+		return strings.Split(keys, " · ")
 	}
 	if m.goPending {
 		return goHints
@@ -177,26 +179,72 @@ func (m *Model) footerHints() []string {
 	return slices.Concat(m.actionHints(), m.navHints())
 }
 
-// footer renders the key hints on row y, recording each clickable hint's hit.
-func (m *Model) footer(w, y int) string {
+// footerGroups are the footer's hints in the groups it separates with a │: on the board the
+// selected job's actions, then navHints; elsewhere one group.
+func (m *Model) footerGroups() [][]string {
 	hints := m.footerHints()
-	m.hintHits(hints, 0, w, y)
-	return fit(m.styleHints(hints), w)
+	if m.modalKeys() != "" || m.goPending || m.viewing != 0 || m.helpOpen || m.inboxOpen {
+		return [][]string{hints}
+	}
+	n := len(m.actionHints())
+	if n == 0 {
+		return [][]string{hints}
+	}
+	return [][]string{hints[:n], hints[n:]}
 }
 
-// styleHints renders the footer's hints dim, striking through on a read-only board the ones whose
-// key it refuses.
-func (m *Model) styleHints(hints []string) string {
-	out := make([]string, len(hints))
-	for i, h := range hints {
-		k, ok := hintKey(h)
-		if m.opts.ReadOnly && m.mode == modeBoard && ok && isActionKey(k) && mutates(k) {
-			out[i] = stStruck.Render(h)
-		} else {
-			out[i] = stDim.Render(h)
+// The footer separates hints with hintSep, and groups with groupSep; their widths in cells.
+const (
+	hintSep   = " · "
+	groupSep  = "  │  "
+	hintSepW  = 3
+	groupSepW = 5
+)
+
+// footer renders the key hints centred on row y, recording each clickable hint's hit.
+func (m *Model) footer(w, y int) string {
+	var b strings.Builder
+	type placed struct {
+		x int
+		h string
+	}
+	var hints []placed
+	x := 0
+	for gi, g := range m.footerGroups() {
+		if gi > 0 {
+			b.WriteString(stDim.Render(groupSep))
+			x += groupSepW
+		}
+		for i, h := range g {
+			if i > 0 {
+				b.WriteString(stDim.Render(hintSep))
+				x += hintSepW
+			}
+			hints = append(hints, placed{x: x, h: h})
+			b.WriteString(m.styleHint(h))
+			x += ansi.StringWidth(h)
 		}
 	}
-	return strings.Join(out, stDim.Render(" · "))
+	x0 := max((w-x)/2, 0)
+	for _, p := range hints {
+		if k, ok := hintKey(p.h); ok && x0+p.x < w {
+			m.addHit(x0+p.x, y, min(x0+p.x+ansi.StringWidth(p.h), w), y+1, target{kind: hitHint, key: k})
+		}
+	}
+	return fit(strings.Repeat(" ", x0)+b.String(), w)
+}
+
+// styleHint renders a footer hint: its key in the accent, what it does muted. On a read-only
+// board a hint whose key it refuses is struck through.
+func (m *Model) styleHint(h string) string {
+	if k, ok := hintKey(h); m.opts.ReadOnly && m.mode == modeBoard && ok && isActionKey(k) && mutates(k) {
+		return stStruck.Render(h)
+	}
+	k, what := helpHint(h)
+	if what == "" {
+		return stKey.Render(k)
+	}
+	return stKey.Render(k) + stDim.Render(" "+what)
 }
 
 // count is how many cards are in status s.
@@ -525,24 +573,28 @@ func (m *Model) stacked(w, h, y0 int) []string {
 	return lines
 }
 
-// sectionHead is an attention list section's heading: its title, its card count and how many of
-// them are held.
+// sectionHead is an attention list section's heading: its title as a pill, its card count and
+// how many of them are held.
 func (m *Model) sectionHead(s group) string {
-	head := stColHead.Render(s.title) + stDim.Render(fmt.Sprintf(" %d", len(s.cards)))
+	head := stPill.Render(" "+s.title+" ") + stDim.Render(fmt.Sprintf(" %d", len(s.cards)))
 	if n := m.heldCount(column{cards: s.cards}); n > 0 {
 		head += stHeld.Render(fmt.Sprintf(" (%d held)", n))
 	}
 	return head
 }
 
-// attention renders the attention list, the board's default view, in h lines from row y0: the
-// sections in order, each a heading and its cards, with the inbox line under Needs you and Done
-// collapsed to its heading until d.
-func (m *Model) attention(w, h, y0 int) []string {
+// listMargin is the attention list's left margin.
+const listMargin = 2
+
+// attention renders the attention list, the board's default view, w cells wide in h lines from
+// row y0: the sections in order, each a heading and its cards a blank line apart, with the inbox
+// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left.
+func (m *Model) attention(fullW, h, y0 int) []string {
+	w := fullW - listMargin
 	var blocks []block
 	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
 	for i, s := range m.sections() {
-		if i > 0 {
+		if last := len(blocks) - 1; i > 0 && !blocks[last].endsBlank() {
 			blocks = append(blocks, block{lines: []string{""}})
 		}
 		head := m.sectionHead(s)
@@ -557,7 +609,7 @@ func (m *Model) attention(w, h, y0 int) []string {
 		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
 		for _, f := range s.cards {
 			lines, hits := m.jobCardHits(f, w)
-			blocks = append(blocks, block{lines: lines, sel: cardID(f) == m.sel, hits: hits})
+			blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 		}
 		if i == 0 && s.title == "Needs you" {
 			if n := len(m.openConcerns()); n > 0 {
@@ -569,11 +621,17 @@ func (m *Model) attention(w, h, y0 int) []string {
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}
 	}
-	m.addHit(0, y0, w, y0+h, target{kind: hitColumn, col: -1})
+	m.addHit(0, y0, fullW, y0+h, target{kind: hitColumn, col: -1})
 	lines, hits := scrollHits(blocks, h)
-	m.addLineHits(hits, 0, y0, w)
+	m.addLineHits(hits, listMargin, y0, w)
+	for i, l := range lines {
+		lines[i] = strings.Repeat(" ", listMargin) + l
+	}
 	return lines
 }
+
+// endsBlank reports whether the block's last line is blank.
+func (b block) endsBlank() bool { return len(b.lines) > 0 && b.lines[len(b.lines)-1] == "" }
 
 func (m *Model) emptyText() string {
 	if m.filter.Value() != "" {

@@ -23,10 +23,29 @@ func TestGoldenFooterAndHelp(t *testing.T) {
 	lines := strings.Split(ansi.Strip(out), "\n")
 	foot := strings.TrimRight(lines[len(lines)-2], " ")
 	hints := m.footerHints()
-	if want := strings.Join(hints, " · "); foot != want {
+	actions := m.actionHints()
+	// Centred, the actions apart from the rest by a │.
+	want := strings.Join(actions, " · ") + "  │  " + strings.Join(hints[len(actions):], " · ")
+	if strings.TrimLeft(foot, " ") != want {
 		t.Errorf("footer %q, want all of %q", foot, want)
 	}
-	actions := m.actionHints()
+	if left, right := len(foot)-len(strings.TrimLeft(foot, " ")), 120-ansi.StringWidth(foot); left < right-1 || left > right+1 {
+		t.Errorf("footer not centred: %d cells left, %d right", left, right)
+	}
+	// Each hint's key is in the accent, what it does muted, the │ dim.
+	raw := strings.Split(out, "\n")[len(lines)-2]
+	for _, s := range []string{stKey.Render("a") + stDim.Render(" answer"), stKey.Render("enter") + stDim.Render(" open"), stDim.Render("  │  ")} {
+		if !strings.Contains(raw, s) {
+			t.Errorf("footer lacks %q: %q", s, raw)
+		}
+	}
+	// A click on a centred hint still acts as its key.
+	before, _, _ := strings.Cut(foot, "a answer")
+	click(t, m, ansi.StringWidth(before)+2, len(lines)-2)
+	if m.mode != modeAnswer {
+		t.Errorf("hint click: mode %v, want the answer form", m.mode)
+	}
+	send(t, m, key("esc"))
 	if !slices.Contains(actions, "a answer") || !slices.Equal(hints[:len(actions)], actions) {
 		t.Errorf("footer %v doesn't start with the actions %v", hints, actions)
 	}

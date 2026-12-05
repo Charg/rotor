@@ -1,16 +1,16 @@
-rotor                                                                                                                       ● core · 0 terms
-Running 1                                                    ─ 00001  Ticket model ─────────────────────────────────────────────────────────
-▌00001  Ticket model                                         ● in progress · 7m   ✗ no worker
-▌○ 0/1 · 7m · ✗ no worker
+ rotor                                                                                                                      ● core · 0 terms
+   Running  1                                                ─ 00001  Ticket model ─────────────────────────────────────────────────────────
+   00001  Ticket model                                       ● in progress · 7m   ✗ no worker
+   ○ 0/1 · 7m · ✗ no worker
                                                              Tickets  ○ 01 Ticket model
-Queued 1 (1 held)
- 00002  State machine
- ○ 0/1 · 14m · ⚠ held: max_workers (1) reached
+   Queued  1 (1 held)
+   00002  State machine
+   ○ 0/1 · 14m · ⚠ held: max_workers (1) reached
 
 
 
 
 
 
-l log · x fail · v kanban · enter open · / filter · ? keys · q quit
+                                   l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit
 focused worker t1 in the app   reconciler last pass 15:04:02 (3s ago): reap 00005 · dispatch 00003 failed: boom · next: redispatch 00001 (w…

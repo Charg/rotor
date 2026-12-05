@@ -1,4 +1,4 @@
-rotor                                                                                                                                           ● core · 0 terms
+ rotor                                                                                                                                          ● core · 0 terms
 ─ 00001 Conflicted · review ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ▌spec                                                │review · 5m · try 0/3 · 0/1 tickets done
  ○ 01 Only                                           │worker: none
@@ -46,4 +46,4 @@ rotor                                                                           
                                                      │
                                                      │
                                                      │
-l log · x fail · m merge · o open PR · ↑↓ select · pgup/pgdn scroll · esc back · M mouse on · q quit
+                              l log · x fail · m merge · o open PR · ↑↓ select · pgup/pgdn scroll · esc back · M mouse on · q quit

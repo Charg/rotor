@@ -1,4 +1,4 @@
-rotor                                                                                                   ● core · 4 terms
+ rotor                                                                                                  ● core · 4 terms
 ─ keys (? or esc closes) ───────────────────────────────────────────────────────────────────────────────────────────────
 Job                       Board                     View                      App
 r      ready              ←→↑↓   move               v      kanban             p      pause
@@ -36,4 +36,5 @@ e      report
 
 
 
-esc close · q quit
+                                                   esc close · q quit
+answer cancelled

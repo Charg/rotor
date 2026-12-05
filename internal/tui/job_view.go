@@ -59,7 +59,7 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 	}
 
 	st, refs := m.cardState(f)
-	meta, x0 := m.cardMeta(f, ansi.StringWidth(st), w-1)
+	meta, x0 := m.cardMeta(f, ansi.StringWidth(st), w-2)
 	stateHits := slices.Clone(card)
 	for _, r := range refs {
 		if x1 := min(1+x0+r.x1, w); 1+x0+r.x0 < x1 {
@@ -106,13 +106,14 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 	return stDim.Render(meta), ansi.StringWidth(meta)
 }
 
-// cardLine lays out one line of a card w cells wide: a one-cell mark, then text. A selected
-// card's line has the accent bar and the surface background.
+// cardLine lays out one line of a card w cells wide: text with a cell of padding on each side. A
+// selected card's lines are a block on the surface background, padding and all.
 func cardLine(text string, w int, sel bool) string {
+	line := " " + fit(text, w-2) + " "
 	if !sel {
-		return " " + fit(text, w-1)
+		return line
 	}
-	return stCursor.Render("▌") + onSurface(fit(text, w-1))
+	return onSurface(line)
 }
 
 // onSurface paints s on the theme's surface, through any styles inside it.

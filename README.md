@@ -121,18 +121,18 @@ empty:
 
 The board's colours come from a theme:
 
-- `ansi` (default): the terminal's 16 colours, so the board follows the terminal's own theme.
-- `dracula`
-- `catppuccin`: Latte on a light terminal background, Mocha on a dark one. Each flavour is also a
-  theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
+- `catppuccin` (default): Latte on a light terminal background, Mocha on a dark one. Each flavour
+  is also a theme of its own: `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`,
   `catppuccin-mocha`.
+- `ansi`: the terminal's 16 colours, so the board follows the terminal's own theme.
+- `dracula`
 
 A theme is a personal choice, not a project setting, so it isn't in `rotor.toml`. Choose one with
 `$ROTOR_THEME` (`ROTOR_THEME=dracula rotor`), or set it in your user config file,
 `$XDG_CONFIG_HOME/rotor/config.toml` (default `~/.config/rotor/config.toml`):
 
 ```toml
-theme = "catppuccin"
+theme = "dracula"
 ```
 
 `$ROTOR_THEME` wins over the file. An unknown theme stops the board with the list of valid ones.

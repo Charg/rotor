@@ -102,7 +102,7 @@ func TestMouseCardsAndView(t *testing.T) {
 	send(t, m, key("esc"))
 
 	// The Done heading toggles the done section; so does the help overlay's "d done".
-	x, y = at(t, m, "Done 1", 0)
+	x, y = at(t, m, "Done  1", 0)
 	click(t, m, x, y)
 	if !m.showDone {
 		t.Error("DONE header click: done still collapsed")

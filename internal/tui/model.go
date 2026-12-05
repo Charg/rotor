@@ -100,7 +100,7 @@ type Options struct {
 	Edit func(path string) tea.Cmd
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
-	// Theme colours the board; the zero Theme means the default (ansi). An automatic theme
+	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
 	// follows the terminal's background.
 	Theme Theme
 }
@@ -205,7 +205,7 @@ func New(opts Options) *Model {
 		opts.Now = time.Now
 	}
 	if opts.Theme.Name == "" {
-		opts.Theme = themeANSI
+		opts.Theme = themes[DefaultTheme]
 	}
 	ti := textinput.New()
 	ti.Prompt = "/"

@@ -1,4 +1,4 @@
-rotor                                                                                                                                           ● core · 4 terms
+ rotor                                                                                                                                          ● core · 4 terms
 ─ 00004 Grade per ticket · grading ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  spec                                                │ready · 00004/02 · 1h
  ✓ 01 Combine verdicts                            1/1│Parallel graders
@@ -36,4 +36,4 @@ rotor                                                                           
                                                      │
                                                      │
                                                      │
-l log · x fail · ↑↓ select · pgup/pgdn scroll · esc back · M mouse on · q quit
+                                         l log · x fail · ↑↓ select · pgup/pgdn scroll · esc back · M mouse on · q quit

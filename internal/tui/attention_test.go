@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/review"
@@ -49,7 +50,7 @@ func TestGoldenAttention(t *testing.T) {
 	checkSize(t, out, 150, 50)
 	golden(t, "attention", out)
 	plain := ansi.Strip(out)
-	for _, w := range []string{"Needs you 3", "Running 3", "Queued 1", "Drafts 1", "Done 1  (d to show)"} {
+	for _, w := range []string{"Needs you  3", "Running  3", "Queued  1", "Drafts  1", "Done  1  (d to show)"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("lacks %q:\n%s", w, plain)
 		}
@@ -149,7 +150,7 @@ func TestKanbanToggle(t *testing.T) {
 	}
 	send(t, m, key("v"))
 	plain = ansi.Strip(m.Render())
-	if m.kanban || !strings.Contains(plain, "Needs you 3") {
+	if m.kanban || !strings.Contains(plain, "Needs you  3") {
 		t.Errorf("v again: want the list:\n%s", plain)
 	}
 }
@@ -162,7 +163,7 @@ func TestGoldenDetailPlacement(t *testing.T) {
 	out := m.Render()
 	lines := strings.Split(ansi.Strip(out), "\n")
 	title := "─ 00003  Ask the human"
-	if !strings.Contains(lines[1], "Needs you 3") || !strings.Contains(lines[1], title) {
+	if !strings.Contains(lines[1], "Needs you  3") || !strings.Contains(lines[1], title) {
 		t.Errorf("detail not right of the list at the top:\n%s", lines[1])
 	}
 	if col := strings.Index(lines[1], title); ansi.StringWidth(lines[1][:col]) != listWidth(150)+1 {
@@ -221,5 +222,53 @@ func TestListTitlesFit(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 40})
 	if out := ansi.Strip(m.Render()); !strings.Contains(out, "00009  "+title+" ") {
 		t.Errorf("title cut:\n%s", out)
+	}
+}
+
+// Section headings and the header's "rotor" are pills: the base on the accent.
+func TestPills(t *testing.T) {
+	th := slotTheme()
+	useTheme(t, th)
+	if !sameColor(stPill.GetBackground(), th.Accent) || !sameColor(stPill.GetForeground(), th.Base) {
+		t.Errorf("pill: %v on %v, want base on accent", stPill.GetForeground(), stPill.GetBackground())
+	}
+	if !sameColor(stKey.GetForeground(), th.Accent) {
+		t.Errorf("footer key: %v, want the accent", stKey.GetForeground())
+	}
+	m := attentionBoard(t)
+	applyTheme(th) // attentionBoard's New applied the default
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50})
+	out := m.Render()
+	for _, want := range []string{stPill.Render(" rotor "), stPill.Render(" Needs you ") + stDim.Render(" 3"), stPill.Render(" Done ")} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lacks pill %q", want)
+		}
+	}
+	useTheme(t, themeANSI)
+	if _, none := stPill.GetBackground().(lipgloss.NoColor); none {
+		t.Error("ansi pill has no background")
+	}
+}
+
+// In a short window the list scrolls to keep the selected card, both its lines, in view, and a
+// click on a card of the scrolled list lands on it.
+func TestAttentionScroll(t *testing.T) {
+	m := attentionBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 14})
+	for range 7 {
+		send(t, m, key("j"))
+	}
+	if m.sel != ticket.JobID(2) {
+		t.Fatalf("selected %s, want 00002", m.sel)
+	}
+	plain := ansi.Strip(m.Render())
+	if !strings.Contains(plain, "00002  Write the docs") || !strings.Contains(plain, "●○ 1/2 · 22m") || !strings.Contains(plain, "↑ ") {
+		t.Errorf("selected card scrolled out:\n%s", plain)
+	}
+	send(t, m, key("k"))
+	x, y := at(t, m, "00005  One PR per feature", 0)
+	click(t, m, x, y+1)
+	if m.sel != ticket.JobID(5) {
+		t.Errorf("click on a card in the scrolled list: selected %s, want 00005", m.sel)
 	}
 }

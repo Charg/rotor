@@ -1,32 +1,30 @@
-rotor                                                                                                   ● core · 4 terms
-Needs you 2                                                  ─ 00003  Ask the human ────────────────────────────────────
-▌00003  Ask the human                                        ◆ needs input · 33m   worker t2 ◆ blocked (question): whic…
-▌●○ 1/2 · 33m · ◆ needs input
- 00007  Gave up                                              ┃ Which colour should the board be?
- ●○ 1/2 · 1h · try 3 · ✗ failed                              ┃ asked on 00003/02                     a answer · f focus
+ rotor                                                                                                  ● core · 4 terms
+   Needs you  2                                              ─ 00003  Ask the human ────────────────────────────────────
+   00003  Ask the human                                      ◆ needs input · 33m   worker t2 ◆ blocked (question): whic…
+   ●○ 1/2 · 33m · ◆ needs input
+                                                             ┃ Which colour should the board be?
+   00007  Gave up                                            ┃ asked on 00003/02                     a answer · f focus
+   ●○ 1/2 · 1h · try 3 · ✗ failed
+                                                             Tickets  ✓ 01  ○ 02 Relay answers
+   Running  3
+   00001  Board shows features
+   ●●○○ 2/4 · 11m · try 1 · ● working
 
-Running 3                                                    Tickets  ✓ 01  ○ 02 Relay answers
- 00001  Board shows features
- ●●○○ 2/4 · 11m · try 1 · ● working
- 00004  Grade per ticket
- ●○ 1/2 · 44m · ● graders 1 working 1 idle
- 00005  One PR per feature
- ●○ 1/2 · 55m
+   00004  Grade per ticket
+   ●○ 1/2 · 44m · ● graders 1 working 1 idle
 
-Queued 1
- 00008  Waits on the board
- ●○ 1/2 · 1h · ⧗ blocked by 00001
+   00005  One PR per feature
+   ●○ 1/2 · 55m
 
-Drafts 1
- 00002  Write the docs
- ●○ 1/2 · 22m
+   Queued  1
+   00008  Waits on the board
+   ●○ 1/2 · 1h · ⧗ blocked by 00001
 
-Done 1  (d to show)
+   Drafts  1
+   00002  Write the docs
+   ●○ 1/2 · 22m
 
-
-
-
-
+   Done  1  (d to show)
 
 
 
@@ -36,4 +34,6 @@ Done 1  (d to show)
 
 
 
-a answer · f focus · l log · x fail · v kanban · enter open · / filter · ? keys · q quit
+
+
+               a answer · f focus · l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit

@@ -420,24 +420,34 @@ func TestGoldenCards(t *testing.T) {
 	golden(t, "cards", b.String())
 }
 
-// The selected card is on the surface with an accent bar; the others have neither.
+// The selected card is a block on the surface, padding and all, across the card's width, in every
+// theme (ansi, with no Surface, on bright black); the others have no background.
 func TestJobCardSelected(t *testing.T) {
 	m, _ := mixed(t)
-	th := slotTheme()
-	useTheme(t, th)
-	bg := "48;2;0;0;3"
-	m.sel = ticket.JobID(1)
-	for _, l := range m.jobCard(m.files.Jobs[1], 40) {
-		if !strings.Contains(l, bg) {
-			t.Errorf("selected card line lacks the surface background: %q", l)
+	for _, tc := range []struct {
+		th Theme
+		bg string
+	}{{slotTheme(), "\x1b[48;2;0;0;3m"}, {themeANSI, "\x1b[100m"}, {themeMocha, "\x1b[48;2;49;50;68m"}} {
+		useTheme(t, tc.th)
+		m.sel = ticket.JobID(1)
+		for _, l := range m.jobCard(m.files.Jobs[1], 40) {
+			if !strings.HasPrefix(l, tc.bg+" ") || ansi.StringWidth(l) != 40 {
+				t.Errorf("%s: selected card line isn't a 40-cell block on the surface: %q", tc.th.Name, l)
+			}
+			// Every run of text after a reset gets the surface back, up to the last cell.
+			for _, seg := range strings.Split(strings.TrimSuffix(l, "\x1b[m"), "\x1b[m")[1:] {
+				if !strings.HasPrefix(seg, tc.bg) {
+					t.Errorf("%s: selected card loses the surface: %q", tc.th.Name, l)
+				}
+			}
+			if strings.Contains(l, "▌") {
+				t.Errorf("%s: selected card has a bar: %q", tc.th.Name, l)
+			}
 		}
-		if !strings.HasPrefix(l, stCursor.Render("▌")) {
-			t.Errorf("selected card line lacks the accent bar: %q", l)
-		}
-	}
-	for _, l := range m.jobCard(m.files.Jobs[3], 40) {
-		if strings.Contains(l, bg) || strings.Contains(l, "▌") {
-			t.Errorf("unselected card line is marked: %q", l)
+		for _, l := range m.jobCard(m.files.Jobs[3], 40) {
+			if strings.Contains(l, "\x1b[4") || strings.Contains(l, "\x1b[10") {
+				t.Errorf("%s: unselected card line has a background: %q", tc.th.Name, l)
+			}
 		}
 	}
 }

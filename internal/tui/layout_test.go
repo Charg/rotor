@@ -56,7 +56,7 @@ func TestGoldenLayout(t *testing.T) {
 	var detail []string
 	for i, l := range lines {
 		if strings.HasPrefix(l, "─ 00004") {
-			detail = lines[i+1 : len(lines)-1]
+			detail = lines[i+1 : len(lines)-2]
 		}
 	}
 	for _, l := range detail {

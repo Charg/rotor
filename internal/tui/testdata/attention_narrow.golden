@@ -1,33 +1,33 @@
-rotor                                                           ● core · 4 terms
-Needs you 3
-▌00003  Ask the human
-▌●○ 1/2 · 33m · ◆ needs input
- 00007  Gave up
- ●○ 1/2 · 1h · try 3 · ✗ failed
- 00009  Polish the board
- ● 1/1 · 25m · ◆ PR #9 · waiting for review
+ rotor                                                          ● core · 4 terms
+   Needs you  3
+   00003  Ask the human
+   ●○ 1/2 · 33m · ◆ needs input
 
-Running 3
- 00001  Board shows features
- ●●○○ 2/4 · 11m · try 1 · ● working
- 00004  Grade per ticket
- ●○ 1/2 · 44m · ● graders 1 working 1 idle
- 00005  One PR per feature
- ●○ 1/2 · 55m
+   00007  Gave up
+   ●○ 1/2 · 1h · try 3 · ✗ failed
 
-Queued 1
- 00008  Waits on the board
- ●○ 1/2 · 1h · ⧗ blocked by 00001
+   00009  Polish the board
+   ● 1/1 · 25m · ◆ PR #9 · waiting for review
 
-Drafts 1
- 00002  Write the docs
- ●○ 1/2 · 22m
+   Running  3
+   00001  Board shows features
+   ●●○○ 2/4 · 11m · try 1 · ● working
 
-Done 1  (d to show)
+   00004  Grade per ticket
+   ●○ 1/2 · 44m · ● graders 1 working 1 idle
 
+   00005  One PR per feature
+   ●○ 1/2 · 55m
 
+   Queued  1
+   00008  Waits on the board
+   ●○ 1/2 · 1h · ⧗ blocked by 00001
 
+   Drafts  1
+   00002  Write the docs
+   ●○ 1/2 · 22m
 
+   Done  1  (d to show)
 
 ─ 00003  Ask the human ─────────────────────────────────────────────────────────
 ◆ needs input · 33m   worker t2 ◆ blocked (question): which colour?
@@ -36,4 +36,4 @@ Done 1  (d to show)
 ┃ asked on 00003/02                                          a answer · f focus
 
 Tickets  ✓ 01  ○ 02 Relay answers
-a answer · f focus · l log · x fail · v kanban · enter open · / filter · ? keys…
+a answer · f focus · l log · x fail  │  v kanban · enter open · / filter · ? ke…
