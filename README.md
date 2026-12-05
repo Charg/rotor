@@ -82,6 +82,7 @@ rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
 rotor ticket ready <id>             # Mark one draft ticket ready
+rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (.rotor/costs/): dollars and tokens per job and kind (--json)
 ```
 
 `rotor feature ...`, the old name of `rotor job ...`, still works as a deprecated alias.
