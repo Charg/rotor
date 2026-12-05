@@ -16,14 +16,14 @@ READY 1                                          │IN-PROGRESS 1               
                                                  │                                                 │
                                                  │                                                 │
                                                  │                                                 │
-─ 00004 The board explains held work and opens features ────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 11m · try 0/3 · 0/3 tickets done
-worker: none
-tickets
-  ○ 01 Structured waits
-  ○ 02 Held display
-  ○ 03 Feature view
-events
-  11m ago  job     draft→ready human
-  11m ago  01–03   draft→ready human: readied with job 00004
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+─ 00004  The board explains held work and opens features ───────────────────────────────────────────────────────────────────────────────────────────────────────
+○ ready · 11m
+
+Tickets  ○ 01 Structured waits  ○ 02 Held display  ○ 03 Feature view
+Recent   11m  draft → ready
+         11m  01–03 draft → ready   readied with job 00004
+
 l log · x fail · enter open · / filter · ? keys · q quit

@@ -26,6 +26,7 @@ import (
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -440,19 +441,21 @@ func TestJobDetail(t *testing.T) {
 		serial int
 		want   []string
 	}{
-		{1, []string{"─ 00001 Board shows features", "in-progress · 11m · try 1/3 · 2/4 tickets done", "worker t1 rotor-00001 · working", "branch rotor/00001-board",
-			"✓ 01 Feature record", "○ 03 Feature cards", "events", "job     in-progress→grading worker", "01      ready→done",
+		{1, []string{"─ 00001  Board shows features ", " try 1/3 ─", "● in progress · 11m   worker t1 ● working",
+			"Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys",
+			"Recent   10m  grading → in-progress   needs_revision: add tests", "40m  01 ready → done",
 			"building", "ok  internal/tui"}},
-		{3, []string{"question on 00003/02", "Which colour should the board be?", "blocked (question)"}},
-		{4, []string{"✓ 01 Combine verdicts · satisfied (1/1 met)", "○ 02 Parallel graders · needs_revision (1/2 met)",
-			"✗ graders run in parallel", "graders 1 working 1 idle"}},
-		{5, []string{"pr #42"}},
-		{8, []string{"blocked by", "00001 in-progress Board shows features"}},
+		{3, []string{"◆ needs input · 33m   worker t2 ◆ blocked (question)", "┃ Which colour should the board be?",
+			"asked on 00003/02", "a answer · f focus"}},
+		{4, []string{"graders 1 working 1 idle", "Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 · graders run in parallel"}},
+		{5, []string{"PR #42"}},
+		{7, []string{"✗ failed · 1h", "┃ failed", "R retry"}},
+		{8, []string{"⧗ blocked by 00001 Board shows features · in-progress"}},
 	} {
 		m.sel = ticket.JobID(tc.serial)
 		settle(t, m, m.readSelected())
 		out := ansi.Strip(m.Render())
-		if tc.serial == 8 && strings.Contains(out, "00006 done") {
+		if tc.serial == 8 && strings.Contains(out, "00006 Shipped") {
 			t.Errorf("detail %05d lists a done blocker:\n%s", tc.serial, out)
 		}
 		for _, w := range tc.want {
@@ -461,16 +464,121 @@ func TestJobDetail(t *testing.T) {
 			}
 		}
 	}
-	// An answered question shows with its answer.
+	// At most three recent events.
+	m.sel = ticket.JobID(1)
+	if out := ansi.Strip(m.Render()); strings.Contains(out, "50m  ready → in-progress") {
+		t.Errorf("more than three recent events:\n%s", out)
+	}
+	// Expanded: the branch, every ticket and the full event list.
+	send(t, m, key("tab"))
+	out := ansi.Strip(m.Render())
+	for _, w := range []string{"Branch   rotor/00001-board", "✓ 01 Feature record", "○ 03 Feature cards", "Events",
+		"50m ago  job     ready→in-progress rotor"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("expanded detail lacks %q:\n%s", w, out)
+		}
+	}
+	// An answered question shows with its answer when expanded.
 	f := m.files.Jobs[3]
 	q := f.Tickets[1]
 	q.Body = append(q.Body, "\n## Answer\n\nBlue.\n"...)
 	m.sel = ticket.JobID(3)
-	out := ansi.Strip(m.Render())
+	out = ansi.Strip(m.Render())
 	for _, w := range []string{"question on 00003/02", "Which colour should the board be?", "answer", "Blue."} {
 		if !strings.Contains(out, w) {
 			t.Errorf("answered detail lacks %q:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "┃") {
+		t.Errorf("answered question still in a callout:\n%s", out)
+	}
+}
+
+// detailBoard is a board on 00030, a chore waiting on its worker's question with a PR whose
+// checks failed, its event log repeating the question.
+func detailBoard(t *testing.T) *Model {
+	t.Helper()
+	question := "test-macos fails on one test, TestActionReapActiveForces. My guess is the temp dir differs on macOS: skip it there?"
+	f := files()
+	f.Jobs = map[int]*job.Job{30: spec(t, 30, "macos-ci", "CI runs the tests on macOS",
+		"status: needs-input\nkind: chore\nattempts: 1\nbranch: rotor/00030-macos-ci\ntouches: [\".github/**\"]\npr: \""+prURLFor(67)+"\"\n")}
+	f.Jobs[30].Body = append(f.Jobs[30].Body, "\n## Question\n\n"+question+"\n"...)
+	f.Since[ticket.JobID(30)] = now.Add(-4 * time.Hour)
+	f.Verdicts[ticket.JobID(30)] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Met: true}, {Met: true}, {Met: true}}}
+	f.PRs = map[int]review.PRSnapshot{30: {URL: prURLFor(67), State: review.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
+		Base: "main", Head: "1aa532dfeedface", AutoMerge: true, CheckedAt: now.Add(-7 * time.Second), ChangedAt: now.Add(-time.Hour),
+		Checks: review.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
+	f.Events = []events.Event{
+		{TS: now.Add(-6 * time.Hour), Ticket: "00030", From: "ready", To: "in-progress", Actor: "rotor"},
+		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "in-progress", To: "grading", Actor: "worker"},
+		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "grading", To: "review", Actor: "rotor"},
+		{TS: now.Add(-4*time.Hour - time.Minute), Ticket: "00030", From: "review", To: "in-progress", Actor: "rotor", Detail: "PR checks failed (ci), attempt 1/3"},
+		{TS: now.Add(-4 * time.Hour), Ticket: "00030", From: "in-progress", To: "needs-input", Actor: "worker", Detail: question},
+	}
+	m := newModel(hctest.New(), Options{})
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	return m
+}
+
+// A job waiting on a person leads its pane with a callout: a title line, a status line, the
+// callout, the tickets and verdict, then at most three recent events that don't repeat it.
+func TestGoldenDetailCallout(t *testing.T) {
+	m := detailBoard(t)
+	out := m.Render()
+	checkSize(t, out, 140, 24)
+	golden(t, "detail_callout", out)
+	plain := ansi.Strip(out)
+	_, pane, _ := strings.Cut(plain, "─ 00030  CI runs the tests on macOS")
+	for _, w := range []string{"chore · try 1/3 ─", "◆ needs input · 4h", "PR #67 ✗ tests failed: ci · auto-merge",
+		"┃ test-macos fails on one test", "a answer · o open PR", "Tickets  none", "Verdict  ✓ satisfied 3/3",
+		"Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3"} {
+		if !strings.Contains(pane, w) {
+			t.Errorf("pane lacks %q:\n%s", w, pane)
+		}
+	}
+	// The question is in the callout once, not again in the events.
+	if n := strings.Count(pane, "TestActionReapActiveForces"); n != 1 {
+		t.Errorf("question shown %d times, want once:\n%s", n, pane)
+	}
+	if strings.Contains(pane, "in-progress → needs-input") {
+		t.Errorf("recent events repeat the callout:\n%s", pane)
+	}
+	if n := strings.Count(pane, " → "); n > recentEvents {
+		t.Errorf("%d recent events, want at most %d:\n%s", n, recentEvents, pane)
+	}
+	// The callout's keys are clickable.
+	x, y := at(t, m, "o open PR", 0)
+	click(t, m, x, y)
+	if m.notice == "" {
+		t.Error("clicking o open PR in the callout did nothing")
+	}
+}
+
+// tab expands the pane: branch, base and head, when the PR was checked, and every event.
+func TestGoldenDetailExpanded(t *testing.T) {
+	m := detailBoard(t)
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 40}, key("tab"))
+	out := m.Render()
+	checkSize(t, out, 140, 40)
+	golden(t, "detail_expanded", out)
+	plain := ansi.Strip(out)
+	for _, w := range []string{"Branch   rotor/00030-macos-ci", "base main · head 1aa532d", "checked 7s ago", "Events",
+		"6h ago  job     ready→in-progress rotor", "5h ago  job     grading→review rotor"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("expanded pane lacks %q:\n%s", w, plain)
+		}
+	}
+}
+
+// A job nothing waits on a person for has no callout.
+func TestGoldenDetailNoCallout(t *testing.T) {
+	m, _ := mixed(t)
+	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.sel = ticket.JobID(4)
+	out := m.Render()
+	golden(t, "detail_no_callout", out)
+	if strings.Contains(ansi.Strip(out), "┃") {
+		t.Errorf("grading job has a callout:\n%s", ansi.Strip(out))
 	}
 }
 

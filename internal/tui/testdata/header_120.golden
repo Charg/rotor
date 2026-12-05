@@ -5,11 +5,11 @@ ready 0│IN-PROGRESS 1                                      │needs-input 0 ·
        │                                                   │
        │                                                   │
        │                                                   │
-─ 00003 Running job ────────────────────────────────────────────────────────────────────────────────────────────────────
-in-progress · try 0/3 · 0/1 tickets done
-worker: none
-tickets
-  ○ 01 C
+─ 00003  Running job ───────────────────────────────────────────────────────────────────────────────────────────────────
+● in progress   ✗ no worker
+
+Tickets  ○ 01 C
+
 
 
 l log · x fail · enter open · / filter · ? keys · q quit

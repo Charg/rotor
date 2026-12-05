@@ -137,6 +137,8 @@ type Model struct {
 	// sel is the selected card: a job (its ticket.JobID), or in the inbox view a concern.
 	sel        ticket.ID
 	showDetail bool
+	// expanded shows the detail pane's PR refs, every ticket and the full event list (tab).
+	expanded   bool
 	showDrafts bool
 	showDone   bool
 
@@ -414,7 +416,15 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.openView()
 	case "tab":
-		m.showDetail = !m.showDetail
+		// The detail pane, then expanded, then hidden.
+		switch {
+		case !m.showDetail:
+			m.showDetail = true
+		case !m.expanded:
+			m.expanded = true
+		default:
+			m.showDetail, m.expanded = false, false
+		}
 	case "M":
 		m.mouseOff = !m.mouseOff
 	case "b":

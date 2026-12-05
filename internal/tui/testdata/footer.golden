@@ -22,18 +22,18 @@ READY 1           │IN-PROGRESS 1     │NEEDS-INPUT 1    │GRADING 1        �
                   │                  │                 │                 │                 │          │
                   │                  │                 │                 │                 │          │
                   │                  │                 │                 │                 │          │
-─ 00003 Ask the human ──────────────────────────────────────────────────────────────────────────────────────────────────
-needs-input · 33m · try 0/3 · 1/2 tickets done                    │screen
-worker t2 rotor-00003 · blocked (question): which colour?         │reading…
-question on 00003/02                                              │
-  Which colour should the board be?                               │
-tickets                                                           │
-  ✓ 01 Record questions                                           │
-  ○ 02 Relay answers                                              │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+                  │                  │                 │                 │                 │          │
+─ 00003  Ask the human ─────────────────────────────────────────────────────────────────────────────────────────────────
+◆ needs input · 33m   worker t2 ◆ blocked (question): which colou…│screen
+                                                                  │reading…
+┃ Which colour should the board be?                               │
+┃ asked on 00003/02                            a answer · f focus │
                                                                   │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
-                                                                  │
+Tickets  ✓ 01  ○ 02 Relay answers                                 │
 a answer · f focus · l log · x fail · enter open · / filter · ? keys · q quit

@@ -190,10 +190,16 @@ just test   # go test ./...
 - The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
   Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
   a new key goes there, and a new card action also in `jobHints`.
+- The detail pane (`internal/tui/detail.go`) leads with what needs a person. Anything a job
+  waits on a person for (a question, a failure, a PR to review or merge, a worker to reap) is a
+  case of `jobCallout`, whose keys are a subset of `actionHints`; facts only needed when digging
+  (PR refs and checks, every ticket, every event) go in the expanded pane (`m.expanded`, `tab`).
+  A card's second line has one state (`cardState`, a glyph and a short phrase).
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
-  outside `theme.go`. A new style gets its slot there.
+  outside `theme.go`. A new style gets its slot there. Paint a line on the surface (the selected
+  card, the callout) with `onSurface`, which keeps the background through the styles inside it.
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
   checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user

@@ -5,12 +5,12 @@ READY 1 (1 held)                                       │IN-PROGRESS 1         
                                                        │                                                       │
                                                        │                                                       │
                                                        │                                                       │
-─ 00002 State machine ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 14m · try 0/3 · 0/1 tickets done
-worker: none
+─ 00002  State machine ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+○ ready · 14m
 ⚠ held 3s: max_workers (1) reached
-tickets
-  ○ 01 Transitions
+
+Tickets  ○ 01 Transitions
+
 
 l log · x fail · enter open · / filter · ? keys · q quit
 focused worker t1 in the app   reconciler last pass 15:04:02 (3s ago): reap 00005 · dispatch 00003 failed: boom · next: redispatch 00001 (w…

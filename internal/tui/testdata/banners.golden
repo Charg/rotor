@@ -9,11 +9,11 @@ READY 1                                    │in-progress 0 · needs-input 0 · 
                                            │
                                            │
                                            │
-─ 00001 Feature model ──────────────────────────────────────────────────────────────────────────────────────────────────
-ready · 7m · try 0/3 · 0/1 tickets done
-worker: none
-tickets
-  ○ 01 Ticket model
+─ 00001  Feature model ─────────────────────────────────────────────────────────────────────────────────────────────────
+○ ready · 7m
+
+Tickets  ○ 01 Ticket model
+
 
 
 l log · x fail · enter open · / filter · ? keys · q quit

@@ -286,9 +286,8 @@ func (m *Model) jobBlockers(f *job.Job) string {
 	return strings.Join(out, " ")
 }
 
-// jobInfo is the detail pane's text about f: the facts (status, worker, branch, blockers, PR),
-// then the sections (question and answer, the tickets with their verdicts, recent events).
-func (m *Model) jobInfo(f *job.Job) (facts, sections []string) {
+// jobFacts are the job view's facts about f: status, worker, branch, blockers, hold and PR.
+func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	sep := stDim.Render(" · ")
 	id := ticket.JobID(f.Serial)
 	head := []string{stBold.Render(string(f.Status))}
@@ -343,33 +342,7 @@ func (m *Model) jobInfo(f *job.Job) (facts, sections []string) {
 	facts = append(facts, m.heldInfo(f)...)
 	facts = append(facts, m.prInfo(f)...)
 
-	sections = m.jobQA(f)
-	if v, ok := m.files.Verdicts[id]; ok {
-		sections = append(sections, stBold.Render("verdict")+stDim.Render(" · ")+v.Verdict+
-			stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria))))
-		for _, c := range v.Criteria {
-			if !c.Met {
-				sections = append(sections, "      "+stErrText.Render("✗")+" "+firstLine(c.Text))
-			}
-		}
-	}
-	sections = append(sections, stBold.Render("tickets"))
-	for _, t := range f.Tickets {
-		line := "  " + checkItem(t)
-		if v, ok := m.files.Verdicts[t.ID]; ok {
-			line += stDim.Render(" · ") + v.Verdict + stDim.Render(fmt.Sprintf(" (%d/%d met)", v.Met(), len(v.Criteria)))
-			sections = append(sections, line)
-			for _, c := range v.Criteria {
-				if !c.Met {
-					sections = append(sections, "      "+stErrText.Render("✗")+" "+firstLine(c.Text))
-				}
-			}
-			continue
-		}
-		sections = append(sections, line)
-	}
-	sections = append(sections, m.eventLines(id, 5, true)...)
-	return facts, sections
+	return facts
 }
 
 // jobQA is the job's question and its answer, from the spec or the ticket it was asked

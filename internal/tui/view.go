@@ -69,9 +69,9 @@ func (m *Model) Render() string {
 		detail = pane
 		rest -= len(detail)
 	} else if m.viewing == 0 && !m.helpOpen && m.showDetail && m.selectedJob() != nil && rest >= 10 {
-		dh := min(max(rest*2/5, 7), 18)
-		detail = m.detail(w, dh)
-		rest -= len(detail)
+		dh := m.detailHeight(w, rest)
+		rest -= dh
+		detail = m.detail(w, dh, len(top)+rest)
 	}
 	var board []string
 	if rest > 0 {
@@ -577,18 +577,46 @@ func scrollHits(blocks []block, h int) ([]string, [][]hit) {
 	return out, outHits
 }
 
-// detail renders the selected card's pane in exactly h lines.
-func (m *Model) detail(w, h int) []string {
+// detailHeight is how tall the detail pane is with rest lines below the board's top: as tall as
+// its body (or the screen beside it), at least 7 lines, at most half of rest (three fifths
+// expanded) and 18 lines (36 expanded).
+func (m *Model) detailHeight(w, rest int) int {
 	f := m.selectedJob()
-	title := fmt.Sprintf("─ %s %s ", f.ID(), f.Title())
-	facts, sections := m.jobInfo(f)
-	title = ansi.Truncate(title, w-1, "… ")
-	head := stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", w-ansi.StringWidth(title)))
+	bw := w
+	_, screen := m.selectedWorker()
+	if screen && w >= NarrowWidth {
+		bw = w * 11 / 20
+	}
+	body, _ := m.detailLines(f, bw)
+	want := len(body) + 1
+	if screen {
+		want = max(want, 2+len(m.screenLines()))
+		if w < NarrowWidth {
+			want += 1 + min(len(m.screenLines()), 5)
+		}
+	}
+	if m.expanded {
+		return min(max(want, 7), max(rest*3/5, 7), 36)
+	}
+	return min(max(want, 7), max(rest/2, 7), 18)
+}
+
+// detail renders the selected job's pane in exactly h lines from row y0: its title rule, then its
+// body beside (or, narrow, above) the worker's screen. It records the body's hits.
+func (m *Model) detail(w, h, y0 int) []string {
+	f := m.selectedJob()
+	head := m.detailTitle(f, w)
 	body := h - 1
-	info := slices.Concat(facts, sections)
 	var lines []string
-	if _, ok := m.selectedWorker(); !ok {
-		// No screen to show: the info takes the full width.
+	if _, ok := m.selectedWorker(); !ok || w < NarrowWidth {
+		info, hits := m.detailLines(f, w)
+		if _, ok := m.selectedWorker(); ok {
+			// Narrow: the last few screen lines after the body.
+			if scr := m.screenLines(); len(scr) > 0 {
+				keep := min(len(scr), 5)
+				info = append(append(info, stDim.Render("screen")), scr[len(scr)-keep:]...)
+			}
+		}
 		for i := range body {
 			l := ""
 			if i < len(info) {
@@ -596,67 +624,73 @@ func (m *Model) detail(w, h int) []string {
 			}
 			lines = append(lines, fit(l, w))
 		}
+		m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, w)
 		return append([]string{head}, lines...)
 	}
-	scr := m.screenLines()
-	if w >= NarrowWidth {
-		lw := w * 11 / 20
-		rw := w - lw - 1
-		right := append([]string{stDim.Render("screen")}, scr...)
-		for i := range body {
-			l, r := "", ""
-			if i < len(info) {
-				l = info[i]
-			}
-			if i < len(right) {
-				r = right[i]
-			}
-			lines = append(lines, fit(l, lw)+stDim.Render("│")+fit(r, rw))
+	lw := w * 11 / 20
+	rw := w - lw - 1
+	info, hits := m.detailLines(f, lw)
+	right := append([]string{stDim.Render("screen")}, m.screenLines()...)
+	for i := range body {
+		l, r := "", ""
+		if i < len(info) {
+			l = info[i]
 		}
-	} else {
-		// Narrow: the facts, then the last few screen lines, then the rest.
-		lines = append(lines, facts...)
-		if keep := min(len(scr), body-len(facts)-1, 5); keep > 0 {
-			lines = append(lines, stDim.Render("screen"))
-			lines = append(lines, scr[len(scr)-keep:]...)
+		if i < len(right) {
+			r = right[i]
 		}
-		lines = append(lines, sections...)
-		for len(lines) < body {
-			lines = append(lines, "")
-		}
-		lines = lines[:body]
+		lines = append(lines, fit(l, lw)+stDim.Render("│")+fit(r, rw))
 	}
+	m.addLineHits(hits[:min(len(hits), body)], 0, y0+1, lw)
 	return append([]string{head}, lines...)
+}
+
+// eventEntry is one line of a job's or ticket's event list: the event, and the tickets it is
+// about ("job" for the job itself, "02", "01–03").
+type eventEntry struct {
+	ev      events.Event
+	tickets string
+}
+
+// eventEntries are id's events, newest first. For a job they include its tickets' events, and
+// when named is set consecutive tickets with the same transition, actor and detail within a
+// minute (a job readied with its tickets) are one entry naming the range.
+func (m *Model) eventEntries(id ticket.ID, named bool) []eventEntry {
+	evs := action.Log(m.files.Events, id)
+	var out []eventEntry
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := evs[i]
+		nums := []int{}
+		if eid, err := ticket.ParseID(e.Ticket); named && err == nil {
+			nums = append(nums, eid.Number)
+			for i > 0 && sameEvent(evs[i-1], e) {
+				prev, err := ticket.ParseID(evs[i-1].Ticket)
+				if err != nil {
+					break
+				}
+				i--
+				nums = append(nums, prev.Number)
+			}
+		}
+		out = append(out, eventEntry{ev: e, tickets: ticketRange(nums)})
+	}
+	return out
 }
 
 // eventLines renders id's last n events, newest first, under an "events" heading (none when it has
 // none). For a job they include its tickets' events, and show which one each is about when
 // named is set.
 func (m *Model) eventLines(id ticket.ID, n int, named bool) []string {
-	evs := action.Log(m.files.Events, id)
-	if len(evs) == 0 {
+	entries := m.eventEntries(id, named)
+	if len(entries) == 0 {
 		return nil
 	}
 	out := []string{stBold.Render("events")}
-	for i := len(evs) - 1; i >= 0 && len(out) <= n; i-- {
-		e := evs[i]
+	for _, en := range entries[:min(n, len(entries))] {
+		e := en.ev
 		line := fmt.Sprintf("  %s ago  ", age(m.now.Sub(e.TS)))
 		if named {
-			// Consecutive tickets with the same transition, actor and detail within a minute (a
-			// job readied with its tickets) are one line naming the range.
-			nums := []int{}
-			if eid, err := ticket.ParseID(e.Ticket); err == nil {
-				nums = append(nums, eid.Number)
-				for i > 0 && sameEvent(evs[i-1], e) {
-					prev, err := ticket.ParseID(evs[i-1].Ticket)
-					if err != nil {
-						break
-					}
-					i--
-					nums = append(nums, prev.Number)
-				}
-			}
-			line += stJob.Render(fmt.Sprintf("%-7s", ticketRange(nums))) + " "
+			line += stJob.Render(fmt.Sprintf("%-7s", en.tickets)) + " "
 		}
 		line += fmt.Sprintf("%s→%s", orDash(e.From), orDash(e.To))
 		if e.Actor != "" {

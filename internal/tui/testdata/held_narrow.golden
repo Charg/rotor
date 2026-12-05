@@ -12,12 +12,12 @@ IN-PROGRESS 1
 
 
 
-─ 00002 Show held work ─────────────────────────────────────────────────────────────────────────────
-ready · 20m · try 0/3 · 0/1 tickets done
-worker: none
+
+─ 00002  Show held work ────────────────────────────────────────────────────────────────────────────
+○ ready · 20m
 ⚠ held 5m: touches overlap 00001
-  00001 in-progress Board cards
-  paths internal/tui/view.go
-tickets
-  ○ 01 Held display
+
+Tickets  ○ 01 Held display
+
+
 l log · x fail · enter open · / filter · ? keys · q quit

@@ -9,11 +9,11 @@ READY 1                      │IN-PROGRESS 2                │needs-input 0   
                              │                             │                      │
                              │                             │                      │
                              │                             │                      │
-─ 00002 Job 2 ──────────────────────────────────────────────────────────────────────────────────────────────────
-in-progress · try 0/3 · 0/1 tickets done
-worker: none
-tickets
-  ○ 01 Job 2
+─ 00002  Job 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
+● in progress   ✗ no worker
+
+Tickets  ○ 01 Job 2
+
 
 
 l log · x fail · enter open · / filter · ? keys · q quit

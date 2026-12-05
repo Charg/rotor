@@ -96,7 +96,7 @@ func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 func TestGoldenPRStatus(t *testing.T) {
 	m, _ := prBoard(t, Options{})
 	// No detail pane: room for every card.
-	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 34}, key("tab"))
+	send(t, m, tea.WindowSizeMsg{Width: 200, Height: 34}, key("tab"), key("tab"))
 	out := m.Render()
 	checkSize(t, out, 200, 34)
 	golden(t, "pr_status", out)
@@ -150,6 +150,11 @@ func TestPRSectionInDetailAndView(t *testing.T) {
 	m, _ := prBoard(t, Options{})
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 50})
 	m.sel = ticket.JobID(1)
+	// The status line names the PR and its status; tab expands its refs and checks.
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "PR #31 ✗ has conflicts") {
+		t.Errorf("status line lacks the PR:\n%s", out)
+	}
+	send(t, m, key("tab"))
 	want := []string{
 		"pr https://github.com/o/r/pull/31", "has conflicts", "checks 3 passed · 1 failed (test) · 0 pending",
 		"review none", "base main · head abc0001", "checked 7s ago · unchanged for 2h",

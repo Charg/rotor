@@ -86,6 +86,15 @@ func TestMouseCardsAndView(t *testing.T) {
 		t.Errorf("esc hint: viewing %d, sel %s", m.viewing, m.sel)
 	}
 
+	// A ticket on the detail pane's Tickets line opens the view on it.
+	m.sel = ticket.JobID(4)
+	x, y = at(t, m, "○ 02 Parallel graders", 0)
+	click(t, m, x+2, y)
+	if m.viewing != 4 || m.viewIdx != 2 || m.sel != ticket.JobID(4) {
+		t.Errorf("ticket click: viewing %d at %d, sel %s", m.viewing, m.viewIdx, m.sel)
+	}
+	send(t, m, key("esc"))
+
 	// The strip's done heading toggles the done column; so does the help overlay's "d done".
 	x, y = at(t, m, "done 1", 0)
 	click(t, m, x, y)

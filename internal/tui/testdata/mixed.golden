@@ -24,20 +24,20 @@ READY 1                 │IN-PROGRESS 1           │NEEDS-INPUT 1           �
                         │                        │                        │                        │                        │          │
                         │                        │                        │                        │                        │          │
                         │                        │                        │                        │                        │          │
-─ 00001 Board shows features ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-in-progress · 11m · try 1/3 · 2/4 tickets done                                          │screen
-worker t1 rotor-00001 · working                                                         │building
-branch rotor/00001-board                                                                │  go test ./...
-tickets                                                                                 │ok  internal/tui
-  ✓ 01 Feature record                                                                   │
-  ✓ 02 Ready a feature                                                                  │
-  ○ 03 Feature cards                                                                    │
-  ○ 04 Feature keys                                                                     │
-events                                                                                  │
-  10m ago  job     grading→in-progress rotor: needs_revision: add tests                 │
-  20m ago  job     in-progress→grading worker                                           │
-  40m ago  01      ready→done worker                                                    │
-  50m ago  job     ready→in-progress rotor                                              │
-                                                                                        │
-                                                                                        │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+                        │                        │                        │                        │                        │          │
+─ 00001  Board shows features ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── try 1/3 ─
+● in progress · 11m   worker t1 ● working                                               │screen
+                                                                                        │building
+Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys                              │  go test ./...
+Recent   10m  grading → in-progress   needs_revision: add tests                         │ok  internal/tui
+         20m  in-progress → grading                                                     │
+         40m  01 ready → done                                                           │
 f focus · l log · x fail · enter open · / filter · ? keys · q quit

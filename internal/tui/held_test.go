@@ -51,12 +51,20 @@ func TestGoldenHeld(t *testing.T) {
 	checkSize(t, out, 140, 24)
 	golden(t, "held", out)
 	plain := ansi.Strip(out)
-	for _, w := range []string{"READY 2 (1 held)", "⚠ held: touches o", "⚠ held 5m: touches overlap 00001",
-		"00001 in-progress Board cards", "paths internal/tui/view.go"} {
+	for _, w := range []string{"READY 2 (1 held)", "⚠ held: touches o", "⚠ held 5m: touches overlap 00001"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("lacks %q", w)
 		}
 	}
+	// tab expands the hold: what it waits on and the paths.
+	send(t, m, key("tab"))
+	plain = ansi.Strip(m.Render())
+	for _, w := range []string{"00001 in-progress Board cards", "paths internal/tui/view.go"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("expanded lacks %q:\n%s", w, plain)
+		}
+	}
+	send(t, m, key("tab"), key("tab"))
 	// A ready job with no wait shows no held line.
 	if card := cardText(m, m.files.Jobs[3]); strings.Contains(card, "held") {
 		t.Errorf("unheld card:\n%s", card)
