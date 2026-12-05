@@ -1,33 +1,33 @@
 rotor                                                                                                                                                                                   ● core · 0 terms
-READY 1                                          │IN-PROGRESS 1                                   │NEEDS-INPUT 0│GRADING 0   │REVIEW 5                                        │DONE 0      │FAILED 0
-▌00007 Unsubmitted                               │ 00006 Bounced                                  │·            │·           │ 00001 Conflicted                               │(d to show) │·
-▌35m                                             │ no worker · 30m                                │             │            │ 5m                                             │            │
-▌ ○ 01 Only                                      │ PR bounced: changes requested                  │             │            │ PR #31 · has conflicts                         │            │
-                                                 │  ○ 01 Only                                     │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │ 00002 Testing                                  │            │
-                                                 │                                                │             │            │ 10m                                            │            │
-                                                 │                                                │             │            │ PR #32 · running tests                         │            │
-                                                 │                                                │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │ 00003 Reviewing                                │            │
-                                                 │                                                │             │            │ 15m                                            │            │
-                                                 │                                                │             │            │ PR #33 · waiting for review                    │            │
-                                                 │                                                │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │ 00004 Green                                    │            │
-                                                 │                                                │             │            │ 20m                                            │            │
-                                                 │                                                │             │            │ PR #34 · all green · auto-merge on             │            │
-                                                 │                                                │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │ 00005 Quiet                                    │            │
-                                                 │                                                │             │            │ 25m                                            │            │
-                                                 │                                                │             │            │ PR #35 · waiting for review (stale)            │            │
-                                                 │                                                │             │            │  ○ 01 Only                                     │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │                                                │            │
-                                                 │                                                │             │            │                                                │            │
+READY 1                                           │IN-PROGRESS 1                                     │needs-input 0 · grading 0│REVIEW 5                                          │done 0 (d) · failed 0
+▌00007 Unsubmitted                                │ 00006 Bounced                                    │                         │ 00001 Conflicted                                 │
+▌35m                                              │ no worker · 30m                                  │                         │ 5m                                               │
+▌ ○ 01 Only                                       │ PR bounced: changes requested                    │                         │ PR #31 · has conflicts                           │
+                                                  │  ○ 01 Only                                       │                         │  ○ 01 Only                                       │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │ 00002 Testing                                    │
+                                                  │                                                  │                         │ 10m                                              │
+                                                  │                                                  │                         │ PR #32 · running tests                           │
+                                                  │                                                  │                         │  ○ 01 Only                                       │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │ 00003 Reviewing                                  │
+                                                  │                                                  │                         │ 15m                                              │
+                                                  │                                                  │                         │ PR #33 · waiting for review                      │
+                                                  │                                                  │                         │  ○ 01 Only                                       │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │ 00004 Green                                      │
+                                                  │                                                  │                         │ 20m                                              │
+                                                  │                                                  │                         │ PR #34 · all green · auto-merge on               │
+                                                  │                                                  │                         │  ○ 01 Only                                       │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │ 00005 Quiet                                      │
+                                                  │                                                  │                         │ 25m                                              │
+                                                  │                                                  │                         │ PR #35 · waiting for review (stale)              │
+                                                  │                                                  │                         │  ○ 01 Only                                       │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │                                                  │
+                                                  │                                                  │                         │                                                  │
 l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit

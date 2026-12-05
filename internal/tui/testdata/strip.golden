@@ -1,0 +1,19 @@
+rotor                                                                                                                                           ● core · 0 terms
+READY 1                                          │IN-PROGRESS 2                                    │needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
+▌00001 Job 1                                     │ 00002 Job 2                                     │
+▌ ○ 01 Job 1                                     │ no worker                                       │
+                                                 │  ○ 01 Job 2                                     │
+                                                 │                                                 │
+                                                 │ 00003 Job 3                                     │
+                                                 │ no worker                                       │
+                                                 │  ○ 01 Job 3                                     │
+                                                 │                                                 │
+                                                 │                                                 │
+─ 00001 Job 1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ready · try 0/3 · 0/1 tickets done
+worker: none
+tickets
+  ○ 01 Job 1
+
+
+l log · x fail · ←→↑↓ move · enter open · tab detail · / filter · b drafts · d done · M mouse on · p pause · g go to · q quit

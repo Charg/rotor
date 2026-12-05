@@ -1,35 +1,35 @@
 rotor  1 draft (b)                                                                                                          ● core · 3 terms
-READY 0            │IN-PROGRESS 0      │NEEDS-INPUT 0      │GRADING 0          │REVIEW 0           │DONE 0             │FAILED 0
-·                  │·                  │·                  │·                  │·                  │(d to show)        │·
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
-                   │                   │                   │                   │                   │                   │
+ready 0 · in-progress 0 · needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
+
+  no jobs yet: plan one with the planner (rotor init opens its tab)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 g m mgmt · g p planner · esc cancel

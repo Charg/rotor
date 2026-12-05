@@ -1,32 +1,32 @@
 rotor                                                                                                                       ● core · 2 terms
-DRAFT 0     │READY 0     │IN-PROGRESS 1                                   │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-·           │·           │▌00001 The feature                              │·            │·           │·           │·           │·
-            │            │▌booting · 6m · try 2                           │             │            │            │            │
-            │            │▌ ○ 01 draft one                                │             │            │            │            │
-            │            │▌ ○ 02 ready two                                │             │            │            │            │
-            │            │▌ ✓ 03 done three                               │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
-            │            │                                                │             │            │            │            │
+draft 0 · ready 0│IN-PROGRESS 1                                                    │needs-input 0 · grading 0 · review 0 · done 0 · failed 0
+                 │▌00001 The feature                                               │
+                 │▌booting · 6m · try 2                                            │
+                 │▌ ○ 01 draft one                                                 │
+                 │▌ ○ 02 ready two                                                 │
+                 │▌ ✓ 03 done three                                                │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
+                 │                                                                 │
 ─ log 00001 The feature ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   10m ago  ready → in-progress  rotor: worker t2
    8m ago  ready → done  worker

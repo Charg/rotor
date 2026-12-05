@@ -1,17 +1,17 @@
 rotor                                                                                                                       ● core · 0 terms
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
-READY 2 (1 held)                     │IN-PROGRESS 1                       │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-▌00002 Show held work                │ 00001 Board cards                  │·            │·           │·           │(d to show) │·
-▌⏸ held: touches overlap 00001       │ no worker · 10m                    │             │            │            │            │
-▌20m                                 │  ○ 01 Cards                        │             │            │            │            │
-▌ ○ 01 Held display                  │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
- 00003 Write docs                    │                                    │             │            │            │            │
- 30m                                 │                                    │             │            │            │            │
-  ○ 01 Docs                          │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
-                                     │                                    │             │            │            │            │
+READY 2 (1 held)                                       │IN-PROGRESS 1                                          │needs-input 0 · grading 0
+▌00002 Show held work                                  │ 00001 Board cards                                     │review 0 · done 0 (d)
+▌⏸ held: touches overlap 00001                         │ no worker · 10m                                       │failed 0
+▌20m                                                   │  ○ 01 Cards                                           │
+▌ ○ 01 Held display                                    │                                                       │
+                                                       │                                                       │
+ 00003 Write docs                                      │                                                       │
+ 30m                                                   │                                                       │
+  ○ 01 Docs                                            │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
+                                                       │                                                       │
 ─ 00002 Show held work ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ready · 20m · try 0/3 · 0/1 tickets done
 worker: none

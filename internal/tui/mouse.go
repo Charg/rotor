@@ -29,7 +29,7 @@ const (
 	hitViewport                    // the job view's viewport (wheel)
 	hitPR                          // a card's PR line: opens job id's PR
 	hitRole                        // a project terminal's state (key is its role): focuses it
-	hitInbox                       // the header's inbox badge
+	hitInbox                       // the header's inbox badge, or the narrow list's inbox line: opens the inbox view
 )
 
 // target is what a hit acts on.
@@ -39,7 +39,6 @@ type target struct {
 	idx    int
 	col    int
 	status ticket.Status
-	inbox  bool
 	key    string
 }
 
@@ -136,7 +135,7 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case hitHint:
 		return m.handleKey(keyMsg(t.key))
 	case hitHeader:
-		if t.status == ticket.Done && !t.inbox {
+		if t.status == ticket.Done {
 			m.showDone = !m.showDone
 			m.fixSelection()
 		}
@@ -161,10 +160,7 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case hitRole:
 		return m, m.focusRole(t.key)
 	case hitInbox:
-		if cs := m.openConcerns(); len(cs) > 0 {
-			m.jumpToConcern(cs[0].ID)
-			return m, m.readSelected()
-		}
+		m.openInbox()
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)
@@ -190,17 +186,6 @@ func (m *Model) jumpTo(id ticket.ID) {
 		m.filter.SetValue("")
 	}
 	m.sel = ticket.JobID(f.Serial)
-	m.fixSelection()
-}
-
-// jumpToConcern selects concern id's card, clearing a filter that hides it.
-func (m *Model) jumpToConcern(id ticket.ID) {
-	for _, t := range m.openConcerns() {
-		if t.ID == id && !m.matchesConcern(t) {
-			m.filter.SetValue("")
-		}
-	}
-	m.sel = id
 	m.fixSelection()
 }
 

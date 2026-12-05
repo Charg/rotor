@@ -805,9 +805,10 @@ func TestRelevant(t *testing.T) {
 	}
 }
 
-// The inbox is its own column, after the statuses: one card per open concern, naming the job
-// that raised it. The inbox job has no card, and resolved concerns don't show.
-func TestInboxColumn(t *testing.T) {
+// The inbox is a view, not a column: i (or the header's badge) lists one card per open concern,
+// naming the job that raised it, and esc returns to the board where it was. The inbox job has
+// no card, and resolved concerns don't show.
+func TestInboxView(t *testing.T) {
 	feat := spec(t, 1, "rotor", "Dispatch features", "status: in-progress\n", tk(t, 1, 1, "rotor", "A", "ready", "", ""))
 	c1 := tk(t, 2, 1, "inbox", "Flaky lock test", "draft", "raised_by: \"00001/01\"\nraised_branch: \"rotor/00001\"\n", "")
 	c2 := tk(t, 2, 2, "inbox", "Docs gap", "draft", "", "")
@@ -819,24 +820,16 @@ func TestInboxColumn(t *testing.T) {
 	send(t, m, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
 	m.showDrafts, m.showDone = true, true
 
-	cols := m.columns()
-	last := cols[len(cols)-1]
-	if !last.inbox || last.title() != "INBOX" {
-		t.Fatalf("last column %+v", last)
-	}
-	var got []string
-	for _, id := range last.ids() {
-		got = append(got, id.String())
-	}
-	if want := []string{"00002/01", "00002/02"}; !slices.Equal(got, want) {
-		t.Errorf("inbox cards %v, want %v", got, want)
-	}
-	for _, c := range cols[:len(cols)-1] {
+	for _, c := range m.columns() {
 		for _, f := range c.cards {
 			if f.Serial == 2 {
 				t.Errorf("%s column has the inbox's card", c.title())
 			}
 		}
+	}
+	board := ansi.Strip(m.Render())
+	if strings.Contains(board, "INBOX") || !strings.Contains(strings.Split(board, "\n")[0], "✉ 2") {
+		t.Errorf("board shows an inbox column, or no badge:\n%s", board)
 	}
 	card := ansi.Strip(strings.Join(m.concernCard(c1, 60), "\n"))
 	if !strings.Contains(card, "00002/01 Flaky lock test") || !strings.Contains(card, "from 00001/01 Dispatch features") {
@@ -845,18 +838,131 @@ func TestInboxColumn(t *testing.T) {
 	if card := ansi.Strip(strings.Join(m.concernCard(c2, 60), "\n")); !strings.Contains(card, "from a person") {
 		t.Errorf("card:\n%s", card)
 	}
-	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "INBOX 2") {
-		t.Errorf("view lacks the inbox column:\n%s", view)
+
+	send(t, m, key("i"))
+	if !m.inboxOpen || m.sel != c1.ID {
+		t.Fatalf("after i: open %v, selected %s", m.inboxOpen, m.sel)
+	}
+	out := m.Render()
+	checkSize(t, out, 200, 30)
+	golden(t, "inbox", out)
+	send(t, m, key("down"))
+	if m.sel != c2.ID {
+		t.Errorf("down: selected %s", m.sel)
 	}
 
 	// A selected concern offers no action keys, and refuses them.
-	m.sel = c1.ID
 	if hints := m.actionHints(); len(hints) != 0 {
 		t.Errorf("hints %q", hints)
 	}
 	send(t, m, key("r"))
-	if !m.noticeErr || !strings.Contains(m.notice, "00002/01 is a concern: resolve it with rotor concern resolve") {
+	if !m.noticeErr || !strings.Contains(m.notice, "00002/02 is a concern: resolve it with rotor concern resolve") {
 		t.Errorf("notice %q", m.notice)
 	}
+	// enter opens the concern in the job view; esc comes back to the inbox, then to the board.
+	send(t, m, key("enter"))
+	if m.viewing != 2 || m.viewIdx != 2 {
+		t.Errorf("enter: viewing %d at %d", m.viewing, m.viewIdx)
+	}
+	send(t, m, key("esc"))
+	if m.viewing != 0 || !m.inboxOpen {
+		t.Errorf("esc from the job view: viewing %d, inbox open %v", m.viewing, m.inboxOpen)
+	}
+	send(t, m, key("esc"))
+	if m.inboxOpen || m.sel != ticket.JobID(1) {
+		t.Errorf("esc from the inbox: open %v, selected %s", m.inboxOpen, m.sel)
+	}
+
+	// The header's badge opens it too.
+	x, y := at(t, m, "✉ 2", 0)
+	click(t, m, x, y)
+	if !m.inboxOpen {
+		t.Error("badge click: inbox closed")
+	}
+	send(t, m, key("i"))
+
+	// The narrow layout points to i.
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	if out := ansi.Strip(m.Render()); !strings.Contains(out, "INBOX 2  (i to open)") {
+		t.Errorf("narrow layout lacks the inbox line:\n%s", out)
+	}
+	x, y = at(t, m, "INBOX 2", 0)
+	click(t, m, x, y)
+	if !m.inboxOpen {
+		t.Error("narrow inbox line click: inbox closed")
+	}
+
+	// With no open concerns there is no badge, and i says so.
+	m2 := newModel(hctest.New(), Options{})
+	send(t, m2, FilesMsg{Files: f}, tea.WindowSizeMsg{Width: 200, Height: 30})
+	m2.files.Jobs = map[int]*job.Job{1: feat}
+	if out := ansi.Strip(m2.Render()); strings.Contains(out, "✉") {
+		t.Errorf("badge without concerns:\n%s", out)
+	}
+	send(t, m2, key("i"))
+	if m2.inboxOpen || m2.notice != "no open concerns" {
+		t.Errorf("i without concerns: open %v, notice %q", m2.inboxOpen, m2.notice)
+	}
+}
+
+// Consecutive columns without cards share one strip naming each with its count; the columns with
+// cards share the width, and ←→ skips the strip.
+func TestColumnStrip(t *testing.T) {
+	jobs := map[int]*job.Job{}
+	var all []*ticket.Ticket
+	for _, j := range []struct {
+		n      int
+		status string
+	}{{1, "ready"}, {2, "in-progress"}, {3, "in-progress"}, {4, "failed"}} {
+		tc := tk(t, j.n, 1, "j", fmt.Sprintf("Job %d", j.n), "ready", "", "")
+		jobs[j.n] = spec(t, j.n, "j", fmt.Sprintf("Job %d", j.n), "status: "+j.status+"\n", tc)
+		all = append(all, tc)
+	}
+	f := files(all...)
+	f.Jobs = map[int]*job.Job{1: jobs[1], 2: jobs[2], 3: jobs[3]}
+	m := newModel(hctest.New(), Options{})
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 20}, FilesMsg{Files: f}, CoreMsg{Event: hc.Event{Kind: hc.EventSnapshot}})
+	out := m.Render()
+	checkSize(t, out, 160, 20)
+	golden(t, "strip", out)
+	head := strings.Split(ansi.Strip(out), "\n")[1]
+	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0") {
+		t.Errorf("want two wide columns and one strip:\n%s", head)
+	}
+
+	// With a failed job the strip stops before FAILED; → from IN-PROGRESS jumps over it.
+	m.files.Jobs[4] = jobs[4]
+	m.sel = ticket.JobID(2)
+	send(t, m, key("right"))
+	if m.sel != ticket.JobID(4) {
+		t.Errorf("right from in-progress: selected %s, want 00004", m.sel)
+	}
+	send(t, m, key("left"))
+	if m.sel != ticket.JobID(2) {
+		t.Errorf("left from failed: selected %s, want 00002", m.sel)
+	}
+	// A click on the strip's done heading shows the done column; the wheel over a column still
+	// lands in it.
+	x, y := at(t, m, "done 0", 0)
+	for _, h := range m.hits {
+		if h.t.kind == hitHeader {
+			t.Logf("%+v", h)
+		}
+	}
+	t.Logf("x %d y %d", x, y)
+	click(t, m, x, y)
+	if !m.showDone {
+		t.Error("strip done click: done still collapsed")
+	}
+	x, y = at(t, m, "IN-PROGRESS", 0)
+	m.sel = ticket.JobID(1)
+	wheel(t, m, x+2, y+3, true)
+	if m.sel != ticket.JobID(2) {
+		t.Errorf("wheel over in-progress: selected %s", m.sel)
+	}
+	// Narrow, the strip wraps its headings onto more lines.
+	send(t, m, tea.WindowSizeMsg{Width: 112, Height: 20})
+	out = m.Render()
+	checkSize(t, out, 112, 20)
+	golden(t, "strip_narrow", out)
 }

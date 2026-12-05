@@ -1,21 +1,21 @@
 rotor                                                                                                                                           ● core · 0 terms
-READY 1                                        │IN-PROGRESS 1                                 │NEEDS-INPUT 0│GRADING 0   │REVIEW 0    │DONE 0      │FAILED 0
-▌00004 The board explains held work and opens …│ 00003 Agents raise concerns into an inbox    │·            │·           │·           │(d to show) │·
-▌11m                                           │ no worker · 30m                              │             │            │            │            │
-▌ ○ 01 Structured waits                        │  ○ 01 Raise concerns into the inbox          │             │            │            │            │
-▌ ○ 02 Held display                            │                                              │             │            │            │            │
-▌ ○ 03 Feature view                            │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
-                                               │                                              │             │            │            │            │
+READY 1                                          │IN-PROGRESS 1                                    │needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0
+▌00004 The board explains held work and opens fe…│ 00003 Agents raise concerns into an inbox       │
+▌11m                                             │ no worker · 30m                                 │
+▌ ○ 01 Structured waits                          │  ○ 01 Raise concerns into the inbox             │
+▌ ○ 02 Held display                              │                                                 │
+▌ ○ 03 Feature view                              │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
+                                                 │                                                 │
 ─ 00004 The board explains held work and opens features ────────────────────────────────────────────────────────────────────────────────────────────────────────
 ready · 11m · try 0/3 · 0/3 tickets done
 worker: none

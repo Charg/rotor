@@ -134,11 +134,16 @@ type Model struct {
 	screens map[string]screen
 	reading map[string]bool
 
-	// sel is the selected card: a job (its ticket.JobID).
+	// sel is the selected card: a job (its ticket.JobID), or in the inbox view a concern.
 	sel        ticket.ID
 	showDetail bool
 	showDrafts bool
 	showDone   bool
+
+	// inboxOpen shows the inbox view in place of the board; boardSel is the board's selection
+	// to return to.
+	inboxOpen bool
+	boardSel  ticket.ID
 
 	filter    textinput.Model
 	filtering bool
@@ -368,8 +373,21 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.filtering = true
 		return m, m.filter.Focus()
 	case "esc":
+		if m.inboxOpen && m.filter.Value() == "" {
+			m.closeInbox()
+			break
+		}
 		m.filter.SetValue("")
 		m.fixSelection()
+	case "i":
+		switch {
+		case m.inboxOpen:
+			m.closeInbox()
+		case len(m.openConcerns()) == 0:
+			m.notice, m.noticeErr = "no open concerns", false
+		default:
+			m.openInbox()
+		}
 	case "j", "down":
 		m.moveRow(1)
 	case "k", "up":
@@ -397,35 +415,28 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// column is one status column as currently shown: the jobs in that status. The inbox
-// column holds the open concerns instead.
+// column is one status column as currently shown: the jobs in that status.
 type column struct {
 	status    ticket.Status
 	cards     []*job.Job
 	collapsed bool
-	inbox     bool
-	concerns  []*ticket.Ticket
 }
 
 // title is the column's heading.
-func (c column) title() string {
-	if c.inbox {
-		return "INBOX"
-	}
-	return strings.ToUpper(string(c.status))
-}
+func (c column) title() string { return strings.ToUpper(string(c.status)) }
 
 // size is how many cards the column holds.
-func (c column) size() int { return len(c.cards) + len(c.concerns) }
+func (c column) size() int { return len(c.cards) }
+
+// cardless reports whether the column shows no cards: it is empty or collapsed. The board draws
+// a run of these as one strip.
+func (c column) cardless() bool { return c.collapsed || len(c.cards) == 0 }
 
 // ids are the selection keys of the column's cards, in order.
 func (c column) ids() []ticket.ID {
 	var out []ticket.ID
 	for _, f := range c.cards {
 		out = append(out, cardID(f))
-	}
-	for _, t := range c.concerns {
-		out = append(out, t.ID)
 	}
 	return out
 }
@@ -434,7 +445,7 @@ func (c column) ids() []ticket.ID {
 func cardID(f *job.Job) ticket.ID { return ticket.JobID(f.Serial) }
 
 // cards returns every job card on the board, by serial. The concern inbox has no card of its
-// own: its open concerns are the inbox column's cards.
+// own: its open concerns are in the inbox view.
 func (m *Model) cards() []*job.Job {
 	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Jobs)),
 		func(f *job.Job) bool { return job.IsInbox(f) })
@@ -458,17 +469,7 @@ func (m *Model) columns() []column {
 		}
 		out = append(out, c)
 	}
-	inbox := m.inbox()
-	if inbox == nil {
-		return out
-	}
-	c := column{inbox: true}
-	for _, t := range inbox.Tickets {
-		if t.Status != ticket.Done && m.matchesConcern(t) {
-			c.concerns = append(c.concerns, t)
-		}
-	}
-	return append(out, c)
+	return out
 }
 
 // inbox returns the concern inbox, or nil.
@@ -495,19 +496,39 @@ func (m *Model) matchesConcern(t *ticket.Ticket) bool {
 	return false
 }
 
-// selectedConcern returns the open concern whose card is under the cursor.
+// selectedConcern returns the open concern under the cursor in the inbox view.
 func (m *Model) selectedConcern() *ticket.Ticket {
 	if m.sel.IsJob() {
 		return nil
 	}
-	for _, c := range m.columns() {
-		for _, t := range c.concerns {
-			if t.ID == m.sel {
-				return t
-			}
+	for _, t := range m.shownConcerns() {
+		if t.ID == m.sel {
+			return t
 		}
 	}
 	return nil
+}
+
+// shownConcerns are the open concerns the inbox view lists: those that pass the filter.
+func (m *Model) shownConcerns() []*ticket.Ticket {
+	return slices.DeleteFunc(m.openConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
+}
+
+// openInbox shows the inbox view, remembering the board's selection for when it closes.
+func (m *Model) openInbox() {
+	if m.inboxOpen {
+		return
+	}
+	m.inboxOpen, m.boardSel = true, m.sel
+	m.sel = ticket.ID{}
+	m.fixSelection()
+}
+
+// closeInbox returns from the inbox view to the board, where its cursor was.
+func (m *Model) closeInbox() {
+	m.inboxOpen = false
+	m.sel = m.boardSel
+	m.fixSelection()
 }
 
 // matches reports whether a job passes the filter, on its id, title, slug or status or any of
@@ -529,11 +550,22 @@ func (m *Model) matches(f *job.Job) bool {
 	return false
 }
 
-// selectable returns the cards the cursor can visit, column by column.
+// selectable returns the cards the cursor can visit, column by column: in the inbox view, its
+// concerns as one column.
 func (m *Model) selectable() [][]ticket.ID {
+	if m.inboxOpen {
+		var ids []ticket.ID
+		for _, t := range m.shownConcerns() {
+			ids = append(ids, t.ID)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		return [][]ticket.ID{ids}
+	}
 	var out [][]ticket.ID
 	for _, c := range m.columns() {
-		if c.collapsed || c.size() == 0 {
+		if c.cardless() {
 			continue
 		}
 		out = append(out, c.ids())

@@ -73,6 +73,8 @@ func (m *Model) Render() string {
 		switch {
 		case m.viewing != 0:
 			board = m.jobView(w, rest, len(top))
+		case m.inboxOpen:
+			board = m.inboxView(w, rest, len(top))
 		case w < NarrowWidth:
 			board = m.stacked(w, rest, len(top))
 		default:
@@ -140,6 +142,9 @@ func (m *Model) footerHints() []string {
 	if m.viewing != 0 {
 		return m.viewHints()
 	}
+	if m.inboxOpen {
+		return inboxHints(m.mouseHint())
+	}
 	// The selected ticket's actions first: they matter most on a narrow screen.
 	return slices.Concat(m.actionHints(),
 		[]string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint()},
@@ -179,25 +184,61 @@ func (m *Model) count(s ticket.Status) int {
 	return n
 }
 
-// board renders the columns side by side in h lines starting at row y0, recording their hits.
-func (m *Model) board(w, h, y0 int) []string {
-	cols := m.columns()
-	sep := stDim.Render("│")
-	widths := m.columnWidths(cols, w)
-	rendered := make([][]string, len(cols))
-	x0 := 0
+// lane is one column of the board as drawn: a status column with cards, or a strip of the
+// consecutive columns that show none (empty or collapsed), headed by each one's name and count.
+type lane struct {
+	first int      // the index in columns() of its first column
+	cols  []column // the column with cards, or the strip's columns
+	strip bool
+}
+
+// lanes groups cols for drawing: each column with cards is a lane, and each run of cardless ones
+// is one strip.
+func lanes(cols []column) []lane {
+	var out []lane
 	for i, c := range cols {
+		switch n := len(out); {
+		case !c.cardless():
+			out = append(out, lane{first: i, cols: []column{c}})
+		case n > 0 && out[n-1].strip:
+			out[n-1].cols = append(out[n-1].cols, c)
+		default:
+			out = append(out, lane{first: i, cols: []column{c}, strip: true})
+		}
+	}
+	return out
+}
+
+// board renders the lanes side by side in h lines starting at row y0, recording their hits.
+func (m *Model) board(w, h, y0 int) []string {
+	ls := lanes(m.columns())
+	sep := stDim.Render("│")
+	widths := m.laneWidths(ls, w)
+	rendered := make([][]string, len(ls))
+	wide := false
+	x0 := 0
+	for i, l := range ls {
 		var hits [][]hit
 		cw := widths[i]
-		rendered[i], hits = m.columnLines(c, cw, h)
-		m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: i, status: c.status, inbox: c.inbox})
+		if l.strip {
+			rendered[i], hits = m.stripLines(l, cw)
+		} else {
+			wide = true
+			c := l.cols[0]
+			rendered[i], hits = m.columnLines(c, cw, h)
+			m.addHit(x0, y0, x0+cw, y0+h, target{kind: hitColumn, col: l.first, status: c.status})
+		}
 		m.addLineHits(hits, x0, y0, cw)
 		x0 += cw + 1
+	}
+	if !wide && len(ls) == 1 {
+		// Nothing to show: say why under the strip.
+		rendered[0] = append(rendered[0], "", stDim.Render(m.emptyText()))
 	}
 	out := make([]string, h)
 	for row := range h {
 		var b strings.Builder
-		for i := range cols {
+		for i := range ls {
 			if i > 0 {
 				b.WriteString(sep)
 			}
@@ -212,27 +253,48 @@ func (m *Model) board(w, h, y0 int) []string {
 	return out
 }
 
-// minColumn is the narrowest an empty or collapsed column gets.
-const minColumn = 12
+// minColumn is the narrowest a column with cards gets before the board gives up sharing;
+// roomyColumn the narrowest it gets before the strips wrap their headings to give it room.
+const (
+	minColumn   = 12
+	roomyColumn = 40
+)
 
-// columnWidths shares w (less the separators) among cols: an empty or collapsed column takes just
-// its heading's width, at least minColumn, and the columns with cards share the rest equally (all
-// columns do, when none has cards). Leftover cells go to the first columns.
-func (m *Model) columnWidths(cols []column, w int) []int {
-	room := w - (len(cols) - 1)
-	widths := make([]int, len(cols))
+// laneWidths shares w (less the separators) among ls: a strip takes its heading's width, on one
+// line while the columns with cards keep roomyColumn each, else wrapped into at most a fifth of
+// the board (or its widest item), and the columns with cards share the rest equally. A board of
+// only one strip gives it all of w. Leftover cells go to the first columns.
+func (m *Model) laneWidths(ls []lane, w int) []int {
+	widths := make([]int, len(ls))
 	var wide []int
-	for i, c := range cols {
-		if c.collapsed || c.size() == 0 {
-			widths[i] = max(ansi.StringWidth(m.columnHead(c)), minColumn)
+	share := func(wrap bool) int {
+		room := w - (len(ls) - 1)
+		wide = wide[:0]
+		for i, l := range ls {
+			if !l.strip {
+				wide = append(wide, i)
+				continue
+			}
+			one, item := m.stripWidth(l)
+			widths[i] = one
+			if wrap {
+				widths[i] = min(one, max(item, w/5))
+			}
 			room -= widths[i]
-			continue
 		}
-		wide = append(wide, i)
+		return room
 	}
-	if len(wide) == 0 || room < len(wide)*minColumn {
-		// Nothing to give room to, or too little room: equal columns, as before.
-		cw := (w - (len(cols) - 1)) / len(cols)
+	room := share(false)
+	if len(wide) > 0 && room < len(wide)*roomyColumn {
+		room = share(true)
+	}
+	switch {
+	case len(wide) == 0 && len(ls) == 1:
+		widths[0] = w
+		return widths
+	case len(wide) == 0 || room < len(wide)*minColumn:
+		// Nothing to give room to, or too little room: equal lanes.
+		cw := (w - (len(ls) - 1)) / len(ls)
 		for i := range widths {
 			widths[i] = cw
 		}
@@ -245,6 +307,64 @@ func (m *Model) columnWidths(cols []column, w int) []int {
 		}
 	}
 	return widths
+}
+
+// stripItems are a strip's headings, one per column: "grading 0", and a collapsed column's
+// "done 3 (d)".
+func (m *Model) stripItems(l lane) []string {
+	out := make([]string, len(l.cols))
+	for i, c := range l.cols {
+		out[i] = stColHead.Render(strings.ToLower(c.title())) + stDim.Render(fmt.Sprintf(" %d", c.size()))
+		if c.collapsed {
+			out[i] += stDim.Render(" (d)")
+		}
+	}
+	return out
+}
+
+// stripSep separates a strip's items on one line; sepW is its width in cells.
+const (
+	stripSep = " · "
+	sepW     = 3
+)
+
+// stripWidth is how wide the strip's heading is on one line, and its widest item.
+func (m *Model) stripWidth(l lane) (one, item int) {
+	items := m.stripItems(l)
+	for i, s := range items {
+		iw := ansi.StringWidth(s)
+		item = max(item, iw)
+		one += iw
+		if i > 0 {
+			one += sepW
+		}
+	}
+	return one, item
+}
+
+// stripLines lays out the strip's items in w cells, wrapping onto more lines as needed, each
+// item a hit that acts as its column's heading.
+func (m *Model) stripLines(l lane, w int) ([]string, [][]hit) {
+	var lines []string
+	var hits [][]hit
+	var cur string
+	var curHits []hit
+	x := 0
+	for i, s := range m.stripItems(l) {
+		iw := ansi.StringWidth(s)
+		if x > 0 && x+sepW+iw > w {
+			lines, hits = append(lines, cur), append(hits, curHits)
+			cur, curHits, x = "", nil, 0
+		}
+		if x > 0 {
+			cur += stDim.Render(stripSep)
+			x += sepW
+		}
+		curHits = append(curHits, hit{x0: x, x1: x + iw, t: target{kind: hitHeader, status: l.cols[i].status}})
+		cur += s
+		x += iw
+	}
+	return append(lines, cur), append(hits, curHits)
 }
 
 // block is a run of lines that scrolls as one; sel marks the cursor's. hits, if set, are what
@@ -267,28 +387,45 @@ func (m *Model) columnHead(c column) string {
 // columnLines renders a column in at most h lines, with each line's hits.
 func (m *Model) columnLines(c column, w, h int) ([]string, [][]hit) {
 	head := m.columnHead(c)
-	headHits := []hit{{x0: 0, x1: w, t: target{kind: hitHeader, status: c.status, inbox: c.inbox}}}
-	if c.collapsed {
-		return []string{head, stDim.Render("(d to show)")}, [][]hit{headHits, headHits}
-	}
-	if c.size() == 0 {
-		return []string{head, stDim.Render("·")}, [][]hit{headHits}
-	}
+	headHits := []hit{{x0: 0, x1: w, t: target{kind: hitHeader, status: c.status}}}
 	var blocks []block
 	for _, f := range c.cards {
 		lines, hits := m.jobCardHits(f, w)
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 	}
-	for _, t := range c.concerns {
-		lines := append(m.concernCard(t, w), "")
-		card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: t.ID}}}
-		blocks = append(blocks, block{lines: lines, sel: t.ID == m.sel, hits: [][]hit{card, card}})
-	}
 	lines, hits := scrollHits(blocks, h-1)
 	return append([]string{head}, lines...), append([][]hit{headHits}, hits...)
 }
 
-// concernCard renders an open concern for the inbox column: its title and who raised it.
+// inboxHints are the footer's keys in the inbox view.
+func inboxHints(mouse string) []string {
+	return []string{"↑↓ select", "enter open", "/ filter", "esc back", mouse, "q quit"}
+}
+
+// inboxView renders the inbox view in h lines from row y0: a heading, then a card per open
+// concern that passes the filter. It records the cards' hits.
+func (m *Model) inboxView(w, h, y0 int) []string {
+	cs := m.shownConcerns()
+	head := stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d open concern%s", len(cs), plural(len(cs))))
+	if len(cs) == 0 {
+		text := "  no open concerns"
+		if m.filter.Value() != "" {
+			text = "  no concern matches the filter (esc clears it)"
+		}
+		return []string{head, "", stDim.Render(text)}
+	}
+	var blocks []block
+	for _, t := range cs {
+		card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: t.ID}}}
+		blocks = append(blocks, block{lines: append(m.concernCard(t, w), ""), sel: t.ID == m.sel, hits: [][]hit{card, card}})
+	}
+	m.addHit(0, y0+1, w, y0+h, target{kind: hitColumn, col: -1})
+	lines, hits := scrollHits(blocks, h-1)
+	m.addLineHits(hits, 0, y0+1, w)
+	return append([]string{head}, lines...)
+}
+
+// concernCard renders an open concern for the inbox view: its title and who raised it.
 func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
 	mark := " "
 	title := fmt.Sprintf("%s %s", t.ID, t.Title)
@@ -297,17 +434,6 @@ func (m *Model) concernCard(t *ticket.Ticket, w int) []string {
 		title = stCursor.Render(title)
 	}
 	return []string{mark + fit(title, w-1), mark + fit(stDim.Render(m.raisedBy(t)), w-1)}
-}
-
-// concernRow renders an open concern as one line of the narrow layout.
-func (m *Model) concernRow(t *ticket.Ticket, w int) string {
-	mark := "  "
-	title := fmt.Sprintf("%s %s", t.ID, t.Title)
-	if t.ID == m.sel {
-		mark = stCursor.Render("▌ ")
-		title = stCursor.Render(title)
-	}
-	return line(mark, title, stDim.Render(m.raisedBy(t)), w)
 }
 
 // raisedBy names who raised a concern: "from" the job (and ticket), with the job's title
@@ -349,7 +475,7 @@ func (m *Model) stacked(w, h, y0 int) []string {
 			continue
 		}
 		head := m.columnHead(c)
-		headHit := line(target{kind: hitHeader, status: c.status, inbox: c.inbox})
+		headHit := line(target{kind: hitHeader, status: c.status})
 		if c.collapsed {
 			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
 			continue
@@ -359,10 +485,10 @@ func (m *Model) stacked(w, h, y0 int) []string {
 			blocks = append(blocks, block{lines: []string{m.jobLine(f, w)}, sel: cardID(f) == m.sel,
 				hits: line(target{kind: hitCard, id: cardID(f)})})
 		}
-		for _, t := range c.concerns {
-			blocks = append(blocks, block{lines: []string{m.concernRow(t, w)}, sel: t.ID == m.sel,
-				hits: line(target{kind: hitCard, id: t.ID})})
-		}
+	}
+	if n := len(m.openConcerns()); n > 0 {
+		blocks = append(blocks, block{lines: []string{stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d  (i to open)", n))},
+			hits: line(target{kind: hitInbox})})
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}

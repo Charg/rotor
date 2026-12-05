@@ -95,7 +95,7 @@ func TestMouseCardsAndView(t *testing.T) {
 	send(t, m, key("esc"))
 
 	// The DONE header toggles the done column; so does the "d done" hint.
-	x, y = at(t, m, "DONE", 0)
+	x, y = at(t, m, "done 1", 0)
 	click(t, m, x, y)
 	if !m.showDone {
 		t.Error("DONE header click: done still collapsed")
