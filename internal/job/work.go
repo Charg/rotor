@@ -36,6 +36,56 @@ func KeepReport(root string, f *Job) error {
 	return ticket.WriteAtomic(ReportPath(f), data)
 }
 
+// PrototypesPath returns where a done spike's prototypes are kept: prototypes/ in its spec
+// directory, next to its ReportPath, in the main checkout.
+func PrototypesPath(f *Job) string { return filepath.Join(f.Dir, "prototypes") }
+
+// KeepPrototypes writes the files at paths (repository-relative, slash-separated), with the
+// content read returns for each, under PrototypesPath(f), replacing any earlier prototypes. With
+// no paths it leaves no prototypes directory. On an error the earlier prototypes stay. Grading
+// calls it, after KeepReport, within the move of a spike from grading to done.
+func KeepPrototypes(f *Job, paths []string, read func(path string) ([]byte, error)) error {
+	dest := PrototypesPath(f)
+	if len(paths) == 0 {
+		if err := os.RemoveAll(dest); err != nil {
+			return fmt.Errorf("keep the prototypes: %w", err)
+		}
+		return nil
+	}
+	tmp, err := os.MkdirTemp(f.Dir, ".prototypes-*")
+	if err != nil {
+		return fmt.Errorf("keep the prototypes: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	for _, p := range paths {
+		rel := filepath.FromSlash(p)
+		if !filepath.IsLocal(rel) {
+			return fmt.Errorf("keep the prototypes: %q is not a path inside the repository", p)
+		}
+		data, err := read(p)
+		if err != nil {
+			return fmt.Errorf("keep the prototype %s: %w", p, err)
+		}
+		path := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return fmt.Errorf("keep the prototypes: %w", err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			return fmt.Errorf("keep the prototypes: %w", err)
+		}
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return fmt.Errorf("keep the prototypes: %w", err)
+	}
+	if err := os.RemoveAll(dest); err != nil {
+		return fmt.Errorf("keep the prototypes: %w", err)
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return fmt.Errorf("keep the prototypes: %w", err)
+	}
+	return nil
+}
+
 // Touches returns the paths the job declares it changes: the spec's touches (SpecTouches) when
 // it has no tickets, else the union of its tickets' touches, in ticket order without repeats.
 func (f *Job) Touches() []string {

@@ -56,14 +56,16 @@ type PromptTicket struct {
 // JobPromptData is what the job worker prompt uses.
 type JobPromptData struct {
 	// Kind is the job's playbook kind ("feature", "bug", "chore", "spike"); it chooses the prompt's kind section.
-	Kind       string
-	ID         string // 00003
-	Title      string
-	SpecPath   string
-	Branch     string
-	Worktree   string
-	Root       string
-	Result     string // $ROTOR_RESULT
+	Kind     string
+	ID       string // 00003
+	Title    string
+	SpecPath string
+	Branch   string
+	Worktree string
+	Root     string
+	Result   string // $ROTOR_RESULT
+	// Prototypes is where a done spike's changed files are kept (job.PrototypesPath).
+	Prototypes string
 	Verify     []string
 	Project    string
 	Redispatch bool
@@ -296,7 +298,7 @@ func jobBlockersDone(root string, f *job.Job) error {
 func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPromptData {
 	data := JobPromptData{
 		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
-		Root: d.root(), Result: job.ResultPath(d.root(), f.Serial), Verify: d.Config.Verify,
+		Root: d.root(), Result: job.ResultPath(d.root(), f.Serial), Prototypes: job.PrototypesPath(f), Verify: d.Config.Verify,
 		Project: d.Config.Project, Redispatch: redispatch,
 	}
 	for _, t := range f.Ordered() {

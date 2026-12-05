@@ -93,3 +93,77 @@ func TestSpikeGrade(t *testing.T) {
 		}
 	})
 }
+
+func TestSpikeKeepsPrototypes(t *testing.T) {
+	// spikeBranch commits, on the spike's branch, a prototype, a change to README.md and the
+	// deletion of gone.txt, all of which main has before the branch forks.
+	spikeBranch := func(t *testing.T, p *fproject) {
+		t.Helper()
+		testutil.WriteFile(t, p.root, "README.md", "readme\n")
+		testutil.WriteFile(t, p.root, "gone.txt", "gone\n")
+		testutil.Git(t, p.root, "add", "README.md", "gone.txt")
+		testutil.Git(t, p.root, "commit", "-q", "-m", "base files")
+		branch := p.job(t).Branch
+		testutil.Git(t, p.root, "checkout", "-q", branch)
+		testutil.Git(t, p.root, "merge", "-q", "main")
+		testutil.WriteFile(t, p.root, "prototypes/x/a.py", "print('spike')\n")
+		testutil.WriteFile(t, p.root, "README.md", "readme, as the spike left it\n")
+		testutil.Git(t, p.root, "rm", "-q", "gone.txt")
+		testutil.Git(t, p.root, "add", "-A", "prototypes", "README.md")
+		testutil.Git(t, p.root, "commit", "-q", "-m", "spike: prototype")
+		testutil.Git(t, p.root, "checkout", "-q", "main")
+	}
+
+	t.Run("satisfied", func(t *testing.T) {
+		p := newSpikeProject(t, 3)
+		spikeBranch(t, p)
+		kept := job.PrototypesPath(p.job(t))
+		testutil.WriteFile(t, kept, "stale.txt", "from an earlier round\n")
+		p.step(t)
+		p.unitAnswer(t, satisfied)
+		p.step(t)
+		if got := p.statuses(t); got != "done" {
+			t.Fatalf("statuses = %s, want done", got)
+		}
+		if filepath.Dir(kept) != filepath.Dir(job.ReportPath(p.job(t))) {
+			t.Errorf("prototypes %s are not beside the report %s", kept, job.ReportPath(p.job(t)))
+		}
+		for path, want := range map[string]string{
+			"prototypes/x/a.py": "print('spike')\n",
+			"README.md":         "readme, as the spike left it\n",
+		} {
+			if got, err := os.ReadFile(filepath.Join(kept, path)); err != nil || string(got) != want {
+				t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+			}
+		}
+		for _, gone := range []string{"gone.txt", "stale.txt"} {
+			if _, err := os.Stat(filepath.Join(kept, gone)); !os.IsNotExist(err) {
+				t.Errorf("%s kept: %v", gone, err)
+			}
+		}
+	})
+
+	t.Run("no changes", func(t *testing.T) {
+		p := newSpikeProject(t, 3)
+		p.step(t)
+		p.unitAnswer(t, satisfied)
+		p.step(t)
+		if got := p.statuses(t); got != "done" {
+			t.Fatalf("statuses = %s, want done", got)
+		}
+		if _, err := os.Stat(job.PrototypesPath(p.job(t))); !os.IsNotExist(err) {
+			t.Errorf("prototypes/ for a spike that changed nothing: %v", err)
+		}
+	})
+
+	t.Run("needs revision", func(t *testing.T) {
+		p := newSpikeProject(t, 3)
+		spikeBranch(t, p)
+		p.step(t)
+		p.unitAnswer(t, revise)
+		p.step(t)
+		if _, err := os.Stat(job.PrototypesPath(p.job(t))); !os.IsNotExist(err) {
+			t.Errorf("prototypes kept on needs_revision: %v", err)
+		}
+	})
+}

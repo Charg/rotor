@@ -393,7 +393,10 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		satisfied := pb.Satisfied()
 		if report {
 			return g.finishJob(f, satisfied, "satisfied: report kept, "+criteria, func(f *job.Job) error {
-				return job.KeepReport(root, f)
+				if err := job.KeepReport(root, f); err != nil {
+					return err
+				}
+				return g.keepPrototypes(ctx, f)
 			})
 		}
 		if whole {
@@ -489,4 +492,22 @@ func (g *Grader) finishJob(f *job.Job, to ticket.Status, detail string, edit fun
 		return err
 	}
 	return removeRecord(root, fid)
+}
+
+// keepPrototypes copies the files spike f's branch changed against the base, at the branch tip,
+// to job.PrototypesPath(f): the branch is deleted once the spike is done.
+func (g *Grader) keepPrototypes(ctx context.Context, f *job.Job) error {
+	root := g.root()
+	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
+	base, err := g.base(ctx)
+	if err != nil {
+		return err
+	}
+	files, err := g.D.Git.ChangedFiles(ctx, root, base, branch)
+	if err != nil {
+		return fmt.Errorf("list the spike's prototypes: %w", err)
+	}
+	return job.KeepPrototypes(f, files, func(path string) ([]byte, error) {
+		return g.D.Git.ReadFile(ctx, root, branch, path)
+	})
 }
