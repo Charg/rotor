@@ -549,6 +549,10 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+	if !strings.Contains(text, "Best a different agent or model.\n[grader]\n# command = [\"claude\"]\n") ||
+		!strings.Contains(text, `Or another agent, e.g. ["codex"].`) {
+		t.Errorf("default rotor.toml doesn't show claude as the grader's default and codex as an alternative:\n%s", text)
+	}
 	if !strings.Contains(text, "rotor init --fresh runs command") {
 		t.Errorf("default rotor.toml doesn't explain resume and --fresh:\n%s", text)
 	}
