@@ -259,6 +259,11 @@ just test   # go test ./...
 - The board's styles are package globals that `applyTheme` rebuilds, and `New` applies the model's
   theme (the default when it is zero). A test that checks colours calls `useTheme`
   (`internal/tui/theme_test.go`) after building the model; it restores the theme in `t.Cleanup`.
+- Board goldens run under the `ansi` theme, which has plain colours, so they miss bugs that show
+  only under hex themes (glamour puts a line's padding inside the colour escape there, so a
+  `TrimRight(" ")` on rendered output removes nothing). Width and layout checks for rendered
+  markdown also run under a hex theme (`TestMarkdownWidthHexThemes`), measured with
+  `ansi.StringWidth`.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
