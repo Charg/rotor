@@ -1196,7 +1196,7 @@ func TestColumnStrip(t *testing.T) {
 	out := m.Render()
 	checkSize(t, out, 160, 20)
 	golden(t, "strip", out)
-	head := strings.Split(ansi.Strip(out), "\n")[1]
+	head := strings.Split(ansi.Strip(out), "\n")[2]
 	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0") {
 		t.Errorf("want two wide columns and one strip:\n%s", head)
 	}

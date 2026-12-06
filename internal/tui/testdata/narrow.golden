@@ -1,4 +1,5 @@
 1 draft (b)                                                     ● core · 4 terms
+
 READY 1
  00008  Waits on the board
  ●○ 1/2 · 1h · ⧗ blocked by 00001
@@ -18,7 +19,6 @@ DONE 1  (d to show)
 FAILED 1
  00007  Gave up
  ●○ 1/2 · 1h · try 3 · ✗ failed
-
 ─ 00001  Board shows features ──────────────────────────────────────── try 1/3 ─
 ● in progress · 11m   worker t1 ● working
 

@@ -213,3 +213,56 @@ func TestStatusBarVersion(t *testing.T) {
 		t.Errorf("confirm: %q", b)
 	}
 }
+
+// A blank line separates the header block from the content in every view, on a board of 12 lines
+// or more; a shorter board gives the row to the content. Clicks still land on the row drawn.
+func TestHeaderGap(t *testing.T) {
+	second := func(m *Model) string {
+		t.Helper()
+		return strings.Split(ansi.Strip(m.Render()), "\n")[1]
+	}
+	views := []struct {
+		name string
+		open func(m *Model)
+	}{
+		{"attention", func(*Model) {}},
+		{"kanban", onKanban},
+		{"inbox", func(m *Model) { send(t, m, key("i")) }},
+		{"job view", func(m *Model) { send(t, m, key("enter")) }},
+	}
+	for _, v := range views {
+		m := inboxBoard(t, "rotor")
+		send(t, m, tea.WindowSizeMsg{Width: 140, Height: minGapHeight})
+		v.open(m)
+		if l := second(m); strings.TrimSpace(l) != "" {
+			t.Errorf("%s at height %d: line 2 is %q, want blank", v.name, minGapHeight, l)
+		}
+		send(t, m, tea.WindowSizeMsg{Width: 140, Height: minGapHeight - 1})
+		if l := second(m); strings.TrimSpace(l) == "" {
+			t.Errorf("%s at height %d: line 2 is blank", v.name, minGapHeight-1)
+		}
+	}
+	// Under banners, the gap follows the last banner.
+	m := newModel(nil, Options{ReadOnly: true, CoreErr: errors.New("no socket")})
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 20}, FilesMsg{Files: files()})
+	lines := strings.Split(ansi.Strip(m.Render()), "\n")
+	if !strings.Contains(lines[2], "CORE UNAVAILABLE") || strings.TrimSpace(lines[3]) != "" {
+		t.Errorf("banners: gap not after the last banner:\n%s", strings.Join(lines[:5], "\n"))
+	}
+
+	// A click on an attention list row selects that job.
+	m = inboxBoard(t, "rotor")
+	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
+	x, y := at(t, m, "Second draft", 0)
+	click(t, m, x, y)
+	if m.sel != ticket.JobID(2) {
+		t.Errorf("attention row click: selected %s, want 00002", m.sel)
+	}
+	// A click on an inbox row selects that concern.
+	send(t, m, key("i"))
+	x, y = at(t, m, "Docs gap", 0)
+	click(t, m, x, y)
+	if m.sel != (ticket.ID{Job: 4, Number: 2}) {
+		t.Errorf("inbox row click: selected %s, want 00004/02", m.sel)
+	}
+}

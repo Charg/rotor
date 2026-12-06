@@ -1,4 +1,5 @@
                                                                 ● core · 4 terms
+
 ─ 00004 Grade per ticket · grading ─────────────────────────────────────────────
  spec
  ✓ 01 Combine verdicts                                                       1/1
@@ -18,7 +19,6 @@ What to build: the thing, end to end.
 ## Acceptance criteria
 
 [ ] it works
-
 
 
 

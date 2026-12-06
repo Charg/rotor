@@ -215,7 +215,9 @@ just test   # go test ./...
   pane or between it and the footer. The header has the project and drafts on the left and the
   core, the inbox badge and the terminal count on the right; it drops its lower-priority parts
   (`headPart.drop`) rather than cut a word. The version sits muted at the status bar's far right,
-  dropped first when room runs out.
+  dropped first when room runs out. `Render` puts a blank line after the header block (header,
+  banners, filter) on boards of `minGapHeight` lines or more; it is part of `top`, so every view's
+  y origin (`len(top)`) already counts it.
 - The board's default view is the attention list (`attention`, sections from `sections()`);
   `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
   is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change

@@ -163,11 +163,11 @@ func TestGoldenDetailPlacement(t *testing.T) {
 	out := m.Render()
 	lines := strings.Split(ansi.Strip(out), "\n")
 	title := "─ 00003  Ask the human"
-	if !strings.Contains(lines[1], "Needs you  3") || !strings.Contains(lines[1], title) {
-		t.Errorf("detail not right of the list at the top:\n%s", lines[1])
+	if !strings.Contains(lines[2], "Needs you  3") || !strings.Contains(lines[2], title) {
+		t.Errorf("detail not right of the list at the top:\n%s", lines[2])
 	}
-	if col := strings.Index(lines[1], title); ansi.StringWidth(lines[1][:col]) != listWidth(150)+paneGap {
-		t.Errorf("pane starts at column %d, want %d", ansi.StringWidth(lines[1][:col]), listWidth(150)+paneGap)
+	if col := strings.Index(lines[2], title); ansi.StringWidth(lines[2][:col]) != listWidth(150)+paneGap {
+		t.Errorf("pane starts at column %d, want %d", ansi.StringWidth(lines[2][:col]), listWidth(150)+paneGap)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -202,16 +202,16 @@ func TestPaneDivider(t *testing.T) {
 	lines := strings.Split(out, "\n")
 	lw := listWidth(150)
 	divider := stBorder.Render("│")
-	board := lines[1 : len(lines)-2] // the header above, the footer and status bar below
+	board := lines[2 : len(lines)-2] // the header and its gap above, the footer and status bar below
 	for i, l := range board {
 		if got := ansi.Cut(ansi.Strip(l), lw, lw+1); got != "│" {
-			t.Errorf("board row %d: column %d is %q, want the divider:\n%s", i+1, lw, got, ansi.Strip(l))
+			t.Errorf("board row %d: column %d is %q, want the divider:\n%s", i+2, lw, got, ansi.Strip(l))
 		}
 		if !strings.Contains(l, divider) {
-			t.Errorf("board row %d: divider not in the border style: %q", i+1, l)
+			t.Errorf("board row %d: divider not in the border style: %q", i+2, l)
 		}
 	}
-	for _, l := range []string{lines[0], lines[len(lines)-2], lines[len(lines)-1]} {
+	for _, l := range []string{lines[0], lines[1], lines[len(lines)-2], lines[len(lines)-1]} {
 		if ansi.Cut(ansi.Strip(l), lw, lw+1) == "│" {
 			t.Errorf("divider outside the board: %q", ansi.Strip(l))
 		}

@@ -1,4 +1,5 @@
                                                                                                         ● core · 4 terms
+
 ─ keys (? or esc closes) ───────────────────────────────────────────────────────────────────────────────────────────────
 Job                       Board                     View                      App
 r      ready              ←→↑↓   move               v      kanban             p      pause
@@ -11,7 +12,6 @@ m      merge
 o      open PR
 D      reap
 e      report
-
 
 
 

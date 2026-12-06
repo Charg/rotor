@@ -1,11 +1,11 @@
 1 draft (b)                                                                                                                           ● core · 4 terms
+
 READY 1                │IN-PROGRESS 1          │NEEDS-INPUT 1         │GRADING 1             │REVIEW 2              │done 1 (d)│FAILED 1
  00008  Waits on the … │ 00001  Board shows f… │ 00003  Ask the human │ 00004  Grade per ti… │ 00005  One PR per f… │          │ 00007  Gave up
  ⧗ blocked by 00001    │ 2/4 · 11m · ● working │ 1/2 · ◆ needs input  │ ● graders 1 working… │ ●○ 1/2 · 55m         │          │ 1/2 · 1h · ✗ failed
                        │                       │                      │                      │                      │          │
                        │                       │                      │                      │ 00009  Polish the b… │          │
                        │                       │                      │                      │ ◆ PR #9 · waiting f… │          │
-                       │                       │                      │                      │                      │          │
                        │                       │                      │                      │                      │          │
                        │                       │                      │                      │                      │          │
                        │                       │                      │                      │                      │          │

@@ -23,6 +23,10 @@ import (
 // NarrowWidth is the width below which the board stacks its columns into one list.
 const NarrowWidth = 110
 
+// minGapHeight is the shortest board that keeps a blank line between the header block (header,
+// banners, filter) and the content; a shorter one gives the row to the content.
+const minGapHeight = 12
+
 // The board's styles, built from the active theme's slots by applyTheme (theme.go).
 var (
 	stBold, stDim, stColHead, stJob, stCursor, stBlocker, stHeld, stStruck lipgloss.Style
@@ -63,6 +67,9 @@ func (m *Model) Render() string {
 	top = append(top, m.banners(w)...)
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
+	}
+	if m.height >= minGapHeight {
+		top = append(top, "")
 	}
 	esc, mgmtX := m.escalationLine(w)
 	foot := append(esc, m.footer(w, m.height-2), m.statusBar(w))

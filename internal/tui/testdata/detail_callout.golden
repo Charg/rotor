@@ -1,4 +1,5 @@
                                                                                                                             ● core · 0 terms
+
  ┃ Needs you  1                                             │ ─ 00030  CI runs the tests on macOS ──────────────────────── chore · try 1/3 ─
  ┃ 00030  CI runs the tests on macOS · chore                │ ◆ needs input · 4h   ✗ no worker   PR #67 ✗ tests failed: ci · auto-merge
  ┃ 4h · try 1 · ◆ needs input                               │
@@ -11,7 +12,6 @@
                                                             │ Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3
                                                             │          5h   grading → review
                                                             │          5h   in-progress → grading
-                                                            │
                                                             │
                                                             │
                                                             │
