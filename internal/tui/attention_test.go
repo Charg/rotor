@@ -166,8 +166,8 @@ func TestGoldenDetailPlacement(t *testing.T) {
 	if !strings.Contains(lines[1], "Needs you  3") || !strings.Contains(lines[1], title) {
 		t.Errorf("detail not right of the list at the top:\n%s", lines[1])
 	}
-	if col := strings.Index(lines[1], title); ansi.StringWidth(lines[1][:col]) != listWidth(150)+1 {
-		t.Errorf("pane starts at column %d, want %d", ansi.StringWidth(lines[1][:col]), listWidth(150)+1)
+	if col := strings.Index(lines[1], title); ansi.StringWidth(lines[1][:col]) != listWidth(150)+paneGap {
+		t.Errorf("pane starts at column %d, want %d", ansi.StringWidth(lines[1][:col]), listWidth(150)+paneGap)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -185,6 +185,49 @@ func TestGoldenDetailPlacement(t *testing.T) {
 		for i, l := range strings.Split(ansi.Strip(out), "\n") {
 			if strings.Contains(l, title) && !strings.HasPrefix(l, title) {
 				t.Errorf("%s: pane title not at column 0 on line %d: %q", tc.name, i, l)
+			}
+		}
+	}
+}
+
+// Beside the detail pane, a divider in the border style runs down every board row in the column
+// after the list, between the header and the footer.
+func TestPaneDivider(t *testing.T) {
+	th := slotTheme()
+	useTheme(t, th)
+	m := attentionBoard(t)
+	applyTheme(th) // attentionBoard's New applied the default
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 40})
+	out := m.Render()
+	lines := strings.Split(out, "\n")
+	lw := listWidth(150)
+	divider := stBorder.Render("│")
+	board := lines[1 : len(lines)-2] // the header above, the footer and status bar below
+	for i, l := range board {
+		if got := ansi.Cut(ansi.Strip(l), lw, lw+1); got != "│" {
+			t.Errorf("board row %d: column %d is %q, want the divider:\n%s", i+1, lw, got, ansi.Strip(l))
+		}
+		if !strings.Contains(l, divider) {
+			t.Errorf("board row %d: divider not in the border style: %q", i+1, l)
+		}
+	}
+	for _, l := range []string{lines[0], lines[len(lines)-2], lines[len(lines)-1]} {
+		if ansi.Cut(ansi.Strip(l), lw, lw+1) == "│" {
+			t.Errorf("divider outside the board: %q", ansi.Strip(l))
+		}
+	}
+	for _, tc := range []struct {
+		w      int
+		kanban bool
+	}{{80, false}, {150, true}} {
+		m := attentionBoard(t)
+		send(t, m, tea.WindowSizeMsg{Width: tc.w, Height: 40})
+		if tc.kanban {
+			send(t, m, key("v"))
+		}
+		for i, l := range strings.Split(ansi.Strip(m.Render()), "\n") {
+			if c := listWidth(tc.w); ansi.Cut(l, c, c+1) == "│" && strings.Count(l, "│") == 1 {
+				t.Errorf("width %d kanban %v: divider on row %d: %q", tc.w, tc.kanban, i, l)
 			}
 		}
 	}

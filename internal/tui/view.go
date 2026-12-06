@@ -73,17 +73,19 @@ func (m *Model) Render() string {
 		detail = pane
 		rest -= len(detail)
 	} else if onBoard && !m.kanban && w >= NarrowWidth && rest > 1 {
-		// The attention list on the left, the detail pane on the right, both full height.
+		// The attention list on the left, the detail pane on the right, both full height, a
+		// divider and a space between them.
 		lw := listWidth(w)
 		list := m.attention(lw, rest, len(top))
-		pane := m.detail(lw+1, w-lw-1, rest, len(top), true)
+		pane := m.detail(lw+paneGap, w-lw-paneGap, rest, len(top), true)
+		divider := stBorder.Render("│") + " "
 		board = make([]string, rest)
 		for i := range board {
 			l := ""
 			if i < len(list) {
 				l = list[i]
 			}
-			board[i] = fit(l, lw) + " " + pane[i]
+			board[i] = fit(l, lw) + divider + pane[i]
 		}
 		rest = 0
 	} else if onBoard && rest >= 10 {
@@ -717,6 +719,10 @@ const narrowScreen = 5
 // minList is the narrowest the attention list gets beside the detail pane: room for a card with a
 // 40-character title, its serial and a kind.
 const minList = 60
+
+// paneGap is the columns between the attention list and the detail pane beside it: the
+// divider and a space.
+const paneGap = 2
 
 // listWidth is how wide the attention list is beside the detail pane in a board w cells wide:
 // two fifths of it, at least minList, leaving the pane at least half.

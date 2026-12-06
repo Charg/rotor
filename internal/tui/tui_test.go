@@ -653,7 +653,7 @@ func TestScreenToggle(t *testing.T) {
 	if body < 0 || box <= body || strings.Contains(p[body], "│") {
 		t.Errorf("screen not under the body:\n%s", got)
 	}
-	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-1; bw != pw {
+	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-paneGap; bw != pw {
 		t.Errorf("screen box is %d wide, want the pane's %d", bw, pw)
 	}
 	// The kanban keeps it beside the body.
