@@ -127,9 +127,8 @@ just test   # go test ./...
 - Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
   grader, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
   `hc.LabelJob`. Find terminals by these labels, not by name: a job's through `Terminal.Job()` or
-  `hc.ListJob`, which also match terminals that carry only `rotor.feature`, the label from before
-  the rename. Workers get `$ROTOR_JOB` and, with the same value, `$ROTOR_FEATURE`; the CLI reads
-  `$ROTOR_JOB`, then `$ROTOR_FEATURE`. A whole-unit grader's record is
+  `hc.ListJob`. Workers get `$ROTOR_JOB`, the job's serial, which is all the CLI reads to know
+  it runs as a job's worker. A whole-unit grader's record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
 - A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch
@@ -184,12 +183,11 @@ just test   # go test ./...
 - Any write under `.rotor/` wakes the reconciler for another pass (`reconcile/run.go`,
   `relevant`). A record written during a pass must be written only when its content changes, or
   the board loops; refresh a heartbeat field at most every `reconcile.DefaultResync`.
-- A board key and its `rotor job` command call the same `internal/action` function. `rotor feature`
-  is a hidden, deprecated alias of `rotor job` (`newFeatureAliasCmd`): add commands to `rotor job`, and
-  write `rotor job` in prompts, messages and docs. The escalation line is `rotor: job-done`; queue
-  records from before the rename (`feature-done`) are read as `job-done`. Open a
-  file in the editor with `action.EditorCommand` (`$EDITOR`, else `vi`); the board runs it
-  through `tea.ExecProcess`, a command runs it with the terminal attached.
+- A board key and its `rotor job` command call the same `internal/action` function. Add job
+  commands to `rotor job` and write `rotor job` in prompts, messages and docs. The escalation
+  line is `rotor: job-done`. Open a file in the editor with `action.EditorCommand` (`$EDITOR`,
+  else `vi`); the board runs it through `tea.ExecProcess`, a command runs it with the terminal
+  attached.
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
@@ -247,7 +245,7 @@ just test   # go test ./...
 
 ### Testing
 
-- Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_FEATURE`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
+- Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
@@ -263,7 +261,7 @@ just test   # go test ./...
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
     `SKILL.md` files, checked with `strings.Contains`. Edit the `want` (or `gone`) list to match.
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
-    `rotor ticket` and `rotor job` (through its `feature` alias). Add or remove the name there.
+    `rotor ticket` and `rotor job`. Add or remove the name there.
   - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
     `go test ./internal/dispatch -update`.
   - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):

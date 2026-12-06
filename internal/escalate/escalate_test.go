@@ -498,43 +498,6 @@ func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	}
 }
 
-// A job-done queued before the rename, as feature-done, is the same escalation: one delivered
-// then isn't sent again, and one still pending is delivered as a job-done.
-func TestJobDoneQueuedAsFeatureDone(t *testing.T) {
-	e := newEnv(t)
-	addr := e.mgmt(t, hc.StatusIdle)
-	for _, dir := range []string{"feat-00001", "feat-00002"} {
-		writeSpec(t, e.root, dir, ticket.Done)
-	}
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0)
-	logTransition(t, e.root, "00002", ticket.Review, ticket.Done, t0.Add(time.Minute))
-	old := func(dir string, at time.Time) escalate.Escalation {
-		return escalate.Escalation{Key: "feature-done " + dir + " " + at.Format(time.RFC3339Nano), Event: "feature-done", Subject: dir}
-	}
-	for _, r := range []escalate.Record{
-		{TS: t0, Escalation: old("feat-00001", t0), State: escalate.Queued},
-		{TS: t0, Escalation: old("feat-00001", t0), State: escalate.Delivered},
-		{TS: t0, Escalation: old("feat-00002", t0.Add(time.Minute)), State: escalate.Queued},
-	} {
-		if err := escalate.Append(e.root, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pending, err := escalate.ReadPending(e.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pending) != 1 || pending[0].Event != escalate.JobDone || pending[0].Key != "job-done feat-00002 "+t0.Add(time.Minute).Format(time.RFC3339Nano) {
-		t.Fatalf("pending = %+v, want feat-00002's job-done", pending)
-	}
-	e.run(t)
-	e.run(t)
-	want := []string{"rotor: job-done feat-00002 - see rotor ticket ls, .scratch/feat-00002/ and .rotor/results/"}
-	if got := e.core.Sent(addr); !slices.Equal(got, want) {
-		t.Errorf("sent %q, want %q", got, want)
-	}
-}
-
 // An old-rule escalation still pending when the job reaches done is replaced, not lost.
 func TestJobDoneOldRulePendingReplaced(t *testing.T) {
 	e := newEnv(t)

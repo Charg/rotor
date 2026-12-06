@@ -8,7 +8,7 @@ import (
 	"github.com/Charg/rotor/internal/hc/hctest"
 )
 
-// A job's terminals are found by LabelJob, and by the label from before the rename.
+// A job's terminals are found by LabelJob, and only by it.
 func TestListJob(t *testing.T) {
 	ctx := t.Context()
 	fake := hctest.New()
@@ -20,8 +20,7 @@ func TestListJob(t *testing.T) {
 		return term.Address
 	}
 	current := run(map[string]string{hc.LabelProject: "p", hc.LabelJob: "00001"})
-	legacy := run(map[string]string{hc.LabelProject: "p", "rotor.feature": "00001"})
-	both := run(map[string]string{hc.LabelProject: "p", hc.LabelJob: "00001", "rotor.feature": "00001"})
+	run(map[string]string{hc.LabelProject: "p", "rotor.feature": "00001"}) // the label from before the rename
 	run(map[string]string{hc.LabelProject: "p", hc.LabelJob: "00002"})
 	run(map[string]string{hc.LabelProject: "other", hc.LabelJob: "00001"})
 
@@ -37,8 +36,7 @@ func TestListJob(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{current, legacy, both}
-	slices.Sort(want)
+	want := []string{current}
 	if !slices.Equal(got, want) {
 		t.Errorf("ListJob = %v, want %v", got, want)
 	}
@@ -50,8 +48,7 @@ func TestTerminalJob(t *testing.T) {
 		want   string
 	}{
 		{map[string]string{hc.LabelJob: "00001"}, "00001"},
-		{map[string]string{"rotor.feature": "00002"}, "00002"},
-		{map[string]string{hc.LabelJob: "00001", "rotor.feature": "00002"}, "00001"},
+		{map[string]string{"rotor.feature": "00002"}, ""},
 		{nil, ""},
 	} {
 		if got := (hc.Terminal{Labels: tc.labels}).Job(); got != tc.want {

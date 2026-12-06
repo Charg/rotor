@@ -94,8 +94,6 @@ rotor ticket ready <id>             # Mark one draft ticket ready
 rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (.rotor/costs/): dollars and tokens per job and kind (--json)
 ```
 
-`rotor feature ...`, the old name of `rotor job ...`, still works as a deprecated alias.
-
 Older rotor releases ran each ticket through its own lifecycle. Tickets left in `in-progress`,
 `needs-input`, `grading` or `review` by such a release stop the board and `rotor doctor` from
 starting until they are finished with that release or set to `ready` or `done` by hand. Old
