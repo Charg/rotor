@@ -42,8 +42,8 @@ func commit(t *testing.T, dir, msg string, files map[string]string) {
 	t.Helper()
 	for path, content := range files {
 		testutil.WriteFile(t, dir, path, content)
+		testutil.Git(t, dir, "add", path)
 	}
-	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
 }
 

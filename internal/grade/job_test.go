@@ -178,7 +178,7 @@ func (p *fproject) graders(t *testing.T) map[int]hc.Terminal {
 	}
 	out := map[int]hc.Terminal{}
 	for _, term := range terms {
-		id, err := ticket.ParseID(term.Label(hc.LabelGrades))
+		id, err := gradesID(term.Label(hc.LabelGrades))
 		if err != nil {
 			t.Fatalf("grader %s ticket label: %v", term.Address, err)
 		}
@@ -190,13 +190,58 @@ func (p *fproject) graders(t *testing.T) map[int]hc.Terminal {
 	return out
 }
 
+// gradesID parses a grader's hc.LabelGrades: a ticket, or the bare serial of the job itself (a
+// whole-unit grader or a verify gate, number 0).
+func gradesID(label string) (ticket.ID, error) {
+	if serial, err := job.ParseSerial(label); err == nil {
+		return ticket.JobID(serial), nil
+	}
+	return ticket.ParseID(label)
+}
+
+// gateRunning plays the job's verify gate, just started: it is running the verify commands.
+func (p *fproject) gateRunning(t *testing.T) {
+	t.Helper()
+	g, ok := p.graders(t)[0]
+	if !ok || !g.Live() {
+		t.Fatalf("no live verify gate: %+v", p.graders(t))
+	}
+	if err := p.core.SetStatus(g.Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gate plays the job's running verify gate: `rotor grade verify` writes verdict and exits.
+func (p *fproject) gate(t *testing.T, verdict string) {
+	t.Helper()
+	g, ok := p.graders(t)[0]
+	if !ok || !g.Live() {
+		t.Fatalf("no live verify gate: %+v", p.graders(t))
+	}
+	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", verdict)
+	code := 0
+	if !strings.Contains(verdict, `"satisfied"`) {
+		code = 1
+	}
+	if err := p.core.Finish(g.Address, code); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Verify gate verdicts, as `rotor grade verify` writes them.
+const (
+	verifyPassed = `{"verdict":"satisfied","criteria":[{"text":"` + "`just test`" + ` passes","met":true}]}`
+	verifyFailed = `{"verdict":"needs_revision","criteria":[{"text":"` + "`just test`" + ` passes","met":false}],` +
+		`"feedback":"Verify command ` + "`just test`" + ` failed:\n--- FAIL: TestIt"}`
+)
+
 // runs counts graders started, by ticket number.
 func (p *fproject) runs() map[int]int {
 	out := map[int]int{}
 	for _, c := range p.core.CallsTo("terminal.run") {
 		rp := c.(hc.RunParams)
 		if rp.Labels[hc.LabelRole] == hc.RoleGrader {
-			id, _ := ticket.ParseID(rp.Labels[hc.LabelGrades])
+			id, _ := gradesID(rp.Labels[hc.LabelGrades])
 			out[id.Number]++
 		}
 	}
@@ -372,20 +417,26 @@ func TestJobRevisionGroupsFeedbackAndReopens(t *testing.T) {
 		t.Errorf("events = %q\nwant tail %q", got, wantTail)
 	}
 
-	// The worker fixes both and submits again: a new round grades every ticket again.
+	// The worker fixes both and submits again: 01 keeps its verdict, so the verify gate runs
+	// first, then 02 and 03 are graded again.
 	p.redo(t, 2)
 	p.redo(t, 3)
 	p.submit(t)
 	p.step(t)
-	if want := map[int]int{1: 2, 2: 2, 3: 2}; !maps(p.runs(), want) {
+	p.gate(t, verifyPassed)
+	p.step(t)
+	if want := map[int]int{0: 1, 1: 1, 2: 2, 3: 2}; !maps(p.runs(), want) {
 		t.Fatalf("runs = %v", p.runs())
 	}
-	for n := 1; n <= 3; n++ {
+	for n := 2; n <= 3; n++ {
 		p.answer(t, n, satisfied)
 	}
 	p.step(t)
 	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
+	}
+	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets (01 kept from round 1), 3/3 criteria met" {
+		t.Errorf("last event = %q", got[len(got)-1])
 	}
 	if f := p.job(t); f.Attempts != 1 {
 		t.Errorf("attempts = %d", f.Attempts)
@@ -408,9 +459,9 @@ func TestJobAttemptsExhausted(t *testing.T) {
 	p.redo(t, 2)
 	p.submit(t)
 	p.step(t)
-	p.answer(t, 1, satisfied)
+	p.gate(t, verifyPassed)
+	p.step(t)
 	p.answer(t, 2, revise)
-	p.answer(t, 3, satisfied)
 	p.step(t)
 	if got := p.statuses(t); got != "failed 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)

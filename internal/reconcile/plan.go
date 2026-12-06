@@ -456,9 +456,10 @@ func (s State) leftovers(u unit) Leftovers {
 
 // gradersBusy reports whether a grading step on f has nothing to do yet: every grader (one per
 // ticket, or one for the whole unit, grade.Subjects) is
-// either still at it or already graded this round, and at least one is still at it. An idle or
-// exited grader leaves the next step to the grade hook, which tells a finished turn from a stale
-// idle.
+// either still at it or already graded this round, and at least one is still at it. A busy grader
+// judging the job itself (a whole-unit grader, or a per-ticket job's verify gate, which runs
+// before its tickets' graders start) is enough. An idle or exited grader leaves the next step to
+// the grade hook, which tells a finished turn from a stale idle.
 func (s State) gradersBusy(f *job.Job) bool {
 	terms := s.terminals(jobUnit(s.Config, f))
 	busy := false
@@ -467,6 +468,9 @@ func (s State) gradersBusy(f *job.Job) bool {
 		case slices.ContainsFunc(terms, func(term hc.Terminal) bool {
 			return isGrader(term) && term.Label(hc.LabelGrades) == id.String() && grade.Busy(term)
 		}):
+			if id.IsJob() {
+				return true
+			}
 			busy = true
 		case !s.Graded[id]:
 			return false

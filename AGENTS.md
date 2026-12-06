@@ -119,6 +119,16 @@ just test   # go test ./...
   whole by an agent, an entry in `grade.unitPrompts`. Loops over what a job's graders judge go
   through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
   `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
+- A resubmitted per-ticket job regrades only the tickets `grade.Regrade` picks: a ticket whose
+  last verdict was satisfied (`grade.Kept`, `.rotor/graded/<NNNNN>-<NN>.json`, saved with the
+  HEAD it was graded at) keeps it when no commit since carries its trailer and no file the
+  worker changed since (the branch's own commits, and only hand-resolved files of its merges)
+  matches its touches or its own commits' files. When any ticket is kept, the round first runs
+  the verify gate (`Grader.gate`: the verify-only grader under the job's own grader record); a
+  failure sends the job back with no agent grader. A kept ticket has a done grader record for
+  the round marked `Kept`, so it counts as graded; the job itself is the first of
+  `grade.Subjects` for a per-ticket job (its gate, done with no terminal when the round needs
+  none), and a busy grader judging the job itself holds the whole grading step.
 - `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
   the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
   `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
@@ -127,10 +137,10 @@ just test   # go test ./...
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).
 - Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
-  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
+  grader or a verify gate, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
   `hc.LabelJob`. Find terminals by these labels, not by name: a job's through `Terminal.Job()` or
   `hc.ListJob`. Workers get `$ROTOR_JOB`, the job's serial, which is all the CLI reads to know
-  it runs as a job's worker. A whole-unit grader's record is
+  it runs as a job's worker. A whole-unit grader's (or verify gate's) record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
 - A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch

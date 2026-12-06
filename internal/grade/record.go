@@ -34,6 +34,9 @@ type Record struct {
 	// Done: the verdict was valid and the grader removed. Sent: the feedback reached the worker.
 	Done bool `json:"done,omitempty"`
 	Sent bool `json:"sent,omitempty"`
+	// Kept, on a job's ticket, marks it as keeping its satisfied verdict (its Kept) this round with
+	// no grader: Regrade found nothing since that touches it. The record is Done.
+	Kept bool `json:"kept,omitempty"`
 	// Unusable, on a job's ticket, is why its graders gave no usable verdict twice: the
 	// ticket counts as failed.
 	Unusable string `json:"unusable,omitempty"`
