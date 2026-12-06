@@ -204,6 +204,9 @@ func applyTheme(t Theme) {
 	stText = fg(base, t.Text)
 	stInfo = fg(base, t.Info)
 	stWarn = fg(base, t.Warn)
+	stRailWarn = fg(base, t.Warn)
+	stRailInfo = fg(base, t.Info)
+	stRailMuted = t.muted(base)
 	stBorder = fg(base, t.Border)
 	if t.Border == nil {
 		stBorder = t.muted(base)

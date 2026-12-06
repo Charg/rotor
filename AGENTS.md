@@ -199,7 +199,11 @@ just test   # go test ./...
   `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
   is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change
   what needs a person there, never in the list. The rest go by status (Running, Queued, Drafts,
-  Done).
+  Done). Each section carries a `┃` rail along its rows coloured by its meaning (`group.rail`,
+  set in `sections()`: `stRailWarn`, `stRailInfo`, `stRailMuted` from `applyTheme`), so a new
+  section picks a rail there. The rails show only when the pane sits beside the list (at
+  `NarrowWidth` and wider), not in the narrow layout or on the kanban. Beside the detail pane a `│` divider in `stBorder` separates the
+  list from it (`paneGap`).
 - The board's footer lists only the selected job's action keys (`actionHints`) and `navHints`.
   Every board key is listed in the `?` overlay's groups (`helpGroups`, `internal/tui/help.go`):
   a new key goes there, and a new card action also in `jobHints`.

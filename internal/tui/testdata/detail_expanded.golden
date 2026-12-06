@@ -1,39 +1,39 @@
  rotor                                                                                                                      ● core · 0 terms
-   Needs you  1                                              ─ 00030  CI runs the tests on macOS ───────────────────────── chore · try 1/3 ─
-   00030  CI runs the tests on macOS · chore                 ◆ needs input · 4h   ✗ no worker   PR #67 ✗ tests failed: ci · auto-merge
-   4h · try 1 · ◆ needs input
-                                                             ┃ test-macos fails on one test, TestActionReapActiveForces. My guess is the
-                                                             ┃ temp dir differs on macOS: skip it there?
-                                                             ┃                                                         a answer · o open PR
-
-                                                             pr https://github.com/o/r/pull/67
-                                                               tests failed: ci
-                                                               checks 5 passed · 1 failed (ci) · 0 pending
-                                                               review none
-                                                               base main · head 1aa532d · auto-merge on
-                                                               checked 7s ago · unchanged for 1h
-                                                             Branch   rotor/00030-macos-ci
-                                                             Tickets
-                                                               none
-                                                             Events
-                                                               4h ago  job     in-progress→needs-input worker: test-macos fails on one test…
-                                                               4h ago  job     review→in-progress rotor: PR checks failed (ci), attempt 1/3
-                                                               5h ago  job     grading→review rotor
-                                                               5h ago  job     in-progress→grading worker
-                                                               6h ago  job     ready→in-progress rotor
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ ┃ Needs you  1                                             │ ─ 00030  CI runs the tests on macOS ──────────────────────── chore · try 1/3 ─
+ ┃ 00030  CI runs the tests on macOS · chore                │ ◆ needs input · 4h   ✗ no worker   PR #67 ✗ tests failed: ci · auto-merge
+ ┃ 4h · try 1 · ◆ needs input                               │
+                                                            │ ┃ test-macos fails on one test, TestActionReapActiveForces. My guess is the
+                                                            │ ┃ temp dir differs on macOS: skip it there?
+                                                            │ ┃                                                        a answer · o open PR
+                                                            │
+                                                            │ pr https://github.com/o/r/pull/67
+                                                            │   tests failed: ci
+                                                            │   checks 5 passed · 1 failed (ci) · 0 pending
+                                                            │   review none
+                                                            │   base main · head 1aa532d · auto-merge on
+                                                            │   checked 7s ago · unchanged for 1h
+                                                            │ Branch   rotor/00030-macos-ci
+                                                            │ Tickets
+                                                            │   none
+                                                            │ Events
+                                                            │   4h ago  job     in-progress→needs-input worker: test-macos fails on one tes…
+                                                            │   4h ago  job     review→in-progress rotor: PR checks failed (ci), attempt 1/3
+                                                            │   5h ago  job     grading→review rotor
+                                                            │   5h ago  job     in-progress→grading worker
+                                                            │   6h ago  job     ready→in-progress rotor
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
                         a answer · l log · x fail · o open PR  │  v kanban · enter open · / filter · ? keys · q quit

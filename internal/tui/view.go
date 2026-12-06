@@ -34,6 +34,8 @@ var (
 	stSurface lipgloss.Style
 	// stPill is a heading on the accent's background; stKey a footer hint's key.
 	stPill, stKey lipgloss.Style
+	// stRailWarn, stRailInfo and stRailMuted are the attention list's section rails (group.rail).
+	stRailWarn, stRailInfo, stRailMuted lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -73,17 +75,19 @@ func (m *Model) Render() string {
 		detail = pane
 		rest -= len(detail)
 	} else if onBoard && !m.kanban && w >= NarrowWidth && rest > 1 {
-		// The attention list on the left, the detail pane on the right, both full height.
+		// The attention list on the left, the detail pane on the right, both full height, a
+		// divider and a space between them.
 		lw := listWidth(w)
 		list := m.attention(lw, rest, len(top))
-		pane := m.detail(lw+1, w-lw-1, rest, len(top), true)
+		pane := m.detail(lw+paneGap, w-lw-paneGap, rest, len(top), true)
+		divider := stBorder.Render("│") + " "
 		board = make([]string, rest)
 		for i := range board {
 			l := ""
 			if i < len(list) {
 				l = list[i]
 			}
-			board[i] = fit(l, lw) + " " + pane[i]
+			board[i] = fit(l, lw) + divider + pane[i]
 		}
 		rest = 0
 	} else if onBoard && rest >= 10 {
@@ -583,39 +587,31 @@ func (m *Model) sectionHead(s group) string {
 	return head
 }
 
-// listMargin is the attention list's left margin.
+// listMargin is the attention list's left margin: a space, then the column of the section rails.
 const listMargin = 2
+
+// rail is the mark a section's rows start with, in the section's rail style.
+const rail = "┃"
 
 // attention renders the attention list, the board's default view, w cells wide in h lines from
 // row y0: the sections in order, each a heading and its cards a blank line apart, with the inbox
 // line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left.
+// On a board at least NarrowWidth wide, where the detail pane sits beside the list, the margin's
+// second column holds each section's rail, from its heading to its last line; the narrow layout
+// has none.
 func (m *Model) attention(fullW, h, y0 int) []string {
 	w := fullW - listMargin
+	rails := m.width >= NarrowWidth
 	var blocks []block
 	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
 	for i, s := range m.sections() {
 		if last := len(blocks) - 1; i > 0 && !blocks[last].endsBlank() {
 			blocks = append(blocks, block{lines: []string{""}})
 		}
-		head := m.sectionHead(s)
-		var headHit [][]hit
-		if s.done {
-			headHit = line(target{kind: hitHeader, status: ticket.Done})
-		}
-		if s.collapsed {
-			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
-			continue
-		}
-		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
-		for _, f := range s.cards {
-			lines, hits := m.jobCardHits(f, w)
-			blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
-		}
-		if i == 0 && s.title == "Needs you" {
-			if n := len(m.openConcerns()); n > 0 {
-				blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
-					hits: line(target{kind: hitInbox})})
-			}
+		first := len(blocks)
+		blocks = append(blocks, m.sectionBlocks(s, i, w, line)...)
+		if rails {
+			railBlocks(blocks[first:], s.rail.Render(rail))
 		}
 	}
 	if len(blocks) == 0 {
@@ -625,9 +621,54 @@ func (m *Model) attention(fullW, h, y0 int) []string {
 	lines, hits := scrollHits(blocks, h)
 	m.addLineHits(hits, listMargin, y0, w)
 	for i, l := range lines {
-		lines[i] = strings.Repeat(" ", listMargin) + l
+		if strings.HasPrefix(ansi.Strip(l), rail) {
+			lines[i] = strings.Repeat(" ", listMargin-1) + l
+		} else {
+			lines[i] = strings.Repeat(" ", listMargin) + l
+		}
 	}
 	return lines
+}
+
+// railBlocks puts mark, a section's rail, at the start of every line of its blocks but a blank
+// last one, the line that separates it from the next section.
+func railBlocks(blocks []block, mark string) {
+	for bi := range blocks {
+		b := &blocks[bi]
+		b.lines = slices.Clone(b.lines)
+		for li := range b.lines {
+			if bi == len(blocks)-1 && li == len(b.lines)-1 && b.lines[li] == "" {
+				continue
+			}
+			b.lines[li] = mark + b.lines[li]
+		}
+	}
+}
+
+// sectionBlocks are the blocks of the attention list's i-th section s, w cells wide: its heading,
+// a block per card ending in a blank line, and the inbox line under Needs you.
+func (m *Model) sectionBlocks(s group, i, w int, line func(target) [][]hit) []block {
+	var blocks []block
+	head := m.sectionHead(s)
+	var headHit [][]hit
+	if s.done {
+		headHit = line(target{kind: hitHeader, status: ticket.Done})
+	}
+	if s.collapsed {
+		return []block{{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit}}
+	}
+	blocks = append(blocks, block{lines: []string{head}, hits: headHit})
+	for _, f := range s.cards {
+		lines, hits := m.jobCardHits(f, w)
+		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
+	}
+	if i == 0 && s.title == "Needs you" {
+		if n := len(m.openConcerns()); n > 0 {
+			blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
+				hits: line(target{kind: hitInbox})})
+		}
+	}
+	return blocks
 }
 
 // endsBlank reports whether the block's last line is blank.
@@ -717,6 +758,10 @@ const narrowScreen = 5
 // minList is the narrowest the attention list gets beside the detail pane: room for a card with a
 // 40-character title, its serial and a kind.
 const minList = 60
+
+// paneGap is the columns between the attention list and the detail pane beside it: the
+// divider and a space.
+const paneGap = 2
 
 // listWidth is how wide the attention list is beside the detail pane in a board w cells wide:
 // two fifths of it, at least minList, leaving the pane at least half.
