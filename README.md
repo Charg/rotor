@@ -50,7 +50,9 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
 ## Project layout
 
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
-checkout:
+checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
+a fresh project space, it uses the current space and keeps that tab after its own; otherwise it
+creates one, and records the space in `.rotor/app.json`:
 
 - **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
   finished jobs, workers' questions, and new concerns. rotor types escalations into it. It raises
