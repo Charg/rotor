@@ -143,6 +143,8 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}
 	add(CheckGraderIndependence(cfg.Worker.Command, cfg.Grader.Command))
 	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
+	add(CheckSetup(ctx, root, cfg.Setup, d.LookPath, d.Recipes))
+	add(CheckTeardown(ctx, root, cfg.Teardown, d.LookPath, d.Recipes))
 	return rs
 }
 

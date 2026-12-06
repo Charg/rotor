@@ -170,7 +170,9 @@ just test   # go test ./...
   after unwrapping `nix develop -c`, a `just <recipe>`'s recipe in `just --summary`). `rotor
   doctor` reports it and `rotor init` prints it; both take the recipe lister as a dependency
   (`doctor.RecipeLister`, real one `doctor.JustRecipes`) so tests use a fake. Change the check
-  there, not in either caller. Both it and `doctor.CheckGraderIndependence` find a command's
+  there, not in either caller. `doctor.CheckSetup` and `doctor.CheckTeardown` check the
+  `setup` and `teardown` commands with the same per-command check (`checkCommands`), except
+  that none configured passes. Both it and `doctor.CheckGraderIndependence` find a command's
   program with `unwrap` (skips `VAR=value` words, unwraps `nix develop -c`); use it rather than
   parsing commands again. Grader independence is advice: same agent and `--model` for worker and
   grader is a `Warn`, never a `Fail`.
