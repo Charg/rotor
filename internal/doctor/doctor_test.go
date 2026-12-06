@@ -317,7 +317,7 @@ func TestDoctor(t *testing.T) {
 		},
 		{
 			name:   "grader command missing",
-			setup:  setup{remote: true, gh: ghOK, missing: []string{"codex"}},
+			setup:  setup{remote: true, gh: ghOK, toml: "[grader]\ncommand = [\"codex\"]", missing: []string{"codex"}},
 			want:   map[string]doctor.Level{"worker command": doctor.Pass, "grader command": doctor.Fail},
 			failed: true,
 		},

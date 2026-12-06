@@ -91,7 +91,7 @@ func Default(root string) Config {
 		MergePolicy:  MergePR,
 		WorktreeRoot: "../{project}-wt",
 		Worker:       Agent{Command: []string{"claude"}},
-		Grader:       Agent{Command: []string{"codex"}},
+		Grader:       Agent{Command: []string{"claude"}},
 		Mgmt:         Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Planner:      Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Root:         root,

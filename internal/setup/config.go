@@ -59,9 +59,10 @@ project = %q
 
 # Checks each ticket of a submitted job against its acceptance criteria. Best a different agent or model.
 [grader]
-# command = ["codex"]
-# Or claude, with its session recorded:
+# command = ["claude"]
+# With its session recorded:
 #   command = ["claude", "--session-id", "{session}"]
+# Or another agent, e.g. ["codex"].
 
 # Handles escalations (failed, stalled, done jobs, workers' questions and concerns), in the space's
 # mgmt tab.
