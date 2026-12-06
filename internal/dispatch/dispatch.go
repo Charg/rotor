@@ -3,7 +3,7 @@
 // Under merge_policy auto, a fresh DispatchJob first refuses when the default branch has no
 // required status checks (doctor.AutoMergeSafe). DispatchJob cuts a branch and worktree, writes
 // the worker's Claude Code settings, opens a tab in the project's app space (when there is an app),
-// starts the worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first
+// runs the project's setup commands in a fresh worktree, starts the worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first
 // prompt and moves the job to in-progress. Any failure undoes the steps before it and leaves
 // the job ready. Reap removes the terminals, tabs, worktree and local branch.
 package dispatch
@@ -20,6 +20,7 @@ import (
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -27,6 +28,12 @@ import (
 const (
 	EnvRoot   = "ROTOR_ROOT"
 	EnvResult = "ROTOR_RESULT"
+)
+
+// Setup and teardown environment (HookEnv), besides EnvRoot and EnvJob.
+const (
+	EnvWorktree = "ROTOR_WORKTREE"
+	EnvBranch   = "ROTOR_BRANCH"
 )
 
 // SessionEnv are variables a Claude Code session sets for the programs it runs. A core started from
@@ -75,6 +82,8 @@ type Dispatcher struct {
 	// ShowTimeout bounds the wait for the app to show the worker in its tab (default
 	// app.DefaultShowTimeout).
 	ShowTimeout time.Duration
+	// HookTimeout bounds each setup and teardown command (default hook.Timeout).
+	HookTimeout time.Duration
 }
 
 // Plan is where a job's worker lives. It is derived from the job and config alone (see
@@ -128,6 +137,26 @@ func (e *BlockedError) Error() string {
 }
 
 func (d *Dispatcher) root() string { return d.Config.Root }
+
+// HookEnv is the environment the project's setup and teardown commands run with in plan's
+// worktree, root being the main checkout.
+func HookEnv(root string, plan Plan) map[string]string {
+	return map[string]string{
+		EnvRoot:     root,
+		EnvJob:      plan.ID.String(),
+		EnvWorktree: plan.Worktree,
+		EnvBranch:   plan.Branch,
+	}
+}
+
+// teardown runs the project's teardown commands in plan's worktree. A failure says so and which
+// command failed; callers remove the worktree anyway.
+func (d *Dispatcher) teardown(ctx context.Context, plan Plan) error {
+	if err := hook.Run(ctx, plan.Worktree, HookEnv(d.root(), plan), d.Config.Teardown, d.HookTimeout); err != nil {
+		return fmt.Errorf("teardown failed: %w", err)
+	}
+	return nil
+}
 
 func or[T comparable](v, def T) T {
 	var zero T

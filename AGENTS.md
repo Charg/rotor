@@ -172,10 +172,16 @@ just test   # go test ./...
   (`doctor.RecipeLister`, real one `doctor.JustRecipes`) so tests use a fake. Change the check
   there, not in either caller. `doctor.CheckSetup` and `doctor.CheckTeardown` check the
   `setup` and `teardown` commands with the same per-command check (`checkCommands`), except
-  that none configured passes. Both it and `doctor.CheckGraderIndependence` find a command's
+  that none configured passes. That check and `doctor.CheckGraderIndependence` find a command's
   program with `unwrap` (skips `VAR=value` words, unwraps `nix develop -c`); use it rather than
   parsing commands again. Grader independence is advice: same agent and `--model` for worker and
   grader is a `Warn`, never a `Fail`.
+- A project's worktree `setup` and `teardown` commands run only through `internal/hook`
+  (`hook.Run`: in order through `sh -c`, first failure wins, `hook.Timeout` per command) with
+  `dispatch.HookEnv` (`ROTOR_ROOT`, `ROTOR_JOB`, `ROTOR_WORKTREE`, `ROTOR_BRANCH`). Setup runs
+  only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
+  of an existing job worktree once setup has started (dispatch's undo pushes it before running
+  setup) or in reap, and its failure never keeps the worktree.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
