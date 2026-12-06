@@ -134,6 +134,17 @@ func WaitShown(ctx context.Context, a App, addr, tabID string, opts ...OpenOptio
 	return pane, err
 }
 
+// WaitShownOrExited is WaitShown for a terminal rotor just started: it also stops, with exited
+// true and no error, once addr has finished or is gone from the core, as the app never shows a
+// finished terminal. Such a program counts as started (see OpenTerminalTab).
+func WaitShownOrExited(ctx context.Context, a App, core hc.API, addr, tabID string, opts ...OpenOption) (Pane, bool, error) {
+	o := openOptions{showTimeout: DefaultShowTimeout, showPoll: DefaultShowPoll}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return waitShown(ctx, a, core, addr, tabID, o.showTimeout, o.showPoll)
+}
+
 // waitShown waits until the app's layout shows terminal addr in tab. With a core, it also stops
 // with exited true once addr has finished or is gone from the core: the app won't show it then.
 func waitShown(ctx context.Context, a App, core hc.API, addr, tab string, timeout, poll time.Duration) (Pane, bool, error) {

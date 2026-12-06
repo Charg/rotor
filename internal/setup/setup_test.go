@@ -299,19 +299,112 @@ func TestInitRestartsExitedTerminal(t *testing.T) {
 	if err := e.core.Finish(brd.Address, 0); err != nil {
 		t.Fatal(err)
 	}
+	tabs := e.count("tab.new")
 	e.init(t)
 	got := e.role(t, hc.RoleBoard)
-	if got.Address == brd.Address || got.Label(app.LabelTab) == "" {
-		t.Errorf("board = %+v, want a new terminal in a tab (old %s)", got, brd.Address)
+	if got.Address == brd.Address || got.Label(app.LabelTab) != brd.Label(app.LabelTab) {
+		t.Errorf("board = %+v, want a new terminal in the exited board's tab %s", got, brd.Label(app.LabelTab))
 	}
-	if _, _, ok := e.app.Layout().Tab(brd.Label(app.LabelTab)); ok && brd.Label(app.LabelTab) != got.Label(app.LabelTab) {
-		t.Errorf("exited board's tab %s still open", brd.Label(app.LabelTab))
+	if _, tb, ok := e.app.Layout().FindTerminal(got.Address); !ok || tb.ID != brd.Label(app.LabelTab) {
+		t.Errorf("app shows the board in %+v, %v; want tab %s", tb, ok, brd.Label(app.LabelTab))
+	}
+	if n := e.count("tab.new") - tabs; n != 0 {
+		t.Errorf("init made %d tabs, want the board's reused", n)
 	}
 	if _, err := e.core.Get(t.Context(), brd.Address); !hc.IsKind(err, hc.KindNotFound) {
 		t.Errorf("exited board %s still in the core: %v", brd.Address, err)
 	}
-	if n := len(e.app.Layout().Spaces[0].Tabs); n != 3 {
-		t.Errorf("space has %d tabs, want 3", n)
+	if got := e.tabNames(t); !slices.Equal(got, roleOrder) {
+		t.Errorf("tabs = %v, want %v", got, roleOrder)
+	}
+	if !strings.Contains(e.out.String(), "board: started "+got.Address+" in its tab "+brd.Label(app.LabelTab)) {
+		t.Errorf("output doesn't say the board restarted in its tab:\n%s", e.out.String())
+	}
+}
+
+// loseTerminals removes the role terminals from the core but leaves their tabs, as after
+// herdr-core restarts: the app still shows the tabs, the new core knows none of their terminals.
+func (e *env) loseTerminals(t *testing.T, roles ...string) {
+	t.Helper()
+	for _, role := range roles {
+		term := e.role(t, role)
+		if _, err := e.core.Kill(t.Context(), term.Address); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.core.Remove(t.Context(), term.Address); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInitReusesRoleTabsAfterCoreRestart(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	tabIDs := map[string]string{}
+	for _, role := range roleOrder {
+		tabIDs[role] = e.role(t, role).Label(app.LabelTab)
+	}
+	e.loseTerminals(t, roleOrder...)
+	tabs := e.count("tab.new")
+	e.init(t)
+	if n := e.count("tab.new") - tabs; n != 0 {
+		t.Errorf("init made %d tabs, want the role tabs reused", n)
+	}
+	if got := e.tabNames(t); !slices.Equal(got, roleOrder) {
+		t.Errorf("tabs = %v, want %v", got, roleOrder)
+	}
+	for _, role := range roleOrder {
+		term := e.role(t, role)
+		if !term.Live() || term.Label(app.LabelTab) != tabIDs[role] {
+			t.Errorf("%s = %+v, want it running in its tab %s", role, term, tabIDs[role])
+		}
+	}
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
+		t.Errorf("core terminals = %+v, want only mgmt, planner and board", all)
+	}
+	n := len(e.mutations())
+	e.init(t)
+	if got := e.mutations()[n:]; len(got) > 0 {
+		t.Errorf("second run made changes: %v", got)
+	}
+}
+
+// A role tab showing the terminal init runs in is left to it: the role gets a new tab.
+func TestInitSkipsRoleTabRunningInit(t *testing.T) {
+	e := newEnv(t)
+	cr, err := e.app.NewSpace(t.Context(), app.NewSpace{Name: "scratch", Folder: e.root, Tab: hc.RoleMgmt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.initFrom(t, cr.Terminal)
+	if got, want := e.tabNames(t), append(slices.Clone(roleOrder), hc.RoleMgmt); !slices.Equal(got, want) {
+		t.Errorf("tabs = %v, want %v", got, want)
+	}
+	if tab := e.role(t, hc.RoleMgmt).Label(app.LabelTab); tab == cr.Tab {
+		t.Errorf("mgmt started in init's own tab %s", tab)
+	}
+	if _, tb, ok := e.app.Layout().FindTerminal(cr.Terminal); !ok || tb.ID != cr.Tab {
+		t.Errorf("init's terminal shown in %+v, %v; want its tab %s", tb, ok, cr.Tab)
+	}
+}
+
+// If the core can't start the role, its tab stays open and nothing is left running.
+func TestInitRestartInTabFailure(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	tab := e.role(t, hc.RoleBoard).Label(app.LabelTab)
+	e.loseTerminals(t, hc.RoleBoard)
+	e.core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindSpawnFailed, "no such program"))
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app}
+	if err := in.Run(t.Context()); !hc.IsKind(err, hc.KindSpawnFailed) {
+		t.Fatalf("init = %v, want spawn_failed", err)
+	}
+	if _, tb, ok := e.app.Layout().Tab(tab); !ok || tb.Name != hc.RoleBoard {
+		t.Errorf("board tab %s = %+v, %v; want it open", tab, tb, ok)
+	}
+	ts, _ := e.core.List(t.Context(), hc.ListParams{All: true, Labels: map[string]string{hc.LabelRole: hc.RoleBoard}})
+	if len(ts) != 0 {
+		t.Errorf("board terminals = %+v, want none", ts)
 	}
 }
 

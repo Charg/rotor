@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -351,7 +352,8 @@ func (w window) inSpace(t hc.Terminal) bool {
 }
 
 // terminal makes sure role's terminal is running and, with the app, shown in its own tab. Exited
-// ones are removed, with their tabs, and replaced.
+// ones are removed from the core. A role with no live terminal is restarted in the space's tab
+// named after it (see roleTab), or else in a new tab; other exited ones' tabs are closed.
 func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, argv []string) error {
 	labels := map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: role}
 	ts, err := hc.ListByLabels(ctx, in.Core, labels, true)
@@ -378,26 +380,94 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 		return in.move(ctx, w, role, t)
 	}
 
+	tab, ok := w.roleTab(role, in.Self, exited)
+	var leftovers []string
 	for _, x := range exited {
-		tab := ""
-		if w.inSpace(x) {
-			tab = x.Label(app.LabelTab)
+		if ok && x.Label(app.LabelTab) == tab.ID {
+			leftovers = append(leftovers, x.Address)
+			continue
 		}
-		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, tab); err != nil {
+		xtab := ""
+		if w.inSpace(x) {
+			xtab = x.Label(app.LabelTab)
+		}
+		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, xtab); err != nil {
 			return err
 		}
 	}
 	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
-	t, tab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
+	if ok {
+		for _, pane := range tab.Terminals {
+			leftovers = append(leftovers, pane.Terminal)
+		}
+		return in.restart(ctx, w, role, tab.ID, p, leftovers)
+	}
+	t, newTab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
 	if err != nil {
 		return err
 	}
-	if tab.ID == "" {
+	if newTab.ID == "" {
 		in.say("%s: started %s", role, t.Address)
 	} else {
-		in.say("%s: started %s in tab %s", role, t.Address, tab.ID)
+		in.say("%s: started %s in tab %s", role, t.Address, newTab.ID)
 	}
 	return nil
+}
+
+// roleTab returns the tab of the window's space init restarts role in: one named after the role
+// that doesn't show the terminal init runs in, preferring one an exited role terminal is labelled
+// into. After a core restart the app still shows the role tabs, but the core has lost their
+// terminals, so the tab is found by its name.
+func (w window) roleTab(role, self string, exited []hc.Terminal) (app.Tab, bool) {
+	s, ok := w.layout.Space(w.space)
+	if w.space == "" || !ok {
+		return app.Tab{}, false
+	}
+	usable := func(t app.Tab) bool {
+		return t.Name == role && !slices.ContainsFunc(t.Terminals, func(p app.Pane) bool { return self != "" && p.Terminal == self })
+	}
+	for _, x := range exited {
+		for _, t := range s.Tabs {
+			if t.ID == x.Label(app.LabelTab) && usable(t) {
+				return t, true
+			}
+		}
+	}
+	i := slices.IndexFunc(s.Tabs, usable)
+	if i < 0 {
+		return app.Tab{}, false
+	}
+	return s.Tabs[i], true
+}
+
+// restart starts role's command, p, in its existing tab: labelled into the tab, it waits for the
+// app to show it there, then ends what else the tab showed (leftovers: an exited role terminal, a
+// shell). On failure the new terminal is undone and the tab stays open.
+func (in *Init) restart(ctx context.Context, w window, role, tab string, p hc.RunParams, leftovers []string) error {
+	p.Labels = maps.Clone(p.Labels)
+	p.Labels[app.LabelSpace], p.Labels[app.LabelTab] = w.space, tab
+	t, err := in.Core.Run(ctx, p)
+	if err != nil {
+		return err
+	}
+	if _, _, err := app.WaitShownOrExited(ctx, in.App, in.Core, t.Address, tab); err != nil {
+		rb, cancel := app.Rollback(ctx)
+		defer cancel()
+		return errors.Join(err, app.CloseTerminalTab(rb, nil, in.Core, t.Address, ""))
+	}
+	in.say("%s: started %s in its tab %s", role, t.Address, tab)
+	return in.drop(ctx, t.Address, leftovers)
+}
+
+// drop ends and removes the terminals a tab showed before keep took it over.
+func (in *Init) drop(ctx context.Context, keep string, leftovers []string) error {
+	var errs []error
+	for _, addr := range leftovers {
+		if addr != keep {
+			errs = append(errs, app.CloseTerminalTab(ctx, nil, in.Core, addr, ""))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // move shows a running terminal whose space or tab was closed in a new tab of the space.
@@ -415,5 +485,5 @@ func (in *Init) move(ctx context.Context, w window, role string, t hc.Terminal) 
 	}
 	in.say("%s: running as %s, moved into tab %s", role, t.Address, cr.Tab)
 	// The tab's shell gives way to the moved terminal, now that the app shows it there.
-	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, "")
+	return in.drop(ctx, t.Address, []string{cr.Terminal})
 }
