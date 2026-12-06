@@ -119,8 +119,10 @@ just test   # go test ./...
   whole by an agent, an entry in `grade.unitPrompts`. Loops over what a job's graders judge go
   through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
   `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
-- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers (e.g. the
-  touches glob matcher): compute the input in `cmd/rotor` and pass it in.
+- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
+  the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
+  `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
+  so any package may use them.
 - Jobs are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).

@@ -22,6 +22,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
+	"github.com/Charg/rotor/internal/touches"
 )
 
 // MaxRedispatches is how many times a job's dead worker is replaced before the job fails.
@@ -336,7 +337,7 @@ func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
 	for _, a := range active {
 		hit := false
 		for _, g := range u.touches {
-			if slices.ContainsFunc(a.touches, func(h string) bool { return Overlap(g, h) }) {
+			if slices.ContainsFunc(a.touches, func(h string) bool { return touches.Overlap(g, h) }) {
 				hit = true
 				if !slices.Contains(paths, g) {
 					paths = append(paths, g)
