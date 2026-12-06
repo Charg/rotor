@@ -1,4 +1,4 @@
- rotor                                                                                          ● core · 0 terms
+                                                                                                ● core · 0 terms
 READY 1                      │IN-PROGRESS 2                │needs-input 0         │FAILED 1
  00001  Job 1                │ 00002  Job 2                │grading 0 · review 0  │ 00004  Job 4
  ○ 0/1                       │ ○ 0/1 · ✗ no worker         │done 0                │ ○ 0/1 · ✗ failed

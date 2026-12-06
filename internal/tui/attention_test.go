@@ -268,7 +268,7 @@ func TestListTitlesFit(t *testing.T) {
 	}
 }
 
-// Section headings and the header's "rotor" are pills: the base on the accent.
+// Section headings are pills: the base on the accent. The header has none.
 func TestPills(t *testing.T) {
 	th := slotTheme()
 	useTheme(t, th)
@@ -282,7 +282,10 @@ func TestPills(t *testing.T) {
 	applyTheme(th) // attentionBoard's New applied the default
 	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 50})
 	out := m.Render()
-	for _, want := range []string{stPill.Render(" rotor "), stPill.Render(" Needs you ") + stDim.Render(" 3"), stPill.Render(" Done ")} {
+	if strings.Contains(out, stPill.Render(" rotor ")) {
+		t.Error("the header shows a rotor pill")
+	}
+	for _, want := range []string{stPill.Render(" Needs you ") + stDim.Render(" 3"), stPill.Render(" Done ")} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks pill %q", want)
 		}

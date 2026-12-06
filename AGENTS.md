@@ -210,10 +210,12 @@ just test   # go test ./...
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
-- The board's global state (rotor's version, drafts, the inbox badge, the core, the reconciler,
-  notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
-  pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
-  rather than cut a word.
+- The board's global state (drafts, the inbox badge, the core, the reconciler, notices, rotor's
+  version) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
+  pane or between it and the footer. The header has the project and drafts on the left and the
+  core, the inbox badge and the terminal count on the right; it drops its lower-priority parts
+  (`headPart.drop`) rather than cut a word. The version sits muted at the status bar's far right,
+  dropped first when room runs out.
 - The board's default view is the attention list (`attention`, sections from `sections()`);
   `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
   is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change
@@ -240,7 +242,7 @@ just test   # go test ./...
   outside `theme.go`. A new style gets its slot there. Paint a line on the surface (the selected
   card, the callout) with `onSurface`, which keeps the background through the styles inside it;
   a theme with no `Surface` (`ansi`) gets bright black there, so the selected card always shows as
-  a block. Pills (the header's "rotor", the attention list's headings) are `stPill`, footer keys
+  a block. Pills (the attention list's headings; the header has none) are `stPill`, footer keys
   `stKey`.
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
