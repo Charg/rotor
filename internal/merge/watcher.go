@@ -1,8 +1,8 @@
-// Package review takes a satisfied job from merging to done according to merge_policy, with one
+// Package merge takes a satisfied job from merging to done according to merge_policy, with one
 // PR for the whole job: titled after the job, its body lists each ticket with its commits
 // (JobBody). Jobs are given as their ticket.JobID.
 //
-// With merge_policy pr or auto, Watcher (the reconciler's review hook) pushes the job's branch,
+// With merge_policy pr or auto, Watcher (the reconciler's merge hook) pushes the job's branch,
 // opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
 // auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed,
 // and while it is open: a PR behind its base is updated once per head, required checks that fail
@@ -12,7 +12,7 @@
 // With merge_policy local, or pr/auto in a repository with no remote, the job waits in merging
 // until a person accepts it, and MergeLocal merges its branch into the default branch in the main
 // checkout. The reconciler reaps done jobs afterwards.
-package review
+package merge
 
 import (
 	"context"

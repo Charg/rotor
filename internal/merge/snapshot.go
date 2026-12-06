@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"errors"
@@ -38,7 +38,7 @@ type PRChecks struct {
 	FailedNames []string `json:"failed_names,omitempty"`
 }
 
-// PRSnapshot is what the review watcher last learned about a job's PR, for the board and
+// PRSnapshot is what the merge watcher last learned about a job's PR, for the board and
 // `rotor job show` (which never call gh themselves). It lives at PRSnapshotPath in the main
 // checkout and is written only when it changes (see SnapshotRefresh).
 type PRSnapshot struct {

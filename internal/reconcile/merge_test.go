@@ -9,8 +9,8 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -31,7 +31,7 @@ type unexpected struct{ args string }
 func (u *unexpected) Error() string { return "unexpected gh " + u.args }
 
 // A merged PR moves its merging job to done, and the next pass reaps it.
-func TestReviewMergedThenReaped(t *testing.T) {
+func TestMergeMergedThenReaped(t *testing.T) {
 	root := testutil.GitRepo(t)
 	testutil.Git(t, root, "remote", "add", "origin", "https://example.invalid/o/r.git")
 	testutil.Git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -46,7 +46,7 @@ func TestReviewMergedThenReaped(t *testing.T) {
 	fx := &fakeEffects{reap: "worktree 00001"}
 	r := &reconcile.Reconciler{
 		Config: cfg, Core: hctest.New(), Effects: fx, Git: worktrees{root, wt},
-		Reviews: &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: cannedGH{
+		Merger: &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: cannedGH{
 			"pr view " + pr + " --json state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest": `{"state": "MERGED"}`,
 		}},
 	}

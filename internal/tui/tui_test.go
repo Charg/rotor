@@ -25,8 +25,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -522,9 +522,9 @@ func detailBoard(t *testing.T) *Model {
 	f.Jobs[30].Body = append(f.Jobs[30].Body, "\n## Question\n\n"+question+"\n"...)
 	f.Since[ticket.JobID(30)] = now.Add(-4 * time.Hour)
 	f.Verdicts[ticket.JobID(30)] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Met: true}, {Met: true}, {Met: true}}}
-	f.PRs = map[int]review.PRSnapshot{30: {URL: prURLFor(67), State: review.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
+	f.PRs = map[int]merge.PRSnapshot{30: {URL: prURLFor(67), State: merge.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
 		Base: "main", Head: "1aa532dfeedface", AutoMerge: true, CheckedAt: now.Add(-7 * time.Second), ChangedAt: now.Add(-time.Hour),
-		Checks: review.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
+		Checks: merge.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
 	f.Events = []events.Event{
 		{TS: now.Add(-6 * time.Hour), Ticket: "00030", From: "ready", To: "in-progress", Actor: "rotor"},
 		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "in-progress", To: "grading", Actor: "worker"},

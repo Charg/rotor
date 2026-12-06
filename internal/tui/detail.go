@@ -11,8 +11,8 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -124,13 +124,13 @@ func (m *Model) prStatus(f *job.Job) string {
 		}
 		return ""
 	}
-	st := review.Status(s)
+	st := merge.Status(s)
 	style, text := toneStyles[st.Tone], toneGlyph(st.Tone)+" "+st.Text()
 	if s.Bounced != "" {
 		style, text = stErrText, glyphFailed+" bounced: "+s.Bounced
 	}
 	out := prName(s) + " " + style.Render(text)
-	if s.AutoMerge && !strings.HasSuffix(st.Label, review.AutoMergeOn) {
+	if s.AutoMerge && !strings.HasSuffix(st.Label, merge.AutoMergeOn) {
 		out += stDim.Render(" · auto-merge")
 	}
 	if m.stale(s) {
@@ -189,11 +189,11 @@ func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	case !ok:
 	case s.Bounced != "" && f.Status == ticket.InProgress:
 		return callout{text: prName(s) + " bounced: " + s.Bounced, keys: keys("f focus", "o open PR")}, true
-	case f.Status == ticket.Merging && s.State == review.StateOpen:
-		switch st := review.Status(s); {
-		case st.Tone == review.ToneWaiting:
+	case f.Status == ticket.Merging && s.State == merge.StateOpen:
+		switch st := merge.Status(s); {
+		case st.Tone == merge.ToneWaiting:
 			return callout{text: prName(s) + " is " + st.Text(), keys: keys("o open PR", "m merge")}, true
-		case st.Tone == review.ToneGood && !s.AutoMerge:
+		case st.Tone == merge.ToneGood && !s.AutoMerge:
 			return callout{text: prName(s) + " is all green and waits for a merge", keys: keys("m merge", "o open PR")}, true
 		}
 	}

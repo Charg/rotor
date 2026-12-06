@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -21,8 +21,8 @@ const (
 	withRules = `[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "test"}]}}]`
 )
 
-func watcher(cfg config.Config, gh *fakeGH) *review.Watcher {
-	return &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh}
+func watcher(cfg config.Config, gh *fakeGH) *merge.Watcher {
+	return &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh}
 }
 
 func TestWatchReviewOpensPR(t *testing.T) {
@@ -34,9 +34,9 @@ func TestWatchReviewOpensPR(t *testing.T) {
 		"pr create": {out: "Creating pull request\n" + prURL + "\n"},
 	}}
 
-	detail, err := watcher(cfg, gh).WatchReview(t.Context(), id1)
+	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
 	if err != nil || detail != "" {
-		t.Fatalf("WatchReview = %q, %v", detail, err)
+		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
 	if got, want := testutil.Git(t, bare, "rev-parse", branch), testutil.Git(t, cfg.Root, "rev-parse", branch); got != want {
 		t.Fatalf("pushed %s = %s, want %s", branch, got, want)
@@ -65,7 +65,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 	if tk.PR != prURL || tk.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", tk.PR, tk.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.Detail != "review: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
+	if ev := lastEvent(t, cfg.Root); ev.Detail != "merge: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -77,7 +77,7 @@ func TestWatchReviewAdoptsOpenPR(t *testing.T) {
 		listCmd: {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"},
 			{"url": "` + prURL + `", "state": "OPEN", "headRefOid": "y"}]`},
 	}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
 	if gh.called("pr create") != nil {
@@ -98,7 +98,7 @@ func TestWatchReviewIgnoresClosedPR(t *testing.T) {
 		listCmd:     {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"}]`},
 		"pr create": {out: prURL + "\n"},
 	}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
 	if tk := status(t, cfg.Root); tk.PR != prURL {
@@ -126,7 +126,7 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 				rulesCmd:                                 tc.rules,
 				"pr merge " + prURL + " --auto --squash": {},
 			}}
-			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+			if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 				t.Fatal(err)
 			}
 			merge := gh.called("pr merge")
@@ -163,7 +163,7 @@ func TestWatchReviewPolls(t *testing.T) {
 				"pr view " + prURL + " --json state": {out: `{"state": "` + tc.state + `"}`},
 				"pr checks " + prURL:                 {out: "[]"},
 			}}
-			if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+			if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 				t.Fatal(err)
 			}
 			if s := status(t, cfg.Root).Status; s != tc.want {
@@ -185,8 +185,8 @@ func TestWatchReviewGHFailure(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{"pr view": {err: errors.New("gh: network down")}}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
-		t.Fatalf("WatchReview = %v", err)
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
+		t.Fatalf("WatchMerge = %v", err)
 	}
 	if s := status(t, cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
@@ -199,22 +199,22 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 			cfg := project(t, policy, ticket.Merging)
 			gh := &fakeGH{}
 			w := watcher(cfg, gh)
-			detail, err := w.WatchReview(t.Context(), id1)
+			detail, err := w.WatchMerge(t.Context(), id1)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00001") {
+			if !strings.Contains(detail, merge.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00001") {
 				t.Fatalf("detail %q", detail)
 			}
 			if fallback := strings.Contains(detail, "falling back to local"); fallback != (policy != config.MergeLocal) {
 				t.Fatalf("detail %q: fallback warning %v for %s", detail, fallback, policy)
 			}
 			// The reconciler logs it; after that it stays quiet.
-			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), Actor: "rotor", Detail: "review: " + detail}); err != nil {
+			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), Actor: "rotor", Detail: "merge: " + detail}); err != nil {
 				t.Fatal(err)
 			}
-			if detail, err := w.WatchReview(t.Context(), id1); err != nil || detail != "" {
-				t.Fatalf("second WatchReview = %q, %v; want quiet", detail, err)
+			if detail, err := w.WatchMerge(t.Context(), id1); err != nil || detail != "" {
+				t.Fatalf("second WatchMerge = %q, %v; want quiet", detail, err)
 			}
 			if len(gh.calls) != 0 {
 				t.Fatalf("local policy ran gh: %v", gh.calls)
@@ -223,7 +223,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), From: "grading", To: "merging", Actor: "rotor"}); err != nil {
 				t.Fatal(err)
 			}
-			if detail, _ := w.WatchReview(t.Context(), id1); detail == "" {
+			if detail, _ := w.WatchMerge(t.Context(), id1); detail == "" {
 				t.Fatal("not notified after going back to review")
 			}
 		})
@@ -234,7 +234,7 @@ func TestWatchReviewBodyWithoutResult(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{listCmd: {out: "[]"}, "pr create": {out: prURL + "\n"}}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
 	create := gh.called("pr create")
@@ -250,9 +250,9 @@ func TestWatchReviewBodyWithoutResult(t *testing.T) {
 func TestWatchReviewRejectsTicket(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging)
 	gh := &fakeGH{}
-	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Job: 1, Number: 1})
+	_, err := watcher(cfg, gh).WatchMerge(t.Context(), ticket.ID{Job: 1, Number: 1})
 	if err == nil || !strings.Contains(err.Error(), "00001/01 is a ticket") {
-		t.Fatalf("WatchReview = %v, want a ticket refusal", err)
+		t.Fatalf("WatchMerge = %v, want a ticket refusal", err)
 	}
 	if len(gh.calls) != 0 {
 		t.Fatalf("ran gh for a ticket: %v", gh.calls)
@@ -262,9 +262,9 @@ func TestWatchReviewRejectsTicket(t *testing.T) {
 func TestWatchReviewRejectsSpike(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging, "kind: spike")
 	gh := &fakeGH{}
-	_, err := watcher(cfg, gh).WatchReview(t.Context(), id1)
+	_, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
 	if err == nil || !strings.Contains(err.Error(), "is a spike") {
-		t.Fatalf("WatchReview = %v, want a spike refusal", err)
+		t.Fatalf("WatchMerge = %v, want a spike refusal", err)
 	}
 	if len(gh.calls) != 0 {
 		t.Fatalf("ran gh for a spike: %v", gh.calls)
@@ -278,7 +278,7 @@ func TestWatchReviewPRTitleFollowsSpecType(t *testing.T) {
 		listCmd:     {out: "[]"},
 		"pr create": {out: prURL + "\n"},
 	}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
 	create := gh.called("pr create")

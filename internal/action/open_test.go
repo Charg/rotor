@@ -8,7 +8,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 )
 
 type recordOpener struct {
@@ -22,7 +22,7 @@ func (o *recordOpener) Open(_ context.Context, url string) error {
 }
 
 func TestPRURL(t *testing.T) {
-	snap := review.PRSnapshot{URL: "https://github.com/o/r/pull/2"}
+	snap := merge.PRSnapshot{URL: "https://github.com/o/r/pull/2"}
 	for _, tc := range []struct {
 		recorded string
 		ok       bool

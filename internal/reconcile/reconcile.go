@@ -17,8 +17,8 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -38,11 +38,11 @@ type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
 }
 
-// ReviewWatcher takes the next merge-policy step on a merging job (review.Watcher):
+// MergeWatcher takes the next merge-policy step on a merging job (merge.Watcher):
 // opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
 // accepted. It returns a detail for the event log, or "" when nothing changed.
-type ReviewWatcher interface {
-	WatchReview(ctx context.Context, id ticket.ID) (string, error)
+type MergeWatcher interface {
+	WatchMerge(ctx context.Context, id ticket.ID) (string, error)
 }
 
 // AnswerRelay hands over answers that waited because their worker was busy or gone.
@@ -98,7 +98,7 @@ func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	res, err := l.D.Reap(ctx, id.Job, false)
 	if err == nil {
-		err = review.RemovePRSnapshot(l.D.Config.Root, id)
+		err = merge.RemovePRSnapshot(l.D.Config.Root, id)
 	}
 	var parts []string
 	if len(res.Terminals) > 0 {
@@ -206,9 +206,9 @@ type Reconciler struct {
 	Core    hc.API
 	Git     Git
 	Effects Effects
-	// Grader and Reviews are the grade and review hooks; nil leaves those steps out.
-	Grader  Grader
-	Reviews ReviewWatcher
+	// Grader and Merger are the grade and merge hooks; nil leaves those steps out.
+	Grader Grader
+	Merger MergeWatcher
 	// Answers delivers waiting answers; nil leaves that step out.
 	Answers AnswerRelay
 	// Escalations tells mgmt about failures and finished jobs; nil leaves that step out.
@@ -270,7 +270,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	wts = jobWorktrees(r.Config, store.Jobs, wts)
 	s := State{
 		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Redispatches: Redispatches(evs),
-		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviews != nil, Backoff: map[ticket.ID]time.Time{},
+		Now: r.now(), Grading: r.Grader != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(root, store.Jobs, evs)
 	_, s.Paused, err = pause.Read(root)
@@ -461,9 +461,9 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		if detail, err = r.Grader.Grade(ctx, a.ID); detail != "" {
 			detail = "grade: " + detail
 		}
-	case WatchReview:
-		if detail, err = r.Reviews.WatchReview(ctx, a.ID); detail != "" {
-			detail = "review: " + detail
+	case WatchMerge:
+		if detail, err = r.Merger.WatchMerge(ctx, a.ID); detail != "" {
+			detail = "merge: " + detail
 		}
 	default:
 		err = fmt.Errorf("unknown action %q", a.Kind)

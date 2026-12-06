@@ -13,8 +13,8 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -106,7 +106,7 @@ func TestActionReapLeftover(t *testing.T) {
 	}
 
 	// An earlier run's PR snapshot goes with the rest, as rotor reap and the reconciler's reap do.
-	if _, err := review.SavePRSnapshot(b.root, ticket.JobID(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9"}, time.Now()); err != nil {
+	if _, err := merge.SavePRSnapshot(b.root, ticket.JobID(1), merge.PRSnapshot{URL: "https://github.com/o/r/pull/9"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	b.keys(t, "D", "y")
@@ -114,7 +114,7 @@ func TestActionReapLeftover(t *testing.T) {
 	if b.terminalExists(t, w) || b.tabOpen(tab) {
 		t.Errorf("terminal %s or tab %s still there", w, tab)
 	}
-	if _, ok, err := review.LoadPRSnapshot(b.root, ticket.JobID(1)); ok || err != nil {
+	if _, ok, err := merge.LoadPRSnapshot(b.root, ticket.JobID(1)); ok || err != nil {
 		t.Errorf("PR snapshot left after reap: ok %v, %v", ok, err)
 	}
 	if f := b.job(t); f.Status != ticket.Ready {

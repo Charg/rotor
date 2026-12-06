@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -173,7 +173,7 @@ func TestResolve(t *testing.T) {
 			if tc.remote {
 				withRemote(t, cfg.Root)
 			}
-			got, err := review.Resolve(ctx, gitx.Git{}, cfg)
+			got, err := merge.Resolve(ctx, gitx.Git{}, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

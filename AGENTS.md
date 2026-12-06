@@ -113,6 +113,8 @@ just test   # go test ./...
   for the pre-PR code review stage. Its old name `review` (`ticket.LegacyReview`) survives in
   old specs (they load as `merging`) and old event-log entries: code that matches a status read
   from the event log compares `ticket.Status(e.To).Canonical()`, never the raw string.
+  The stage runs in `internal/merge` (PRs, local merges, checks, stalls; the reconciler's
+  `MergeWatcher`, action `WatchMerge`); the name `internal/review` is kept for the code review stage.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - Behaviour that differs by kind comes from the job's playbook (`job.PlaybookFor`,
@@ -144,7 +146,7 @@ just test   # go test ./...
   the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
   `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
   so any package may use them.
-- Jobs are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
+- Jobs are the unit of work. In `reconcile`, `merge`, `grade`, `action` and the
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).
 - Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
@@ -310,7 +312,7 @@ just test   # go test ./...
 - Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
 - Test git behaviour against a real repository with a bare `origin` (see
-  `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
+  `internal/merge/merge_test.go`) rather than canned git output; canned `GH` output is fine.
 - macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
   under test (`cfg.WorktreeRoot`, or `TMPDIR` for a whole run) at an `os.Symlink` to a real
   directory under `t.TempDir()`.

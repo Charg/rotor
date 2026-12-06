@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -18,7 +18,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 	g := gitx.Git{}
 	tip := testutil.Git(t, cfg.Root, "rev-parse", branch)
 
-	m, err := review.PrepareLocal(ctx, g, cfg, id1)
+	m, err := merge.PrepareLocal(ctx, g, cfg, id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 	if !strings.Contains(m.Prompt(), "fast-forward main") {
 		t.Fatalf("Prompt = %q", m.Prompt())
 	}
-	res, err := review.MergeLocal(ctx, g, cfg, id1, false)
+	res, err := merge.MergeLocal(ctx, g, cfg, id1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 		!strings.Contains(ev.Detail, "fast-forwarded main") || ev != res.Event {
 		t.Fatalf("event %+v (result %+v)", ev, res.Event)
 	}
-	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "job 00001 is done, not merging") {
+	if _, err := merge.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "job 00001 is done, not merging") {
 		t.Errorf("PrepareLocal on a done feature: %v", err)
 	}
 }
@@ -52,8 +52,8 @@ func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 	testutil.WriteFile(t, cfg.Root, ".gitignore", ".scratch/\n.rotor/\nmore\n")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
-	_, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)
-	if _, ok := errors.AsType[*review.DirtyError](err); !ok {
+	_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)
+	if _, ok := errors.AsType[*merge.DirtyError](err); !ok {
 		t.Fatalf("MergeLocal = %v, want a DirtyError", err)
 	}
 	if msg := err.Error(); !strings.Contains(msg, "uncommitted changes") || !strings.Contains(msg, ".gitignore") || !strings.Contains(msg, "commit or stash") {
@@ -70,7 +70,7 @@ func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 func TestMergeLocalIgnoresUntrackedFiles(t *testing.T) {
 	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.WriteFile(t, cfg.Root, "scratch.txt", "x\n")
-	if _, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
+	if _, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,7 +82,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 	commitOn(t, cfg.Root, "main", "other.txt")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
-	m, err := review.PrepareLocal(ctx, g, cfg, id1)
+	m, err := merge.PrepareLocal(ctx, g, cfg, id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +91,8 @@ func TestMergeLocalDiverged(t *testing.T) {
 	}
 
 	// Unconfirmed: refused, nothing changes.
-	_, err = review.MergeLocal(ctx, g, cfg, id1, false)
-	if _, ok := errors.AsType[*review.DivergedError](err); !ok || !strings.Contains(err.Error(), "diverged from main") {
+	_, err = merge.MergeLocal(ctx, g, cfg, id1, false)
+	if _, ok := errors.AsType[*merge.DivergedError](err); !ok || !strings.Contains(err.Error(), "diverged from main") {
 		t.Fatalf("MergeLocal = %v, want a DivergedError", err)
 	}
 	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
@@ -103,7 +103,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 	}
 
 	// Confirmed: a merge commit with both parents.
-	res, err := review.MergeLocal(ctx, g, cfg, id1, true)
+	res, err := merge.MergeLocal(ctx, g, cfg, id1, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestMergeLocalConflictAborts(t *testing.T) {
 	testutil.Git(t, cfg.Root, "commit", "-q", "-m", "conflict")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
-	_, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)
+	_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)
 	if err == nil || !strings.Contains(err.Error(), "merge aborted") {
 		t.Fatalf("MergeLocal = %v, want an aborted merge", err)
 	}
@@ -146,11 +146,11 @@ func TestMergeLocalConflictAborts(t *testing.T) {
 func TestMergeLocalAlreadyMerged(t *testing.T) {
 	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.Git(t, cfg.Root, "merge", "-q", "--ff-only", branch)
-	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
+	m, err := merge.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
 	if err != nil || !m.Merged {
 		t.Fatalf("PrepareLocal = %+v, %v; want merged", m, err)
 	}
-	if _, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
+	if _, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
 		t.Fatal(err)
 	}
 	if s := status(t, cfg.Root).Status; s != ticket.Done {
@@ -199,7 +199,7 @@ func TestPrepareLocalRefusals(t *testing.T) {
 			if tc.name == "a ticket" {
 				id = ticket.ID{Job: 1, Number: 1}
 			}
-			_, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id)
+			_, err := merge.PrepareLocal(t.Context(), gitx.Git{}, cfg, id)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("PrepareLocal = %v, want %q", err, tc.want)
 			}
@@ -209,7 +209,7 @@ func TestPrepareLocalRefusals(t *testing.T) {
 
 func TestMergeLocalFallbackWithoutRemote(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging)
-	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
+	m, err := merge.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
 	if err != nil {
 		t.Fatal(err)
 	}

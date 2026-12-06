@@ -6,7 +6,7 @@ import (
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -18,7 +18,7 @@ import (
 func Reap(ctx context.Context, d *dispatch.Dispatcher, serial int, force bool) (dispatch.ReapResult, string, error) {
 	res, err := d.Reap(ctx, serial, force)
 	if err == nil {
-		err = review.RemovePRSnapshot(d.Config.Root, ticket.JobID(serial))
+		err = merge.RemovePRSnapshot(d.Config.Root, ticket.JobID(serial))
 	}
 	var removed []string
 	if len(res.Terminals) > 0 {

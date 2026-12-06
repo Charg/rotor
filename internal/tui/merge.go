@@ -8,12 +8,12 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/gitx"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // mergeMsg carries a local merge that passed its checks, for the user to confirm.
-type mergeMsg struct{ plan review.LocalMerge }
+type mergeMsg struct{ plan merge.LocalMerge }
 
 // merge checks, off the update loop, that the merging job id (its ticket.JobID), now in
 // status, can be accepted locally (a clean main checkout on the default branch,
@@ -42,7 +42,7 @@ func (m *Model) merge(id ticket.ID, status ticket.Status) tea.Cmd {
 // confirmMerge asks to confirm plan: a fast-forward, or a merge commit when the branch has
 // diverged. Only y merges, and only as confirmed: a merge commit is never made for a fast-forward
 // the user was asked about.
-func (m *Model) confirmMerge(plan review.LocalMerge) {
+func (m *Model) confirmMerge(plan merge.LocalMerge) {
 	prompt := plan.Prompt()
 	if plan.Warning != "" {
 		prompt = plan.Warning + ". " + prompt

@@ -11,7 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -24,9 +24,9 @@ func attentionBoard(t *testing.T) *Model {
 	tt := tk(t, 9, 1, "polish", "Only", "done", "", fmt.Sprintf(body, "01"))
 	f.Jobs[9] = spec(t, 9, "polish", "Polish the board", "status: merging\npr: \""+prURLFor(9)+"\"\n", tt)
 	f.Since[ticket.JobID(9)] = now.Add(-25 * time.Minute)
-	f.PRs = map[int]review.PRSnapshot{9: {URL: prURLFor(9), State: review.StateOpen, Base: "main", Head: "abc", CheckedAt: now,
+	f.PRs = map[int]merge.PRSnapshot{9: {URL: prURLFor(9), State: merge.StateOpen, Base: "main", Head: "abc", CheckedAt: now,
 		ChangedAt: now.Add(-time.Hour), Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED",
-		Checks: review.PRChecks{Passed: 4}}}
+		Checks: merge.PRChecks{Passed: 4}}}
 	send(t, m, FilesMsg{Files: f})
 	return m
 }

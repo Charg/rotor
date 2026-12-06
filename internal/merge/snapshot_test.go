@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"os"
@@ -6,55 +6,55 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 func TestStatus(t *testing.T) {
-	green := review.PRChecks{Passed: 4}
-	failing := review.PRChecks{Passed: 3, Failed: 1, FailedNames: []string{"test"}}
-	pending := review.PRChecks{Passed: 3, Pending: 1}
-	open := func(s review.PRSnapshot) review.PRSnapshot {
-		s.State = review.StateOpen
+	green := merge.PRChecks{Passed: 4}
+	failing := merge.PRChecks{Passed: 3, Failed: 1, FailedNames: []string{"test"}}
+	pending := merge.PRChecks{Passed: 3, Pending: 1}
+	open := func(s merge.PRSnapshot) merge.PRSnapshot {
+		s.State = merge.StateOpen
 		return s
 	}
 	for _, tc := range []struct {
 		name string
-		snap review.PRSnapshot
-		want review.PRStatus
+		snap merge.PRSnapshot
+		want merge.PRStatus
 	}{
-		{"merged", review.PRSnapshot{State: review.StateMerged, Mergeable: "CONFLICTING"},
-			review.PRStatus{Label: "merged", Tone: review.ToneGood}},
-		{"closed", review.PRSnapshot{State: review.StateClosed, Checks: failing},
-			review.PRStatus{Label: "closed", Tone: review.ToneBad}},
-		{"conflicting", open(review.PRSnapshot{Mergeable: "CONFLICTING", MergeState: "DIRTY"}),
-			review.PRStatus{Label: "has conflicts", Tone: review.ToneBad}},
-		{"dirty with failing checks", open(review.PRSnapshot{Mergeable: "UNKNOWN", MergeState: "DIRTY", Checks: failing}),
-			review.PRStatus{Label: "has conflicts", Tone: review.ToneBad}},
-		{"tests failed", open(review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", Checks: failing}),
-			review.PRStatus{Label: "tests failed", Tone: review.ToneBad, Detail: "test"}},
-		{"rerunning", open(review.PRSnapshot{Mergeable: "MERGEABLE", Checks: failing, Rerun: true}),
-			review.PRStatus{Label: "rerunning tests", Tone: review.ToneWorking, Detail: "test"}},
-		{"running", open(review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: pending}),
-			review.PRStatus{Label: "running tests", Tone: review.ToneWorking}},
-		{"behind", open(review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: green,
+		{"merged", merge.PRSnapshot{State: merge.StateMerged, Mergeable: "CONFLICTING"},
+			merge.PRStatus{Label: "merged", Tone: merge.ToneGood}},
+		{"closed", merge.PRSnapshot{State: merge.StateClosed, Checks: failing},
+			merge.PRStatus{Label: "closed", Tone: merge.ToneBad}},
+		{"conflicting", open(merge.PRSnapshot{Mergeable: "CONFLICTING", MergeState: "DIRTY"}),
+			merge.PRStatus{Label: "has conflicts", Tone: merge.ToneBad}},
+		{"dirty with failing checks", open(merge.PRSnapshot{Mergeable: "UNKNOWN", MergeState: "DIRTY", Checks: failing}),
+			merge.PRStatus{Label: "has conflicts", Tone: merge.ToneBad}},
+		{"tests failed", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", Checks: failing}),
+			merge.PRStatus{Label: "tests failed", Tone: merge.ToneBad, Detail: "test"}},
+		{"rerunning", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: failing, Rerun: true}),
+			merge.PRStatus{Label: "rerunning tests", Tone: merge.ToneWorking, Detail: "test"}},
+		{"running", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: pending}),
+			merge.PRStatus{Label: "running tests", Tone: merge.ToneWorking}},
+		{"behind", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: green,
 			ReviewDecision: "REVIEW_REQUIRED"}),
-			review.PRStatus{Label: "behind base", Tone: review.ToneWorking}},
-		{"changes requested", open(review.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}),
-			review.PRStatus{Label: "changes requested", Tone: review.ToneBad}},
-		{"waiting for review", open(review.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, ReviewDecision: "REVIEW_REQUIRED"}),
-			review.PRStatus{Label: "waiting for review", Tone: review.ToneWaiting}},
-		{"all green", open(review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "CLEAN", Checks: green, ReviewDecision: "APPROVED"}),
-			review.PRStatus{Label: "all green", Tone: review.ToneGood}},
-		{"all green auto-merge", open(review.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, AutoMerge: true}),
-			review.PRStatus{Label: "all green · auto-merge on", Tone: review.ToneGood}},
-		{"unknown", open(review.PRSnapshot{Mergeable: "UNKNOWN", Checks: green}),
-			review.PRStatus{Label: "checking", Tone: review.ToneWorking}},
-		{"nothing known", open(review.PRSnapshot{}),
-			review.PRStatus{Label: "checking", Tone: review.ToneWorking}},
+			merge.PRStatus{Label: "behind base", Tone: merge.ToneWorking}},
+		{"changes requested", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}),
+			merge.PRStatus{Label: "changes requested", Tone: merge.ToneBad}},
+		{"waiting for review", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, ReviewDecision: "REVIEW_REQUIRED"}),
+			merge.PRStatus{Label: "waiting for review", Tone: merge.ToneWaiting}},
+		{"all green", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "CLEAN", Checks: green, ReviewDecision: "APPROVED"}),
+			merge.PRStatus{Label: "all green", Tone: merge.ToneGood}},
+		{"all green auto-merge", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, AutoMerge: true}),
+			merge.PRStatus{Label: "all green · auto-merge on", Tone: merge.ToneGood}},
+		{"unknown", open(merge.PRSnapshot{Mergeable: "UNKNOWN", Checks: green}),
+			merge.PRStatus{Label: "checking", Tone: merge.ToneWorking}},
+		{"nothing known", open(merge.PRSnapshot{}),
+			merge.PRStatus{Label: "checking", Tone: merge.ToneWorking}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := review.Status(tc.snap); got != tc.want {
+			if got := merge.Status(tc.snap); got != tc.want {
 				t.Fatalf("Status = %+v, want %+v", got, tc.want)
 			}
 		})
@@ -62,7 +62,7 @@ func TestStatus(t *testing.T) {
 }
 
 func TestPRStatusText(t *testing.T) {
-	s := review.PRStatus{Label: "tests failed", Detail: "test, lint"}
+	s := merge.PRStatus{Label: "tests failed", Detail: "test, lint"}
 	if got := s.Text(); got != "tests failed: test, lint" {
 		t.Fatalf("Text = %q", got)
 	}
@@ -70,7 +70,7 @@ func TestPRStatusText(t *testing.T) {
 
 func TestSnapshotStaleAndNumber(t *testing.T) {
 	now := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
-	s := review.PRSnapshot{URL: "https://github.com/o/r/pull/33", CheckedAt: now.Add(-review.StaleAfter)}
+	s := merge.PRSnapshot{URL: "https://github.com/o/r/pull/33", CheckedAt: now.Add(-merge.StaleAfter)}
 	if s.Stale(now) {
 		t.Fatal("stale at exactly StaleAfter")
 	}
@@ -85,17 +85,17 @@ func TestSnapshotStaleAndNumber(t *testing.T) {
 func TestSavePRSnapshotOnlyOnChange(t *testing.T) {
 	root := t.TempDir()
 	t0 := time.Date(2026, 12, 3, 14, 40, 2, 0, time.UTC)
-	s := review.PRSnapshot{URL: prURL, State: review.StateOpen, Checks: review.PRChecks{Pending: 1}}
-	if wrote, err := review.SavePRSnapshot(root, id1, s, t0); err != nil || !wrote {
+	s := merge.PRSnapshot{URL: prURL, State: merge.StateOpen, Checks: merge.PRChecks{Pending: 1}}
+	if wrote, err := merge.SavePRSnapshot(root, id1, s, t0); err != nil || !wrote {
 		t.Fatalf("first save: wrote %v, %v", wrote, err)
 	}
 	// Same again, soon after: not written.
-	if wrote, err := review.SavePRSnapshot(root, id1, s, t0.Add(10*time.Second)); err != nil || wrote {
+	if wrote, err := merge.SavePRSnapshot(root, id1, s, t0.Add(10*time.Second)); err != nil || wrote {
 		t.Fatalf("unchanged save: wrote %v, %v", wrote, err)
 	}
 	// Same again, a refresh interval later: checked_at moves, changed_at doesn't.
-	t1 := t0.Add(review.SnapshotRefresh)
-	if wrote, err := review.SavePRSnapshot(root, id1, s, t1); err != nil || !wrote {
+	t1 := t0.Add(merge.SnapshotRefresh)
+	if wrote, err := merge.SavePRSnapshot(root, id1, s, t1); err != nil || !wrote {
 		t.Fatalf("refresh: wrote %v, %v", wrote, err)
 	}
 	got := loadSnapshot(t, root)
@@ -103,31 +103,31 @@ func TestSavePRSnapshotOnlyOnChange(t *testing.T) {
 		t.Fatalf("checked %s changed %s, want %s and %s", got.CheckedAt, got.ChangedAt, t1, t0)
 	}
 	// A changed input moves both.
-	s.Checks = review.PRChecks{Passed: 1}
+	s.Checks = merge.PRChecks{Passed: 1}
 	t2 := t1.Add(5 * time.Second)
-	if wrote, err := review.SavePRSnapshot(root, id1, s, t2); err != nil || !wrote {
+	if wrote, err := merge.SavePRSnapshot(root, id1, s, t2); err != nil || !wrote {
 		t.Fatalf("changed: wrote %v, %v", wrote, err)
 	}
 	if got := loadSnapshot(t, root); !got.CheckedAt.Equal(t2) || !got.ChangedAt.Equal(t2) {
 		t.Fatalf("checked %s changed %s, want both %s", got.CheckedAt, got.ChangedAt, t2)
 	}
-	if snaps := review.LoadPRSnapshots(root); len(snaps) != 1 || snaps[id1.Job].Checks.Passed != 1 {
+	if snaps := merge.LoadPRSnapshots(root); len(snaps) != 1 || snaps[id1.Job].Checks.Passed != 1 {
 		t.Fatalf("LoadPRSnapshots = %+v", snaps)
 	}
-	if err := review.RemovePRSnapshot(root, id1); err != nil {
+	if err := merge.RemovePRSnapshot(root, id1); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := review.LoadPRSnapshot(root, id1); ok || err != nil {
+	if _, ok, err := merge.LoadPRSnapshot(root, id1); ok || err != nil {
 		t.Fatalf("after remove: ok %v, %v", ok, err)
 	}
-	if err := review.RemovePRSnapshot(root, id1); err != nil {
+	if err := merge.RemovePRSnapshot(root, id1); err != nil {
 		t.Fatalf("removing twice: %v", err)
 	}
 }
 
-func loadSnapshot(t *testing.T, root string) review.PRSnapshot {
+func loadSnapshot(t *testing.T, root string) merge.PRSnapshot {
 	t.Helper()
-	s, ok, err := review.LoadPRSnapshot(root, id1)
+	s, ok, err := merge.LoadPRSnapshot(root, id1)
 	if err != nil || !ok {
 		t.Fatalf("snapshot: ok %v, %v", ok, err)
 	}
@@ -153,20 +153,20 @@ func TestWatcherWritesSnapshot(t *testing.T) {
 		t.Fatalf("gh pr view called as %q", c)
 	}
 	got := loadSnapshot(t, p.cfg.Root)
-	want := review.PRSnapshot{
+	want := merge.PRSnapshot{
 		URL: prURL, State: "OPEN", Head: head, Base: "main", Mergeable: "MERGEABLE", MergeState: "BLOCKED",
-		ReviewDecision: "REVIEW_REQUIRED", AutoMerge: true, Checks: review.PRChecks{Pending: 1, Passed: 2},
+		ReviewDecision: "REVIEW_REQUIRED", AutoMerge: true, Checks: merge.PRChecks{Pending: 1, Passed: 2},
 		CheckedAt: p.now, ChangedAt: p.now,
 	}
 	if !snapshotsEqual(got, want) {
 		t.Fatalf("snapshot\n got %+v\nwant %+v", got, want)
 	}
-	if s := review.Status(got); s.Label != "running tests" {
+	if s := merge.Status(got); s.Label != "running tests" {
 		t.Fatalf("status %+v", s)
 	}
 
 	// An unchanged pass doesn't rewrite the file.
-	path := review.PRSnapshotPath(p.cfg.Root, id1)
+	path := merge.PRSnapshotPath(p.cfg.Root, id1)
 	before := modTime(t, path)
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
@@ -186,7 +186,7 @@ func TestWatcherWritesSnapshot(t *testing.T) {
 	if !got.ChangedAt.Equal(p.now) || got.Checks.Passed != 3 || got.Checks.Pending != 0 {
 		t.Fatalf("after checks pass: %+v", got)
 	}
-	if s := review.Status(got); s.Label != "waiting for review" {
+	if s := merge.Status(got); s.Label != "waiting for review" {
 		t.Fatalf("status %+v", s)
 	}
 }
@@ -199,7 +199,7 @@ func TestWatcherSnapshotRerun(t *testing.T) {
 	if !got.Rerun || got.Checks.Failed != 1 || !slices.Equal(got.Checks.FailedNames, []string{"test"}) {
 		t.Fatalf("snapshot %+v", got)
 	}
-	if s := review.Status(got); s.Label != "rerunning tests" || s.Detail != "test" {
+	if s := merge.Status(got); s.Label != "rerunning tests" || s.Detail != "test" {
 		t.Fatalf("status %+v", s)
 	}
 }
@@ -237,7 +237,7 @@ func TestWatcherSnapshotBouncedByConflict(t *testing.T) {
 	p.view(head, "MERGEABLE", "CLEAN", "")
 	p.checks(list(check("test", "pass", firstFail)))
 	p.watch(t)
-	if got := loadSnapshot(t, p.cfg.Root); got.Bounced != "" || review.Status(got).Label != "all green" {
+	if got := loadSnapshot(t, p.cfg.Root); got.Bounced != "" || merge.Status(got).Label != "all green" {
 		t.Fatalf("snapshot after resubmit %+v", got)
 	}
 }
@@ -249,12 +249,12 @@ func TestWatcherSnapshotMerged(t *testing.T) {
 	if s := status(t, p.cfg.Root).Status; s != ticket.Done {
 		t.Fatalf("status %s", s)
 	}
-	if got := loadSnapshot(t, p.cfg.Root); got.State != "MERGED" || review.Status(got).Label != "merged" {
+	if got := loadSnapshot(t, p.cfg.Root); got.State != "MERGED" || merge.Status(got).Label != "merged" {
 		t.Fatalf("snapshot %+v", got)
 	}
 }
 
-func snapshotsEqual(a, b review.PRSnapshot) bool {
+func snapshotsEqual(a, b merge.PRSnapshot) bool {
 	return a.URL == b.URL && a.State == b.State && a.Head == b.Head && a.Base == b.Base && a.Mergeable == b.Mergeable &&
 		a.MergeState == b.MergeState && a.ReviewDecision == b.ReviewDecision && a.AutoMerge == b.AutoMerge &&
 		a.Checks.Pending == b.Checks.Pending && a.Checks.Passed == b.Checks.Passed && a.Checks.Failed == b.Checks.Failed &&
@@ -273,15 +273,15 @@ func modTime(t *testing.T, path string) time.Time {
 
 func TestSnapshotSummary(t *testing.T) {
 	now := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
-	s := review.PRSnapshot{URL: prURL, State: review.StateOpen, Mergeable: "MERGEABLE", CheckedAt: now,
-		Checks: review.PRChecks{Failed: 1, FailedNames: []string{"test"}}}
+	s := merge.PRSnapshot{URL: prURL, State: merge.StateOpen, Mergeable: "MERGEABLE", CheckedAt: now,
+		Checks: merge.PRChecks{Failed: 1, FailedNames: []string{"test"}}}
 	if got := s.Summary(now); got != prURL+" · tests failed: test" {
 		t.Errorf("Summary = %q", got)
 	}
 	if got := s.Summary(now.Add(time.Hour)); got != prURL+" · tests failed: test (stale)" {
 		t.Errorf("stale Summary = %q", got)
 	}
-	s.Bounced = review.StatusTestsFailed
+	s.Bounced = merge.StatusTestsFailed
 	if got := s.Summary(now.Add(time.Hour)); got != prURL+" · bounced: tests failed" {
 		t.Errorf("bounced Summary = %q", got)
 	}

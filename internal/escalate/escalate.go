@@ -58,7 +58,7 @@ const (
 	NeedsInput Event = "needs-input"
 )
 
-// StallPrefix starts the event-log detail the review watcher writes (a merging → merging update) when
+// StallPrefix starts the event-log detail the merge watcher writes (a merging → merging update) when
 // a job's PR has stalled. Detect turns the last one since the job went to merging into a
 // stalled escalation.
 const StallPrefix = "stalled: "

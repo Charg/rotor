@@ -13,7 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -133,11 +133,11 @@ func statusText(f *job.Job) string {
 	return s
 }
 
-// prText is job serial's PR as show prints it: the review watcher's snapshot summary (URL and
+// prText is job serial's PR as show prints it: the merge watcher's snapshot summary (URL and
 // status), else recorded, the PR recorded on the job (or ""). A snapshot of another PR than the
 // recorded one is out of date and ignored.
 func prText(root string, serial int, recorded string) string {
-	s, ok, err := review.LoadPRSnapshot(root, ticket.JobID(serial))
+	s, ok, err := merge.LoadPRSnapshot(root, ticket.JobID(serial))
 	if err != nil || !ok || (recorded != "" && s.URL != recorded) {
 		return recorded
 	}

@@ -9,7 +9,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -55,7 +55,7 @@ func (a *app) merge(cmd *cobra.Command, id ticket.ID, mergeCommit bool) error {
 	if res.Warning != "" {
 		fmt.Fprintln(a.stderr, "warning:", res.Warning)
 	}
-	if _, ok := errors.AsType[*review.DivergedError](err); ok {
+	if _, ok := errors.AsType[*merge.DivergedError](err); ok {
 		return fmt.Errorf("%w: rerun with --merge-commit to create one", err)
 	}
 	if err != nil {

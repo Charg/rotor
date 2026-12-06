@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -251,7 +251,7 @@ func TestBounceAfterUpdateTellsWorkerToSync(t *testing.T) {
 // writeRecord writes job 00001's merge record.
 func writeRecord(t *testing.T, root, body string) {
 	t.Helper()
-	path := review.MergeRecordPath(root, id1)
+	path := merge.MergeRecordPath(root, id1)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -67,11 +67,11 @@ func (p *checksProject) checks(out string) {
 // watch runs one pass of a fresh Watcher, as a restarted board would.
 func (p *checksProject) watch(t *testing.T) string {
 	t.Helper()
-	w := &review.Watcher{Config: p.cfg, Git: gitx.Git{}, GH: p.gh, Core: p.core}
+	w := &merge.Watcher{Config: p.cfg, Git: gitx.Git{}, GH: p.gh, Core: p.core}
 	if !p.now.IsZero() {
 		w.Now = func() time.Time { return p.now }
 	}
-	detail, err := w.WatchReview(t.Context(), id1)
+	detail, err := w.WatchMerge(t.Context(), id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestChecksBounceEachRound(t *testing.T) {
 	p.watch(t)
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
-	// The worker resubmits without changing the head; grading sends it back to review.
+	// The worker resubmits without changing the head; grading sends it back to merge.
 	for _, step := range []struct {
 		to    ticket.Status
 		actor ticket.Actor

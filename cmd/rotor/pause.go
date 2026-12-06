@@ -15,7 +15,7 @@ func newPauseCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "pause",
 		Short: "Stop the reconciler starting agents; running work goes on",
-		Long: "Stop the board's reconciler starting agents: no dispatch, redispatch or grader. Reaping, review\n" +
+		Long: "Stop the board's reconciler starting agents: no dispatch, redispatch or grader. Reaping, merge\n" +
 			"watching, answers and escalations go on, so running work isn't stranded. The board shows PAUSED and\n" +
 			"whether an action is still finishing, so you know when quitting is safe. Works while a board runs.",
 		Args: cobra.NoArgs,

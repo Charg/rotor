@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"context"
@@ -30,7 +30,7 @@ const (
 // AwaitingLocal starts the event-log notice that a merging job waits for a person to accept it.
 const AwaitingLocal = "awaiting local merge"
 
-// Watcher is the reconciler's review hook (reconcile.ReviewWatcher).
+// Watcher is the reconciler's merge hook (reconcile.MergeWatcher).
 type Watcher struct {
 	Config config.Config
 	Git    gitx.Git
@@ -42,7 +42,7 @@ type Watcher struct {
 	Now func() time.Time
 }
 
-// WatchReview takes the next review step for a merging job and describes it for the event log
+// WatchMerge takes the next review step for a merging job and describes it for the event log
 // ("" when nothing changed, or the step was a transition or job update, which log themselves).
 //
 //   - local (configured, or pr/auto with no remote): once per stay in merging, a notice that the
@@ -54,7 +54,7 @@ type Watcher struct {
 //     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
 //     are rerun once per head commit, a second failure sending the job back to in-progress with
 //     the failing checks and their log tail for the worker (see checkPR).
-func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
+func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) {
 	t, err := find(w.Config, id)
 	if err != nil {
 		return "", err
@@ -150,7 +150,7 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	if target.Policy == config.MergeAuto && state == StateOpen {
 		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
-	if _, err := t.move(root, ticket.Merging, "review: "+detail, change{PR: &url}); err != nil {
+	if _, err := t.move(root, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
 		return err
 	}
 	// A new or re-adopted PR replaces the snapshot of the one before (bounced, say).

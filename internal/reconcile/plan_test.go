@@ -382,25 +382,25 @@ func TestPlan(t *testing.T) {
 
 		// Hooks.
 		{
-			name: "grade and review hooks absent: not planned",
+			name: "grade and merge hooks absent: not planned",
 			state: func(t *testing.T) State {
 				return alive(fstate(3, ft(t, 1, ticket.Grading, `worker: "w1"`), ft(t, 2, ticket.Merging, `worker: "w2"`)), "w1", "w2")
 			},
 		},
 		{
-			name: "local merge policy: review watched too (it announces the wait for a local merge)",
+			name: "local merge policy: merge watched too (it announces the wait for a local merge)",
 			state: func(t *testing.T) State {
 				s := fstate(3, ft(t, 1, ticket.Merging, ""))
 				s.Config.MergePolicy = config.MergeLocal
-				s.Reviewing = true
+				s.Merging = true
 				return s
 			},
-			want: []string{"watch-review 00001"},
+			want: []string{"watch-merge 00001"},
 		},
 
 		// Order and backoff.
 		{
-			name: "pass order: reap, review, grade, dead workers, dispatch",
+			name: "pass order: reap, merge, grade, dead workers, dispatch",
 			state: func(t *testing.T) State {
 				s := fstate(9,
 					ready(t, 1, "", ""),
@@ -409,11 +409,11 @@ func TestPlan(t *testing.T) {
 					ft(t, 4, ticket.Merging, ""),
 					ft(t, 5, ticket.Done, `worker: "w5"`),
 				)
-				s.Grading, s.Reviewing = true, true
+				s.Grading, s.Merging = true, true
 				s.Terminals = []hc.Terminal{jobWorker("w5", 5, false)}
 				return s
 			},
-			want: []string{"reap 00005", "watch-review 00004", "grade 00003", "redispatch 00002", "dispatch 00001"},
+			want: []string{"reap 00005", "watch-merge 00004", "grade 00003", "redispatch 00002", "dispatch 00001"},
 		},
 		{
 			name: "a failed action backs off until its time",
@@ -506,7 +506,7 @@ func TestRedispatches(t *testing.T) {
 	}
 }
 
-func TestPlanJobGradeReviewReap(t *testing.T) {
+func TestPlanJobGradeMergeReap(t *testing.T) {
 	grading := func(t *testing.T) *job.Job {
 		return ft(t, 1, ticket.Grading, `worker: "w1"`,
 			ftk(t, 1, 1, ticket.Done), ftk(t, 1, 2, ticket.Done), ftk(t, 1, 3, ticket.Done))
@@ -617,7 +617,7 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 			state: func(t *testing.T) State {
 				return alive(fstate(3, ft(t, 1, ticket.Merging, `worker: "w1"`, ftk(t, 1, 1, ticket.Done))), "w1")
 			},
-			want: []string{"watch-review 00001"},
+			want: []string{"watch-merge 00001"},
 		},
 		{
 			name: "a done feature with its worker or worktree left is reaped; a clean one is not",
@@ -638,7 +638,7 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := tt.state(t)
 			s.Config.WorktreeRoot = "/repo-wt"
-			s.Grading, s.Reviewing = true, true
+			s.Grading, s.Merging = true, true
 			if got := render(Plan(s)); !slices.Equal(got, append([]string{}, tt.want...)) {
 				t.Errorf("actions = %q, want %q", got, tt.want)
 			}
@@ -658,14 +658,14 @@ func TestDecidePaused(t *testing.T) {
 		ft(t, 6, ticket.Grading, "", ftk(t, 6, 1, ticket.Done)),
 		ft(t, 7, ticket.Ready, ""),
 	)
-	s.Paused, s.Grading, s.Reviewing = true, true, true
+	s.Paused, s.Grading, s.Merging = true, true, true
 	s.Config.WorktreeRoot, s.Worktrees = "/repo-wt", []string{"/repo-wt/00003"}
 	s.Terminals = []hc.Terminal{jobWorker("w2", 2, false), jobGrader("g6", 6, 1, "idle"), jobWorker("w7", 7, false)}
 	s.GraderStarted = map[ticket.ID]bool{{Job: 6, Number: 1}: true}
 	s.Graded = map[ticket.ID]bool{fid(6): true} // no verify gate this round
 
 	d := Decide(s)
-	if got, want := render(d.Actions), []string{"reap 00003", "watch-review 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {
+	if got, want := render(d.Actions), []string{"reap 00003", "watch-merge 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {
 		t.Errorf("actions = %q, want %q", got, want)
 	}
 	var paused []string
@@ -698,7 +698,7 @@ func TestDecidePausedVerifyGrade(t *testing.T) {
 		ft(t, 2, ticket.Grading, "kind: chore"),
 		ft(t, 3, ticket.Grading, "kind: bug"),
 	)
-	s.Paused, s.Grading, s.Reviewing = true, true, true
+	s.Paused, s.Grading, s.Merging = true, true, true
 	s.Config.WorktreeRoot = "/repo-wt"
 	d := Decide(s)
 	if got, want := render(d.Actions), []string{"grade 00001", "grade 00002"}; !slices.Equal(got, want) {
