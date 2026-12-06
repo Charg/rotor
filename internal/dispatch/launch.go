@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -28,8 +29,9 @@ type launch struct {
 	beforeSend func(addr string) error
 }
 
-// launch cuts (or reuses) the worktree, writes the worker's settings, opens its terminal in a tab,
-// records it, waits for it to boot and sends the prompt. It fills in res, names the step it is on
+// launch cuts (or reuses) the worktree, runs the project's setup commands in a fresh one, writes
+// the worker's settings, opens its terminal in a tab, records it, waits for it to boot and sends
+// the prompt. It fills in res, names the step it is on
 // in *step, and pushes onto u what undoes each step done.
 func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo, step *string) error {
 	root, plan := d.root(), res.Plan
@@ -57,6 +59,16 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 			u.push(func(ctx context.Context) error { return d.Git.DeleteBranch(ctx, root, plan.Branch) })
 		}
 		u.push(func(ctx context.Context) error { return d.Git.RemoveWorktree(ctx, root, plan.Worktree) })
+
+		*step = "setup"
+		if len(d.Config.Setup) > 0 {
+			// Undo runs last-first: teardown, even after a setup that failed partway, comes before
+			// the worktree goes.
+			u.push(func(ctx context.Context) error { return d.teardown(ctx, plan) })
+			if err := hook.Run(ctx, plan.Worktree, HookEnv(root, plan), d.Config.Setup, d.HookTimeout); err != nil {
+				return err
+			}
+		}
 	}
 
 	*step = "settings"

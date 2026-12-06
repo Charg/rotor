@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -29,12 +30,17 @@ type ReapResult struct {
 	// Digest is a note for the reap's event detail when writing the job's cost digest failed,
 	// else "". A failed digest doesn't stop the reap.
 	Digest string
+	// Teardown is a note for the reap's event detail when the project's teardown commands
+	// failed (`teardown failed: "<command>": <error>`), else "", also when there were none. A
+	// failed teardown doesn't stop the reap or keep the worktree.
+	Teardown string
 }
 
 // Reap removes job serial's terminals (its worker and its tickets' graders), their tabs, its
 // worktree and its local branch. It refuses an active job unless force is set. Anything already
 // gone is skipped, so Reap is safe to repeat. It doesn't change the job's status. Before removing
-// anything it writes the job's cost digest (writeDigest).
+// anything it writes the job's cost digest (writeDigest). Once the terminals are closed it runs
+// the project's teardown commands in the worktree, when it exists, before removing it.
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
 	root := d.root()
 	f, err := job.Find(root, serial)
@@ -111,6 +117,11 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	}
 	if HasWorktree(paths, worktree) {
 		res.Worktree = worktree
+		if len(d.Config.Teardown) > 0 {
+			hp := plan
+			hp.Worktree, hp.Branch = worktree, branch
+			res.Teardown = teardownNote(d.teardown(ctx, hp))
+		}
 	}
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
 		return res, err
@@ -124,6 +135,18 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		res.Branch = branch
 	}
 	return res, nil
+}
+
+// teardownNote is err, a failed teardown, as a one-line note for the reap's detail: the command
+// and its error without the output's tail. It is "" when err is nil.
+func teardownNote(err error) string {
+	if err == nil {
+		return ""
+	}
+	if he, ok := errors.AsType[*hook.Error](err); ok {
+		return fmt.Sprintf("teardown failed: %q: %v", he.Command, he.Err)
+	}
+	return err.Error()
 }
 
 // HasWorktree reports whether worktree is one of paths, the worktrees git lists. Git lists them

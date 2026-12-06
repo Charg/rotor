@@ -781,3 +781,28 @@ func TestLiveReapFetchFailsWarns(t *testing.T) {
 		t.Fatalf("detail %q, want a fast-forward warning", detail)
 	}
 }
+
+// A failing teardown goes into the reap's detail; the worktree and branch still go.
+func TestLiveReapTeardownFailsNoted(t *testing.T) {
+	p := newProject(t, 1)
+	writeJob(t, p.root, 1, ticket.Done)
+	p.cfg.Teardown = []string{"false"}
+	f, err := job.Find(p.root, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := dispatch.JobPlanFor(p.cfg, f)
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", plan.Branch, plan.Worktree)
+
+	detail, err := p.board().Effects.Reap(t.Context(), id(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "worktree " + filepath.Base(plan.Worktree) + ", branch " + plan.Branch + `, teardown failed: "false": exit status 1`
+	if detail != want {
+		t.Errorf("detail %q, want %q", detail, want)
+	}
+	if _, err := os.Stat(plan.Worktree); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("worktree kept after a failed teardown (%v)", err)
+	}
+}
