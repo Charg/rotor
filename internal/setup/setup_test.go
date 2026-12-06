@@ -3,6 +3,7 @@ package setup_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -517,7 +518,7 @@ var commentedSetting = regexp.MustCompile(`(?m)^# ([a-z_]+ = .*)$`)
 func TestDefaultConfigLoads(t *testing.T) {
 	root := testutil.Mkdir(t, t.TempDir(), "My Project")
 	project := config.Default(root).Project
-	text := setup.DefaultConfig(project)
+	text := setup.DefaultConfig(project, nil)
 
 	testutil.WriteFile(t, root, config.FileName, text)
 	cfg, err := config.Load(root)
@@ -546,6 +547,21 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Planner.Command, want.Planner.Command) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+
+	// With verify commands, verify is set and loads as given.
+	verify := []string{"nix develop -c just lint", `sh -c "echo hi"`}
+	text = setup.DefaultConfig(project, verify)
+	if strings.Contains(text, "# verify =") {
+		t.Errorf("verify still commented out:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, text)
+	cfg, err = config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with verify: %v\n%s", err, text)
+	}
+	if !slices.Equal(cfg.Verify, verify) {
+		t.Errorf("Verify = %q, want %q", cfg.Verify, verify)
+	}
 }
 
 var sessionExample = regexp.MustCompile(`(?m)^#   (command = \["claude", "--session-id", "\{session\}"\])$`)
@@ -554,7 +570,7 @@ var sessionExample = regexp.MustCompile(`(?m)^#   (command = \["claude", "--sess
 // examples that load and are not taken for the defaults.
 func TestDefaultConfigSession(t *testing.T) {
 	root := t.TempDir()
-	text := setup.DefaultConfig("proj")
+	text := setup.DefaultConfig("proj", nil)
 	if !strings.Contains(text, "{session} becomes a fresh UUID") || !strings.Contains(text, "other agent\n# CLIs may have no such flag") {
 		t.Errorf("default rotor.toml doesn't explain {session}:\n%s", text)
 	}
@@ -881,5 +897,117 @@ func TestInitPrefersRecordedSpace(t *testing.T) {
 	}
 	if s, _ := e.app.Layout().Space(space); len(s.Tabs) != 1 {
 		t.Errorf("current space has %d tabs, want 1", len(s.Tabs))
+	}
+}
+
+// verifyInit runs a headless init with just on PATH or not and the justfile's recipes (nil: no
+// justfile), and returns the loaded config and init's output.
+func verifyInit(t *testing.T, e *env, just bool, recipes []string) (config.Config, string) {
+	t.Helper()
+	e.app.SetUnavailable(true)
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out,
+		LookPath: func(p string) (string, error) {
+			if p == "just" && !just {
+				return "", errors.New("not found")
+			}
+			return "/usr/bin/" + p, nil
+		},
+		Recipes: func(_ context.Context, dir string, nix bool) ([]string, error) {
+			if dir != e.root {
+				t.Errorf("recipes listed in %s, want %s", dir, e.root)
+			}
+			if nix == just {
+				t.Errorf("recipes listed with nix = %v while just on PATH = %v", nix, just)
+			}
+			if recipes == nil {
+				return nil, errors.New("error: No justfile found")
+			}
+			return recipes, nil
+		},
+	}
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatalf("init: %v\n%s", err, e.out.String())
+	}
+	t.Log("\n" + e.out.String())
+	cfg, err := config.Load(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg, e.out.String()
+}
+
+func TestInitSetsVerify(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		just    bool
+		flake   bool
+		recipes []string
+		want    []string
+	}{
+		{"lint and test", true, false, []string{"build", "test", "lint"}, []string{"just lint", "just test"}},
+		{"only test", true, false, []string{"test"}, []string{"just test"}},
+		{"through nix", false, true, []string{"lint", "test"}, []string{"nix develop -c just lint", "nix develop -c just test"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			if tc.flake {
+				testutil.WriteFile(t, e.root, "flake.nix", "{}")
+			}
+			cfg, out := verifyInit(t, e, tc.just, tc.recipes)
+			if !slices.Equal(cfg.Verify, tc.want) {
+				t.Errorf("Verify = %q, want %q", cfg.Verify, tc.want)
+			}
+			if !strings.Contains(out, "verify set to "+strings.Join(tc.want, ", ")) {
+				t.Errorf("output doesn't say verify was set:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitLeavesVerifyUnset(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		just    bool
+		recipes []string
+	}{
+		{"no justfile", true, nil},
+		{"no lint or test recipe", true, []string{"build"}},
+		{"no just and no flake", false, []string{"lint"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			cfg, out := verifyInit(t, e, tc.just, tc.recipes)
+			if len(cfg.Verify) != 0 {
+				t.Errorf("Verify = %q, want none", cfg.Verify)
+			}
+			if !strings.Contains(e.files(t)[config.FileName], `# verify = ["just lint", "just test"]`) {
+				t.Errorf("rotor.toml lacks the commented verify line")
+			}
+			if !strings.Contains(out, "will skip verification") || !strings.Contains(out, "set verify in rotor.toml") {
+				t.Errorf("output doesn't warn that verify will be skipped:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitWarnsOnBrokenVerify(t *testing.T) {
+	e := newEnv(t)
+	toml := "verify = [\"just lint\"]\n"
+	testutil.WriteFile(t, e.root, config.FileName, toml)
+	_, out := verifyInit(t, e, true, []string{"test"})
+	if got := e.files(t)[config.FileName]; got != toml {
+		t.Errorf("rotor.toml changed: %q", got)
+	}
+	if !strings.Contains(out, "FAIL: verify:") || !strings.Contains(out, "no lint recipe") || !strings.Contains(out, "fix:") {
+		t.Errorf("output doesn't warn about the broken verify:\n%s", out)
+	}
+}
+
+func TestInitQuietOnWorkingVerify(t *testing.T) {
+	e := newEnv(t)
+	testutil.WriteFile(t, e.root, config.FileName, "verify = [\"just lint\"]\n")
+	_, out := verifyInit(t, e, true, []string{"lint"})
+	if strings.Contains(out, "verify") {
+		t.Errorf("output mentions verify for a working one:\n%s", out)
 	}
 }

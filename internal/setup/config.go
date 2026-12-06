@@ -1,11 +1,23 @@
 package setup
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-// DefaultConfig is the rotor.toml init writes: the project name set, every other setting shown
-// commented out at its default.
-func DefaultConfig(project string) string {
-	return fmt.Sprintf(configTemplate, project)
+// DefaultConfig is the rotor.toml init writes: the project name set, verify set to the given
+// commands, and every other setting shown commented out at its default. With no verify commands
+// the verify line is commented out too.
+func DefaultConfig(project string, verify []string) string {
+	line := `# verify = ["just lint", "just test"]`
+	if len(verify) > 0 {
+		quoted := make([]string, len(verify))
+		for i, c := range verify {
+			quoted[i] = fmt.Sprintf("%q", c)
+		}
+		line = "verify = [" + strings.Join(quoted, ", ") + "]"
+	}
+	return fmt.Sprintf(configTemplate, project, line)
 }
 
 const configTemplate = `# rotor configuration. Commented settings show their defaults; uncomment one to change it.
@@ -28,8 +40,9 @@ project = %q
 # Where job worktrees go, relative to this file. {project} is replaced by the project name.
 # worktree_root = "../{project}-wt"
 
-# Commands workers and graders run to check their work.
-# verify = ["just lint", "just test"]
+# Commands workers and graders run to check their work, each through sh -c. With none they skip
+# verification. rotor init sets them from the justfile's lint and test recipes.
+%s
 
 # Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
 # grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
