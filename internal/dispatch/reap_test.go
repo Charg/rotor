@@ -2,6 +2,7 @@ package dispatch_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
@@ -137,5 +139,94 @@ func TestReapWithoutSessionsWritesNoDigest(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.root, cost.Dir)); !os.IsNotExist(err) {
 		t.Errorf("costs dir: %v", err)
+	}
+}
+
+// reapable dispatches job 00001 and fails it, so it can be reaped without force.
+func reapable(t *testing.T, e *env) dispatch.Result {
+	t.Helper()
+	res, err := e.d.DispatchJob(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := job.Transition(e.root, job.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// Reap runs teardown in the worktree, while it still exists, then removes the worktree and branch.
+func TestReapRunsTeardown(t *testing.T) {
+	e := newEnv(t)
+	e.d.Config.Teardown = []string{`test -e "$ROTOR_WORKTREE/.git" && test "$ROTOR_BRANCH" = "$(git branch --show-current)" && touch "$ROTOR_ROOT/torn-$ROTOR_JOB"`}
+	res := reapable(t, e)
+	got, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil || got.Teardown != "" {
+		t.Fatalf("reap = %+v, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, "torn-00001")); err != nil {
+		t.Errorf("teardown didn't run in the worktree: %v", err)
+	}
+	if got.Worktree != res.Worktree || got.Branch != res.Branch {
+		t.Errorf("reap = %+v, want worktree and branch removed", got)
+	}
+	e.assertClean(t)
+}
+
+// A failing teardown is noted and doesn't stop the reap.
+func TestReapTeardownFails(t *testing.T) {
+	e := newEnv(t)
+	e.d.Config.Teardown = []string{"echo stuck >&2; false"}
+	reapable(t, e)
+	got, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `teardown failed: "echo stuck >&2; false": exit status 1`; got.Teardown != want {
+		t.Errorf("Teardown = %q, want %q", got.Teardown, want)
+	}
+	if got.Worktree == "" || got.Branch == "" {
+		t.Errorf("reap = %+v, want worktree and branch removed", got)
+	}
+	e.assertClean(t)
+}
+
+// Reap runs no teardown when there is no worktree to tear down, or when it removes nothing.
+func TestReapSkipsTeardown(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T, *env, dispatch.Result)
+		force   bool
+		wantErr bool
+	}{
+		{"worktree already gone", func(t *testing.T, e *env, res dispatch.Result) {
+			testutil.Git(t, e.root, "worktree", "remove", "--force", res.Worktree)
+		}, false, false},
+		{"active job refused", func(t *testing.T, e *env, _ dispatch.Result) {
+			if _, _, err := job.Transition(e.root, job.Request{Serial: 1, To: ticket.Ready, Actor: ticket.Human}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := job.Transition(e.root, job.Request{Serial: 1, To: ticket.InProgress, Actor: ticket.Rotor}); err != nil {
+				t.Fatal(err)
+			}
+		}, false, true},
+		{"closing a terminal fails", func(_ *testing.T, e *env, _ dispatch.Result) {
+			e.core.Fail("terminal.kill", errors.New("boom"))
+		}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			marker := filepath.Join(t.TempDir(), "torn")
+			e.d.Config.Teardown = []string{"touch " + marker}
+			res := reapable(t, e)
+			tc.prepare(t, e, res)
+			_, err := e.d.Reap(t.Context(), 1, tc.force)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("reap err = %v, want error %v", err, tc.wantErr)
+			}
+			if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("teardown ran (%v)", err)
+			}
+		})
 	}
 }
