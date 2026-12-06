@@ -235,10 +235,16 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 			return nil, fmt.Sprintf("%s: %s; retrying with grader %s%s", id, problem, addr, g.session(id)), nil
 		}
 		rec.Done, rec.Unusable = true, problem
+		if err := recordVerdict(root, id, round, rec.Head, *unusable(problem)); err != nil {
+			return nil, "", err
+		}
 		if err := saveGraderRecord(root, id, rec); err != nil {
 			return nil, "", err
 		}
 		return unusable(problem), fmt.Sprintf("%s: grader gave no usable verdict twice: %s", id, problem), nil
+	}
+	if err := recordVerdict(root, id, round, rec.Head, v); err != nil {
+		return nil, "", err
 	}
 	rec.Done = true
 	if err := saveGraderRecord(root, id, rec); err != nil {
@@ -275,6 +281,11 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 	if err != nil {
 		return "", fmt.Errorf("find the ticket's commits: %w", err)
 	}
+	head, err := g.D.Git.Run(ctx, root, "rev-parse", "--verify", branch+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("find the branch's head: %w", err)
+	}
+	rec.Head = strings.TrimSpace(head)
 	prompt, err := RenderJobPrompt(root, g.D.Config.Grader.Prompt, JobPromptData{
 		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path,
 		Job: f.ID(), JobTitle: f.Title(), SpecPath: f.Path,
