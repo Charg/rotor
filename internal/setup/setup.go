@@ -35,6 +35,9 @@ type Init struct {
 	Board []string
 	Core  hc.API
 	App   app.App
+	// Self is the core address of the terminal init runs in ($HC_TERMINAL_ID), or "" outside
+	// herdr. With no open recorded space, a single-tab space showing it is adopted.
+	Self string
 	// Out gets one line per step saying what was found or done.
 	Out io.Writer
 }
@@ -272,7 +275,8 @@ type window struct {
 	first, firstShell string
 }
 
-// space finds the project's space from app.json, or creates it and records it there.
+// space finds the project's space from app.json, or adopts the single-tab space init runs in
+// (see current), or creates one, and records it there.
 func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	layout, err := in.App.List(ctx)
 	if errors.Is(err, app.ErrUnavailable) {
@@ -291,7 +295,14 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 			in.say("space %s: %s", s.Name, s.ID)
 			return window{space: s.ID, layout: layout}, nil
 		}
-		in.say("space %s: gone from the app, making a new one", st.SpaceID)
+		in.say("space %s: gone from the app", st.SpaceID)
+	}
+	if s, ok := in.current(layout); ok {
+		if err := app.SaveState(in.Root, app.State{SpaceID: s.ID}); err != nil {
+			return window{}, err
+		}
+		in.say("space %s: using the current space %s", s.Name, s.ID)
+		return window{space: s.ID, layout: layout}, nil
 	}
 	cr, err := in.App.NewSpace(ctx, app.NewSpace{Name: cfg.Project, Folder: in.Root, Focus: new(false)})
 	if err != nil {
@@ -302,6 +313,32 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	}
 	in.say("space %s: created %s", cfg.Project, cr.Space)
 	return window{space: cr.Space, layout: layout, first: cr.Tab, firstShell: cr.Terminal}, nil
+}
+
+// current returns the space showing the terminal init runs in, if init can adopt it: it has
+// exactly one tab and its folder is the main checkout or unset.
+func (in *Init) current(layout app.Layout) (app.Space, bool) {
+	if in.Self == "" {
+		return app.Space{}, false
+	}
+	s, _, ok := layout.FindTerminal(in.Self)
+	if !ok || len(s.Tabs) != 1 || (s.Folder != "" && !sameDir(s.Folder, in.Root)) {
+		return app.Space{}, false
+	}
+	return s, true
+}
+
+// sameDir reports whether a and b name the same directory, through symlinks.
+func sameDir(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	return err == nil && ra == rb
 }
 
 // inSpace reports whether t is labelled into a tab of the window's space that still exists.

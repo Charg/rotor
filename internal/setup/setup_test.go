@@ -68,9 +68,12 @@ func (e *env) adopt(t *testing.T, tab, addr string) {
 	}
 }
 
-func (e *env) init(t *testing.T) {
+func (e *env) init(t *testing.T) { t.Helper(); e.initFrom(t, "") }
+
+// initFrom runs init as from the terminal self ($HC_TERMINAL_ID), "" outside herdr.
+func (e *env) initFrom(t *testing.T, self string) {
 	t.Helper()
-	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out}
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out, Self: self}
 	if err := in.Run(t.Context()); err != nil {
 		t.Fatalf("init: %v\n%s", err, e.out.String())
 	}
@@ -667,5 +670,123 @@ func TestInitHeadlessDoesNotOrderTabs(t *testing.T) {
 	e.init(t)
 	if n := e.moves(); n != 0 {
 		t.Errorf("headless init called tab.move %d times", n)
+	}
+}
+
+// openSpace opens a space in the fake app with tabs tabs, the first showing a shell in the core, and
+// returns the space and that shell's address: the space and terminal a person runs init from.
+func (e *env) openSpace(t *testing.T, folder string, tabs int) (string, string) {
+	t.Helper()
+	cr, err := e.app.NewSpace(t.Context(), app.NewSpace{Name: "scratch", Folder: folder, Tab: "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < tabs; i++ {
+		if _, err := e.app.NewTab(t.Context(), app.NewTab{Space: cr.Space, Name: "more"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cr.Space, cr.Terminal
+}
+
+func (e *env) count(command string) int {
+	n := 0
+	for _, c := range e.app.Calls() {
+		if c.Command == command {
+			n++
+		}
+	}
+	return n
+}
+
+func TestInitAdoptsSingleTabSpace(t *testing.T) {
+	for _, folder := range []string{"root", ""} {
+		t.Run("folder "+folder, func(t *testing.T) {
+			e := newEnv(t)
+			if folder == "root" {
+				folder = e.root
+			}
+			space, self := e.openSpace(t, folder, 1)
+			before := e.count("space.new")
+			e.initFrom(t, self)
+			if n := e.count("space.new") - before; n != 0 {
+				t.Errorf("init made %d spaces, want it to use the current one", n)
+			}
+			st, _ := app.LoadState(e.root)
+			if st.SpaceID != space {
+				t.Fatalf("app.json space = %q, want the current space %q", st.SpaceID, space)
+			}
+			if !strings.Contains(e.out.String(), "space scratch: using the current space "+space) {
+				t.Errorf("output doesn't say it uses the current space:\n%s", e.out.String())
+			}
+			if got, want := e.tabNames(t), append(slices.Clone(roleOrder), "shell"); !slices.Equal(got, want) {
+				t.Errorf("tabs = %v, want %v", got, want)
+			}
+			if _, tb, ok := e.app.Layout().FindTerminal(self); !ok || tb.Name != "shell" {
+				t.Errorf("init's own tab = %+v, %v; want it still open", tb, ok)
+			}
+			if s, _ := e.app.Layout().Space(space); s.Name != "scratch" {
+				t.Errorf("space renamed to %q", s.Name)
+			}
+			// And a second run changes nothing.
+			n := len(e.mutations())
+			e.initFrom(t, self)
+			if got := e.mutations()[n:]; len(got) > 0 {
+				t.Errorf("second run made changes: %v", got)
+			}
+		})
+	}
+}
+
+// Init makes a new space unless it runs in an adoptable one.
+func TestInitCreatesSpaceUnlessAdoptable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		folder func(e *env) string
+		tabs   int
+		self   bool
+	}{
+		{"two tabs", func(e *env) string { return e.root }, 2, true},
+		{"other folder", func(*env) string { return "/elsewhere" }, 1, true},
+		{"outside herdr", func(e *env) string { return e.root }, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			space, self := e.openSpace(t, tc.folder(e), tc.tabs)
+			if !tc.self {
+				self = ""
+			}
+			before := e.count("space.new")
+			e.initFrom(t, self)
+			if n := e.count("space.new") - before; n != 1 {
+				t.Errorf("init made %d spaces, want 1", n)
+			}
+			st, _ := app.LoadState(e.root)
+			if st.SpaceID == "" || st.SpaceID == space {
+				t.Errorf("app.json space = %q, want a new one (not %q)", st.SpaceID, space)
+			}
+			if s, ok := e.app.Layout().Space(space); !ok || len(s.Tabs) != tc.tabs {
+				t.Errorf("current space = %+v, %v; want it left alone", s, ok)
+			}
+		})
+	}
+}
+
+// A recorded space that is still open wins over a single-tab current space.
+func TestInitPrefersRecordedSpace(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	st, _ := app.LoadState(e.root)
+	space, self := e.openSpace(t, e.root, 1)
+	n := len(e.mutations())
+	e.initFrom(t, self)
+	if got := e.mutations()[n:]; len(got) > 0 {
+		t.Errorf("init made changes: %v", got)
+	}
+	if now, _ := app.LoadState(e.root); now.SpaceID != st.SpaceID {
+		t.Errorf("app.json space = %q, want the recorded %q", now.SpaceID, st.SpaceID)
+	}
+	if s, _ := e.app.Layout().Space(space); len(s.Tabs) != 1 {
+		t.Errorf("current space has %d tabs, want 1", len(s.Tabs))
 	}
 }

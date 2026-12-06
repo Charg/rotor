@@ -11,6 +11,9 @@ import (
 	"github.com/Charg/rotor/internal/setup"
 )
 
+// envTerminalID is the core address of the terminal a command runs in, set by herdr.
+const envTerminalID = "HC_TERMINAL_ID"
+
 func newInitCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "init",
@@ -18,9 +21,12 @@ func newInitCmd(a *app) *cobra.Command {
 		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing.\n\n" +
 			"Writes a commented rotor.toml if there is none, adds .rotor/ and .scratch/ to .gitignore,\n" +
 			"installs the rotor-mgmt and rotor-planner skills under .claude/skills/ unless the project\n" +
-			"has them, finds or creates the project's herdr space, and makes sure the mgmt, planner and\n" +
-			"board terminals run in their own tabs, first in the space in that order. Without the herdr\n" +
-			"app it skips the space and tabs.",
+			"has them, finds the project's herdr space, and makes sure the mgmt, planner and board\n" +
+			"terminals run in their own tabs, first in the space in that order. Without the herdr app it\n" +
+			"skips the space and tabs.\n\n" +
+			"The space is the one recorded in .rotor/app.json. If that is gone, or none is recorded, and\n" +
+			"init runs in a space with a single tab whose folder is this checkout (or unset), it uses the\n" +
+			"current space and keeps that tab after the role tabs; otherwise it creates a new space.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -42,6 +48,7 @@ func newInitCmd(a *app) *cobra.Command {
 				Core:  hc.New(socket),
 				App:   &herdrapp.CLI{},
 				Out:   a.stdout,
+				Self:  os.Getenv(envTerminalID),
 			}
 			return in.Run(ctx)
 		},
