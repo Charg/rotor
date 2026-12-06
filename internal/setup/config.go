@@ -67,9 +67,16 @@ project = %q
 # mgmt tab.
 [mgmt]
 # command = ["claude"]
+# When rotor init restarts mgmt (it exited, herdr restarted), it runs resume with {session} set to
+# the session the tab last ran, so the conversation carries on; rotor init --fresh runs command.
+# The default applies only while command is the default: with your own command and no resume,
+# mgmt always starts fresh, and resume = [] turns resuming off.
+# resume = ["claude", "--resume", "{session}"]
 
 # Your tab for planning jobs: shaping, specs, tickets and the concern inbox. rotor never types
-# into it. Defaults to mgmt's command.
+# into it. Defaults to mgmt's command, and then to mgmt's resume.
 [planner]
 # command = ["claude"]
+# Resumes the planner's last session when rotor init restarts it, as for mgmt.
+# resume = ["claude", "--resume", "{session}"]
 `
