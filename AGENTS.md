@@ -266,6 +266,9 @@ just test   # go test ./...
   `TrimRight(" ")` on rendered output removes nothing). Width and layout checks for rendered
   markdown also run under a hex theme (`TestMarkdownWidthHexThemes`), measured with
   `ansi.StringWidth`.
+- Job cards mark selection only with the surface (`onSurface`), no glyph (`▌` is left only on
+  inbox concern cards), so a golden can't show it: check `m.sel`, or the surface escape in the
+  raw line.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
