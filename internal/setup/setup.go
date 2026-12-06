@@ -19,6 +19,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/skills"
@@ -41,6 +42,10 @@ type Init struct {
 	Self string
 	// Out gets one line per step saying what was found or done.
 	Out io.Writer
+	// LookPath finds a program on PATH (exec.LookPath); nil finds none.
+	LookPath func(string) (string, error)
+	// Recipes lists the justfile's recipes (doctor.JustRecipes); nil lists none.
+	Recipes doctor.RecipeLister
 }
 
 // Run performs every step in order and stops at the first error.
@@ -48,12 +53,16 @@ func (in *Init) Run(ctx context.Context) error {
 	if len(in.Board) == 0 {
 		return errors.New("init: no board command")
 	}
-	if err := in.writeConfig(); err != nil {
+	wrote, err := in.writeConfig(ctx)
+	if err != nil {
 		return err
 	}
 	cfg, err := config.Load(in.Root)
 	if err != nil {
 		return err
+	}
+	if !wrote {
+		in.checkVerify(ctx, cfg)
 	}
 	if err := in.ignore(); err != nil {
 		return err
@@ -151,26 +160,94 @@ func (in *Init) say(format string, args ...any) {
 	}
 }
 
-// writeConfig writes the commented default rotor.toml unless one exists.
-func (in *Init) writeConfig() error {
+// writeConfig writes the default rotor.toml, with verify set from the justfile, unless one exists.
+// It reports whether it wrote one.
+func (in *Init) writeConfig(ctx context.Context) (bool, error) {
 	path := filepath.Join(in.Root, config.FileName)
+	if _, err := os.Lstat(path); err == nil {
+		in.say("%s: present", config.FileName)
+		return false, nil
+	}
+	verify, why := in.detectVerify(ctx)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
 		in.say("%s: present", config.FileName)
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = f.WriteString(DefaultConfig(config.Default(in.Root).Project))
+	_, err = f.WriteString(DefaultConfig(config.Default(in.Root).Project, verify))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	in.say("%s: written with the defaults, edit it to taste", config.FileName)
-	return nil
+	if len(verify) > 0 {
+		in.say("%s: verify set to %s", config.FileName, strings.Join(verify, ", "))
+	} else {
+		in.say("%s: warning: verify left unset (%s), so workers and graders will skip verification; "+
+			"add lint and test recipes to the justfile, or %s", config.FileName, why, doctor.VerifyFix)
+	}
+	return true, nil
+}
+
+// detectVerify returns the verify commands for a new rotor.toml: `just lint` and `just test`,
+// whichever recipes the justfile has, prefixed with `nix develop -c` when just isn't on PATH but
+// the checkout has a flake.nix. With none it says why.
+func (in *Init) detectVerify(ctx context.Context) ([]string, string) {
+	if in.Recipes == nil {
+		return nil, "can't list just recipes"
+	}
+	prefix, nix := "", false
+	if _, err := in.lookPath("just"); err != nil {
+		if _, err := os.Stat(filepath.Join(in.Root, "flake.nix")); err != nil {
+			return nil, "just not found on PATH and no flake.nix"
+		}
+		prefix, nix = "nix develop -c ", true
+	}
+	recipes, err := in.Recipes(ctx, in.Root, nix)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var verify []string
+	for _, r := range []string{"lint", "test"} {
+		if slices.Contains(recipes, r) {
+			verify = append(verify, prefix+"just "+r)
+		}
+	}
+	if len(verify) == 0 {
+		return nil, "the justfile has no lint or test recipe"
+	}
+	return verify, ""
+}
+
+// checkVerify prints the verify check (doctor.CheckVerify) of an existing rotor.toml when it warns
+// or fails. Init doesn't fail because of it.
+func (in *Init) checkVerify(ctx context.Context, cfg config.Config) {
+	recipes := in.Recipes
+	if recipes == nil {
+		recipes = func(context.Context, string, bool) ([]string, error) {
+			return nil, errors.New("can't list just recipes")
+		}
+	}
+	r := doctor.CheckVerify(ctx, in.Root, cfg.Verify, in.lookPath, recipes)
+	if r.Level == doctor.Pass {
+		return
+	}
+	in.say("%s: %s: verify: %s", config.FileName, r.Level, r.Detail)
+	if r.Fix != "" {
+		in.say("%s: fix: %s", config.FileName, r.Fix)
+	}
+}
+
+func (in *Init) lookPath(p string) (string, error) {
+	if in.LookPath == nil {
+		return "", errors.New(p + " not found on PATH")
+	}
+	return in.LookPath(p)
 }
 
 // SkillPath and PlannerSkillPath are where init installs the mgmt and planner skills, relative to

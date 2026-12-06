@@ -17,7 +17,8 @@ func newDoctorCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that rotor can run here",
-		Long: "Check the herdr core and app, git, gh and rotor.toml. Each check prints ok, warn or FAIL\n" +
+		Long: "Check the herdr core and app, git, gh, rotor.toml and its agent and verify commands (each\n" +
+			"program is on PATH and a `just <recipe>` recipe exists). Each check prints ok, warn or FAIL\n" +
 			"with a fix; the exit status is non-zero if any check fails. Changes nothing.\n" +
 			"The first line is rotor's version.\n" +
 			"Refuses to run while any ticket is still in the per-ticket lifecycle rotor no longer runs.",
@@ -39,6 +40,7 @@ func newDoctorCmd(a *app) *cobra.Command {
 				App:      &herdrapp.CLI{},
 				GH:       doctor.GHCLI{},
 				LookPath: exec.LookPath,
+				Recipes:  doctor.JustRecipes,
 			}
 			rs := d.Run(cmd.Context())
 			doctor.Print(a.stdout, rs)

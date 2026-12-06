@@ -103,6 +103,8 @@ type setup struct {
 	appJSON  string
 	// noPlanner leaves the project without a live planner terminal.
 	noPlanner bool
+	// recipes are the justfile's recipes; nil means just can't list any.
+	recipes []string
 }
 
 func run(t *testing.T, s setup) []doctor.Result {
@@ -144,6 +146,12 @@ func run(t *testing.T, s setup) []doctor.Result {
 			}
 			return "/usr/bin/" + p, nil
 		},
+		Recipes: func(context.Context, string, bool) ([]string, error) {
+			if s.recipes == nil {
+				return nil, errors.New("no justfile found")
+			}
+			return s.recipes, nil
+		},
 	}
 	rs := d.Run(t.Context())
 	var out bytes.Buffer
@@ -174,14 +182,48 @@ func TestDoctor(t *testing.T) {
 	}{
 		{
 			name:  "healthy, pr",
-			setup: setup{remote: true, toml: `merge_policy = "pr"`, gh: ghOK},
+			setup: setup{remote: true, toml: "merge_policy = \"pr\"\nverify = [\"just lint\"]", gh: ghOK, recipes: []string{"lint"}},
 			want: map[string]doctor.Level{
 				"core socket": doctor.Pass, "core version": doctor.Pass, "herdr app": doctor.Pass,
 				"main checkout": doctor.Pass, "config": doctor.Pass, "git remote": doctor.Pass,
 				"default branch": doctor.Pass, "gh auth": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
-				"planner command": doctor.Pass, "planner terminal": doctor.Pass,
+				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
 			},
+		},
+		{
+			name:  "empty verify only warns",
+			setup: setup{remote: true, gh: ghOK},
+			want:  map[string]doctor.Level{"verify": doctor.Warn},
+		},
+		{
+			name:  "verify recipe exists",
+			setup: setup{remote: true, gh: ghOK, toml: `verify = ["just lint"]`, recipes: []string{"lint", "test"}},
+			want:  map[string]doctor.Level{"verify": doctor.Pass},
+		},
+		{
+			name:   "verify recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: `verify = ["just lint"]`, recipes: []string{"test"}},
+			want:   map[string]doctor.Level{"verify": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "verify with no justfile",
+			setup:  setup{remote: true, gh: ghOK, toml: `verify = ["just lint"]`},
+			want:   map[string]doctor.Level{"verify": doctor.Fail},
+			failed: true,
+		},
+		{
+			name: "verify through nix develop",
+			setup: setup{remote: true, gh: ghOK, toml: `verify = ["nix develop -c just lint"]`,
+				recipes: []string{"lint"}, missing: []string{"just"}},
+			want: map[string]doctor.Level{"verify": doctor.Pass},
+		},
+		{
+			name:   "verify program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: `verify = ["missingprog x"]`, missing: []string{"missingprog"}},
+			want:   map[string]doctor.Level{"verify": doctor.Fail},
+			failed: true,
 		},
 		{
 			name:  "no planner terminal only warns",
@@ -333,5 +375,48 @@ func TestRequiredChecks(t *testing.T) {
 	}
 	if _, err := doctor.RequiredChecks([]byte(`{"message": "Not Found"}`)); err == nil {
 		t.Error("want an error for a non-array reply")
+	}
+}
+
+func TestCheckVerify(t *testing.T) {
+	look := func(p string) (string, error) {
+		if p == "just" || p == "go" || p == "nix" {
+			return "/usr/bin/" + p, nil
+		}
+		return "", errors.New("not found")
+	}
+	var calls []bool
+	recipes := func(_ context.Context, _ string, nix bool) ([]string, error) {
+		calls = append(calls, nix)
+		if nix {
+			return []string{"lint", "test"}, nil
+		}
+		return []string{"lint"}, nil
+	}
+	for _, tc := range []struct {
+		verify []string
+		want   doctor.Level
+		detail string
+	}{
+		{nil, doctor.Warn, "none configured"},
+		{[]string{"just lint", "go test ./..."}, doctor.Pass, "just lint, go test ./..."},
+		{[]string{"just lint", "just test"}, doctor.Fail, `"just test": the justfile has no test recipe`},
+		{[]string{"nix develop --command just test"}, doctor.Pass, ""},
+		{[]string{"nix develop -c anything"}, doctor.Pass, ""},
+		{[]string{"CGO_ENABLED=0 go vet ./..."}, doctor.Pass, ""},
+		{[]string{"cd sub && just lint"}, doctor.Pass, ""},
+		{[]string{"make lint"}, doctor.Fail, `"make lint": make not found on PATH`},
+	} {
+		calls = nil
+		r := doctor.CheckVerify(t.Context(), "/repo", tc.verify, look, recipes)
+		if r.Name != "verify" || r.Level != tc.want || !strings.Contains(r.Detail, tc.detail) {
+			t.Errorf("CheckVerify(%q) = %+v, want %s containing %q", tc.verify, r, tc.want, tc.detail)
+		}
+		if r.Level != doctor.Pass && r.Fix == "" {
+			t.Errorf("CheckVerify(%q) has no fix", tc.verify)
+		}
+		if len(calls) > 1 && calls[0] == calls[1] {
+			t.Errorf("CheckVerify(%q) listed recipes twice: %v", tc.verify, calls)
+		}
 	}
 }
