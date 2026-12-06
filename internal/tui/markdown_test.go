@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -134,3 +135,23 @@ func TestMarkdownTheme(t *testing.T) {
 type whiteColor struct{}
 
 func (whiteColor) RGBA() (r, g, b, a uint32) { return 0xffff, 0xffff, 0xffff, 0xffff }
+
+// Under a hex theme glamour pads code lines inside the colour escape, so tabs expanded after
+// rendering push lines past the width: no rendered line may be wider than asked for.
+func TestMarkdownWidthHexThemes(t *testing.T) {
+	for _, th := range []Theme{themeCatppuccin, themeDracula} {
+		for _, light := range []bool{false, true} {
+			for _, width := range []int{100, 50} {
+				t.Run(fmt.Sprintf("%s/light=%v/%d", th.Name, light, width), func(t *testing.T) {
+					useTheme(t, th)
+					var md markdown
+					for i, l := range md.render([]byte(mdFixture), width, light) {
+						if n := ansi.StringWidth(l); n > width {
+							t.Errorf("line %d is %d cells, want at most %d: %q", i, n, width, ansi.Strip(l))
+						}
+					}
+				})
+			}
+		}
+	}
+}
