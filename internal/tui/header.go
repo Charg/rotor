@@ -9,9 +9,9 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// The board's global state lives on its first and last lines: the header names rotor, the drafts
-// and open concerns waiting and the core's state; the status bar holds the notice and the
-// reconciler's last pass. Neither belongs to the selected job.
+// The board's global state lives on its first and last lines: the header holds the project, the
+// drafts waiting, and on its right the core's state and the open concerns; the status bar holds
+// the notice, the reconciler's last pass and rotor's version. Neither belongs to the selected job.
 
 // headPart is one word group of the header. drop orders what goes when the line is too narrow:
 // the highest first, 0 never.
@@ -20,50 +20,50 @@ type headPart struct {
 	drop int
 	// tight parts follow the one before with one space, not two: they belong to it.
 	tight bool
-	t     *target // what a click on it does, if anything
+	// dot parts follow the one before with a muted " · ": they sit beside it in a list.
+	dot bool
+	t   *target // what a click on it does, if anything
 }
 
-// The header's parts by when they drop: the terminal count first, then the draft hint, then the
-// version. The rest go only on a line too narrow even for them, from the least important.
+// The header's parts by when they drop: the terminal count first, then the draft hint. The rest
+// go only on a line too narrow even for them, from the least important; the core goes last.
 const (
 	dropTerms = 9 - iota
 	dropDraftHint
-	dropVersion
 	dropProject
 	dropDrafts
 	dropInbox
 	dropCore
 )
 
-// header renders the header in w cells, recording its badges' hits on row 0: rotor's version (and
-// the project when it isn't rotor), the draft count, the inbox badge, and the core's state on the
-// right. It drops parts rather than cut one mid-word.
+// header renders the header in w cells, recording its badges' hits on row 0: the project when it
+// isn't rotor and the kanban's draft count on the left; the core's state, the inbox badge and the
+// terminal count on the right. It drops parts rather than cut one mid-word.
 func (m *Model) header(w int) string {
-	left := []headPart{{text: stPill.Render(" rotor ")}}
+	var left []headPart
 	if p := m.opts.Project; p != "" && p != "rotor" {
-		left = append(left, headPart{text: p, drop: dropProject, tight: true})
-	}
-	if m.opts.Version != "" {
-		left = append(left, headPart{text: stDim.Render(m.opts.Version), drop: dropVersion, tight: true})
+		left = append(left, headPart{text: p, drop: dropProject})
 	}
 	if n := m.count(ticket.Draft); n > 0 && m.kanban && !m.showDrafts {
 		b := &target{kind: hitHint, key: "b"}
 		left = append(left, headPart{text: stDim.Render(fmt.Sprintf("%d draft%s", n, plural(n))), drop: dropDrafts, t: b},
 			headPart{text: stDim.Render("(b)"), drop: dropDraftHint, t: b, tight: true})
 	}
-	if n := len(m.openConcerns()); n > 0 {
-		left = append(left, headPart{text: stBlocker.Render(fmt.Sprintf("✉ %d", n)), drop: dropInbox, t: &target{kind: hitInbox}})
-	}
 	var right []headPart
 	switch m.core {
 	case coreConnecting:
 		right = []headPart{{text: stDim.Render("connecting"), drop: dropCore}}
 	case coreUp:
-		n := len(m.mirror.Terminals)
-		right = []headPart{{text: stOK.Render("● core"), drop: dropCore},
-			{text: stDim.Render(fmt.Sprintf("· %d term%s", n, plural(n))), drop: dropTerms, tight: true}}
+		right = []headPart{{text: stOK.Render("● core"), drop: dropCore}}
 	case coreDown:
 		right = []headPart{{text: stErrText.Render("✗ core"), drop: dropCore}}
+	}
+	if n := len(m.openConcerns()); n > 0 {
+		right = append(right, headPart{text: stBlocker.Render(fmt.Sprintf("✉ %d", n)), drop: dropInbox, dot: true, t: &target{kind: hitInbox}})
+	}
+	if m.core == coreUp {
+		n := len(m.mirror.Terminals)
+		right = append(right, headPart{text: stDim.Render(fmt.Sprintf("%d term%s", n, plural(n))), drop: dropTerms, dot: true})
 	}
 	for level := dropTerms; ; level-- {
 		l, r := partsWidth(left), partsWidth(right)
@@ -82,7 +82,7 @@ func (m *Model) header(w int) string {
 			if i > 0 {
 				sep := partSep(p)
 				b.WriteString(sep)
-				x += len(sep)
+				x += ansi.StringWidth(sep)
 			}
 			pw := ansi.StringWidth(p.text)
 			if p.t != nil {
@@ -104,6 +104,9 @@ func (m *Model) header(w int) string {
 
 // partSep is what goes before p when a part precedes it.
 func partSep(p headPart) string {
+	if p.dot {
+		return stDim.Render(" · ")
+	}
 	if p.tight {
 		return " "
 	}
@@ -115,7 +118,7 @@ func partsWidth(parts []headPart) int {
 	n := 0
 	for i, p := range parts {
 		if i > 0 {
-			n += len(partSep(p))
+			n += ansi.StringWidth(partSep(p))
 		}
 		n += ansi.StringWidth(p.text)
 	}
@@ -152,8 +155,9 @@ func (m *Model) openConcerns() []*ticket.Ticket {
 const minRecon = 20
 
 // statusBar renders the bottom line in w cells: the notice (or the open confirmation) on the left
-// and, on a board that hosts the reconciler, its last pass and next on the right, muted. The
-// reconciler's part is cut first.
+// and, on the right, muted, the reconciler's last pass and next on a board that hosts it, then
+// rotor's version. The version goes first when room runs out, then the reconciler's part is cut;
+// the version is not shown beside a confirmation.
 func (m *Model) statusBar(w int) string {
 	notice, st := m.notice, stDim
 	switch {
@@ -163,18 +167,31 @@ func (m *Model) statusBar(w int) string {
 		st = stErrText
 	}
 	recon := m.reconStatus()
+	ver := ""
+	if m.opts.Version != "" && m.mode != modeConfirm {
+		ver = stDim.Render(m.opts.Version)
+	}
 	nw := ansi.StringWidth(notice)
 	if notice != "" {
 		nw += 3
 	}
 	room := w - nw
-	if recon == "" || room < minRecon {
+	var right string
+	switch {
+	case recon != "" && room >= minRecon:
+		right = recon + stDim.Render(" · ") + ver
+		if ver == "" || ansi.StringWidth(right) > room {
+			right = ansi.Truncate(recon, room, "…")
+		}
+	case recon == "" && ver != "" && ansi.StringWidth(ver) <= room:
+		right = ver
+	}
+	if right == "" {
 		return st.Render(fit(notice, w))
 	}
-	recon = ansi.Truncate(recon, room, "…")
 	left := ""
 	if notice != "" {
 		left = st.Render(notice) + "   "
 	}
-	return left + strings.Repeat(" ", room-ansi.StringWidth(recon)) + recon
+	return left + strings.Repeat(" ", room-ansi.StringWidth(right)) + right
 }
