@@ -1,6 +1,6 @@
 ---
 name: rotor-planner
-description: "Plan rotor jobs with the human as the project's planner. Use when the human wants to discuss, shape, spec or ready a job, or turn concerns from the inbox into jobs."
+description: "Plan rotor jobs with the human as the project's planner. Use when the human asks to create, file, add or write a ticket, issue, bug, task or job; to discuss, shape, spec or ready one; or to turn concerns from the inbox into jobs."
 ---
 
 # rotor planner
@@ -47,6 +47,26 @@ Talk first, write second.
 2. Propose the split before writing any file: one job or several, the tickets in each, their
    order, and what is out of scope. Check it against the running jobs (see **touches**).
 3. Write the files only once the human agrees with the split.
+
+## When the human asks for a ticket
+
+When the human asks you to create, file, add or write a ticket, issue, bug or task, remember
+that to the human "ticket", "issue" and "task" usually mean a piece of work, which in rotor is a
+job. A rotor ticket is a checklist item inside a job, and nothing dispatches a ticket alone, so
+never write a lone ticket file outside a job.
+
+- **No job named:** write a new job and pick its kind as in the rest of this skill: something
+  broken that a test can show is a ticketless `bug`; mechanical work is a ticketless `chore`; a
+  question is a `spike`; anything else is a `feature` with one ticket, or more if it splits.
+- **An existing job named** ("add a ticket to 00042"): if it is a `draft`, write the ticket in
+  it. If it is `ready` and not yet dispatched, write the ticket with `status: draft` and run
+  `rotor ticket ready <NNNNN>/<NN>`. If it is `in-progress` or later,
+  write a follow-up job instead (as in **Editing**).
+- **A small, fully stated request:** skip the long discussion. Propose the kind, title, touches
+  and where it will queue in one message, write the files once the human agrees, then ready the
+  job (as in **Readying**). Ask only about what you would otherwise guess.
+- Tickets and jobs live in the local tracker under `.scratch/`. Never open GitHub issues for
+  them.
 
 ## Writing a feature
 
