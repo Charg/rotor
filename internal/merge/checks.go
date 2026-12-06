@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"context"
@@ -64,7 +64,7 @@ func (c prCheck) runID() string {
 	return ""
 }
 
-// ChecksRecord is what rotor remembers about a review job's PR checks, so a restart never
+// ChecksRecord is what rotor remembers about a merging job's PR checks, so a restart never
 // reruns a head commit's checks twice nor sends one round's bounce twice. It lives at
 // ChecksRecordPath in the main checkout.
 type ChecksRecord struct {
@@ -74,7 +74,7 @@ type ChecksRecord struct {
 	// had failed then; a failure completed no later is the old result, not the rerun's.
 	Rerun bool      `json:"rerun,omitempty"`
 	Since time.Time `json:"since,omitzero"`
-	// Round is the stay in review (see reviewRound) Sent is for. Sent: that round's bounce message
+	// Round is the stay in merging (see mergingRound) Sent is for. Sent: that round's bounce message
 	// reached the worker or was saved for the next one.
 	Round int  `json:"round,omitempty"`
 	Sent  bool `json:"sent,omitempty"`
@@ -202,7 +202,7 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 			fmt.Sprintf("PR checks failed (%s) after %d attempts (max_attempts %d): %s", labels(failed), t.Attempts, limit, t.PR), change{})
 		return err
 	}
-	round, err := reviewRound(root, t.ID)
+	round, err := mergingRound(root, t.ID)
 	if err != nil {
 		return err
 	}
@@ -272,15 +272,15 @@ func (w *Watcher) send(ctx context.Context, t subject, text string) (bool, error
 	return r.Outcome == hc.SendDelivered, nil
 }
 
-// reviewRound counts id's moves into review in the event log: one per stay in review.
-func reviewRound(root string, id ticket.ID) (int, error) {
+// mergingRound counts id's moves into merging in the event log: one per stay in merging.
+func mergingRound(root string, id ticket.ID) (int, error) {
 	evs, err := events.Read(root)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, e := range evs {
-		if e.Ticket == id.String() && e.To == string(ticket.Review) && e.From != string(ticket.Review) {
+		if e.Ticket == id.String() && ticket.Status(e.To).Canonical() == ticket.Merging && ticket.Status(e.From).Canonical() != ticket.Merging {
 			n++
 		}
 	}

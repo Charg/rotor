@@ -38,9 +38,9 @@ const (
 	// Reap removes a done job's terminals, tabs, worktree and local branch, or what an earlier
 	// worker of a ready job left behind that can't hold work.
 	Reap Kind = "reap"
-	// WatchReview takes a review job's next merge-policy step: open or poll its PR, or say it
+	// WatchMerge takes a merging job's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
-	WatchReview Kind = "watch-review"
+	WatchMerge Kind = "watch-merge"
 	// Grade takes the next grading step on a grading job: start graders, or act on their
 	// verdicts.
 	Grade Kind = "grade"
@@ -149,9 +149,9 @@ type State struct {
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
-	// Grading and Reviewing say whether the grade and review hooks are installed; without one, Plan
+	// Grading and Merging say whether the grade and merge hooks are installed; without one, Plan
 	// doesn't plan its actions.
-	Grading, Reviewing bool
+	Grading, Merging bool
 }
 
 // Decision is what Plan decided: the actions to take now, and the jobs it holds back.
@@ -190,12 +190,12 @@ func Decide(s State) Decision {
 			}
 		}
 	}
-	// 2. Watch review jobs: their PRs, or (merge_policy local) the wait for a person to accept
+	// 2. Watch merging jobs: their PRs, or (merge_policy local) the wait for a person to accept
 	// them.
-	if s.Reviewing {
+	if s.Merging {
 		for _, f := range s.jobs() {
-			if f.Status == ticket.Review {
-				act(ticket.JobID(f.Serial), WatchReview, "")
+			if f.Status == ticket.Merging {
+				act(ticket.JobID(f.Serial), WatchMerge, "")
 			}
 		}
 	}

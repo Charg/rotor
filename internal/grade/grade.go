@@ -8,7 +8,7 @@
 // .rotor/graders/<NNNNN>-<NN>.json; once a grader has finished its turn, exited or gone, a later
 // step reads its .rotor/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
 // invalid verdict gets one more grader, then counts as failed. Once every ticket has a verdict, the
-// job moves: satisfied → review, needs_revision → in-progress with the feedback sent to the
+// job moves: satisfied → merging, needs_revision → in-progress with the feedback sent to the
 // worker (bounded by max_attempts), failed → failed. A resubmission regrades only the tickets it
 // touched (Regrade), behind a run of the verify commands (Grader.gate).
 //

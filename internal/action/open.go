@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 )
 
 // Opener opens a URL in the browser. BrowserOpener is the real one; tests use fakes.
@@ -34,7 +34,7 @@ func (BrowserOpener) Open(ctx context.Context, url string) error {
 // PRURL is f's PR, given snap, its PR snapshot (if ok): the one recorded on the job, else the
 // snapshot's (a bounced job forgets its PR until the next review adopts it again). It is ""
 // when there is none.
-func PRURL(f *job.Job, snap review.PRSnapshot, ok bool) string {
+func PRURL(f *job.Job, snap merge.PRSnapshot, ok bool) string {
 	if f.PR != "" || !ok {
 		return f.PR
 	}

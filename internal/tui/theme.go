@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/hc"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 )
 
 // Theme is the board's palette: colours by meaning, not by field. Every board style takes its
@@ -234,11 +234,11 @@ func applyTheme(t Theme) {
 		hc.PhaseExited:  fg(base, t.Err),
 		hc.PhaseUnknown: fg(base, t.Err),
 	}
-	toneStyles = map[review.Tone]lipgloss.Style{
-		review.ToneGood:    phaseStyles[hc.PhaseIdle],
-		review.ToneWorking: phaseStyles[hc.PhaseWorking],
-		review.ToneWaiting: stHeld,
-		review.ToneBad:     stErrText,
+	toneStyles = map[merge.Tone]lipgloss.Style{
+		merge.ToneGood:    phaseStyles[hc.PhaseIdle],
+		merge.ToneWorking: phaseStyles[hc.PhaseWorking],
+		merge.ToneWaiting: stHeld,
+		merge.ToneBad:     stErrText,
 	}
 }
 

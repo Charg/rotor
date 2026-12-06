@@ -10,8 +10,8 @@ import (
 
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -198,7 +198,7 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 	if p := m.prLine(f); p != "" {
 		text := stErrText.Render(glyphFailed+" ") + p
 		if s, ok := m.prSnapshot(f); ok && s.Bounced == "" {
-			tone := review.Status(s).Tone
+			tone := merge.Status(s).Tone
 			text = toneStyles[tone].Render(toneGlyph(tone)+" ") + p
 		}
 		return text, []hit{{x0: 0, x1: ansi.StringWidth(text), t: target{kind: hitPR, id: id}}}
@@ -240,13 +240,13 @@ func phaseStyle(p hc.Phase) lipgloss.Style {
 }
 
 // toneGlyph is the glyph for a PR status of tone t.
-func toneGlyph(t review.Tone) string {
+func toneGlyph(t merge.Tone) string {
 	switch t {
-	case review.ToneGood:
+	case merge.ToneGood:
 		return glyphDone
-	case review.ToneWaiting:
+	case merge.ToneWaiting:
 		return glyphInput
-	case review.ToneBad:
+	case merge.ToneBad:
 		return glyphFailed
 	}
 	return glyphWorking

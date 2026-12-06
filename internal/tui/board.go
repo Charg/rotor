@@ -15,8 +15,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -85,13 +85,13 @@ func NewDispatcher(cfg config.Config, core hc.API, a app.App) *dispatch.Dispatch
 }
 
 // NewReconciler returns the reconciler a board hosts, carrying out its actions with d: real
-// dispatch, reap and grading through the core and app, review by merge_policy through git and gh,
+// dispatch, reap and grading through the core and app, merging by merge_policy through git and gh,
 // delivery of waiting answers, and escalations to mgmt.
 func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 	cfg, core := d.Config, d.Core
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
-		Reviews:     &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
+		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
 		Answers:     answerRelay{root: cfg.Root, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Root: cfg.Root, Project: cfg.Project, Core: core}}}
 }

@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"context"
@@ -44,7 +44,7 @@ const prRoundPrefix = "PR round "
 type MergeRecord struct {
 	// Updated is the PR head `gh pr update-branch` last ran for.
 	Updated string `json:"updated,omitempty"`
-	// Round is the stay in review (see reviewRound) Sent is for, and Reason what was sent. Sent:
+	// Round is the stay in merging (see mergingRound) Sent is for, and Reason what was sent. Sent:
 	// that round's bounce message reached the worker or was saved for the next one.
 	Round  int    `json:"round,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -52,7 +52,7 @@ type MergeRecord struct {
 	// Reviews are the IDs of the reviews requesting changes that were sent to a worker.
 	Reviews []string `json:"reviews,omitempty"`
 	// StallHead and StallState are the PR head and merge state seen since StallSince, in the stay
-	// in review StallRound (watchStall).
+	// in merging StallRound (watchStall).
 	StallHead  string    `json:"stall_head,omitempty"`
 	StallRound int       `json:"stall_round,omitempty"`
 	StallState string    `json:"stall_state,omitempty"`
@@ -194,7 +194,7 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 		return err
 	}
 	n := used + 1
-	round, err := reviewRound(root, t.ID)
+	round, err := mergingRound(root, t.ID)
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (w *Watcher) syncNote(ctx context.Context, t subject, target Target) string
 		target.Remote, t.Branch, t.Branch, target.Base, target.Remote, target.Remote, t.Branch)
 }
 
-// prRounds counts id's PR rounds in the event log: moves out of review whose detail starts with
+// prRounds counts id's PR rounds in the event log: moves out of merging whose detail starts with
 // prRoundPrefix.
 func prRounds(root string, id ticket.ID) (int, error) {
 	evs, err := events.Read(root)
@@ -260,7 +260,7 @@ func prRounds(root string, id ticket.ID) (int, error) {
 	}
 	n := 0
 	for _, e := range evs {
-		if e.Ticket == id.String() && e.From == string(ticket.Review) && e.To == string(ticket.InProgress) &&
+		if e.Ticket == id.String() && ticket.Status(e.From).Canonical() == ticket.Merging && e.To == string(ticket.InProgress) &&
 			strings.HasPrefix(e.Detail, prRoundPrefix) {
 			n++
 		}

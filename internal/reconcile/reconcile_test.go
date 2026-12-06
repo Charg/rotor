@@ -22,8 +22,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -105,7 +105,7 @@ func (h *hook) Grade(_ context.Context, id ticket.ID) (string, error) {
 	return h.detail, nil
 }
 
-func (h *hook) WatchReview(_ context.Context, id ticket.ID) (string, error) {
+func (h *hook) WatchMerge(_ context.Context, id ticket.ID) (string, error) {
 	h.calls = append(h.calls, id)
 	return h.detail, nil
 }
@@ -203,14 +203,14 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 func TestPassHooks(t *testing.T) {
 	root := t.TempDir()
 	writeJob(t, root, 1, ticket.Grading)
-	writeJob(t, root, 2, ticket.Review)
+	writeJob(t, root, 2, ticket.Merging)
 	fx := &fakeEffects{}
-	grade, review := &hook{detail: "grader g1"}, &hook{}
+	grade, watch := &hook{detail: "grader g1"}, &hook{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root},
-		Grader: grade, Reviews: review}
+		Grader: grade, Merger: watch}
 	r.Pass(t.Context())
-	if !slices.Equal(grade.calls, []ticket.ID{id(1)}) || !slices.Equal(review.calls, []ticket.ID{id(2)}) {
-		t.Errorf("grade %v review %v", grade.calls, review.calls)
+	if !slices.Equal(grade.calls, []ticket.ID{id(1)}) || !slices.Equal(watch.calls, []ticket.ID{id(2)}) {
+		t.Errorf("grade %v merge %v", grade.calls, watch.calls)
 	}
 	// Only a hook that did something is logged.
 	if got := detailsOf(t, root); !slices.Equal(got, []string{"00001 grade: grader g1"}) {
@@ -691,7 +691,7 @@ func TestPassPausedMidPass(t *testing.T) {
 func TestLiveReapRemovesPRSnapshot(t *testing.T) {
 	p := newProject(t, 1)
 	writeJob(t, p.root, 1, ticket.Done)
-	if _, err := review.SavePRSnapshot(p.root, id(1), review.PRSnapshot{URL: "https://github.com/o/r/pull/9", State: "MERGED"},
+	if _, err := merge.SavePRSnapshot(p.root, id(1), merge.PRSnapshot{URL: "https://github.com/o/r/pull/9", State: "MERGED"},
 		time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -699,7 +699,7 @@ func TestLiveReapRemovesPRSnapshot(t *testing.T) {
 	if _, err := fx.Reap(t.Context(), id(1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := review.LoadPRSnapshot(p.root, id(1)); ok || err != nil {
+	if _, ok, err := merge.LoadPRSnapshot(p.root, id(1)); ok || err != nil {
 		t.Fatalf("snapshot left after reap: ok %v, %v", ok, err)
 	}
 }

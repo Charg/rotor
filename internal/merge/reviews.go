@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"context"
@@ -88,7 +88,7 @@ func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target
 	if err != nil {
 		return false, err
 	}
-	round, err := reviewRound(root, t.ID)
+	round, err := mergingRound(root, t.ID)
 	if err != nil {
 		return false, err
 	}

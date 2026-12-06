@@ -14,17 +14,17 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // VerdictDir is where graders write verdicts, relative to the main checkout.
 const VerdictDir = grade.VerdictDir
 
-// PRDir is where the review watcher keeps its PR snapshots, relative to the main checkout.
-const PRDir = review.PRDir
+// PRDir is where the merge watcher keeps its PR snapshots, relative to the main checkout.
+const PRDir = merge.PRDir
 
 // Verdict is a grader's verdict file (grade.VerdictPath): a ticket's, or a whole-unit grader's
 // under the job's ticket.JobID. The board shows whatever decodes, valid or not.
@@ -53,8 +53,8 @@ type Files struct {
 	// Decision is the reconciler's last decision (reconcile.Record), whichever board hosts it; nil
 	// when there is none.
 	Decision *reconcile.Record
-	// PRs are the review watcher's PR snapshots, by job serial.
-	PRs map[int]review.PRSnapshot
+	// PRs are the merge watcher's PR snapshots, by job serial.
+	PRs map[int]merge.PRSnapshot
 	// Reports are the reports of done jobs whose kind delivers one (a spike), by job
 	// serial: only those with a report.md.
 	Reports map[int]Report
@@ -116,7 +116,7 @@ func LoadFiles(root string) (Files, error) {
 	if f.Decision, err = reconcile.LoadRecord(root); err != nil {
 		errs = append(errs, err)
 	}
-	f.PRs = review.LoadPRSnapshots(root)
+	f.PRs = merge.LoadPRSnapshots(root)
 	for _, t := range store.Tickets {
 		if info, err := os.Stat(t.Path); err == nil {
 			f.Since[t.ID] = info.ModTime()

@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"slices"
@@ -10,7 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -53,13 +53,13 @@ func jobOf(t *testing.T, root string) *job.Job {
 
 func TestJobBody(t *testing.T) {
 	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
-		[]byte("---\nstatus: review\n---\n# Feature three\n"), []*ticket.Ticket{
+		[]byte("---\nstatus: merging\n---\n# Feature three\n"), []*ticket.Ticket{
 			mustTicket(t, 3, 1, "First"), mustTicket(t, 3, 2, "Second"), mustTicket(t, 3, 3, "Third"),
 		})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := review.JobBody("## Summary\nAll done.\n", f, map[int][]string{1: {"aaa"}, 2: {"ccc", "bbb"}})
+	got := merge.JobBody("## Summary\nAll done.\n", f, map[int][]string{1: {"aaa"}, 2: {"ccc", "bbb"}})
 	want := "## Summary\nAll done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n" +
 		"- 00003/01: First - aaa\n" +
 		"- 00003/02: Second - ccc, bbb\n" +
@@ -67,7 +67,7 @@ func TestJobBody(t *testing.T) {
 	if got != want {
 		t.Errorf("body =\n%s\nwant\n%s", got, want)
 	}
-	if got := review.JobBody("  ", f, nil); !strings.HasPrefix(got, "(the worker left no result notes)\n") {
+	if got := merge.JobBody("  ", f, nil); !strings.HasPrefix(got, "(the worker left no result notes)\n") {
 		t.Errorf("empty result: %q", got)
 	}
 }
@@ -85,7 +85,7 @@ func mustTicket(t *testing.T, serial, n int, title string) *ticket.Ticket {
 // One PR per job: titled after the job, its body listing each ticket with its commit. Merged
 // → the job is done.
 func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
-	cfg, commits := jobProject(t, config.MergePR, ticket.Review)
+	cfg, commits := jobProject(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
 	testutil.WriteFile(t, cfg.Root, ".rotor/results/00002.md", "## Summary\nBuilt the feature.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
@@ -93,7 +93,7 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 		"pr create":                 {out: prURL + "\n"},
 	}}
 
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), fid2); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testutil.Git(t, bare, "rev-parse", fbranch), testutil.Git(t, cfg.Root, "rev-parse", fbranch); got != want {
@@ -117,30 +117,30 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if f := jobOf(t, cfg.Root); f.PR != prURL || f.Status != ticket.Review {
+	if f := jobOf(t, cfg.Root); f.PR != prURL || f.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", f.PR, f.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00002" || ev.Detail != "review: PR "+prURL+" opened" {
+	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00002" || ev.Detail != "merge: PR "+prURL+" opened" {
 		t.Fatalf("event %+v", ev)
 	}
 
 	gh.replies["pr view "+prURL] = ghReply{out: `{"state": "MERGED", "headRefOid": "x"}`}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), fid2); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
 		t.Fatalf("job %s, want done", f.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.From != "review" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
+	if ev := lastEvent(t, cfg.Root); ev.From != "merging" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
 		t.Fatalf("event %+v", ev)
 	}
 }
 
 func TestWatchReviewJobClosedFails(t *testing.T) {
-	cfg, _ := jobProject(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+	cfg, _ := jobProject(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{"pr view " + prURL: {out: `{"state": "CLOSED", "headRefOid": "x"}`}}}
-	if _, err := watcher(cfg, gh).WatchReview(t.Context(), fid2); err != nil {
+	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Failed {
@@ -155,7 +155,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := jobProject(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`, `worker: "`+w.Address+`"`)
+	cfg, _ := jobProject(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`, `worker: "`+w.Address+`"`)
 	withRemote(t, cfg.Root)
 	if err := core.SetStatus(w.Address, &hc.Status{State: hc.StatusIdle}); err != nil {
 		t.Fatal(err)
@@ -164,8 +164,8 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 		"pr view " + prURL:   {out: `{"state": "OPEN", "headRefOid": "h1"}`},
 		"pr checks " + prURL: {out: `[{"name": "test", "bucket": "fail", "link": "https://x/checks", "completedAt": "2026-01-01T00:00:00Z"}]`},
 	}}
-	wt := &review.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh, Core: core}
-	if _, err := wt.WatchReview(t.Context(), fid2); err != nil {
+	wt := &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh, Core: core}
+	if _, err := wt.WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
 	f := jobOf(t, cfg.Root)
@@ -180,17 +180,17 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 
 // Under merge_policy local a job waits for a person, then merges.
 func TestJobMergeLocal(t *testing.T) {
-	cfg, commits := jobProject(t, config.MergeLocal, ticket.Review)
+	cfg, commits := jobProject(t, config.MergeLocal, ticket.Merging)
 	gh := &fakeGH{}
-	detail, err := watcher(cfg, gh).WatchReview(t.Context(), fid2)
-	if err != nil || !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00002") {
-		t.Fatalf("WatchReview = %q, %v", detail, err)
+	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2)
+	if err != nil || !strings.Contains(detail, merge.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00002") {
+		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
-	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, fid2)
+	m, err := merge.PrepareLocal(t.Context(), gitx.Git{}, cfg, fid2)
 	if err != nil || !m.FastForward || m.Branch != fbranch || m.Title != "The feature" {
 		t.Fatalf("PrepareLocal = %+v, %v", m, err)
 	}
-	res, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, fid2, false)
+	res, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, fid2, false)
 	if err != nil {
 		t.Fatal(err)
 	}

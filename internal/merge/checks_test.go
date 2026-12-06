@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -26,7 +26,7 @@ const (
 	laterFail = "2026-12-01T10:20:00Z"
 )
 
-// checksProject is a review job with an open PR, worked by a live, idle worker in a fake core.
+// checksProject is a merging job with an open PR, worked by a live, idle worker in a fake core.
 type checksProject struct {
 	cfg    config.Config
 	core   *hctest.Fake
@@ -46,7 +46,7 @@ func newChecksProject(t *testing.T, attempts int) *checksProject {
 	if err := core.SetStatus(w.Address, &hc.Status{State: hc.StatusIdle}); err != nil {
 		t.Fatal(err)
 	}
-	cfg := project(t, config.MergeAuto, ticket.Review,
+	cfg := project(t, config.MergeAuto, ticket.Merging,
 		`pr: "`+prURL+`"`, fmt.Sprintf("attempts: %d", attempts), `worker: "`+w.Address+`"`)
 	withRemote(t, cfg.Root)
 	p := &checksProject{cfg: cfg, core: core, worker: w.Address, gh: &fakeGH{replies: map[string]ghReply{
@@ -67,11 +67,11 @@ func (p *checksProject) checks(out string) {
 // watch runs one pass of a fresh Watcher, as a restarted board would.
 func (p *checksProject) watch(t *testing.T) string {
 	t.Helper()
-	w := &review.Watcher{Config: p.cfg, Git: gitx.Git{}, GH: p.gh, Core: p.core}
+	w := &merge.Watcher{Config: p.cfg, Git: gitx.Git{}, GH: p.gh, Core: p.core}
 	if !p.now.IsZero() {
 		w.Now = func() time.Time { return p.now }
 	}
-	detail, err := w.WatchReview(t.Context(), id1)
+	detail, err := w.WatchMerge(t.Context(), id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestChecksPendingDoesNothing(t *testing.T) {
 	if p.count("run rerun") != 0 {
 		t.Fatal("reran while checks are pending")
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -136,7 +136,7 @@ func TestChecksRerunThenPass(t *testing.T) {
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail after pass %q", d)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
@@ -158,7 +158,7 @@ func TestChecksRestartBetweenRerunAndResult(t *testing.T) {
 	if p.count("run rerun") != 1 {
 		t.Fatalf("reruns %d, want 1", p.count("run rerun"))
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -198,7 +198,7 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 	if strings.Contains(msg, "lint") {
 		t.Errorf("message names the passing check:\n%s", msg)
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.From != "review" || ev.To != "in-progress" || !strings.Contains(ev.Detail, "attempt 2/3") {
+	if ev := lastEvent(t, p.cfg.Root); ev.From != "merging" || ev.To != "in-progress" || !strings.Contains(ev.Detail, "attempt 2/3") {
 		t.Fatalf("event %+v", ev)
 	}
 	if fb, _ := ticket.PendingFeedback(p.cfg.Root, id1); fb != "" {
@@ -285,11 +285,11 @@ func TestChecksBounceEachRound(t *testing.T) {
 	p.watch(t)
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
-	// The worker resubmits without changing the head; grading sends it back to review.
+	// The worker resubmits without changing the head; grading sends it back to merge.
 	for _, step := range []struct {
 		to    ticket.Status
 		actor ticket.Actor
-	}{{ticket.Grading, ticket.Worker}, {ticket.Review, ticket.Rotor}} {
+	}{{ticket.Grading, ticket.Worker}, {ticket.Merging, ticket.Rotor}} {
 		if _, _, err := job.Transition(p.cfg.Root, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
 			Edit: func(f *job.Job) error {
 				f.SetPR(prURL)

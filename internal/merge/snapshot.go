@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"errors"
@@ -38,7 +38,7 @@ type PRChecks struct {
 	FailedNames []string `json:"failed_names,omitempty"`
 }
 
-// PRSnapshot is what the review watcher last learned about a job's PR, for the board and
+// PRSnapshot is what the merge watcher last learned about a job's PR, for the board and
 // `rotor job show` (which never call gh themselves). It lives at PRSnapshotPath in the main
 // checkout and is written only when it changes (see SnapshotRefresh).
 type PRSnapshot struct {
@@ -54,7 +54,7 @@ type PRSnapshot struct {
 	// Rerun: a rerun of Head's failed checks is in flight (ChecksRecord).
 	Rerun bool `json:"rerun,omitempty"`
 	// Bounced is why the PR sent its job back to the worker (a Status label, e.g. "has
-	// conflicts"); "" while the job is still in review. The next submit replaces the snapshot.
+	// conflicts"); "" while the job is still in merging. The next submit replaces the snapshot.
 	Bounced string `json:"bounced,omitempty"`
 	// CheckedAt is when the watcher last read the PR; ChangedAt when anything else last changed.
 	CheckedAt time.Time `json:"checked_at"`

@@ -38,12 +38,12 @@ exist); `rotor --version` says which build you are running.
 ## How work is organised
 
 - A **job** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
-  `draft → ready → in-progress ⇄ needs-input → grading → review → done` (or `failed`). rotor gives a
+  `draft → ready → in-progress ⇄ needs-input → grading → merging → done` (or `failed`). rotor gives a
   ready job one worktree, one branch and one worker agent.
 - Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
   `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
-  job. One grader per ticket judges it, then the job goes to review as one PR. When a job comes
+  job. One grader per ticket judges it, then the job goes to merging as one PR. When a job comes
   back for another round, a ticket already judged satisfied keeps its verdict unless the new
   commits touch its files; rotor then runs the verify commands first and grades only the rest.
 - The **concern inbox** is a standing job marked `kind: inbox`. It collects the things agents
@@ -112,7 +112,7 @@ rotor job log <NNNNN>               # Print a job's event log, its tickets' incl
 rotor job ready <NNNNN>             # Mark a draft or failed job, and every draft ticket in it, ready for dispatch
 rotor job answer <NNNNN> <a>        # Answer a job worker's question and relay the answer to the worker
 rotor job fail <NNNNN>              # Mark a job failed
-rotor job merge <NNNNN>             # Accept a review job: merge its branch into the default branch (merge_policy local)
+rotor job merge <NNNNN>             # Accept a merging job: merge its branch into the default branch (merge_policy local)
 rotor job focus <NNNNN>             # Show a job's worker in the herdr app
 rotor job report <NNNNN>            # Print a done spike's report path (--open opens it in $EDITOR)
 rotor ticket ls                     # List tickets
@@ -134,7 +134,7 @@ empty:
 
 - **Needs you**: every job waiting on a person (a question, a failure, a PR to review or merge, a
   worker to reap), whatever its status, then the inbox's open concerns.
-- **Running**: in-progress, grading and review jobs that need nothing from you.
+- **Running**: in-progress, grading and merging jobs that need nothing from you.
 - **Queued**: ready jobs, with what blocks them.
 - **Drafts**: draft jobs.
 - **Done**: collapsed to one line until `d`.

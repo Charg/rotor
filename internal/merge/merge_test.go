@@ -1,4 +1,4 @@
-package review_test
+package merge_test
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -44,7 +44,7 @@ func resubmit(t *testing.T, root string) {
 	for _, step := range []struct {
 		to    ticket.Status
 		actor ticket.Actor
-	}{{ticket.Grading, ticket.Worker}, {ticket.Review, ticket.Rotor}} {
+	}{{ticket.Grading, ticket.Worker}, {ticket.Merging, ticket.Rotor}} {
 		if _, _, err := job.Transition(root, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
 			Edit: func(f *job.Job) error {
 				f.SetPR(prURL)
@@ -87,7 +87,7 @@ func TestConflictBouncesToWorker(t *testing.T) {
 	if strings.Contains(sent[0], "Before anything else") {
 		t.Errorf("message asks to sync a branch rotor never updated:\n%s", sent[0])
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.From != "review" || ev.To != "in-progress" ||
+	if ev := lastEvent(t, p.cfg.Root); ev.From != "merging" || ev.To != "in-progress" ||
 		ev.Detail != "PR round 1/3: PR "+prURL+" conflicts with main" {
 		t.Fatalf("event %+v", ev)
 	}
@@ -107,7 +107,7 @@ func TestConflictUnknownWaits(t *testing.T) {
 		if p.count("pr checks") != 0 || p.count("run") != 0 {
 			t.Fatalf("%v: acted while GitHub is still computing", tc)
 		}
-		if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+		if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 			t.Fatalf("%v: status %s", tc, s)
 		}
 	}
@@ -133,7 +133,7 @@ func TestBehindUpdatesBranchOncePerHead(t *testing.T) {
 	if n := p.count("pr update-branch"); n != 2 {
 		t.Fatalf("update-branch ran %d times, want 2: one per head", n)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -251,7 +251,7 @@ func TestBounceAfterUpdateTellsWorkerToSync(t *testing.T) {
 // writeRecord writes job 00001's merge record.
 func writeRecord(t *testing.T, root, body string) {
 	t.Helper()
-	path := review.MergeRecordPath(root, id1)
+	path := merge.MergeRecordPath(root, id1)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

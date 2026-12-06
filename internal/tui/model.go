@@ -86,7 +86,7 @@ type Options struct {
 	API hc.API
 	// CoreErr is shown when API is nil.
 	CoreErr error
-	// Config is the project's config: the merge key accepts review jobs by its merge_policy.
+	// Config is the project's config: the merge key accepts merging jobs by its merge_policy.
 	Config config.Config
 	// App is the desktop app the focus key shows workers in; nil means headless.
 	App app.App

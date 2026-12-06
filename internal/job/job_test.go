@@ -423,3 +423,41 @@ func TestTypeAndBreakingSetters(t *testing.T) {
 		t.Fatalf("SetStatus dropped type/breaking:\n%s", out)
 	}
 }
+
+// A spec written before the rename still says status: review. It loads as merging, and its next
+// transition writes the new name and logs the event from merging.
+func TestLegacyReviewLoadsAsMerging(t *testing.T) {
+	r := t.TempDir()
+	testutil.WriteFile(t, r, ".scratch/old-00001/spec.md", "---\nstatus: review\n---\n# Old\n")
+	f, err := job.Find(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Merging {
+		t.Fatalf("status = %s, want %s", f.Status, ticket.Merging)
+	}
+	f, ev, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Done, Actor: ticket.Rotor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Done || ev.From != "merging" || ev.To != "done" {
+		t.Errorf("f=%s ev=%+v", f.Status, ev)
+	}
+	testutil.WriteFile(t, r, ".scratch/old-00002/spec.md", "---\nstatus: review\n---\n# Older\n")
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.InProgress, Actor: ticket.Rotor}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Grading, Actor: ticket.Worker}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Merging, Actor: ticket.Rotor}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(r, ".scratch/old-00002/spec.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "---\nstatus: merging\n---\n# Older\n" {
+		t.Errorf("spec = %q", data)
+	}
+}

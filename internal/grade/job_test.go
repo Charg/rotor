@@ -354,7 +354,7 @@ func TestJobSatisfied(t *testing.T) {
 	}
 	p.answer(t, 2, satisfied)
 	p.step(t)
-	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
 	if gs := p.graders(t); len(gs) != 0 {
@@ -374,7 +374,7 @@ func TestJobSatisfied(t *testing.T) {
 	if want := map[int]int{1: 1, 2: 1, 3: 1}; !maps(p.runs(), want) {
 		t.Errorf("runs = %v", p.runs())
 	}
-	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets, 3/3 criteria met" {
+	if got := moves(t, p.root); got[len(got)-1] != "grading>merging satisfied: 3 tickets, 3/3 criteria met" {
 		t.Errorf("events = %q", got)
 	}
 }
@@ -432,10 +432,10 @@ func TestJobRevisionGroupsFeedbackAndReopens(t *testing.T) {
 		p.answer(t, n, satisfied)
 	}
 	p.step(t)
-	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
-	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets (01 kept from round 1), 3/3 criteria met" {
+	if got := moves(t, p.root); got[len(got)-1] != "grading>merging satisfied: 3 tickets (01 kept from round 1), 3/3 criteria met" {
 		t.Errorf("last event = %q", got[len(got)-1])
 	}
 	if f := p.job(t); f.Attempts != 1 {
@@ -664,7 +664,7 @@ func TestJobRestartStartsOnlyMissingGraders(t *testing.T) {
 	p.answer(t, 2, satisfied)
 	p.answer(t, 3, satisfied)
 	p.board().Pass(t.Context())
-	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
 	if want := map[int]int{1: 1, 2: 1, 3: 2}; !maps(p.runs(), want) {

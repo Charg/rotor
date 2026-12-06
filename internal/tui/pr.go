@@ -10,20 +10,20 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// PR status on the board: the review watcher's snapshot of each job's PR (review.PRSnapshot),
-// rendered as its one derived status (review.Status), coloured by tone. The board never asks
+// PR status on the board: the merge watcher's snapshot of each job's PR (merge.PRSnapshot),
+// rendered as its one derived status (merge.Status), coloured by tone. The board never asks
 // GitHub itself.
 
 // toneStyles colour a PR status by tone (applyTheme): good as an idle agent, working as a working
 // one, waiting on a person as held work, bad as an error.
-var toneStyles map[review.Tone]lipgloss.Style
+var toneStyles map[merge.Tone]lipgloss.Style
 
 // prSnapshot is f's PR snapshot, if the watcher wrote one.
-func (m *Model) prSnapshot(f *job.Job) (review.PRSnapshot, bool) {
+func (m *Model) prSnapshot(f *job.Job) (merge.PRSnapshot, bool) {
 	s, ok := m.files.PRs[f.Serial]
 	return s, ok
 }
@@ -35,19 +35,19 @@ func (m *Model) prURL(f *job.Job) string {
 }
 
 // stale reports whether s describes an open PR the watcher has stopped reading.
-func (m *Model) stale(s review.PRSnapshot) bool {
-	return s.State == review.StateOpen && s.Bounced == "" && s.Stale(m.now)
+func (m *Model) stale(s merge.PRSnapshot) bool {
+	return s.State == merge.StateOpen && s.Bounced == "" && s.Stale(m.now)
 }
 
 // prName is "PR #33", or "PR" when the URL has no number.
-func prName(s review.PRSnapshot) string {
+func prName(s merge.PRSnapshot) string {
 	if n := s.Number(); n != "" {
 		return "PR #" + n
 	}
 	return "PR"
 }
 
-// prLine is the card's PR line: "PR #33 · tests failed: test" on a review card, "PR bounced: has
+// prLine is the card's PR line: "PR #33 · tests failed: test" on a merging card, "PR bounced: has
 // conflicts" on an in-progress card its PR sent back, else "". A stale one is dim and says so.
 func (m *Model) prLine(f *job.Job) string {
 	s, ok := m.prSnapshot(f)
@@ -57,8 +57,8 @@ func (m *Model) prLine(f *job.Job) string {
 	switch {
 	case f.Status == ticket.InProgress && s.Bounced != "":
 		return stErrText.Render("PR bounced: " + s.Bounced)
-	case f.Status == ticket.Review && s.Bounced == "" && (f.PR == "" || f.PR == s.URL):
-		st := review.Status(s)
+	case f.Status == ticket.Merging && s.Bounced == "" && (f.PR == "" || f.PR == s.URL):
+		st := merge.Status(s)
 		text := prName(s) + " · " + st.Text()
 		if m.stale(s) {
 			return stDim.Render(text + " (stale)")
@@ -76,7 +76,7 @@ func (m *Model) prInfo(f *job.Job) []string {
 		return nil
 	}
 	sep := stDim.Render(" · ")
-	st := review.Status(s)
+	st := merge.Status(s)
 	status := toneStyles[st.Tone].Render(st.Text())
 	if s.Bounced != "" {
 		status = stErrText.Render("bounced: " + s.Bounced)

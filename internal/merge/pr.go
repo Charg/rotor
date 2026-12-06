@@ -1,4 +1,4 @@
-package review
+package merge
 
 import (
 	"context"
@@ -27,10 +27,10 @@ const (
 	StateMerged = "MERGED"
 )
 
-// AwaitingLocal starts the event-log notice that a review job waits for a person to accept it.
+// AwaitingLocal starts the event-log notice that a merging job waits for a person to accept it.
 const AwaitingLocal = "awaiting local merge"
 
-// Watcher is the reconciler's review hook (reconcile.ReviewWatcher).
+// Watcher is the reconciler's merge hook (reconcile.MergeWatcher).
 type Watcher struct {
 	Config config.Config
 	Git    gitx.Git
@@ -42,10 +42,10 @@ type Watcher struct {
 	Now func() time.Time
 }
 
-// WatchReview takes the next review step for a review job and describes it for the event log
+// WatchMerge takes the next review step for a merging job and describes it for the event log
 // ("" when nothing changed, or the step was a transition or job update, which log themselves).
 //
-//   - local (configured, or pr/auto with no remote): once per stay in review, a notice that the
+//   - local (configured, or pr/auto with no remote): once per stay in merging, a notice that the
 //     job waits for a person to accept it (board key m, `rotor job merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
@@ -54,7 +54,7 @@ type Watcher struct {
 //     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
 //     are rerun once per head commit, a second failure sending the job back to in-progress with
 //     the failing checks and their log tail for the worker (see checkPR).
-func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error) {
+func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) {
 	t, err := find(w.Config, id)
 	if err != nil {
 		return "", err
@@ -72,7 +72,7 @@ func (w *Watcher) WatchReview(ctx context.Context, id ticket.ID) (string, error)
 	return w.poll(ctx, t, target)
 }
 
-// notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to review.
+// notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.
 func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 	evs, err := events.Read(w.Config.Root)
 	if err != nil {
@@ -86,7 +86,7 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 		if strings.Contains(e.Detail, AwaitingLocal) {
 			return "", nil
 		}
-		if e.To == string(ticket.Review) && e.From != string(ticket.Review) {
+		if ticket.Status(e.To).Canonical() == ticket.Merging && ticket.Status(e.From).Canonical() != ticket.Merging {
 			break
 		}
 	}
@@ -150,7 +150,7 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 	if target.Policy == config.MergeAuto && state == StateOpen {
 		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
-	if _, err := t.move(root, ticket.Review, "review: "+detail, change{PR: &url}); err != nil {
+	if _, err := t.move(root, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
 		return err
 	}
 	// A new or re-adopted PR replaces the snapshot of the one before (bounced, say).

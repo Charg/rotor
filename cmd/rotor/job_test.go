@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -162,14 +162,14 @@ func TestJobReady(t *testing.T) {
 	}
 }
 
-// show prints the PR's status from the review watcher's snapshot.
+// show prints the PR's status from the merge watcher's snapshot.
 func TestJobShowPRStatus(t *testing.T) {
 	repo := jobProject(t)
 	const pr = "https://github.com/o/r/pull/33"
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
-		"---\nstatus: review\npr: \""+pr+"\"\n---\n# Next thing\n")
-	if _, err := review.SavePRSnapshot(repo, ticket.JobID(2), review.PRSnapshot{
-		URL: pr, State: review.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
+		"---\nstatus: merging\npr: \""+pr+"\"\n---\n# Next thing\n")
+	if _, err := merge.SavePRSnapshot(repo, ticket.JobID(2), merge.PRSnapshot{
+		URL: pr, State: merge.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestJobShowPRStatus(t *testing.T) {
 		t.Errorf("ticket show lacks %q:\n%s", want, out)
 	}
 	// Without a snapshot, the recorded PR alone.
-	if err := review.RemovePRSnapshot(repo, ticket.JobID(2)); err != nil {
+	if err := merge.RemovePRSnapshot(repo, ticket.JobID(2)); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err = run(t, "-C", repo, "job", "show", "2")

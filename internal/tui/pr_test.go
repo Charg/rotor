@@ -14,7 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -39,31 +39,31 @@ func (o *fakeOpener) opened() []string {
 
 func prURLFor(n int) string { return fmt.Sprintf("https://github.com/o/r/pull/%d", n) }
 
-// prBoard has review jobs whose PRs have conflicts (00001), run tests (00002), wait for review
+// prBoard has merging jobs whose PRs have conflicts (00001), run tests (00002), wait for review
 // (00003) and are all green with auto-merge (00004); 00005's snapshot is stale; in-progress 00006
 // was bounced by its PR; ready 00007 has no PR.
 func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 	t.Helper()
 	fresh, old := now.Add(-7*time.Second), now.Add(-10*time.Minute)
-	open := func(n int, s review.PRSnapshot) review.PRSnapshot {
-		s.URL, s.State, s.Base, s.Head = prURLFor(30+n), review.StateOpen, "main", fmt.Sprintf("abc%04ddeadbeef", n)
+	open := func(n int, s merge.PRSnapshot) merge.PRSnapshot {
+		s.URL, s.State, s.Base, s.Head = prURLFor(30+n), merge.StateOpen, "main", fmt.Sprintf("abc%04ddeadbeef", n)
 		if s.CheckedAt.IsZero() {
 			s.CheckedAt = fresh
 		}
 		s.ChangedAt = now.Add(-2 * time.Hour)
 		return s
 	}
-	green := review.PRChecks{Passed: 4}
-	snaps := map[int]review.PRSnapshot{
-		1: open(1, review.PRSnapshot{Mergeable: "CONFLICTING", MergeState: "DIRTY",
-			Checks: review.PRChecks{Passed: 3, Failed: 1, FailedNames: []string{"test"}}}),
-		2: open(2, review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", Checks: review.PRChecks{Passed: 2, Pending: 2}}),
-		3: open(3, review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED", Checks: green}),
-		4: open(4, review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "CLEAN", ReviewDecision: "APPROVED", Checks: green, AutoMerge: true}),
-		5: open(5, review.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED",
+	green := merge.PRChecks{Passed: 4}
+	snaps := map[int]merge.PRSnapshot{
+		1: open(1, merge.PRSnapshot{Mergeable: "CONFLICTING", MergeState: "DIRTY",
+			Checks: merge.PRChecks{Passed: 3, Failed: 1, FailedNames: []string{"test"}}}),
+		2: open(2, merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", Checks: merge.PRChecks{Passed: 2, Pending: 2}}),
+		3: open(3, merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED", Checks: green}),
+		4: open(4, merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "CLEAN", ReviewDecision: "APPROVED", Checks: green, AutoMerge: true}),
+		5: open(5, merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BLOCKED", ReviewDecision: "REVIEW_REQUIRED",
 			Checks: green, CheckedAt: old}),
-		6: open(6, review.PRSnapshot{Mergeable: "MERGEABLE", ReviewDecision: "CHANGES_REQUESTED", Checks: green,
-			Bounced: review.StatusChangesRequested}),
+		6: open(6, merge.PRSnapshot{Mergeable: "MERGEABLE", ReviewDecision: "CHANGES_REQUESTED", Checks: green,
+			Bounced: merge.StatusChangesRequested}),
 	}
 	var all []*ticket.Ticket
 	fs := map[int]*job.Job{}
@@ -71,7 +71,7 @@ func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 		serial := n + 1
 		tt := tk(t, serial, 1, "f", "Only", "ready", "", fmt.Sprintf(body, "01"))
 		all = append(all, tt)
-		fm := "status: review\npr: \"" + prURLFor(30+serial) + "\"\n"
+		fm := "status: merging\npr: \"" + prURLFor(30+serial) + "\"\n"
 		switch serial {
 		case 6:
 			fm = "status: in-progress\n"
@@ -252,7 +252,7 @@ func TestClickPRLineOpensPR(t *testing.T) {
 func TestLoadFilesReadsPRSnapshots(t *testing.T) {
 	root := t.TempDir()
 	writeTicket(t, root, ".scratch/f-00001/issues/01-a.md", "A", "ready")
-	if _, err := review.SavePRSnapshot(root, ticket.JobID(1), review.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
+	if _, err := merge.SavePRSnapshot(root, ticket.JobID(1), merge.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
 		t.Fatal(err)
 	}
 	f, err := LoadFiles(root)

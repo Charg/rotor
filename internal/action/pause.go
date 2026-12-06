@@ -10,7 +10,7 @@ import (
 )
 
 // Pause stops the reconciler starting agents (`rotor pause`, board key p): no dispatch, no
-// redispatch, no grader. Running work goes on: reaps, review watching, answers and escalations.
+// redispatch, no grader. Running work goes on: reaps, merge watching, answers and escalations.
 // by names who paused, for the board and the log. Pausing again keeps the first pause.
 func Pause(root, by string, now time.Time) (string, error) {
 	if s, ok, err := pause.Read(root); err != nil {

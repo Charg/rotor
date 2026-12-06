@@ -25,8 +25,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -269,7 +269,7 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 			[2]string{"Record questions", "done"}, [2]string{"Relay answers", "ready"}),
 		feat(4, "grade", "Grade per ticket", "status: grading\n",
 			[2]string{"Combine verdicts", "done"}, [2]string{"Parallel graders", "ready"}),
-		feat(5, "review", "One PR per feature", "status: review\npr: \"#42\"\n",
+		feat(5, "review", "One PR per feature", "status: merging\npr: \"#42\"\n",
 			[2]string{"PR body", "done"}, [2]string{"Reap", "ready"}),
 		feat(6, "shipped", "Shipped already", "status: done\n",
 			[2]string{"First", "done"}, [2]string{"Second", "ready"}),
@@ -319,7 +319,7 @@ func TestColumnsPlaceJobs(t *testing.T) {
 		ticket.InProgress: {"00001"},
 		ticket.NeedsInput: {"00003"},
 		ticket.Grading:    {"00004"},
-		ticket.Review:     {"00005"},
+		ticket.Merging:    {"00005"},
 		ticket.Done:       {"00006"},
 		ticket.Failed:     {"00007"},
 	}
@@ -522,14 +522,14 @@ func detailBoard(t *testing.T) *Model {
 	f.Jobs[30].Body = append(f.Jobs[30].Body, "\n## Question\n\n"+question+"\n"...)
 	f.Since[ticket.JobID(30)] = now.Add(-4 * time.Hour)
 	f.Verdicts[ticket.JobID(30)] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Met: true}, {Met: true}, {Met: true}}}
-	f.PRs = map[int]review.PRSnapshot{30: {URL: prURLFor(67), State: review.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
+	f.PRs = map[int]merge.PRSnapshot{30: {URL: prURLFor(67), State: merge.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
 		Base: "main", Head: "1aa532dfeedface", AutoMerge: true, CheckedAt: now.Add(-7 * time.Second), ChangedAt: now.Add(-time.Hour),
-		Checks: review.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
+		Checks: merge.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
 	f.Events = []events.Event{
 		{TS: now.Add(-6 * time.Hour), Ticket: "00030", From: "ready", To: "in-progress", Actor: "rotor"},
 		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "in-progress", To: "grading", Actor: "worker"},
-		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "grading", To: "review", Actor: "rotor"},
-		{TS: now.Add(-4*time.Hour - time.Minute), Ticket: "00030", From: "review", To: "in-progress", Actor: "rotor", Detail: "PR checks failed (ci), attempt 1/3"},
+		{TS: now.Add(-5 * time.Hour), Ticket: "00030", From: "grading", To: "merging", Actor: "rotor"},
+		{TS: now.Add(-4*time.Hour - time.Minute), Ticket: "00030", From: "merging", To: "in-progress", Actor: "rotor", Detail: "PR checks failed (ci), attempt 1/3"},
 		{TS: now.Add(-4 * time.Hour), Ticket: "00030", From: "in-progress", To: "needs-input", Actor: "worker", Detail: question},
 	}
 	m := newModel(hctest.New(), Options{})
@@ -548,7 +548,7 @@ func TestGoldenDetailCallout(t *testing.T) {
 	_, pane, _ := strings.Cut(plain, "─ 00030  CI runs the tests on macOS")
 	for _, w := range []string{"chore · try 1/3 ─", "◆ needs input · 4h", "PR #67 ✗ tests failed: ci · auto-merge",
 		"┃ test-macos fails on one test", "a answer · o open PR", "Tickets  none", "Verdict  ✓ satisfied 3/3",
-		"Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3"} {
+		"Recent   4h   merging → in-progress   PR checks failed (ci), attempt 1/3"} {
 		if !strings.Contains(pane, w) {
 			t.Errorf("pane lacks %q:\n%s", w, pane)
 		}
@@ -580,7 +580,7 @@ func TestGoldenDetailExpanded(t *testing.T) {
 	golden(t, "detail_expanded", out)
 	plain := ansi.Strip(out)
 	for _, w := range []string{"Branch   rotor/00030-macos-ci", "base main · head 1aa532d", "checked 7s ago", "Events",
-		"6h ago  job     ready→in-progress rotor", "5h ago  job     grading→review rotor"} {
+		"6h ago  job     ready→in-progress rotor", "5h ago  job     grading→merging rotor"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("expanded pane lacks %q:\n%s", w, plain)
 		}
@@ -1197,7 +1197,7 @@ func TestColumnStrip(t *testing.T) {
 	checkSize(t, out, 160, 20)
 	golden(t, "strip", out)
 	head := strings.Split(ansi.Strip(out), "\n")[2]
-	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · review 0 · done 0 (d) · failed 0") {
+	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · merging 0 · done 0 (d) · failed 0") {
 		t.Errorf("want two wide columns and one strip:\n%s", head)
 	}
 
