@@ -506,8 +506,8 @@ func TestJobDetail(t *testing.T) {
 			t.Errorf("answered detail lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "┃") {
-		t.Errorf("answered question still in a callout:\n%s", out)
+	if pane := strings.Join(paneLines(t, out, "─ 00003"), "\n"); strings.Contains(pane, "┃") {
+		t.Errorf("answered question still in a callout:\n%s", pane)
 	}
 }
 
@@ -594,8 +594,8 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 	m.sel = ticket.JobID(4)
 	out := m.Render()
 	golden(t, "detail_no_callout", out)
-	if strings.Contains(ansi.Strip(out), "┃") {
-		t.Errorf("grading job has a callout:\n%s", ansi.Strip(out))
+	if pane := strings.Join(paneLines(t, out, "─ 00004"), "\n"); strings.Contains(pane, "┃") {
+		t.Errorf("grading job has a callout:\n%s", pane)
 	}
 }
 

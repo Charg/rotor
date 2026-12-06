@@ -34,6 +34,8 @@ var (
 	stSurface lipgloss.Style
 	// stPill is a heading on the accent's background; stKey a footer hint's key.
 	stPill, stKey lipgloss.Style
+	// stRailWarn, stRailInfo and stRailMuted are the attention list's section rails (group.rail).
+	stRailWarn, stRailInfo, stRailMuted lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -585,12 +587,16 @@ func (m *Model) sectionHead(s group) string {
 	return head
 }
 
-// listMargin is the attention list's left margin.
+// listMargin is the attention list's left margin: a space, then the column of the section rails.
 const listMargin = 2
+
+// rail is the mark a section's rows start with, in the section's rail style.
+const rail = "┃"
 
 // attention renders the attention list, the board's default view, w cells wide in h lines from
 // row y0: the sections in order, each a heading and its cards a blank line apart, with the inbox
-// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left.
+// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left,
+// whose second column holds each section's rail, from its heading to its last line.
 func (m *Model) attention(fullW, h, y0 int) []string {
 	w := fullW - listMargin
 	var blocks []block
@@ -599,26 +605,9 @@ func (m *Model) attention(fullW, h, y0 int) []string {
 		if last := len(blocks) - 1; i > 0 && !blocks[last].endsBlank() {
 			blocks = append(blocks, block{lines: []string{""}})
 		}
-		head := m.sectionHead(s)
-		var headHit [][]hit
-		if s.done {
-			headHit = line(target{kind: hitHeader, status: ticket.Done})
-		}
-		if s.collapsed {
-			blocks = append(blocks, block{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit})
-			continue
-		}
-		blocks = append(blocks, block{lines: []string{head}, hits: headHit})
-		for _, f := range s.cards {
-			lines, hits := m.jobCardHits(f, w)
-			blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
-		}
-		if i == 0 && s.title == "Needs you" {
-			if n := len(m.openConcerns()); n > 0 {
-				blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
-					hits: line(target{kind: hitInbox})})
-			}
-		}
+		first := len(blocks)
+		blocks = append(blocks, m.sectionBlocks(s, i, w, line)...)
+		railBlocks(blocks[first:], s.rail.Render(rail))
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}
@@ -627,9 +616,54 @@ func (m *Model) attention(fullW, h, y0 int) []string {
 	lines, hits := scrollHits(blocks, h)
 	m.addLineHits(hits, listMargin, y0, w)
 	for i, l := range lines {
-		lines[i] = strings.Repeat(" ", listMargin) + l
+		if strings.HasPrefix(ansi.Strip(l), rail) {
+			lines[i] = strings.Repeat(" ", listMargin-1) + l
+		} else {
+			lines[i] = strings.Repeat(" ", listMargin) + l
+		}
 	}
 	return lines
+}
+
+// railBlocks puts mark, a section's rail, at the start of every line of its blocks but a blank
+// last one, the line that separates it from the next section.
+func railBlocks(blocks []block, mark string) {
+	for bi := range blocks {
+		b := &blocks[bi]
+		b.lines = slices.Clone(b.lines)
+		for li := range b.lines {
+			if bi == len(blocks)-1 && li == len(b.lines)-1 && b.lines[li] == "" {
+				continue
+			}
+			b.lines[li] = mark + b.lines[li]
+		}
+	}
+}
+
+// sectionBlocks are the blocks of the attention list's i-th section s, w cells wide: its heading,
+// a block per card ending in a blank line, and the inbox line under Needs you.
+func (m *Model) sectionBlocks(s group, i, w int, line func(target) [][]hit) []block {
+	var blocks []block
+	head := m.sectionHead(s)
+	var headHit [][]hit
+	if s.done {
+		headHit = line(target{kind: hitHeader, status: ticket.Done})
+	}
+	if s.collapsed {
+		return []block{{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit}}
+	}
+	blocks = append(blocks, block{lines: []string{head}, hits: headHit})
+	for _, f := range s.cards {
+		lines, hits := m.jobCardHits(f, w)
+		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
+	}
+	if i == 0 && s.title == "Needs you" {
+		if n := len(m.openConcerns()); n > 0 {
+			blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
+				hits: line(target{kind: hitInbox})})
+		}
+	}
+	return blocks
 }
 
 // endsBlank reports whether the block's last line is blank.

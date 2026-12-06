@@ -293,6 +293,72 @@ func TestPills(t *testing.T) {
 	}
 }
 
+// Every row of a section, from its heading to its last card, starts with a rail coloured by
+// what the section means; the blank line between two sections has none.
+func TestSectionRails(t *testing.T) {
+	th := slotTheme()
+	useTheme(t, th)
+	m := attentionBoard(t)
+	applyTheme(th) // attentionBoard's New applied the default
+	send(t, m, key("d"))
+	send(t, m, tea.WindowSizeMsg{Width: 150, Height: 60})
+	want := map[string]*lipgloss.Style{"Needs you": &stRailWarn, "Running": &stRailInfo, "Queued": &stRailMuted,
+		"Drafts": &stRailMuted, "Done": &stRailMuted}
+	for _, s := range m.sections() {
+		if s.rail != want[s.title] {
+			t.Errorf("%s: wrong rail style", s.title)
+		}
+	}
+	if !sameColor(stRailWarn.GetForeground(), th.Warn) || !sameColor(stRailInfo.GetForeground(), th.Info) ||
+		!sameColor(stRailMuted.GetForeground(), th.Muted) {
+		t.Errorf("rails: %v %v %v, want warn, info, muted", stRailWarn.GetForeground(), stRailInfo.GetForeground(),
+			stRailMuted.GetForeground())
+	}
+	out := m.Render()
+	for title, st := range want {
+		if head := " " + st.Render(rail) + stPill.Render(" "+title+" "); !strings.Contains(out, head) {
+			t.Errorf("%s heading lacks its rail %q", title, head)
+		}
+	}
+	// Walk the list column: inside a section every row has the rail, between sections none.
+	lw := listWidth(150)
+	section := ""
+	rows := strings.Split(ansi.Strip(out), "\n")
+	for i, l := range rows[1 : len(rows)-2] { // between the header and the footer
+		l = ansi.Cut(l, 0, lw)
+		for title := range want {
+			if strings.HasPrefix(l, " "+rail+" "+title+" ") {
+				section = title
+			}
+		}
+		if section == "" || strings.TrimSpace(l) == "" && !strings.HasPrefix(l, " "+rail) {
+			continue
+		}
+		if !strings.HasPrefix(l, " "+rail) {
+			t.Errorf("row %d in %s has no rail: %q", i+1, section, l)
+		}
+	}
+	plain := strings.Split(ansi.Strip(out), "\n")
+	for i, l := range plain[:len(plain)-1] {
+		next := plain[i+1]
+		if strings.Contains(next, rail+" Running ") && strings.HasPrefix(l, " "+rail) {
+			t.Errorf("blank line before Running has a rail: %q", l)
+		}
+	}
+	// The selected card's block sits right of the rail.
+	surface, _, _ := strings.Cut(stSurface.Render("x"), "x")
+	if card := " " + stRailWarn.Render(rail) + surface; !strings.Contains(out, card) {
+		t.Errorf("selected card not on the surface right of its rail")
+	}
+	// The ansi theme has no Surface; the rails still have a colour.
+	useTheme(t, themeANSI)
+	for _, st := range []lipgloss.Style{stRailWarn, stRailInfo} {
+		if _, none := st.GetForeground().(lipgloss.NoColor); none {
+			t.Error("ansi rail has no colour")
+		}
+	}
+}
+
 // In a short window the list scrolls to keep the selected card, both its lines, in view, and a
 // click on a card of the scrolled list lands on it.
 func TestAttentionScroll(t *testing.T) {
@@ -307,6 +373,17 @@ func TestAttentionScroll(t *testing.T) {
 	plain := ansi.Strip(m.Render())
 	if !strings.Contains(plain, "00002  Write the docs") || !strings.Contains(plain, "●○ 1/2 · 22m") || !strings.Contains(plain, "↑ ") {
 		t.Errorf("selected card scrolled out:\n%s", plain)
+	}
+	out := m.Render()
+	for _, want := range []string{stRailMuted.Render(rail) + stPill.Render(" Drafts "), stRailMuted.Render(rail) + stPill.Render(" Queued ")} {
+		if !strings.Contains(out, want) {
+			t.Errorf("scrolled list lost a rail %q:\n%s", want, plain)
+		}
+	}
+	for l := range strings.SplitSeq(plain, "\n") {
+		if l = ansi.Cut(l, 0, listWidth(150)); strings.Contains(l, "Write the docs") && !strings.HasPrefix(l, " "+rail+" 00002") {
+			t.Errorf("scrolled card lost its rail: %q", l)
+		}
 	}
 	send(t, m, key("k"))
 	x, y := at(t, m, "00005  One PR per feature", 0)

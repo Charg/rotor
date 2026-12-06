@@ -28,6 +28,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
@@ -518,6 +519,8 @@ type group struct {
 	collapsed bool
 	// done marks the Done section, whose heading toggles it (d).
 	done bool
+	// rail is the style of the rail along the section's rows, chosen by what the section means.
+	rail *lipgloss.Style
 }
 
 // ids are the selection keys of the section's cards, in order.
@@ -533,11 +536,11 @@ func (s group) ids() []ticket.ID {
 // Needs you (every job with a jobCallout, whatever its status), Running, Queued, Drafts and Done.
 // Empty sections are left out, except Needs you while the inbox has open concerns.
 func (m *Model) sections() []group {
-	needs := group{title: "Needs you"}
-	running := group{title: "Running"}
-	queued := group{title: "Queued"}
-	drafts := group{title: "Drafts"}
-	done := group{title: "Done", collapsed: !m.showDone, done: true}
+	needs := group{title: "Needs you", rail: &stRailWarn}
+	running := group{title: "Running", rail: &stRailInfo}
+	queued := group{title: "Queued", rail: &stRailMuted}
+	drafts := group{title: "Drafts", rail: &stRailMuted}
+	done := group{title: "Done", collapsed: !m.showDone, done: true, rail: &stRailMuted}
 	for _, f := range m.cards() {
 		if !m.matches(f) {
 			continue

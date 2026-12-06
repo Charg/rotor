@@ -1,11 +1,11 @@
  rotor                                                                                                                      ● core · 0 terms
-   Running  1                                               │ ─ 00001  Ticket model ────────────────────────────────────────────────────────
-   00001  Ticket model                                      │ ● in progress · 7m   ✗ no worker
-   ○ 0/1 · 7m · ✗ no worker                                 │
+ ┃ Running  1                                               │ ─ 00001  Ticket model ────────────────────────────────────────────────────────
+ ┃ 00001  Ticket model                                      │ ● in progress · 7m   ✗ no worker
+ ┃ ○ 0/1 · 7m · ✗ no worker                                 │
                                                             │ Tickets  ○ 01 Ticket model
-   Queued  1 (1 held)                                       │
-   00002  State machine                                     │
-   ○ 0/1 · 14m · ⚠ held: max_workers (1) reached            │
+ ┃ Queued  1 (1 held)                                       │
+ ┃ 00002  State machine                                     │
+ ┃ ○ 0/1 · 14m · ⚠ held: max_workers (1) reached            │
                                                             │
                                                             │
                                                             │
