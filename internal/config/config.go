@@ -51,8 +51,13 @@ type Config struct {
 }
 
 // SessionPlaceholder, in a worker's or grader's command, is replaced by the agent's session id: a
-// fresh UUID each launch (dispatch.ExpandSession).
+// fresh UUID each launch (dispatch.ExpandSession). In mgmt's or the planner's resume command it is
+// the recorded session to resume.
 const SessionPlaceholder = "{session}"
+
+// DefaultResume is mgmt's and the planner's resume command while their command is the default
+// claude.
+var DefaultResume = []string{"claude", "--resume", SessionPlaceholder}
 
 // Agent configures an agent rotor starts in a core terminal.
 type Agent struct {
@@ -64,6 +69,11 @@ type Agent struct {
 	// the main checkout. It applies only to jobs of the feature kind: other kinds (bug) always
 	// use their built-in prompts.
 	Prompt string `toml:"prompt"`
+	// Resume, for mgmt and the planner only, is the command rotor init runs instead of Command to
+	// resume the role's recorded session, SessionPlaceholder. It defaults to DefaultResume while
+	// Command is the default; a role with its own Command and no Resume always starts fresh, as
+	// does an empty Resume.
+	Resume []string `toml:"resume"`
 }
 
 // Core terminal names are 1-32 of [a-z0-9-_.]. Worker names are <project>-NNNNN-NN, so the project
@@ -82,8 +92,8 @@ func Default(root string) Config {
 		WorktreeRoot: "../{project}-wt",
 		Worker:       Agent{Command: []string{"claude"}},
 		Grader:       Agent{Command: []string{"codex"}},
-		Mgmt:         Agent{Command: []string{"claude"}},
-		Planner:      Agent{Command: []string{"claude"}},
+		Mgmt:         Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Planner:      Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Root:         root,
 	}
 }
@@ -124,8 +134,18 @@ func Load(root string) (Config, error) {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	cfg.Path = path
-	if !md.IsDefined("planner", "command") {
+	// A role's own command has no default resume: it may not be claude.
+	if md.IsDefined("mgmt", "command") && !md.IsDefined("mgmt", "resume") {
+		cfg.Mgmt.Resume = nil
+	}
+	switch {
+	case !md.IsDefined("planner", "command"):
 		cfg.Planner.Command = cfg.Mgmt.Command
+		if !md.IsDefined("planner", "resume") {
+			cfg.Planner.Resume = cfg.Mgmt.Resume
+		}
+	case !md.IsDefined("planner", "resume"):
+		cfg.Planner.Resume = nil
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, len(undecoded))
@@ -175,6 +195,15 @@ func (c Config) validate() error {
 	}{{"worker", c.Worker}, {"grader", c.Grader}, {"mgmt", c.Mgmt}, {"planner", c.Planner}} {
 		if len(a.Command) == 0 || a.Command[0] == "" {
 			errs = append(errs, fmt.Errorf("%s.command: must name a program", a.name))
+		}
+		switch {
+		case len(a.Resume) == 0:
+		case a.name == "worker" || a.name == "grader":
+			errs = append(errs, fmt.Errorf("%s.resume: only mgmt and the planner resume a session", a.name))
+		case a.Resume[0] == "":
+			errs = append(errs, fmt.Errorf("%s.resume: must name a program", a.name))
+		case !slices.ContainsFunc(a.Resume, func(s string) bool { return strings.Contains(s, SessionPlaceholder) }):
+			errs = append(errs, fmt.Errorf("%s.resume: must contain %s, the session to resume", a.name, SessionPlaceholder))
 		}
 	}
 	return errors.Join(errs...)

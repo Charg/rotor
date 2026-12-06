@@ -545,8 +545,12 @@ func TestDefaultConfigLoads(t *testing.T) {
 	}
 	if un.MaxWorkers != want.MaxWorkers || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
 		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) ||
-		!slices.Equal(un.Planner.Command, want.Planner.Command) {
+		!slices.Equal(un.Planner.Command, want.Planner.Command) ||
+		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
+	}
+	if !strings.Contains(text, "rotor init --fresh runs command") {
+		t.Errorf("default rotor.toml doesn't explain resume and --fresh:\n%s", text)
 	}
 
 	// With verify commands, verify is set and loads as given.

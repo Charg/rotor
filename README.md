@@ -66,7 +66,11 @@ creates one, and records the space in `.rotor/app.json`:
 - **board**: the rotor board, which also runs the dispatcher.
 
 mgmt writes concerns, the planner writes jobs. Re-running `rotor init` adds whichever terminal
-is missing and leaves the others; `rotor doctor` warns when the planner isn't running.
+is missing and leaves the others; `rotor doctor` warns when the planner isn't running. When it
+starts mgmt or the planner again (the agent exited, herdr restarted), it resumes the Claude session
+the tab last ran (recorded by a `SessionStart` hook init installs in `.claude/settings.local.json`);
+`rotor init --fresh` starts them anew, and a `[mgmt]`/`[planner]` `resume` command adapts it to
+another agent.
 
 A new `rotor.toml` gets `verify` from the justfile: `just lint` and `just test`, whichever recipes
 exist, prefixed with `nix develop -c` when `just` isn't on PATH but `flake.nix` is there. With

@@ -19,6 +19,8 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	rolepkg "github.com/Charg/rotor/internal/role"
@@ -48,6 +50,13 @@ type Init struct {
 	LookPath func(string) (string, error)
 	// Recipes lists the justfile's recipes (doctor.JustRecipes); nil lists none.
 	Recipes doctor.RecipeLister
+	// Transcript finds a Claude Code session's transcript (cost.Find), wrapping
+	// cost.ErrNoTranscript when it is gone; nil finds none. A role is resumed only when its
+	// recorded session's transcript exists.
+	Transcript func(id string) (string, error)
+	// Fresh starts mgmt and the planner with their command even when a session is recorded
+	// (rotor init --fresh). Live role terminals are left alone either way.
+	Fresh bool
 }
 
 // Run performs every step in order and stops at the first error.
@@ -80,10 +89,10 @@ func (in *Init) Run(ctx context.Context) error {
 		return err
 	}
 	for _, r := range []struct {
-		role string
-		argv []string
-	}{{hc.RoleMgmt, cfg.Mgmt.Command}, {hc.RolePlanner, cfg.Planner.Command}, {hc.RoleBoard, in.Board}} {
-		if err := in.terminal(ctx, cfg, ws, r.role, r.argv); err != nil {
+		role  string
+		agent config.Agent
+	}{{hc.RoleMgmt, cfg.Mgmt}, {hc.RolePlanner, cfg.Planner}, {hc.RoleBoard, config.Agent{Command: in.Board}}} {
+		if err := in.terminal(ctx, cfg, ws, r.role, r.agent); err != nil {
 			return fmt.Errorf("%s terminal: %w", r.role, err)
 		}
 	}
@@ -436,7 +445,7 @@ func (w window) inSpace(t hc.Terminal) bool {
 // terminal makes sure role's terminal is running and, with the app, shown in its own tab. Exited
 // ones are removed from the core. A role with no live terminal is restarted in the space's tab
 // named after it (see roleTab), or else in a new tab; other exited ones' tabs are closed.
-func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, argv []string) error {
+func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, agent config.Agent) error {
 	labels := map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: role}
 	ts, err := hc.ListByLabels(ctx, in.Core, labels, true)
 	if err != nil {
@@ -477,6 +486,7 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 			return err
 		}
 	}
+	argv, session := in.launch(role, agent)
 	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
 	if role == hc.RoleMgmt || role == hc.RolePlanner {
 		// Its SessionStart hook (`rotor role session`) records the session under this role.
@@ -486,18 +496,74 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 		for _, pane := range tab.Terminals {
 			leftovers = append(leftovers, pane.Terminal)
 		}
-		return in.restart(ctx, w, role, tab.ID, p, leftovers)
+		return in.restart(ctx, w, role, tab.ID, p, session, leftovers)
 	}
 	t, newTab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
 	if err != nil {
 		return err
 	}
 	if newTab.ID == "" {
-		in.say("%s: started %s", role, t.Address)
+		in.say("%s: %s", role, started(t.Address, session))
 	} else {
-		in.say("%s: started %s in tab %s", role, t.Address, newTab.ID)
+		in.say("%s: %s in tab %s", role, started(t.Address, session), newTab.ID)
 	}
 	return nil
+}
+
+// started says how a role's terminal at addr started: resuming session, or fresh when it is "".
+func started(addr, session string) string {
+	if session == "" {
+		return "started " + addr
+	}
+	return "resumed session " + session + " as " + addr
+}
+
+// launch returns the argv init starts role with, and the session it resumes ("" for none). mgmt
+// and the planner resume their recorded session (role.Load) with their Resume command, unless
+// init runs with Fresh, the role has no Resume, or the session's transcript is gone; then, as
+// every other role, they run their Command, a config.SessionPlaceholder in it becoming a fresh
+// id. When a recorded session isn't resumed, it says why.
+func (in *Init) launch(role string, agent config.Agent) ([]string, string) {
+	fresh, _ := dispatch.ExpandSession(agent.Command)
+	if role != hc.RoleMgmt && role != hc.RolePlanner {
+		return fresh, ""
+	}
+	rec, err := rolepkg.Load(in.Root, role)
+	if err != nil {
+		in.say("%s: warning: can't read its session record, starting it fresh: %v", role, err)
+		return fresh, ""
+	}
+	id := rec.Session
+	if id == "" {
+		return fresh, ""
+	}
+	switch {
+	case in.Fresh:
+		in.say("%s: not resuming session %s: --fresh", role, id)
+		return fresh, ""
+	case len(agent.Resume) == 0:
+		in.say("%s: not resuming session %s: %s.resume isn't set", role, id, role)
+		return fresh, ""
+	}
+	if _, err := in.transcript(id); errors.Is(err, cost.ErrNoTranscript) {
+		in.say("%s: not resuming session %s: its transcript is gone", role, id)
+		return fresh, ""
+	} else if err != nil {
+		in.say("%s: not resuming session %s: %v", role, id, err)
+		return fresh, ""
+	}
+	argv := slices.Clone(agent.Resume)
+	for i, a := range argv {
+		argv[i] = strings.ReplaceAll(a, config.SessionPlaceholder, id)
+	}
+	return argv, id
+}
+
+func (in *Init) transcript(id string) (string, error) {
+	if in.Transcript == nil {
+		return "", cost.ErrNoTranscript
+	}
+	return in.Transcript(id)
 }
 
 // roleTab returns the tab of the window's space init restarts role in: one named after the role
@@ -526,10 +592,10 @@ func (w window) roleTab(role, self string, exited []hc.Terminal) (app.Tab, bool)
 	return s.Tabs[i], true
 }
 
-// restart starts role's command, p, in its existing tab: labelled into the tab, it waits for the
+// restart starts role's command, p (resuming session, unless ""), in its existing tab: labelled into the tab, it waits for the
 // app to show it there, then ends what else the tab showed (leftovers: an exited role terminal, a
 // shell). On failure the new terminal is undone and the tab stays open.
-func (in *Init) restart(ctx context.Context, w window, role, tab string, p hc.RunParams, leftovers []string) error {
+func (in *Init) restart(ctx context.Context, w window, role, tab string, p hc.RunParams, session string, leftovers []string) error {
 	p.Labels = maps.Clone(p.Labels)
 	p.Labels[app.LabelSpace], p.Labels[app.LabelTab] = w.space, tab
 	t, err := in.Core.Run(ctx, p)
@@ -541,7 +607,7 @@ func (in *Init) restart(ctx context.Context, w window, role, tab string, p hc.Ru
 		defer cancel()
 		return errors.Join(err, app.CloseTerminalTab(rb, nil, in.Core, t.Address, ""))
 	}
-	in.say("%s: started %s in its tab %s", role, t.Address, tab)
+	in.say("%s: %s in its tab %s", role, started(t.Address, session), tab)
 	return in.drop(ctx, t.Address, leftovers)
 }
 

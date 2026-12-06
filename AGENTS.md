@@ -197,6 +197,14 @@ just test   # go test ./...
   the mgmt and planner terminals it starts, never on the board, workers or graders. Code that
   needs a role's session reads the record; `rotor role session` never prints to stdout (it goes
   into the agent's context) and always exits 0.
+- When init starts mgmt or the planner (no live terminal), it resumes the role's recorded session
+  with the role's `resume` command (`config.Agent.Resume`, `{session}` set to the id) if the
+  session's transcript exists (`Init.Transcript`, real one `cost.Find`) and init doesn't run with
+  `--fresh` (`Init.Fresh`); otherwise it runs `command`, any `{session}` in it a fresh UUID
+  (`dispatch.ExpandSession`). `resume` defaults to `config.DefaultResume` only while the role's
+  `command` is the default `claude`: a non-claude agent without `resume` starts fresh, and the
+  planner inherits mgmt's `resume` with its `command`. A live role terminal is never restarted.
+  Only mgmt and the planner take `resume`.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
