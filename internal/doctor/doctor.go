@@ -141,6 +141,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}} {
 		add(d.command(a.name, a.Command))
 	}
+	add(CheckGraderIndependence(cfg.Worker.Command, cfg.Grader.Command))
 	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
 	return rs
 }

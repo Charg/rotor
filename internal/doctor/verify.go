@@ -89,22 +89,17 @@ func CheckVerify(ctx context.Context, root string, verify []string, lookPath fun
 
 // verifyProblem says why command c won't run, or "" when it will.
 func verifyProblem(c string, lookPath func(string) (string, error), list func(nix bool) ([]string, error)) string {
-	words := strings.Fields(c)
-	for len(words) > 0 && strings.Contains(words[0], "=") {
-		words = words[1:] // VAR=value assignments
-	}
-	if len(words) == 0 {
-		return fmt.Sprintf("%q: empty command", c)
-	}
-	nix := false
-	if len(words) >= 3 && words[0] == "nix" && words[1] == "develop" && (words[2] == "-c" || words[2] == "--command") {
+	words, nix := unwrap(strings.Fields(c))
+	if nix {
 		if _, err := lookPath("nix"); err != nil {
 			return fmt.Sprintf("%q: nix not found on PATH", c)
 		}
-		nix, words = true, words[3:]
 		if len(words) == 0 {
 			return fmt.Sprintf("%q: nothing to run after nix develop", c)
 		}
+	}
+	if len(words) == 0 {
+		return fmt.Sprintf("%q: empty command", c)
 	}
 	prog := words[0]
 	if slices.Contains(shellBuiltins, prog) {
@@ -127,4 +122,17 @@ func verifyProblem(c string, lookPath func(string) (string, error), list func(ni
 		return fmt.Sprintf("%q: the justfile has no %s recipe", c, recipe)
 	}
 	return ""
+}
+
+// unwrap returns the words of the program a command runs, with its arguments: it skips leading
+// VAR=value assignments and unwraps a leading `nix develop -c` (or `--command`), reporting whether
+// it did. After nix develop the words may be empty.
+func unwrap(words []string) (prog []string, nix bool) {
+	for len(words) > 0 && strings.Contains(words[0], "=") {
+		words = words[1:] // VAR=value assignments
+	}
+	if len(words) >= 3 && words[0] == "nix" && words[1] == "develop" && (words[2] == "-c" || words[2] == "--command") {
+		return words[3:], true
+	}
+	return words, false
 }
