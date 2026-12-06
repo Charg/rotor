@@ -61,19 +61,22 @@ func (md *markdown) render(text []byte, width int, light bool) []string {
 }
 
 func (md *markdown) renderUncached(text []byte, width int, light bool) []string {
-	plain := wrapLines(strings.Split(strings.ReplaceAll(strings.TrimSpace(string(text)), "\t", "    "), "\n"), width)
+	// Tabs (in code) have no fixed width on a terminal: expand them before glamour lays the text
+	// out, so it pads and wraps lines to the width they really take.
+	src := strings.ReplaceAll(string(text), "\t", "    ")
+	plain := wrapLines(strings.Split(strings.TrimSpace(src), "\n"), width)
 	r, err := md.renderer(width, light)
 	if err != nil {
 		return plain
 	}
-	out, err := r.Render(string(text))
+	out, err := r.Render(src)
 	if err != nil {
 		return plain
 	}
 	lines := strings.Split(strings.Trim(out, "\n"), "\n")
 	for i, l := range lines {
-		// Tabs (in code) have no fixed width on a terminal: expand them so lines fit.
-		lines[i] = strings.TrimRight(strings.ReplaceAll(l, "\t", "    "), " ")
+		// Guard: never hand the pane a line wider than it asked for.
+		lines[i] = ansi.Truncate(strings.TrimRight(l, " "), width, "")
 	}
 	for len(lines) > 0 && ansi.Strip(lines[len(lines)-1]) == "" {
 		lines = lines[:len(lines)-1]
