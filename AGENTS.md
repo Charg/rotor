@@ -129,6 +129,13 @@ just test   # go test ./...
   the round marked `Kept`, so it counts as graded; the job itself is the first of
   `grade.Subjects` for a per-ticket job (its gate, done with no terminal when the round needs
   none), and a busy grader judging the job itself holds the whole grading step.
+- Every grading round's verdict is kept in `.rotor/rounds/` (`grade.RoundVerdictPath`:
+  `<NNNNN>-<NN>.r<round>.json` for a ticket, `<NNNNN>.r<round>.json` for the job itself, a
+  whole-unit grader or verify gate), written by `recordVerdict` when `stepGrader` collects it
+  (an unusable round's file holds the synthesized `failed` verdict; a kept ticket gets none) and
+  only when its content changes. The live `.rotor/verdicts/` file is removed at the next launch;
+  the round files never are, reap included. Code that measures grader quality reads past
+  verdicts there, never from agent transcripts.
 - `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
   the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
   `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
