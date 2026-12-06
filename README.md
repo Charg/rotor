@@ -31,8 +31,9 @@ With Go:
 go install github.com/Charg/rotor/cmd/rotor@latest
 ```
 
-rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor doctor` checks them, and
-`rotor --version` says which build you are running.
+rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor doctor` checks them, and that
+the `verify` commands in `rotor.toml` can run (their programs are on PATH, their `just` recipes
+exist); `rotor --version` says which build you are running.
 
 ## How work is organised
 

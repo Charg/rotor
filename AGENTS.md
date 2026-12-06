@@ -148,6 +148,11 @@ just test   # go test ./...
   only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
   `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
   digests (`cost.Load`, `cost.Sum`).
+- Whether the project's `verify` commands will run is `doctor.CheckVerify` (its program on PATH
+  after unwrapping `nix develop -c`, a `just <recipe>`'s recipe in `just --summary`). `rotor
+  doctor` reports it and `rotor init` prints it; both take the recipe lister as a dependency
+  (`doctor.RecipeLister`, real one `doctor.JustRecipes`) so tests use a fake. Change the check
+  there, not in either caller.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
