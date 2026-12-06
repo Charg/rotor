@@ -134,7 +134,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
 	}
-	if got := files[".gitignore"]; got != ".rotor/\n.scratch/\n" {
+	if got := files[".gitignore"]; got != ".rotor/\n.scratch/\n.claude/settings.local.json\n" {
 		t.Fatalf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
@@ -439,7 +439,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	if files[config.FileName] != toml {
 		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
 	}
-	if got := files[".gitignore"]; got != "bin\n/.rotor\n.scratch/\n" {
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.scratch/\n.claude/settings.local.json\n" {
 		t.Errorf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
@@ -501,11 +501,12 @@ func TestMissingIgnores(t *testing.T) {
 		in   string
 		want []string
 	}{
-		{"", []string{".rotor/", ".scratch/"}},
-		{".rotor/\n.scratch/\n", nil},
-		{"/.rotor\n  .scratch  \n", nil},
-		{"rotor\n# .scratch/\n", []string{".rotor/", ".scratch/"}},
-		{".scratch", []string{".rotor/"}},
+		{"", []string{".rotor/", ".scratch/", ".claude/settings.local.json"}},
+		{".rotor/\n.scratch/\n.claude/settings.local.json\n", nil},
+		{"/.rotor\n  .scratch  \n/.claude/settings.local.json", nil},
+		{"rotor\n# .scratch/\n", []string{".rotor/", ".scratch/", ".claude/settings.local.json"}},
+		{".scratch\n.claude/settings.local.json", []string{".rotor/"}},
+		{".rotor/\n.scratch/\n", []string{".claude/settings.local.json"}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)

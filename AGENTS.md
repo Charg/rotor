@@ -189,6 +189,14 @@ just test   # go test ./...
   core has lost it (a core restart) or it exited: the role's command restarts in that tab
   rather than a new one, unless the tab shows the terminal running init. With no recorded space
   open, init adopts the single-tab space it runs in (`$HC_TERMINAL_ID`, `Init.Self`).
+- A role's live Claude Code session is its record, `.rotor/roles/<role>.json` (`internal/role`:
+  `role.Path`, `role.Load`, `role.Save`, which writes only on change). Only Claude Code's
+  `SessionStart` hook writes it, through the hidden `rotor role session`, which init installs in
+  the main checkout's `.claude/settings.local.json` (gitignored; `setup.SettingsPath`) and which
+  records only when `$ROTOR_ROLE` (`role.Env`) is `mgmt` or `planner`. init sets `ROTOR_ROLE` on
+  the mgmt and planner terminals it starts, never on the board, workers or graders. Code that
+  needs a role's session reads the record; `rotor role session` never prints to stdout (it goes
+  into the agent's context) and always exits 0.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.

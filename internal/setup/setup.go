@@ -1,5 +1,5 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, installs the mgmt and planner skills, and makes sure the project's herdr space and its mgmt,
+// out of git, installs the mgmt and planner skills and the hook that records their sessions, and makes sure the project's herdr space and its mgmt,
 // planner and board terminals exist, with their tabs first in the space in that order.
 // Every step is idempotent: a second run changes nothing.
 package setup
@@ -21,12 +21,14 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
+	rolepkg "github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/skills"
 )
 
-// Ignored are the .gitignore entries init adds: rotor's runtime state and the ticket tracker.
-var Ignored = []string{ticket.RotorDir + "/", ticket.ScratchDir + "/"}
+// Ignored are the .gitignore entries init adds: rotor's runtime state, the ticket tracker and the
+// local Claude Code settings that hold the SessionStart hook (SettingsPath).
+var Ignored = []string{ticket.RotorDir + "/", ticket.ScratchDir + "/", filepath.ToSlash(SettingsPath)}
 
 // Init sets up one project. Core and App are required; an App that reports app.ErrUnavailable
 // makes init skip the space and tabs (headless).
@@ -68,6 +70,9 @@ func (in *Init) Run(ctx context.Context) error {
 		return err
 	}
 	if err := in.skills(); err != nil {
+		return err
+	}
+	if err := in.hook(); err != nil {
 		return err
 	}
 	ws, err := in.space(ctx, cfg)
@@ -473,6 +478,10 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 		}
 	}
 	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
+	if role == hc.RoleMgmt || role == hc.RolePlanner {
+		// Its SessionStart hook (`rotor role session`) records the session under this role.
+		p.Env = map[string]string{rolepkg.Env: role}
+	}
 	if ok {
 		for _, pane := range tab.Terminals {
 			leftovers = append(leftovers, pane.Terminal)
