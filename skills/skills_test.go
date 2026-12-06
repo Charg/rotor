@@ -43,6 +43,7 @@ func TestMgmtSkill(t *testing.T) {
 		"Rotor-Ticket", "kind: inbox",
 		"## `rotor: concern <id>`", "rotor concern ls",
 		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
+		"## `rotor: needs-input <NNNNN>`", "Don't answer on your own", "rotor job answer",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes jobs",
 		"(spike) - see .scratch/<job>/report.md", "the report is ready", "concern inbox for the planner",
@@ -113,6 +114,7 @@ func TestProjectSkillsLinkEmbedded(t *testing.T) {
 func TestMgmtSkillMatchesLines(t *testing.T) {
 	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<job>"},
 		{Event: escalate.Concern, Subject: "<id>"}, {Event: escalate.Stalled, Subject: "<NNNNN>"},
+		{Event: escalate.NeedsInput, Subject: "<NNNNN>"},
 	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")
 		if !bytes.Contains(skills.Mgmt, []byte("## `"+head+"`")) {
