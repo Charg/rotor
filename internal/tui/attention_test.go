@@ -350,6 +350,11 @@ func TestSectionRails(t *testing.T) {
 	if card := " " + stRailWarn.Render(rail) + surface; !strings.Contains(out, card) {
 		t.Errorf("selected card not on the surface right of its rail")
 	}
+	// Below NarrowWidth, with the pane under the list, there are no rails.
+	send(t, m, tea.WindowSizeMsg{Width: 80, Height: 60})
+	if narrow := ansi.Strip(m.Render()); strings.Contains(narrow, rail+" Needs you") || strings.Contains(narrow, " "+rail+" 00") {
+		t.Errorf("rails at 80 columns:\n%s", narrow)
+	}
 	// The ansi theme has no Surface; the rails still have a colour.
 	useTheme(t, themeANSI)
 	for _, st := range []lipgloss.Style{stRailWarn, stRailInfo} {

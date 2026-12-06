@@ -595,10 +595,13 @@ const rail = "┃"
 
 // attention renders the attention list, the board's default view, w cells wide in h lines from
 // row y0: the sections in order, each a heading and its cards a blank line apart, with the inbox
-// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left,
-// whose second column holds each section's rail, from its heading to its last line.
+// line under Needs you and Done collapsed to its heading until d. It has a listMargin on the left.
+// On a board at least NarrowWidth wide, where the detail pane sits beside the list, the margin's
+// second column holds each section's rail, from its heading to its last line; the narrow layout
+// has none.
 func (m *Model) attention(fullW, h, y0 int) []string {
 	w := fullW - listMargin
+	rails := m.width >= NarrowWidth
 	var blocks []block
 	line := func(t target) [][]hit { return [][]hit{{{x0: 0, x1: w, t: t}}} }
 	for i, s := range m.sections() {
@@ -607,7 +610,9 @@ func (m *Model) attention(fullW, h, y0 int) []string {
 		}
 		first := len(blocks)
 		blocks = append(blocks, m.sectionBlocks(s, i, w, line)...)
-		railBlocks(blocks[first:], s.rail.Render(rail))
+		if rails {
+			railBlocks(blocks[first:], s.rail.Render(rail))
+		}
 	}
 	if len(blocks) == 0 {
 		return []string{"", stDim.Render(m.emptyText())}
