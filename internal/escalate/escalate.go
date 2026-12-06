@@ -1,5 +1,5 @@
 // Package escalate tells the mgmt agent about events that need judgment: a job that failed,
-// a job that is done, a job whose PR has stalled in review, a job whose worker asked a
+// a job that is done, a job whose PR has stalled in merging, a job whose worker asked a
 // question, and a concern an agent raised into the inbox. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
 // waits in <main>/.rotor/escalations.jsonl.
@@ -39,7 +39,7 @@ type Event string
 const (
 	// Failed: a job went to failed. mgmt writes a handoff summary in the job's spec.
 	Failed Event = "failed"
-	// JobDone: a job is done (through grading and review, or, without frontmatter, every
+	// JobDone: a job is done (through grading and merging, or, without frontmatter, every
 	// ticket done). Its worker recorded the conventions it created in AGENTS.md in the job's
 	// own PR. mgmt reads the job's notes for future agents alongside recent done jobs'
 	// results and adds only the gotchas that recur in two or more jobs and aren't in
@@ -49,7 +49,7 @@ const (
 	// Concern: an agent raised a concern into the inbox. mgmt removes duplicates; the planner
 	// shapes the concern into a job with the human and resolves it with where it went.
 	Concern Event = "concern"
-	// Stalled: a review job's open PR sat unchanged for stall_after. mgmt works out why it
+	// Stalled: a merging job's open PR sat unchanged for stall_after. mgmt works out why it
 	// isn't landing and proposes a fix to the human.
 	Stalled Event = "stalled"
 	// NeedsInput: a job's worker asked a question (`rotor job ask`) and waits in needs-input.
@@ -58,8 +58,8 @@ const (
 	NeedsInput Event = "needs-input"
 )
 
-// StallPrefix starts the event-log detail the review watcher writes (a review → review update) when
-// a job's PR has stalled. Detect turns the last one since the job went to review into a
+// StallPrefix starts the event-log detail the review watcher writes (a merging → merging update) when
+// a job's PR has stalled. Detect turns the last one since the job went to merging into a
 // stalled escalation.
 const StallPrefix = "stalled: "
 
@@ -117,11 +117,11 @@ func key(ev Event, subject string, at time.Time) string {
 //   - job-done, for each other job that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
 //     key. A kind that delivers a report (a spike) names its kind and report.md. A job whose tickets are all done but which is still in progress, grading or in
-//     review raises nothing. A job without frontmatter (status derived, done*) is done exactly
+//     merging raises nothing. A job without frontmatter (status derived, done*) is done exactly
 //     when its tickets all parsed and are all done; it is keyed by the last of their transitions
 //     into done, so a ticket added later and done again makes a new key;
 //   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log;
-//   - stalled, for each review job with a stall logged since it went to review, keyed by the
+//   - stalled, for each merging job with a stall logged since it went to merging, keyed by the
 //     last such log entry;
 //   - needs-input, for each job waiting in needs-input, keyed by its last transition into
 //     needs-input, so asking again after an answer makes a new key.
@@ -131,7 +131,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 	last := map[string]time.Time{}    // "<ticket or job> <to>" -> last transition time
 	left := map[string]time.Time{}    // job -> last time it left done
 	since := map[string]time.Time{}   // job -> when it last left done before its last done
-	stalled := map[string]time.Time{} // job -> last stall logged in its current stay in review
+	stalled := map[string]time.Time{} // job -> last stall logged in its current stay in merging
 	for _, e := range evs {
 		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) || e.To == string(ticket.NeedsInput) || (e.From == "" && e.To == string(ticket.Draft)) {
 			last[e.Ticket+" "+e.To] = e.TS
@@ -143,9 +143,9 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			since[e.Ticket] = left[e.Ticket]
 		}
 		switch {
-		case e.From == string(ticket.Review) && e.To == string(ticket.Review) && strings.HasPrefix(e.Detail, StallPrefix):
+		case ticket.Status(e.From).Canonical() == ticket.Merging && ticket.Status(e.To).Canonical() == ticket.Merging && strings.HasPrefix(e.Detail, StallPrefix):
 			stalled[e.Ticket] = e.TS
-		case e.To == string(ticket.Review):
+		case ticket.Status(e.To).Canonical() == ticket.Merging:
 			delete(stalled, e.Ticket)
 		}
 	}
@@ -175,7 +175,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			at := last[f.ID()+" "+string(ticket.NeedsInput)]
 			out = append(out, found{Escalation{Key: key(NeedsInput, f.ID(), at), Event: NeedsInput, Subject: f.ID()}, at})
 		}
-		if at, ok := stalled[f.ID()]; ok && f.Status == ticket.Review {
+		if at, ok := stalled[f.ID()]; ok && f.Status == ticket.Merging {
 			out = append(out, found{Escalation{Key: key(Stalled, f.ID(), at), Event: Stalled, Subject: f.ID()}, at})
 		}
 		dir := filepath.Base(f.Dir)

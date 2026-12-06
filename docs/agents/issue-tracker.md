@@ -37,7 +37,7 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
   report to its result file and raises each recommended follow-up with `rotor concern`, so the
   follow-ups arrive as concerns in the inbox. One grader checks every question is answered with
   evidence and the follow-ups were raised. A satisfied spike goes from grading straight to done,
-  never through review or a PR: rotor copies the result to `report.md` in the spike's directory
+  never through merging or a PR: rotor copies the result to `report.md` in the spike's directory
   and the files its branch changed to `prototypes/<repo path>` beside it, and the reap deletes
   its branch. Anything meant to land in the repository
   (an ADR, docs) is a feature, not a spike.

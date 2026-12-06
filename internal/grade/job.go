@@ -112,7 +112,7 @@ func JobTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Job, id.
 // that finished (closing their tabs; an unusable verdict gets one more grader, then counts as
 // failed), and once every ticket has a verdict combines them (Combine):
 //
-//   - satisfied: the job moves to review, or (a kind that delivers a report, a spike) to done,
+//   - satisfied: the job moves to merging, or (a kind that delivers a report, a spike) to done,
 //     with its result copied to its report.md in the same transition.
 //   - failed: the job fails.
 //   - needs_revision: within max_attempts, the worker gets the feedback grouped by ticket (saved for
@@ -586,7 +586,7 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 
 	switch Combine(kinds) {
 	case Satisfied:
-		// A satisfied job moves to review for its PR, or straight to done with its result kept
+		// A satisfied job moves to merging for its PR, or straight to done with its result kept
 		// as the report, in the same transition.
 		satisfied := pb.Satisfied()
 		if report {

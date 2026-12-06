@@ -78,7 +78,7 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // jobKey handles an action key on job f's card, calling the same internal/action function
 // as the `rotor job` command: r readies the job and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed job, m accepts a review job locally, o opens its PR in the browser, D reaps
+// a failed job, m accepts a merging job locally, o opens its PR in the browser, D reaps
 // what its workers left behind and e opens a done spike's report.
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	root, serial, id := m.opts.Root, f.Serial, ticket.JobID(f.Serial)
@@ -291,7 +291,7 @@ func (m *Model) actionHints() []string {
 		add(true, "l log")
 		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
-		add(f.Status == ticket.Review, "m merge")
+		add(f.Status == ticket.Merging, "m merge")
 		add(m.prURL(f) != "", "o open PR")
 		add(m.leftover(cardID(f)), "D reap")
 		_, report := m.report(f)

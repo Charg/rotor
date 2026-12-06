@@ -167,7 +167,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 		return nil, err
 	}
 	f.fm, f.Body = fm, body
-	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
+	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status).Canonical(), v.Attempts, v.Kind
 	f.Type, f.Breaking, f.SpecTouches = v.Type, v.Breaking, v.Touches
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	if v.Status == "" {

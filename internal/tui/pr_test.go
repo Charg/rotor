@@ -39,7 +39,7 @@ func (o *fakeOpener) opened() []string {
 
 func prURLFor(n int) string { return fmt.Sprintf("https://github.com/o/r/pull/%d", n) }
 
-// prBoard has review jobs whose PRs have conflicts (00001), run tests (00002), wait for review
+// prBoard has merging jobs whose PRs have conflicts (00001), run tests (00002), wait for review
 // (00003) and are all green with auto-merge (00004); 00005's snapshot is stale; in-progress 00006
 // was bounced by its PR; ready 00007 has no PR.
 func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
@@ -71,7 +71,7 @@ func prBoard(t *testing.T, opts Options) (*Model, *fakeOpener) {
 		serial := n + 1
 		tt := tk(t, serial, 1, "f", "Only", "ready", "", fmt.Sprintf(body, "01"))
 		all = append(all, tt)
-		fm := "status: review\npr: \"" + prURLFor(30+serial) + "\"\n"
+		fm := "status: merging\npr: \"" + prURLFor(30+serial) + "\"\n"
 		switch serial {
 		case 6:
 			fm = "status: in-progress\n"

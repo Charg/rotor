@@ -51,6 +51,8 @@ func TestMgmtSkill(t *testing.T) {
 		"in the job's own PR", "two or more jobs", "`docs/agents-md`", "its own worktree",
 		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
 		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
+		// The PR stage is merging; "review" is the code review stage's word.
+		"stalled in merging", "accept a merging job", "The job is in merging",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -58,7 +60,7 @@ func TestMgmtSkill(t *testing.T) {
 	}
 	// mgmt no longer shapes jobs: that is the planner's.
 	// mgmt no longer shows an AGENTS.md diff and waits for approval: the standing PR is the review.
-	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human", "Show the diff and wait", "unless the human approves"} {
+	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human", "Show the diff and wait", "unless the human approves", "in review"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("SKILL.md still has %q", gone)
 		}

@@ -12,7 +12,7 @@ NEEDS-INPUT 1
 GRADING 1
  00004  Grade per ticket
  ●○ 1/2 · 44m · ● graders 1 working 1 idle
-REVIEW 1
+MERGING 1
  00005  One PR per feature
  ●○ 1/2 · 55m
 DONE 1  (d to show)

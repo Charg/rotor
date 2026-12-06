@@ -9,8 +9,8 @@
                                                             │
                                                             │ Tickets  none
                                                             │ Verdict  ✓ satisfied 3/3
-                                                            │ Recent   4h   review → in-progress   PR checks failed (ci), attempt 1/3
-                                                            │          5h   grading → review
+                                                            │ Recent   4h   merging → in-progress   PR checks failed (ci), attempt 1/3
+                                                            │          5h   grading → merging
                                                             │          5h   in-progress → grading
                                                             │
                                                             │

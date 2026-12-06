@@ -85,7 +85,7 @@ in its spec's `touches` instead, and readying refuses a job with both, and a tic
 with neither (`Playbook.NeedsTouches`). A `spike` is a question to answer, not a change to make:
 its spec needs a `## Questions` section and it has no tickets; its worker writes a report (the result file) and raises follow-ups as concerns, and its
 commits are prototypes that never merge. A grader judges the report as a whole, and a satisfied
-spike goes straight to done with no review and no PR: rotor keeps the result as `report.md` in the
+spike goes straight to done with no merging stage and no PR: rotor keeps the result as `report.md` in the
 spike's directory (`job.KeepReport`) and the files its branch changed, at the branch tip, under
 `prototypes/<repo path>` beside it (`job.PrototypesPath`, `job.KeepPrototypes`), and the reaper
 deletes its worktree and branch. Concerns cite a prototype by its kept path, never the branch. The concern
@@ -109,6 +109,10 @@ just test   # go test ./...
   treat `app.ErrUnavailable` as headless, not as a failure.
 - Job state changes only through `internal/job` transitions and ticket state only through
   `internal/ticket` transitions; never edit frontmatter ad hoc.
+- The PR / local-accept stage is the status `merging` (`ticket.Merging`); "review" is reserved
+  for the pre-PR code review stage. Its old name `review` (`ticket.LegacyReview`) survives in
+  old specs (they load as `merging`) and old event-log entries: code that matches a status read
+  from the event log compares `ticket.Status(e.To).Canonical()`, never the raw string.
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - Behaviour that differs by kind comes from the job's playbook (`job.PlaybookFor`,

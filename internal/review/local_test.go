@@ -13,7 +13,7 @@ import (
 )
 
 func TestMergeLocalFastForward(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	ctx := t.Context()
 	g := gitx.Git{}
 	tip := testutil.Git(t, cfg.Root, "rev-parse", branch)
@@ -42,13 +42,13 @@ func TestMergeLocalFastForward(t *testing.T) {
 		!strings.Contains(ev.Detail, "fast-forwarded main") || ev != res.Event {
 		t.Fatalf("event %+v (result %+v)", ev, res.Event)
 	}
-	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "job 00001 is done, not review") {
+	if _, err := review.PrepareLocal(ctx, g, cfg, id1); err == nil || !strings.Contains(err.Error(), "job 00001 is done, not merging") {
 		t.Errorf("PrepareLocal on a done feature: %v", err)
 	}
 }
 
 func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.WriteFile(t, cfg.Root, ".gitignore", ".scratch/\n.rotor/\nmore\n")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
@@ -62,13 +62,13 @@ func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
 		t.Fatal("main moved")
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Review {
+	if s := status(t, cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 }
 
 func TestMergeLocalIgnoresUntrackedFiles(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.WriteFile(t, cfg.Root, "scratch.txt", "x\n")
 	if _, err := review.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestMergeLocalIgnoresUntrackedFiles(t *testing.T) {
 }
 
 func TestMergeLocalDiverged(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	ctx := t.Context()
 	g := gitx.Git{}
 	commitOn(t, cfg.Root, "main", "other.txt")
@@ -98,7 +98,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
 		t.Fatal("main moved without confirmation")
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Review {
+	if s := status(t, cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 
@@ -121,7 +121,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 }
 
 func TestMergeLocalConflictAborts(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.Git(t, cfg.Root, "checkout", "-q", "main")
 	testutil.WriteFile(t, cfg.Root, "work.txt", "conflicting\n")
 	testutil.Git(t, cfg.Root, "add", "work.txt")
@@ -138,13 +138,13 @@ func TestMergeLocalConflictAborts(t *testing.T) {
 	if st := testutil.Git(t, cfg.Root, "status", "--porcelain", "--untracked-files=no"); st != "" {
 		t.Fatalf("main checkout left dirty: %q", st)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Review {
+	if s := status(t, cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 }
 
 func TestMergeLocalAlreadyMerged(t *testing.T) {
-	cfg := project(t, config.MergeLocal, ticket.Review)
+	cfg := project(t, config.MergeLocal, ticket.Merging)
 	testutil.Git(t, cfg.Root, "merge", "-q", "--ff-only", branch)
 	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
 	if err != nil || !m.Merged {
@@ -164,31 +164,31 @@ func TestPrepareLocalRefusals(t *testing.T) {
 		setup func(t *testing.T) config.Config
 		want  string
 	}{
-		{"not in review", func(t *testing.T) config.Config {
+		{"not in merging", func(t *testing.T) config.Config {
 			return project(t, config.MergeLocal, ticket.Grading)
-		}, "is grading, not review"},
+		}, "is grading, not merging"},
 		{"merge policy pr with a remote", func(t *testing.T) config.Config {
-			cfg := project(t, config.MergePR, ticket.Review, `pr: "https://example.invalid/pr/7"`)
+			cfg := project(t, config.MergePR, ticket.Merging, `pr: "https://example.invalid/pr/7"`)
 			withRemote(t, cfg.Root)
 			return cfg
 		}, "merges through https://example.invalid/pr/7, not locally"},
 		{"another branch checked out", func(t *testing.T) config.Config {
-			cfg := project(t, config.MergeLocal, ticket.Review)
+			cfg := project(t, config.MergeLocal, ticket.Merging)
 			withRemote(t, cfg.Root)
 			testutil.Git(t, cfg.Root, "checkout", "-q", "-b", "side")
 			return cfg
 		}, "has side checked out, not the default branch main"},
 		{"detached HEAD", func(t *testing.T) config.Config {
-			cfg := project(t, config.MergeLocal, ticket.Review)
+			cfg := project(t, config.MergeLocal, ticket.Merging)
 			withRemote(t, cfg.Root)
 			testutil.Git(t, cfg.Root, "checkout", "-q", "--detach")
 			return cfg
 		}, "detached HEAD"},
 		{"a ticket", func(t *testing.T) config.Config {
-			return project(t, config.MergeLocal, ticket.Review)
+			return project(t, config.MergeLocal, ticket.Merging)
 		}, "is a ticket"},
 		{"no branch", func(t *testing.T) config.Config {
-			cfg := project(t, config.MergeLocal, ticket.Review)
+			cfg := project(t, config.MergeLocal, ticket.Merging)
 			testutil.Git(t, cfg.Root, "branch", "-q", "-D", branch)
 			return cfg
 		}, "branch " + branch + " doesn't exist"},
@@ -208,7 +208,7 @@ func TestPrepareLocalRefusals(t *testing.T) {
 }
 
 func TestMergeLocalFallbackWithoutRemote(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	m, err := review.PrepareLocal(t.Context(), gitx.Git{}, cfg, id1)
 	if err != nil {
 		t.Fatal(err)

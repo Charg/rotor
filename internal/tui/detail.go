@@ -26,7 +26,7 @@ import (
 //
 //	Tickets  none
 //	Verdict  ✓ satisfied 3/3
-//	Recent   4h  review → in-progress   PR checks failed (ci), attempt 1/3
+//	Recent   4h  merging → in-progress   PR checks failed (ci), attempt 1/3
 //
 // tab expands it with the PR's refs and checks, every ticket with its verdict and the full event
 // list; tab again hides it.
@@ -83,7 +83,7 @@ func (m *Model) statusLine(f *job.Job) string {
 // statusGlyph is the glyph and style the status line leads a job in status s with.
 func statusGlyph(s ticket.Status) (string, lipgloss.Style) {
 	switch s {
-	case ticket.InProgress, ticket.Grading, ticket.Review:
+	case ticket.InProgress, ticket.Grading, ticket.Merging:
 		return glyphWorking, stInfo
 	case ticket.NeedsInput:
 		return glyphInput, stWarn
@@ -189,7 +189,7 @@ func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	case !ok:
 	case s.Bounced != "" && f.Status == ticket.InProgress:
 		return callout{text: prName(s) + " bounced: " + s.Bounced, keys: keys("f focus", "o open PR")}, true
-	case f.Status == ticket.Review && s.State == review.StateOpen:
+	case f.Status == ticket.Merging && s.State == review.StateOpen:
 		switch st := review.Status(s); {
 		case st.Tone == review.ToneWaiting:
 			return callout{text: prName(s) + " is " + st.Text(), keys: keys("o open PR", "m merge")}, true

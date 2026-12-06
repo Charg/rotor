@@ -23,13 +23,13 @@ const (
 	InProgress Status = "in-progress"
 	NeedsInput Status = "needs-input"
 	Grading    Status = "grading"
-	Review     Status = "review"
+	Merging    Status = "merging"
 	Done       Status = "done"
 	Failed     Status = "failed"
 )
 
 // Statuses lists every status in board order: the statuses a job can be in.
-var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Review, Done, Failed}
+var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Merging, Done, Failed}
 
 // TicketStatuses lists the statuses a ticket can be in.
 var TicketStatuses = []Status{Draft, Ready, Done}
@@ -37,10 +37,24 @@ var TicketStatuses = []Status{Draft, Ready, Done}
 // LegacyStatuses are the active statuses of the per-ticket lifecycle rotor had before jobs
 // became the unit of work. A ticket file still in one loads with that status (see Ticket.Legacy),
 // and the board and rotor doctor refuse to start while any does (CheckLegacy).
-var LegacyStatuses = []Status{InProgress, NeedsInput, Grading, Review}
+var LegacyStatuses = []Status{InProgress, NeedsInput, Grading, LegacyReview}
+
+// LegacyReview is Merging's old name. A spec still saying it loads as Merging (Canonical), event
+// log entries written before the rename keep it, and a ticket file in it is a legacy ticket.
+const LegacyReview Status = "review"
 
 // Valid reports whether s is a known status.
 func (s Status) Valid() bool { return slices.Contains(Statuses, s) }
+
+// Canonical returns s under its current name: Merging for LegacyReview, s itself otherwise. Code
+// that reads a status written before the rename (an old spec, an old event) compares its
+// Canonical form.
+func (s Status) Canonical() Status {
+	if s == LegacyReview {
+		return Merging
+	}
+	return s
+}
 
 // legacyFields are per-ticket lifecycle fields rotor no longer reads. A ticket file that still has
 // them loads, and they are dropped the next time the ticket is written.

@@ -372,7 +372,7 @@ func TestJobDone(t *testing.T) {
 	// Every ticket done isn't the job done: it still has grading and review ahead.
 	writeTicket(t, e.root, "feat-00001", 2, ticket.Done)
 	logTransition(t, e.root, "00001/02", ticket.Ready, ticket.Done, t0)
-	for _, s := range []ticket.Status{ticket.InProgress, ticket.Grading, ticket.Review} {
+	for _, s := range []ticket.Status{ticket.InProgress, ticket.Grading, ticket.Merging} {
 		writeSpec(t, e.root, "feat-00001", s)
 		e.run(t)
 		if got := e.core.Sent(addr); len(got) != 0 {
@@ -381,7 +381,7 @@ func TestJobDone(t *testing.T) {
 	}
 
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
+	logTransition(t, e.root, "00001", ticket.Merging, ticket.Done, t0.Add(time.Hour))
 	e.run(t)
 	e.run(t)
 	got := e.core.Sent(addr)
@@ -400,7 +400,7 @@ func TestJobDone(t *testing.T) {
 	logTransition(t, e.root, "00001", ticket.Done, ticket.Ready, t0.Add(2*time.Hour))
 	e.run(t)
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(3*time.Hour))
+	logTransition(t, e.root, "00001", ticket.Merging, ticket.Done, t0.Add(3*time.Hour))
 	e.run(t)
 	e.run(t)
 	if got := e.core.Sent(addr); len(got) != 2 || got[1] != got[0] {
@@ -417,7 +417,7 @@ func TestJobDoneLine(t *testing.T) {
 	writeSpec(t, root, "feat-00001", ticket.Done)
 	testutil.WriteFile(t, root, ".scratch/why-00002/spec.md",
 		"---\nstatus: done\nkind: spike\n---\n\n# Why\n\n## Questions\n\n1. Why?\n")
-	logTransition(t, root, "00001", ticket.Review, ticket.Done, t0)
+	logTransition(t, root, "00001", ticket.Merging, ticket.Done, t0)
 	logTransition(t, root, "00002", ticket.Grading, ticket.Done, t0.Add(time.Hour))
 	s, evs := load(t, root)
 	var lines []string
@@ -469,7 +469,7 @@ func TestJobDoneDerived(t *testing.T) {
 func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	e := newEnv(t)
 	addr := e.mgmt(t, hc.StatusIdle)
-	writeSpec(t, e.root, "feat-00001", ticket.Review)
+	writeSpec(t, e.root, "feat-00001", ticket.Merging)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
 	old := escalate.Escalation{Key: "job-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
@@ -480,7 +480,7 @@ func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	}
 
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
+	logTransition(t, e.root, "00001", ticket.Merging, ticket.Done, t0.Add(time.Hour))
 	e.run(t)
 	e.run(t)
 	if got := e.core.Sent(addr); len(got) != 0 {
@@ -491,7 +491,7 @@ func TestJobDoneAlreadyEscalatedUnderOldRule(t *testing.T) {
 	logTransition(t, e.root, "00001", ticket.Done, ticket.Ready, t0.Add(2*time.Hour))
 	e.run(t)
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(3*time.Hour))
+	logTransition(t, e.root, "00001", ticket.Merging, ticket.Done, t0.Add(3*time.Hour))
 	e.run(t)
 	if got := e.core.Sent(addr); len(got) != 1 {
 		t.Errorf("sent %q after done again, want one", got)
@@ -505,7 +505,7 @@ func TestJobDoneOldRulePendingReplaced(t *testing.T) {
 	writeSpec(t, e.root, "feat-00001", ticket.Done)
 	writeTicket(t, e.root, "feat-00001", 1, ticket.Done)
 	logTransition(t, e.root, "00001/01", ticket.Ready, ticket.Done, t0)
-	logTransition(t, e.root, "00001", ticket.Review, ticket.Done, t0.Add(time.Hour))
+	logTransition(t, e.root, "00001", ticket.Merging, ticket.Done, t0.Add(time.Hour))
 	old := escalate.Escalation{Key: "job-done feat-00001 " + t0.Format(time.RFC3339Nano), Event: escalate.JobDone, Subject: "feat-00001"}
 	if err := escalate.Append(e.root, escalate.Record{TS: t0.Add(time.Minute), Escalation: old, State: escalate.Queued}); err != nil {
 		t.Fatal(err)
@@ -583,19 +583,26 @@ func TestConcernResolvedBeforeDeliveryIsDropped(t *testing.T) {
 
 func logStall(t *testing.T, root, id string, at time.Time) {
 	t.Helper()
-	if err := events.Append(root, events.Event{TS: at, Ticket: id, From: string(ticket.Review), To: string(ticket.Review),
+	logStallAs(t, root, id, ticket.Merging, at)
+}
+
+// logStallAs logs a stall with the stage named status: merging, or review in a log written
+// before the rename.
+func logStallAs(t *testing.T, root, id string, status ticket.Status, at time.Time) {
+	t.Helper()
+	if err := events.Append(root, events.Event{TS: at, Ticket: id, From: string(status), To: string(status),
 		Actor: "rotor", Detail: escalate.StallPrefix + "PR https://github.com/o/r/pull/7 unchanged"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A stall logged for a review job escalates once per log entry, and only while that stay in
+// A stall logged for a merging job escalates once per log entry, and only while that stay in
 // review lasts.
 func TestDetectStalled(t *testing.T) {
 	root := t.TempDir()
-	writeSpec(t, root, "feat-00001", ticket.Review)
+	writeSpec(t, root, "feat-00001", ticket.Merging)
 	writeTicket(t, root, "feat-00001", 1, ticket.Ready)
-	logTransition(t, root, "00001", ticket.Grading, ticket.Review, t0)
+	logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0)
 	if got := escalate.Detect(load(t, root)); len(got) != 0 {
 		t.Fatalf("detected %v before a stall", names(got))
 	}
@@ -609,11 +616,11 @@ func TestDetectStalled(t *testing.T) {
 	}
 	first := got[0].Key
 
-	// Bounced and back in review: the old stall is history.
-	logTransition(t, root, "00001", ticket.Review, ticket.InProgress, t0.Add(2*time.Hour))
-	logTransition(t, root, "00001", ticket.Grading, ticket.Review, t0.Add(3*time.Hour))
+	// Bounced and back in merging: the old stall is history.
+	logTransition(t, root, "00001", ticket.Merging, ticket.InProgress, t0.Add(2*time.Hour))
+	logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0.Add(3*time.Hour))
 	if got := escalate.Detect(load(t, root)); len(got) != 0 {
-		t.Fatalf("detected %v after a new stay in review", names(got))
+		t.Fatalf("detected %v after a new stay in merging", names(got))
 	}
 	logStall(t, root, "00001", t0.Add(4*time.Hour))
 	if got := escalate.Detect(load(t, root)); len(got) != 1 || got[0].Key == first {
@@ -622,6 +629,28 @@ func TestDetectStalled(t *testing.T) {
 	writeSpec(t, root, "feat-00001", ticket.InProgress)
 	if got := escalate.Detect(load(t, root)); len(got) != 0 {
 		t.Fatalf("detected %v for a feature out of review", names(got))
+	}
+}
+
+// A stall logged before the rename names the stage review. It still escalates for a job in
+// merging, an old spec saying review included, and a later move into merging still clears it.
+func TestDetectStalledLegacyReview(t *testing.T) {
+	for _, spec := range []ticket.Status{ticket.LegacyReview, ticket.Merging} {
+		t.Run(string(spec), func(t *testing.T) {
+			root := t.TempDir()
+			writeSpec(t, root, "feat-00001", spec)
+			writeTicket(t, root, "feat-00001", 1, ticket.Ready)
+			logTransition(t, root, "00001", ticket.Grading, ticket.LegacyReview, t0)
+			logStallAs(t, root, "00001", ticket.LegacyReview, t0.Add(time.Hour))
+			if got := escalate.Detect(load(t, root)); !slices.Equal(names(got), []string{"stalled 00001"}) {
+				t.Fatalf("detected %v", names(got))
+			}
+			logTransition(t, root, "00001", ticket.LegacyReview, ticket.InProgress, t0.Add(2*time.Hour))
+			logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0.Add(3*time.Hour))
+			if got := escalate.Detect(load(t, root)); len(got) != 0 {
+				t.Fatalf("detected %v after a new stay in merging", names(got))
+			}
+		})
 	}
 }
 

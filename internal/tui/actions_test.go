@@ -427,11 +427,11 @@ func TestActionJobFailAndRetry(t *testing.T) {
 	b.keys(t, "R")
 	b.wantNotice(t, "retry: job 00001 is ready, not failed", true)
 	b.keys(t, "m")
-	b.wantNotice(t, "merge: 00001 is ready, not review", true)
+	b.wantNotice(t, "merge: 00001 is ready, not merging", true)
 }
 
 func TestActionJobReadOnly(t *testing.T) {
-	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "review"} {
+	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "merging"} {
 		b, w := jobBoard(t, Options{ReadOnly: true}, status)
 		for _, k := range []string{"r", "a", "x", "R", "m", "D"} {
 			b.keys(t, k)

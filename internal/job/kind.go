@@ -21,7 +21,7 @@ const (
 	KindChore = "chore"
 	// KindSpike is a question to answer, not a change to make: its spec needs a "## Questions"
 	// section and has no tickets, its worker writes a report (the result file) and its commits are
-	// prototypes. It is graded as a whole and goes from grading straight to done: no review, no PR.
+	// prototypes. It is graded as a whole and goes from grading straight to done: no merging, no PR.
 	KindSpike = "spike"
 	// KindInbox marks the concern inbox: a standing job that is never readied or dispatched.
 	KindInbox = "inbox"
@@ -60,20 +60,20 @@ type Playbook struct {
 type Deliverable int
 
 const (
-	// DeliverPR: a satisfied job moves to review, where rotor opens and watches its PR.
+	// DeliverPR: a satisfied job moves to merging, where rotor opens and watches its PR.
 	DeliverPR Deliverable = iota
 	// DeliverReport: a satisfied job moves straight to done and its result is kept as the
-	// report; nothing is merged and nothing goes through review.
+	// report; nothing is merged and nothing goes through merging.
 	DeliverReport
 )
 
-// Satisfied is the status a satisfied grade moves a job of this kind to: review for a PR,
+// Satisfied is the status a satisfied grade moves a job of this kind to: merging for a PR,
 // done for a report.
 func (p Playbook) Satisfied() ticket.Status {
 	if p.Deliverable == DeliverReport {
 		return ticket.Done
 	}
-	return ticket.Review
+	return ticket.Merging
 }
 
 // Grading is how a kind's jobs are graded.
@@ -146,23 +146,23 @@ var jobRules = []ticket.Rule{
 	{From: ticket.NeedsInput, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Human}},
 	{From: ticket.InProgress, To: ticket.Grading, Actors: []ticket.Actor{ticket.Worker}},
 	{From: ticket.Grading, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
-	{From: ticket.Grading, To: ticket.Review, Actors: []ticket.Actor{ticket.Rotor}},
-	{From: ticket.Review, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
-	{From: ticket.Review, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // the PR's required checks failed twice
+	{From: ticket.Grading, To: ticket.Merging, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.Merging, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
+	{From: ticket.Merging, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // the PR's required checks failed twice
 	// Any queued or active job can be failed; failed jobs go back to ready.
 	{From: ticket.Ready, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.InProgress, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.NeedsInput, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Grading, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
-	{From: ticket.Review, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.Merging, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 }
 
-// spikeRules is a spike's state machine: a feature's without review, and with grading → done.
+// spikeRules is a spike's state machine: a feature's without merging, and with grading → done.
 var spikeRules = func() []ticket.Rule {
 	var rules []ticket.Rule
 	for _, r := range jobRules {
-		if r.From == ticket.Review || r.To == ticket.Review {
+		if r.From == ticket.Merging || r.To == ticket.Merging {
 			continue
 		}
 		rules = append(rules, r)

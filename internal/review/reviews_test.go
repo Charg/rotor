@@ -100,7 +100,7 @@ func TestChangesRequestedSentOnce(t *testing.T) {
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail %q", d)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 1 {
@@ -116,7 +116,7 @@ func TestChangesRequestedOlderHead(t *testing.T) {
 	p.checks(list(check("test", "pass", firstFail)))
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
@@ -151,7 +151,7 @@ func TestReviewDecisionOtherwiseIgnored(t *testing.T) {
 		if p.count(graphqlCmd) != 0 {
 			t.Fatalf("%q: read reviews", decision)
 		}
-		if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+		if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 			t.Fatalf("%q: status %s", decision, s)
 		}
 	}

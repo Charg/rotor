@@ -168,7 +168,7 @@ func TestPlan(t *testing.T) {
 			state: func(t *testing.T) State {
 				return fstate(5,
 					ft(t, 1, ticket.Done, ""),
-					ft(t, 2, ticket.Review, `worker: "w2"`),
+					ft(t, 2, ticket.Merging, `worker: "w2"`),
 					ready(t, 3, `blocked_by: ["00001"]`, ""),
 					ready(t, 4, `blocked_by: ["00001", "00002"]`, ""),
 					ready(t, 5, `blocked_by: ["00009"]`, ""), // missing
@@ -193,7 +193,7 @@ func TestPlan(t *testing.T) {
 					ft(t, 1, ticket.InProgress, `worker: "w1"`),
 					ft(t, 2, ticket.NeedsInput, `worker: "w2"`),
 					ft(t, 3, ticket.Grading, `worker: "w3"`),
-					ft(t, 4, ticket.Review, `worker: "w4"`),
+					ft(t, 4, ticket.Merging, `worker: "w4"`),
 					ready(t, 5, "", ""),
 				), "w1")
 			},
@@ -359,7 +359,7 @@ func TestPlan(t *testing.T) {
 		{
 			name: "only in-progress workers are watched",
 			state: func(t *testing.T) State {
-				return fstate(3, ft(t, 1, ticket.NeedsInput, `worker: "w1"`), ft(t, 2, ticket.Review, `worker: "w2"`))
+				return fstate(3, ft(t, 1, ticket.NeedsInput, `worker: "w1"`), ft(t, 2, ticket.Merging, `worker: "w2"`))
 			},
 		},
 		{
@@ -384,13 +384,13 @@ func TestPlan(t *testing.T) {
 		{
 			name: "grade and review hooks absent: not planned",
 			state: func(t *testing.T) State {
-				return alive(fstate(3, ft(t, 1, ticket.Grading, `worker: "w1"`), ft(t, 2, ticket.Review, `worker: "w2"`)), "w1", "w2")
+				return alive(fstate(3, ft(t, 1, ticket.Grading, `worker: "w1"`), ft(t, 2, ticket.Merging, `worker: "w2"`)), "w1", "w2")
 			},
 		},
 		{
 			name: "local merge policy: review watched too (it announces the wait for a local merge)",
 			state: func(t *testing.T) State {
-				s := fstate(3, ft(t, 1, ticket.Review, ""))
+				s := fstate(3, ft(t, 1, ticket.Merging, ""))
 				s.Config.MergePolicy = config.MergeLocal
 				s.Reviewing = true
 				return s
@@ -406,7 +406,7 @@ func TestPlan(t *testing.T) {
 					ready(t, 1, "", ""),
 					ft(t, 2, ticket.InProgress, ""),
 					ft(t, 3, ticket.Grading, ""),
-					ft(t, 4, ticket.Review, ""),
+					ft(t, 4, ticket.Merging, ""),
 					ft(t, 5, ticket.Done, `worker: "w5"`),
 				)
 				s.Grading, s.Reviewing = true, true
@@ -613,9 +613,9 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 			want: []string{"grade 00001"},
 		},
 		{
-			name: "a feature in review is watched",
+			name: "a feature in merging is watched",
 			state: func(t *testing.T) State {
-				return alive(fstate(3, ft(t, 1, ticket.Review, `worker: "w1"`, ftk(t, 1, 1, ticket.Done))), "w1")
+				return alive(fstate(3, ft(t, 1, ticket.Merging, `worker: "w1"`, ftk(t, 1, 1, ticket.Done))), "w1")
 			},
 			want: []string{"watch-review 00001"},
 		},
@@ -653,7 +653,7 @@ func TestDecidePaused(t *testing.T) {
 		ft(t, 1, ticket.Ready, ""),
 		ft(t, 2, ticket.InProgress, `worker: "w2"`),
 		ft(t, 3, ticket.Done, ""),
-		ft(t, 4, ticket.Review, ""),
+		ft(t, 4, ticket.Merging, ""),
 		ft(t, 5, ticket.Grading, "", ftk(t, 5, 1, ticket.Done)),
 		ft(t, 6, ticket.Grading, "", ftk(t, 6, 1, ticket.Done)),
 		ft(t, 7, ticket.Ready, ""),

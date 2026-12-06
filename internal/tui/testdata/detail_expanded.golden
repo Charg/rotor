@@ -18,8 +18,8 @@
                                                             │   none
                                                             │ Events
                                                             │   4h ago  job     in-progress→needs-input worker: test-macos fails on one tes…
-                                                            │   4h ago  job     review→in-progress rotor: PR checks failed (ci), attempt 1/3
-                                                            │   5h ago  job     grading→review rotor
+                                                            │   4h ago  job     merging→in-progress rotor: PR checks failed (ci), attempt 1…
+                                                            │   5h ago  job     grading→merging rotor
                                                             │   5h ago  job     in-progress→grading worker
                                                             │   6h ago  job     ready→in-progress rotor
                                                             │

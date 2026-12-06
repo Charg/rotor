@@ -13,7 +13,7 @@ import (
 const jobBranch = "rotor/00001-rotor"
 
 // mergeBoard is an action board whose root is a git repository with merge_policy local, job
-// 00001 in review and its branch one commit ahead of main; diverged adds a commit to main too.
+// 00001 in merging and its branch one commit ahead of main; diverged adds a commit to main too.
 func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	t.Helper()
 	for k, v := range map[string]string{
@@ -35,7 +35,7 @@ func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	if diverged {
 		testutil.Git(t, b.root, "commit", "-q", "--allow-empty", "-m", "elsewhere")
 	}
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: review\n---\n# The feature\n")
+	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: merging\n---\n# The feature\n")
 	cfg := config.Default(b.root)
 	cfg.MergePolicy = config.MergeLocal
 	b.opts.Config = cfg
@@ -44,7 +44,7 @@ func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	return b
 }
 
-// m on a review job is action.Merge for the job: its branch merged locally, the job
+// m on a merging job is action.Merge for the job: its branch merged locally, the job
 // done.
 func TestActionMergeFastForward(t *testing.T) {
 	b := mergeBoard(t, false)
@@ -77,7 +77,7 @@ func TestActionMergeDivergedNeedsConfirmation(t *testing.T) {
 	}
 	b.press(t, "n")
 	b.wantNotice(t, "cancelled", false)
-	if f := b.job(t); f.Status != ticket.Review || testutil.Git(t, b.root, "rev-parse", "main") != head {
+	if f := b.job(t); f.Status != ticket.Merging || testutil.Git(t, b.root, "rev-parse", "main") != head {
 		t.Fatalf("cancelled merge changed something: status %s", f.Status)
 	}
 
@@ -99,7 +99,7 @@ func TestActionMergeRefusesDirtyCheckout(t *testing.T) {
 		t.Fatalf("asked to confirm a merge into a dirty checkout: %q", b.confirm.prompt)
 	}
 	b.wantNotice(t, "merge: the main checkout has uncommitted changes (1 file: M README): commit or stash them", true)
-	if f := b.job(t); f.Status != ticket.Review {
+	if f := b.job(t); f.Status != ticket.Merging {
 		t.Errorf("job %s", f.Status)
 	}
 }

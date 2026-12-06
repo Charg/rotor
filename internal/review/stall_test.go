@@ -73,7 +73,7 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 			t.Errorf("detail lacks %q: %s", want, got[0].Detail)
 		}
 	}
-	if got[0].From != "review" || got[0].To != "review" {
+	if got[0].From != "merging" || got[0].To != "merging" {
 		t.Errorf("event %+v", got[0])
 	}
 	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor job show 00001" {
@@ -92,7 +92,7 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 	if got := stalls(t, p.cfg.Root); len(got) != 1 {
 		t.Fatalf("stalls %d, want 1 per head", len(got))
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Review {
+	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }

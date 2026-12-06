@@ -18,7 +18,7 @@ import (
 
 // Active reports whether a job in status s has a worker that is (or should be) working on it.
 func Active(s ticket.Status) bool {
-	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Review}, s)
+	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Merging}, s)
 }
 
 // ReapResult lists what Reap removed. Tabs are the tabs it asked the app to close.

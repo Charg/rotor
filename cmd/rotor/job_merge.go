@@ -17,8 +17,8 @@ func newJobMergeCmd(a *app) *cobra.Command {
 	var mergeCommit bool
 	cmd := &cobra.Command{
 		Use:   "merge <NNNNN>",
-		Short: "Accept a review job: merge its branch into the default branch in the main checkout (merge_policy local)",
-		Long: "Merge a review job's branch into the default branch, which must be checked out and clean in the\n" +
+		Short: "Accept a merging job: merge its branch into the default branch in the main checkout (merge_policy local)",
+		Long: "Merge a merging job's branch into the default branch, which must be checked out and clean in the\n" +
 			"main checkout, and mark the job done; the reconciler then reaps it. The branch is fast-forwarded\n" +
 			"when it can be. A branch that has diverged needs --merge-commit to be merged with a merge commit.",
 		Args: cobra.ExactArgs(1),
@@ -34,7 +34,7 @@ func newJobMergeCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// merge accepts review job id (its ticket.JobID) for a person (rotor job merge).
+// merge accepts merging job id (its ticket.JobID) for a person (rotor job merge).
 func (a *app) merge(cmd *cobra.Command, id ticket.ID, mergeCommit bool) error {
 	actor, err := caller()
 	if err != nil {

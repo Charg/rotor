@@ -38,7 +38,7 @@ const (
 	// Reap removes a done job's terminals, tabs, worktree and local branch, or what an earlier
 	// worker of a ready job left behind that can't hold work.
 	Reap Kind = "reap"
-	// WatchReview takes a review job's next merge-policy step: open or poll its PR, or say it
+	// WatchReview takes a merging job's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
 	WatchReview Kind = "watch-review"
 	// Grade takes the next grading step on a grading job: start graders, or act on their
@@ -190,11 +190,11 @@ func Decide(s State) Decision {
 			}
 		}
 	}
-	// 2. Watch review jobs: their PRs, or (merge_policy local) the wait for a person to accept
+	// 2. Watch merging jobs: their PRs, or (merge_policy local) the wait for a person to accept
 	// them.
 	if s.Reviewing {
 		for _, f := range s.jobs() {
-			if f.Status == ticket.Review {
+			if f.Status == ticket.Merging {
 				act(ticket.JobID(f.Serial), WatchReview, "")
 			}
 		}

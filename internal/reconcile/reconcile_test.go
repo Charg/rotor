@@ -203,7 +203,7 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 func TestPassHooks(t *testing.T) {
 	root := t.TempDir()
 	writeJob(t, root, 1, ticket.Grading)
-	writeJob(t, root, 2, ticket.Review)
+	writeJob(t, root, 2, ticket.Merging)
 	fx := &fakeEffects{}
 	grade, review := &hook{detail: "grader g1"}, &hook{}
 	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: fx, Git: worktrees{root},

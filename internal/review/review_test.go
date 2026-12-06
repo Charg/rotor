@@ -169,7 +169,7 @@ func TestResolve(t *testing.T) {
 		{"auto without a remote", config.MergeAuto, false, config.MergeLocal, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := project(t, tc.policy, ticket.Review)
+			cfg := project(t, tc.policy, ticket.Merging)
 			if tc.remote {
 				withRemote(t, cfg.Root)
 			}

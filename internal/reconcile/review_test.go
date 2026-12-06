@@ -30,14 +30,14 @@ type unexpected struct{ args string }
 
 func (u *unexpected) Error() string { return "unexpected gh " + u.args }
 
-// A merged PR moves its review job to done, and the next pass reaps it.
+// A merged PR moves its merging job to done, and the next pass reaps it.
 func TestReviewMergedThenReaped(t *testing.T) {
 	root := testutil.GitRepo(t)
 	testutil.Git(t, root, "remote", "add", "origin", "https://example.invalid/o/r.git")
 	testutil.Git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	testutil.Git(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	const pr = "https://github.com/o/r/pull/9"
-	writeJob(t, root, 1, ticket.Review, `pr: "`+pr+`"`)
+	writeJob(t, root, 1, ticket.Merging, `pr: "`+pr+`"`)
 	writeTicket(t, root, 1, 1, ticket.Done)
 	cfg := newConfig(root, 3)
 	cfg.MergePolicy = config.MergePR

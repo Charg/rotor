@@ -18,7 +18,7 @@ func (w *Watcher) now() time.Time {
 }
 
 // watchStall times how long t's open PR p has kept its head and merge state in this stay in
-// review. Once that reaches
+// merging. Once that reaches
 // stall_after it logs a stall (escalate.StallPrefix), which escalate turns into a `rotor: stalled`
 // line for mgmt: the catch-all for whatever keeps a PR from landing that the watcher doesn't
 // recognise. A stall is logged once per head, ever; the log is what says so, so a restart never logs
@@ -30,7 +30,7 @@ func (w *Watcher) watchStall(t subject, p pr) error {
 	if err != nil {
 		return err
 	}
-	round, err := reviewRound(root, t.ID)
+	round, err := mergingRound(root, t.ID)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func (w *Watcher) watchStall(t subject, p pr) error {
 	detail := fmt.Sprintf("%sunchanged for %s since %s (merge state %s, mergeable %s, review decision %s)",
 		marker, after, rec.StallSince.Format(time.RFC3339), or(p.MergeStateStatus, "none"), or(p.Mergeable, "none"),
 		or(p.ReviewDecision, "none"))
-	_, err = t.move(root, ticket.Review, detail, change{})
+	_, err = t.move(root, ticket.Merging, detail, change{})
 	return err
 }
 

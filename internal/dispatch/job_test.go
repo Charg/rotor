@@ -192,8 +192,8 @@ func TestDispatchJobRefuses(t *testing.T) {
 		}, "concern inbox"},
 		{"blocked", func(t *testing.T, e *env) {
 			testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# x\n")
-			testutil.WriteFile(t, e.root, ".scratch/other-00002/spec.md", "---\nstatus: review\n---\n# y\n")
-		}, "00002 is review"},
+			testutil.WriteFile(t, e.root, ".scratch/other-00002/spec.md", "---\nstatus: merging\n---\n# y\n")
+		}, "00002 is merging"},
 		{"leftover worktree", func(t *testing.T, e *env) {
 			testutil.Mkdir(t, filepath.Dir(e.root), "proj-wt", "00001")
 		}, "reap 00001 first"},

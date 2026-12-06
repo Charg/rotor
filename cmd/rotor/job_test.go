@@ -167,7 +167,7 @@ func TestJobShowPRStatus(t *testing.T) {
 	repo := jobProject(t)
 	const pr = "https://github.com/o/r/pull/33"
 	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
-		"---\nstatus: review\npr: \""+pr+"\"\n---\n# Next thing\n")
+		"---\nstatus: merging\npr: \""+pr+"\"\n---\n# Next thing\n")
 	if _, err := review.SavePRSnapshot(repo, ticket.JobID(2), review.PRSnapshot{
 		URL: pr, State: review.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
 	}, time.Now()); err != nil {

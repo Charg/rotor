@@ -26,7 +26,7 @@ func watcher(cfg config.Config, gh *fakeGH) *review.Watcher {
 }
 
 func TestWatchReviewOpensPR(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
 	testutil.WriteFile(t, cfg.Root, ".rotor/results/00001.md", "## Summary\nDid the thing.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
@@ -62,7 +62,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 		t.Fatal("pr policy enabled auto-merge")
 	}
 	tk := status(t, cfg.Root)
-	if tk.PR != prURL || tk.Status != ticket.Review {
+	if tk.PR != prURL || tk.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", tk.PR, tk.Status)
 	}
 	if ev := lastEvent(t, cfg.Root); ev.Detail != "review: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
@@ -71,7 +71,7 @@ func TestWatchReviewOpensPR(t *testing.T) {
 }
 
 func TestWatchReviewAdoptsOpenPR(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd: {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"},
@@ -92,7 +92,7 @@ func TestWatchReviewAdoptsOpenPR(t *testing.T) {
 }
 
 func TestWatchReviewIgnoresClosedPR(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd:     {out: `[{"url": "https://github.com/o/r/pull/3", "state": "CLOSED", "headRefOid": "x"}]`},
@@ -118,7 +118,7 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 		{"rules unreadable", ghReply{err: errors.New("HTTP 404")}, false, "auto-merge not enabled (can't read main's rules"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := project(t, config.MergeAuto, ticket.Review)
+			cfg := project(t, config.MergeAuto, ticket.Merging)
 			withRemote(t, cfg.Root)
 			gh := &fakeGH{replies: map[string]ghReply{
 				listCmd:                                  {out: "[]"},
@@ -152,12 +152,12 @@ func TestWatchReviewPolls(t *testing.T) {
 		want   ticket.Status
 		detail string
 	}{
-		{"OPEN", ticket.Review, ""},
+		{"OPEN", ticket.Merging, ""},
 		{"MERGED", ticket.Done, "PR merged: " + prURL},
 		{"CLOSED", ticket.Failed, "PR closed without merging: " + prURL},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
-			cfg := project(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+			cfg := project(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`)
 			withRemote(t, cfg.Root)
 			gh := &fakeGH{replies: map[string]ghReply{
 				"pr view " + prURL + " --json state": {out: `{"state": "` + tc.state + `"}`},
@@ -182,13 +182,13 @@ func TestWatchReviewPolls(t *testing.T) {
 }
 
 func TestWatchReviewGHFailure(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+	cfg := project(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{"pr view": {err: errors.New("gh: network down")}}}
 	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
 		t.Fatalf("WatchReview = %v", err)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Review {
+	if s := status(t, cfg.Root).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -196,7 +196,7 @@ func TestWatchReviewGHFailure(t *testing.T) {
 func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 	for _, policy := range []string{config.MergeLocal, config.MergePR} {
 		t.Run(policy, func(t *testing.T) {
-			cfg := project(t, policy, ticket.Review)
+			cfg := project(t, policy, ticket.Merging)
 			gh := &fakeGH{}
 			w := watcher(cfg, gh)
 			detail, err := w.WatchReview(t.Context(), id1)
@@ -219,8 +219,8 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 			if len(gh.calls) != 0 {
 				t.Fatalf("local policy ran gh: %v", gh.calls)
 			}
-			// Back in review after another round: notified again.
-			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), From: "grading", To: "review", Actor: "rotor"}); err != nil {
+			// Back in merging after another round: notified again.
+			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), From: "grading", To: "merging", Actor: "rotor"}); err != nil {
 				t.Fatal(err)
 			}
 			if detail, _ := w.WatchReview(t.Context(), id1); detail == "" {
@@ -231,7 +231,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 }
 
 func TestWatchReviewBodyWithoutResult(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{listCmd: {out: "[]"}, "pr create": {out: prURL + "\n"}}}
 	if _, err := watcher(cfg, gh).WatchReview(t.Context(), id1); err != nil {
@@ -248,7 +248,7 @@ func TestWatchReviewBodyWithoutResult(t *testing.T) {
 }
 
 func TestWatchReviewRejectsTicket(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review)
+	cfg := project(t, config.MergePR, ticket.Merging)
 	gh := &fakeGH{}
 	_, err := watcher(cfg, gh).WatchReview(t.Context(), ticket.ID{Job: 1, Number: 1})
 	if err == nil || !strings.Contains(err.Error(), "00001/01 is a ticket") {
@@ -260,7 +260,7 @@ func TestWatchReviewRejectsTicket(t *testing.T) {
 }
 
 func TestWatchReviewRejectsSpike(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review, "kind: spike")
+	cfg := project(t, config.MergePR, ticket.Merging, "kind: spike")
 	gh := &fakeGH{}
 	_, err := watcher(cfg, gh).WatchReview(t.Context(), id1)
 	if err == nil || !strings.Contains(err.Error(), "is a spike") {
@@ -272,7 +272,7 @@ func TestWatchReviewRejectsSpike(t *testing.T) {
 }
 
 func TestWatchReviewPRTitleFollowsSpecType(t *testing.T) {
-	cfg := project(t, config.MergePR, ticket.Review, "type: fix", "breaking: true")
+	cfg := project(t, config.MergePR, ticket.Merging, "type: fix", "breaking: true")
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd:     {out: "[]"},

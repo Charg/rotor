@@ -60,15 +60,15 @@ func TestGradeCmd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "00001: grader t1 for 00001/01; grader t2 for 00001/02\n") || !strings.Contains(out, "00001: grading → review\n") {
+	if !strings.Contains(out, "00001: grader t1 for 00001/01; grader t2 for 00001/02\n") || !strings.Contains(out, "00001: grading → merging\n") {
 		t.Errorf("output:\n%s", out)
 	}
 	f, err := job.Find(repo, 1)
-	if err != nil || f.Status != ticket.Review {
+	if err != nil || f.Status != ticket.Merging {
 		t.Fatalf("feature = %+v, %v", f, err)
 	}
 	evs, _ := events.Read(repo)
-	if len(evs) != 2 || evs[0].Detail != "grade: grader t1 for 00001/01; grader t2 for 00001/02" || evs[1].Ticket != "00001" || evs[1].To != "review" {
+	if len(evs) != 2 || evs[0].Detail != "grade: grader t1 for 00001/01; grader t2 for 00001/02" || evs[1].Ticket != "00001" || evs[1].To != "merging" {
 		t.Errorf("events = %+v", evs)
 	}
 

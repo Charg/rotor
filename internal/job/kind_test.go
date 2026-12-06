@@ -77,7 +77,7 @@ func TestPlaybookForSpike(t *testing.T) {
 	}
 	for _, kind := range []string{"feature", "bug", "chore"} {
 		p, _ := job.PlaybookFor(kind)
-		if p.Deliverable != job.DeliverPR || p.Satisfied() != ticket.Review {
+		if p.Deliverable != job.DeliverPR || p.Satisfied() != ticket.Merging {
 			t.Errorf("%s: Deliverable = %v, Satisfied = %s", kind, p.Deliverable, p.Satisfied())
 		}
 	}
@@ -91,7 +91,7 @@ func TestCheckSpike(t *testing.T) {
 		for _, to := range ticket.Statuses {
 			for _, actor := range actors {
 				want := false
-				if from != ticket.Review && to != ticket.Review {
+				if from != ticket.Merging && to != ticket.Merging {
 					for _, a := range featureMoves[[2]ticket.Status{from, to}] {
 						want = want || a == actor
 					}
@@ -165,14 +165,14 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.NeedsInput, ticket.InProgress}: {ticket.Human},
 	{ticket.InProgress, ticket.Grading}:    {ticket.Worker},
 	{ticket.Grading, ticket.InProgress}:    {ticket.Rotor},
-	{ticket.Grading, ticket.Review}:        {ticket.Rotor},
-	{ticket.Review, ticket.Done}:           {ticket.Rotor},
-	{ticket.Review, ticket.InProgress}:     {ticket.Rotor},
+	{ticket.Grading, ticket.Merging}:       {ticket.Rotor},
+	{ticket.Merging, ticket.Done}:          {ticket.Rotor},
+	{ticket.Merging, ticket.InProgress}:    {ticket.Rotor},
 	{ticket.Ready, ticket.Failed}:          {ticket.Human, ticket.Rotor},
 	{ticket.InProgress, ticket.Failed}:     {ticket.Human, ticket.Rotor},
 	{ticket.NeedsInput, ticket.Failed}:     {ticket.Human, ticket.Rotor},
 	{ticket.Grading, ticket.Failed}:        {ticket.Human, ticket.Rotor},
-	{ticket.Review, ticket.Failed}:         {ticket.Human, ticket.Rotor},
+	{ticket.Merging, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor},
 }
 

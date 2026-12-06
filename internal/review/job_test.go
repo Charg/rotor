@@ -53,7 +53,7 @@ func jobOf(t *testing.T, root string) *job.Job {
 
 func TestJobBody(t *testing.T) {
 	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
-		[]byte("---\nstatus: review\n---\n# Feature three\n"), []*ticket.Ticket{
+		[]byte("---\nstatus: merging\n---\n# Feature three\n"), []*ticket.Ticket{
 			mustTicket(t, 3, 1, "First"), mustTicket(t, 3, 2, "Second"), mustTicket(t, 3, 3, "Third"),
 		})
 	if err != nil {
@@ -85,7 +85,7 @@ func mustTicket(t *testing.T, serial, n int, title string) *ticket.Ticket {
 // One PR per job: titled after the job, its body listing each ticket with its commit. Merged
 // → the job is done.
 func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
-	cfg, commits := jobProject(t, config.MergePR, ticket.Review)
+	cfg, commits := jobProject(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
 	testutil.WriteFile(t, cfg.Root, ".rotor/results/00002.md", "## Summary\nBuilt the feature.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
@@ -117,7 +117,7 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if f := jobOf(t, cfg.Root); f.PR != prURL || f.Status != ticket.Review {
+	if f := jobOf(t, cfg.Root); f.PR != prURL || f.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", f.PR, f.Status)
 	}
 	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00002" || ev.Detail != "review: PR "+prURL+" opened" {
@@ -131,13 +131,13 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
 		t.Fatalf("job %s, want done", f.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.From != "review" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
+	if ev := lastEvent(t, cfg.Root); ev.From != "merging" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
 		t.Fatalf("event %+v", ev)
 	}
 }
 
 func TestWatchReviewJobClosedFails(t *testing.T) {
-	cfg, _ := jobProject(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`)
+	cfg, _ := jobProject(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`)
 	withRemote(t, cfg.Root)
 	gh := &fakeGH{replies: map[string]ghReply{"pr view " + prURL: {out: `{"state": "CLOSED", "headRefOid": "x"}`}}}
 	if _, err := watcher(cfg, gh).WatchReview(t.Context(), fid2); err != nil {
@@ -155,7 +155,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, _ := jobProject(t, config.MergePR, ticket.Review, `pr: "`+prURL+`"`, `worker: "`+w.Address+`"`)
+	cfg, _ := jobProject(t, config.MergePR, ticket.Merging, `pr: "`+prURL+`"`, `worker: "`+w.Address+`"`)
 	withRemote(t, cfg.Root)
 	if err := core.SetStatus(w.Address, &hc.Status{State: hc.StatusIdle}); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 
 // Under merge_policy local a job waits for a person, then merges.
 func TestJobMergeLocal(t *testing.T) {
-	cfg, commits := jobProject(t, config.MergeLocal, ticket.Review)
+	cfg, commits := jobProject(t, config.MergeLocal, ticket.Merging)
 	gh := &fakeGH{}
 	detail, err := watcher(cfg, gh).WatchReview(t.Context(), fid2)
 	if err != nil || !strings.Contains(detail, review.AwaitingLocal) || !strings.Contains(detail, "rotor job merge 00002") {

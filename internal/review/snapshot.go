@@ -54,7 +54,7 @@ type PRSnapshot struct {
 	// Rerun: a rerun of Head's failed checks is in flight (ChecksRecord).
 	Rerun bool `json:"rerun,omitempty"`
 	// Bounced is why the PR sent its job back to the worker (a Status label, e.g. "has
-	// conflicts"); "" while the job is still in review. The next submit replaces the snapshot.
+	// conflicts"); "" while the job is still in merging. The next submit replaces the snapshot.
 	Bounced string `json:"bounced,omitempty"`
 	// CheckedAt is when the watcher last read the PR; ChangedAt when anything else last changed.
 	CheckedAt time.Time `json:"checked_at"`

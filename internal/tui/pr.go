@@ -47,7 +47,7 @@ func prName(s review.PRSnapshot) string {
 	return "PR"
 }
 
-// prLine is the card's PR line: "PR #33 · tests failed: test" on a review card, "PR bounced: has
+// prLine is the card's PR line: "PR #33 · tests failed: test" on a merging card, "PR bounced: has
 // conflicts" on an in-progress card its PR sent back, else "". A stale one is dim and says so.
 func (m *Model) prLine(f *job.Job) string {
 	s, ok := m.prSnapshot(f)
@@ -57,7 +57,7 @@ func (m *Model) prLine(f *job.Job) string {
 	switch {
 	case f.Status == ticket.InProgress && s.Bounced != "":
 		return stErrText.Render("PR bounced: " + s.Bounced)
-	case f.Status == ticket.Review && s.Bounced == "" && (f.PR == "" || f.PR == s.URL):
+	case f.Status == ticket.Merging && s.Bounced == "" && (f.PR == "" || f.PR == s.URL):
 		st := review.Status(s)
 		text := prName(s) + " · " + st.Text()
 		if m.stale(s) {

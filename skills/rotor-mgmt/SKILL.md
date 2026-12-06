@@ -15,7 +15,7 @@ rotor: <event> <subject> - see <where to look>
 
 You have no loop. Handle the message, report to the human, and stop.
 
-You handle escalations: a job that failed, is done, stalled in review or waits on a worker's
+You handle escalations: a job that failed, is done, stalled in merging or waits on a worker's
 question, and a concern raised into the inbox. Job discussions with the human happen in the planner tab (skill
 `rotor-planner`): it shapes, writes and readies jobs. The boundary:
 **mgmt writes concerns, the planner writes jobs.** If the human starts a job discussion
@@ -39,7 +39,7 @@ The commands you use:
 | `rotor job answer <NNNNN> "<answer>"` | answer a worker's question (needs-input → in-progress) |
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
-| `rotor job merge <NNNNN>` | accept a review job's branch (merge_policy local) |
+| `rotor job merge <NNNNN>` | accept a merging job's branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
 | `rotor concern ls [--all] [--json]` | the open concerns in the inbox (`--all`: resolved ones too) |
@@ -80,7 +80,7 @@ what was learned.
 
 The job is `done`: graded, reviewed and through its PR (a job without frontmatter, shown
 as `done*`, is done when every ticket is). Every ticket done isn't enough: a job still in
-progress, grading or review doesn't raise this. A job reopened and done again raises it again.
+progress, grading or merging doesn't raise this. A job reopened and done again raises it again.
 This is the "dream" step: turn what the workers learned into project guidance.
 
 Workers record the conventions their job creates or changes (an interface to go through, a
@@ -150,7 +150,7 @@ archive resolved concerns (move their files out of the inbox's `issues/`) before
 
 ## `rotor: stalled <NNNNN>`
 
-The job is in review and its PR has sat with the same head and merge state for `stall_after`
+The job is in merging and its PR has sat with the same head and merge state for `stall_after`
 (default 6h). rotor already handles merged and closed PRs, failing checks, conflicts with the
 default branch, branches behind it and requested changes; a stall is something else keeping the PR
 from landing. You hear about each PR head once.
