@@ -88,7 +88,7 @@ func TestJobSubmitCommand(t *testing.T) {
 	for _, f := range []string{"01-a", "02-b"} {
 		testutil.WriteFile(t, repo, ".scratch/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
 	}
-	out, _, err := run(t, "-C", wt, "feature", "submit", "00001") // the deprecated alias, as workers started before the rename call it
+	out, _, err := run(t, "-C", wt, "job", "submit", "00001")
 	if err != nil {
 		t.Fatal(err)
 	}

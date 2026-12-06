@@ -781,8 +781,6 @@ func TestWorkerMapping(t *testing.T) {
 	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
 	_ = fake.Finish(old.Address, 0)
 	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
-	// A worker started before the rename carries only the old label.
-	legacy, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", "rotor.feature": "00006"}})
 	// A grader carries its job but is never the job's worker.
 	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00002",
 		hc.LabelGrades: "00002/01", hc.LabelRole: hc.RoleGrader}})
@@ -802,7 +800,6 @@ func TestWorkerMapping(t *testing.T) {
 		{"live beats finished", spec(t, 4, "d", "D", "status: in-progress\n"), fresh.Address, nil},
 		{"worker field beats live", spec(t, 4, "d", "D", "status: in-progress\nworker: "+old.Address+"\n"), old.Address, nil},
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
-		{"by the label from before the rename", spec(t, 6, "f", "F", "status: in-progress\n"), legacy.Address, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, ok := m.jobWorker(tc.f)

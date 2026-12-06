@@ -46,7 +46,7 @@ func TestDispatchJob(t *testing.T) {
 		t.Errorf("labels = %v", run.Labels)
 	}
 	for k, want := range map[string]string{
-		"ROTOR_JOB": "00001", "ROTOR_FEATURE": "00001", "ROTOR_ROOT": e.root, "ROTOR_RESULT": filepath.Join(e.root, ".rotor/results/00001.md"),
+		"ROTOR_JOB": "00001", "ROTOR_ROOT": e.root, "ROTOR_RESULT": filepath.Join(e.root, ".rotor/results/00001.md"),
 		"CLAUDECODE": "",
 	} {
 		if got, ok := run.Env[k]; !ok || got != want {

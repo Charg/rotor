@@ -85,11 +85,11 @@ func TestJobGraderRun(t *testing.T) {
 
 func TestJobPromptOverride(t *testing.T) {
 	p := newJobProject(t, 3)
-	testutil.WriteFile(t, p.root, "prompts/grader.md", "judge {{.ID}} of {{.Job}} ({{.Feature}}, {{.FeatureTitle}} as before the rename), verdict to {{.Verdict}}\n")
+	testutil.WriteFile(t, p.root, "prompts/grader.md", "judge {{.ID}} of {{.Job}} ({{.JobTitle}}), verdict to {{.Verdict}}\n")
 	p.cfg.Grader.Prompt = "prompts/grader.md"
 	p.step(t)
 	for n, g := range p.graders(t) {
-		want := fmt.Sprintf("judge 00002/%02d of 00002 (00002, Feature two as before the rename), verdict to %s", n, grade.VerdictPath(p.root, ftid(n)))
+		want := fmt.Sprintf("judge 00002/%02d of 00002 (Feature two), verdict to %s", n, grade.VerdictPath(p.root, ftid(n)))
 		if got := p.core.Sent(g.Address); len(got) != 1 || got[0] != want {
 			t.Errorf("grader %02d got %q, want %q", n, got, want)
 		}

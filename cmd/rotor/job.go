@@ -17,20 +17,9 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-func newJobCmd(a *app) *cobra.Command { return jobCmd(a, "job", "Inspect and move jobs") }
-
-// newFeatureAliasCmd is `rotor feature`, the job command under its name from before the unit was
-// called a job: a hidden, deprecated alias that runs the same subcommands, so workers and scripts
-// that still call it keep working.
-func newFeatureAliasCmd(a *app) *cobra.Command {
-	cmd := jobCmd(a, "feature", "Deprecated alias of rotor job")
-	cmd.Hidden = true
-	return cmd
-}
-
-// jobCmd is the job command group under name.
-func jobCmd(a *app, name, short string) *cobra.Command {
-	cmd := &cobra.Command{Use: name, Short: short}
+// newJobCmd is the job command group.
+func newJobCmd(a *app) *cobra.Command {
+	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
 	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a))

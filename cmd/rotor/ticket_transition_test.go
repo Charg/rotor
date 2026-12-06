@@ -114,8 +114,8 @@ func TestTicketTransitionCommands(t *testing.T) {
 func TestTicketCommands(t *testing.T) {
 	root := newRootCmd(io.Discard, io.Discard)
 	for parent, want := range map[string][]string{
-		"ticket":  {"done", "log", "ls", "ready", "show"},
-		"feature": {"answer", "ask", "fail", "focus", "log", "ls", "merge", "ready", "report", "show", "submit"},
+		"ticket": {"done", "log", "ls", "ready", "show"},
+		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "ready", "report", "show", "submit"},
 	} {
 		cmd, _, err := root.Find([]string{parent})
 		if err != nil {
@@ -171,28 +171,5 @@ func TestTicketEventFields(t *testing.T) {
 	evs[0].TS = want.TS
 	if evs[0] != want {
 		t.Errorf("event = %+v, want %+v", evs[0], want)
-	}
-}
-
-// $ROTOR_FEATURE, the worker env's name before the rename, still identifies the job, and
-// $ROTOR_JOB wins when both are set.
-func TestWorkerEnvOldName(t *testing.T) {
-	for _, tc := range []struct {
-		name, job, feature, wantErr string
-	}{
-		{"old name alone", "", "00001", "draft → ready is for human, not worker"},
-		{"new name wins", "00002", "00001", "worker for job 00002 may not act on ticket 00001/01"},
-		{"new name wins over a bad old one", "00001", "nope", "draft → ready is for human, not worker"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, wt := stateProject(t)
-			noCore(t)
-			t.Setenv(envJob, tc.job)
-			t.Setenv(envFeature, tc.feature)
-			_, _, err := run(t, "-C", wt, "ticket", "ready", "00001/01")
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("err = %v, want %q", err, tc.wantErr)
-			}
-		})
 	}
 }

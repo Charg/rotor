@@ -15,18 +15,14 @@ import (
 )
 
 // envJob names the one job a job's worker may act on (dispatch.EnvJob). Its presence marks the
-// caller as that job's worker. envFeature is its name before the rename (dispatch.EnvFeature),
-// read when envJob is not set.
-const (
-	envJob     = "ROTOR_JOB"
-	envFeature = "ROTOR_FEATURE"
-)
+// caller as that job's worker.
+const envJob = "ROTOR_JOB"
 
 func addTransitionCmds(parent *cobra.Command, a *app) {
 	parent.AddCommand(newTicketReadyCmd(a), newTicketDoneCmd(a), newTicketLogCmd(a))
 }
 
-// caller returns who is running the command: with $ROTOR_JOB (or $ROTOR_FEATURE) set (non-empty) a job's
+// caller returns who is running the command: with $ROTOR_JOB set (non-empty) a job's
 // worker (see jobScope), otherwise a human.
 func caller() (ticket.Actor, error) {
 	serial, err := jobScope()
@@ -116,19 +112,15 @@ unless the job is in progress and a commit on the job's branch carries the trail
 	}
 }
 
-// jobScope returns the serial in $ROTOR_JOB (else $ROTOR_FEATURE), or 0 when neither is set.
+// jobScope returns the serial in $ROTOR_JOB, or 0 when it is not set.
 func jobScope() (int, error) {
-	name := envJob
 	v := os.Getenv(envJob)
-	if v == "" {
-		name, v = envFeature, os.Getenv(envFeature)
-	}
 	if v == "" {
 		return 0, nil
 	}
 	serial, err := job.ParseSerial(v)
 	if err != nil {
-		return 0, fmt.Errorf("$%s: %w", name, err)
+		return 0, fmt.Errorf("$%s: %w", envJob, err)
 	}
 	return serial, nil
 }

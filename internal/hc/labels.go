@@ -13,11 +13,6 @@ const (
 	LabelGrades  = "rotor.grades"  // NNNNN/NN, on a grader: the ticket it grades; NNNNN for a whole-unit grader
 )
 
-// labelFeature is LabelJob's name before the unit was called a job. rotor no longer puts it on
-// terminals, but still finds a job's terminals by it (Terminal.Job, ListJob), so workers started
-// before the rename are found after an upgrade.
-const labelFeature = "rotor.feature"
-
 // Values of LabelRole.
 const (
 	RoleMgmt   = "mgmt"
@@ -28,37 +23,16 @@ const (
 	RolePlanner = "planner"
 )
 
-// Job returns the job serial the terminal is labelled with: its LabelJob, else its label from
-// before the rename.
-func (t Terminal) Job() string {
-	if v := t.Label(LabelJob); v != "" {
-		return v
-	}
-	return t.Label(labelFeature)
-}
+// Job returns the job serial the terminal is labelled with (LabelJob).
+func (t Terminal) Job() string { return t.Label(LabelJob) }
 
 // ListJob returns the terminals matching p that are labelled with job id (p.Labels plus
-// LabelJob), including those that carry only the label from before the rename, each once.
+// LabelJob).
 func ListJob(ctx context.Context, api API, p ListParams, id string) ([]Terminal, error) {
-	var out []Terminal
-	seen := map[string]bool{}
-	for _, key := range []string{LabelJob, labelFeature} {
-		q := p
-		q.Labels = maps.Clone(p.Labels)
-		if q.Labels == nil {
-			q.Labels = map[string]string{}
-		}
-		q.Labels[key] = id
-		terms, err := api.List(ctx, q)
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range terms {
-			if !seen[t.Address] {
-				seen[t.Address] = true
-				out = append(out, t)
-			}
-		}
+	p.Labels = maps.Clone(p.Labels)
+	if p.Labels == nil {
+		p.Labels = map[string]string{}
 	}
-	return out, nil
+	p.Labels[LabelJob] = id
+	return api.List(ctx, p)
 }
