@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/skills"
@@ -35,8 +37,15 @@ type Init struct {
 	Board []string
 	Core  hc.API
 	App   app.App
+	// Self is the core address of the terminal init runs in ($HC_TERMINAL_ID), or "" outside
+	// herdr. With no open recorded space, a single-tab space showing it is adopted.
+	Self string
 	// Out gets one line per step saying what was found or done.
 	Out io.Writer
+	// LookPath finds a program on PATH (exec.LookPath); nil finds none.
+	LookPath func(string) (string, error)
+	// Recipes lists the justfile's recipes (doctor.JustRecipes); nil lists none.
+	Recipes doctor.RecipeLister
 }
 
 // Run performs every step in order and stops at the first error.
@@ -44,12 +53,16 @@ func (in *Init) Run(ctx context.Context) error {
 	if len(in.Board) == 0 {
 		return errors.New("init: no board command")
 	}
-	if err := in.writeConfig(); err != nil {
+	wrote, err := in.writeConfig(ctx)
+	if err != nil {
 		return err
 	}
 	cfg, err := config.Load(in.Root)
 	if err != nil {
 		return err
+	}
+	if !wrote {
+		in.checkVerify(ctx, cfg)
 	}
 	if err := in.ignore(); err != nil {
 		return err
@@ -147,26 +160,94 @@ func (in *Init) say(format string, args ...any) {
 	}
 }
 
-// writeConfig writes the commented default rotor.toml unless one exists.
-func (in *Init) writeConfig() error {
+// writeConfig writes the default rotor.toml, with verify set from the justfile, unless one exists.
+// It reports whether it wrote one.
+func (in *Init) writeConfig(ctx context.Context) (bool, error) {
 	path := filepath.Join(in.Root, config.FileName)
+	if _, err := os.Lstat(path); err == nil {
+		in.say("%s: present", config.FileName)
+		return false, nil
+	}
+	verify, why := in.detectVerify(ctx)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
 		in.say("%s: present", config.FileName)
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = f.WriteString(DefaultConfig(config.Default(in.Root).Project))
+	_, err = f.WriteString(DefaultConfig(config.Default(in.Root).Project, verify))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	in.say("%s: written with the defaults, edit it to taste", config.FileName)
-	return nil
+	if len(verify) > 0 {
+		in.say("%s: verify set to %s", config.FileName, strings.Join(verify, ", "))
+	} else {
+		in.say("%s: warning: verify left unset (%s), so workers and graders will skip verification; "+
+			"add lint and test recipes to the justfile, or %s", config.FileName, why, doctor.VerifyFix)
+	}
+	return true, nil
+}
+
+// detectVerify returns the verify commands for a new rotor.toml: `just lint` and `just test`,
+// whichever recipes the justfile has, prefixed with `nix develop -c` when just isn't on PATH but
+// the checkout has a flake.nix. With none it says why.
+func (in *Init) detectVerify(ctx context.Context) ([]string, string) {
+	if in.Recipes == nil {
+		return nil, "can't list just recipes"
+	}
+	prefix, nix := "", false
+	if _, err := in.lookPath("just"); err != nil {
+		if _, err := os.Stat(filepath.Join(in.Root, "flake.nix")); err != nil {
+			return nil, "just not found on PATH and no flake.nix"
+		}
+		prefix, nix = "nix develop -c ", true
+	}
+	recipes, err := in.Recipes(ctx, in.Root, nix)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var verify []string
+	for _, r := range []string{"lint", "test"} {
+		if slices.Contains(recipes, r) {
+			verify = append(verify, prefix+"just "+r)
+		}
+	}
+	if len(verify) == 0 {
+		return nil, "the justfile has no lint or test recipe"
+	}
+	return verify, ""
+}
+
+// checkVerify prints the verify check (doctor.CheckVerify) of an existing rotor.toml when it warns
+// or fails. Init doesn't fail because of it.
+func (in *Init) checkVerify(ctx context.Context, cfg config.Config) {
+	recipes := in.Recipes
+	if recipes == nil {
+		recipes = func(context.Context, string, bool) ([]string, error) {
+			return nil, errors.New("can't list just recipes")
+		}
+	}
+	r := doctor.CheckVerify(ctx, in.Root, cfg.Verify, in.lookPath, recipes)
+	if r.Level == doctor.Pass {
+		return
+	}
+	in.say("%s: %s: verify: %s", config.FileName, r.Level, r.Detail)
+	if r.Fix != "" {
+		in.say("%s: fix: %s", config.FileName, r.Fix)
+	}
+}
+
+func (in *Init) lookPath(p string) (string, error) {
+	if in.LookPath == nil {
+		return "", errors.New(p + " not found on PATH")
+	}
+	return in.LookPath(p)
 }
 
 // SkillPath and PlannerSkillPath are where init installs the mgmt and planner skills, relative to
@@ -272,7 +353,8 @@ type window struct {
 	first, firstShell string
 }
 
-// space finds the project's space from app.json, or creates it and records it there.
+// space finds the project's space from app.json, or adopts the single-tab space init runs in
+// (see current), or creates one, and records it there.
 func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	layout, err := in.App.List(ctx)
 	if errors.Is(err, app.ErrUnavailable) {
@@ -291,7 +373,14 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 			in.say("space %s: %s", s.Name, s.ID)
 			return window{space: s.ID, layout: layout}, nil
 		}
-		in.say("space %s: gone from the app, making a new one", st.SpaceID)
+		in.say("space %s: gone from the app", st.SpaceID)
+	}
+	if s, ok := in.current(layout); ok {
+		if err := app.SaveState(in.Root, app.State{SpaceID: s.ID}); err != nil {
+			return window{}, err
+		}
+		in.say("space %s: using the current space %s", s.Name, s.ID)
+		return window{space: s.ID, layout: layout}, nil
 	}
 	cr, err := in.App.NewSpace(ctx, app.NewSpace{Name: cfg.Project, Folder: in.Root, Focus: new(false)})
 	if err != nil {
@@ -304,6 +393,32 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	return window{space: cr.Space, layout: layout, first: cr.Tab, firstShell: cr.Terminal}, nil
 }
 
+// current returns the space showing the terminal init runs in, if init can adopt it: it has
+// exactly one tab and its folder is the main checkout or unset.
+func (in *Init) current(layout app.Layout) (app.Space, bool) {
+	if in.Self == "" {
+		return app.Space{}, false
+	}
+	s, _, ok := layout.FindTerminal(in.Self)
+	if !ok || len(s.Tabs) != 1 || (s.Folder != "" && !sameDir(s.Folder, in.Root)) {
+		return app.Space{}, false
+	}
+	return s, true
+}
+
+// sameDir reports whether a and b name the same directory, through symlinks.
+func sameDir(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	return err == nil && ra == rb
+}
+
 // inSpace reports whether t is labelled into a tab of the window's space that still exists.
 func (w window) inSpace(t hc.Terminal) bool {
 	if w.space == "" || t.Label(app.LabelSpace) != w.space {
@@ -314,7 +429,8 @@ func (w window) inSpace(t hc.Terminal) bool {
 }
 
 // terminal makes sure role's terminal is running and, with the app, shown in its own tab. Exited
-// ones are removed, with their tabs, and replaced.
+// ones are removed from the core. A role with no live terminal is restarted in the space's tab
+// named after it (see roleTab), or else in a new tab; other exited ones' tabs are closed.
 func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role string, argv []string) error {
 	labels := map[string]string{hc.LabelProject: cfg.Project, hc.LabelRole: role}
 	ts, err := hc.ListByLabels(ctx, in.Core, labels, true)
@@ -341,26 +457,94 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 		return in.move(ctx, w, role, t)
 	}
 
+	tab, ok := w.roleTab(role, in.Self, exited)
+	var leftovers []string
 	for _, x := range exited {
-		tab := ""
-		if w.inSpace(x) {
-			tab = x.Label(app.LabelTab)
+		if ok && x.Label(app.LabelTab) == tab.ID {
+			leftovers = append(leftovers, x.Address)
+			continue
 		}
-		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, tab); err != nil {
+		xtab := ""
+		if w.inSpace(x) {
+			xtab = x.Label(app.LabelTab)
+		}
+		if err := app.CloseTerminalTab(ctx, in.App, in.Core, x.Address, xtab); err != nil {
 			return err
 		}
 	}
 	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
-	t, tab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
+	if ok {
+		for _, pane := range tab.Terminals {
+			leftovers = append(leftovers, pane.Terminal)
+		}
+		return in.restart(ctx, w, role, tab.ID, p, leftovers)
+	}
+	t, newTab, err := app.OpenTerminalTab(ctx, in.App, in.Core, w.space, role, p)
 	if err != nil {
 		return err
 	}
-	if tab.ID == "" {
+	if newTab.ID == "" {
 		in.say("%s: started %s", role, t.Address)
 	} else {
-		in.say("%s: started %s in tab %s", role, t.Address, tab.ID)
+		in.say("%s: started %s in tab %s", role, t.Address, newTab.ID)
 	}
 	return nil
+}
+
+// roleTab returns the tab of the window's space init restarts role in: one named after the role
+// that doesn't show the terminal init runs in, preferring one an exited role terminal is labelled
+// into. After a core restart the app still shows the role tabs, but the core has lost their
+// terminals, so the tab is found by its name.
+func (w window) roleTab(role, self string, exited []hc.Terminal) (app.Tab, bool) {
+	s, ok := w.layout.Space(w.space)
+	if w.space == "" || !ok {
+		return app.Tab{}, false
+	}
+	usable := func(t app.Tab) bool {
+		return t.Name == role && !slices.ContainsFunc(t.Terminals, func(p app.Pane) bool { return self != "" && p.Terminal == self })
+	}
+	for _, x := range exited {
+		for _, t := range s.Tabs {
+			if t.ID == x.Label(app.LabelTab) && usable(t) {
+				return t, true
+			}
+		}
+	}
+	i := slices.IndexFunc(s.Tabs, usable)
+	if i < 0 {
+		return app.Tab{}, false
+	}
+	return s.Tabs[i], true
+}
+
+// restart starts role's command, p, in its existing tab: labelled into the tab, it waits for the
+// app to show it there, then ends what else the tab showed (leftovers: an exited role terminal, a
+// shell). On failure the new terminal is undone and the tab stays open.
+func (in *Init) restart(ctx context.Context, w window, role, tab string, p hc.RunParams, leftovers []string) error {
+	p.Labels = maps.Clone(p.Labels)
+	p.Labels[app.LabelSpace], p.Labels[app.LabelTab] = w.space, tab
+	t, err := in.Core.Run(ctx, p)
+	if err != nil {
+		return err
+	}
+	if _, _, err := app.WaitShownOrExited(ctx, in.App, in.Core, t.Address, tab); err != nil {
+		rb, cancel := app.Rollback(ctx)
+		defer cancel()
+		return errors.Join(err, app.CloseTerminalTab(rb, nil, in.Core, t.Address, ""))
+	}
+	in.say("%s: started %s in its tab %s", role, t.Address, tab)
+	return in.drop(ctx, t.Address, leftovers)
+}
+
+// drop ends and removes the terminals a tab showed before keep took it over.
+func (in *Init) drop(ctx context.Context, keep string, leftovers []string) error {
+	var errs []error
+	for _, addr := range leftovers {
+		if addr != keep {
+			errs = append(errs, app.CloseTerminalTab(ctx, nil, in.Core, addr, ""))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // move shows a running terminal whose space or tab was closed in a new tab of the space.
@@ -378,5 +562,5 @@ func (in *Init) move(ctx context.Context, w window, role string, t hc.Terminal) 
 	}
 	in.say("%s: running as %s, moved into tab %s", role, t.Address, cr.Tab)
 	// The tab's shell gives way to the moved terminal, now that the app shows it there.
-	return app.CloseTerminalTab(ctx, nil, in.Core, cr.Terminal, "")
+	return in.drop(ctx, t.Address, []string{cr.Terminal})
 }

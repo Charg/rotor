@@ -80,6 +80,8 @@ type Doctor struct {
 	GH   GH
 	// LookPath finds a program on PATH (exec.LookPath).
 	LookPath func(string) (string, error)
+	// Recipes lists the justfile's recipes for the verify check (JustRecipes).
+	Recipes RecipeLister
 }
 
 // Run runs every check and returns the results in order.
@@ -139,6 +141,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}} {
 		add(d.command(a.name, a.Command))
 	}
+	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
 	return rs
 }
 

@@ -3,6 +3,7 @@ package setup_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -68,9 +69,12 @@ func (e *env) adopt(t *testing.T, tab, addr string) {
 	}
 }
 
-func (e *env) init(t *testing.T) {
+func (e *env) init(t *testing.T) { t.Helper(); e.initFrom(t, "") }
+
+// initFrom runs init as from the terminal self ($HC_TERMINAL_ID), "" outside herdr.
+func (e *env) initFrom(t *testing.T, self string) {
 	t.Helper()
-	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out}
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out, Self: self}
 	if err := in.Run(t.Context()); err != nil {
 		t.Fatalf("init: %v\n%s", err, e.out.String())
 	}
@@ -296,19 +300,112 @@ func TestInitRestartsExitedTerminal(t *testing.T) {
 	if err := e.core.Finish(brd.Address, 0); err != nil {
 		t.Fatal(err)
 	}
+	tabs := e.count("tab.new")
 	e.init(t)
 	got := e.role(t, hc.RoleBoard)
-	if got.Address == brd.Address || got.Label(app.LabelTab) == "" {
-		t.Errorf("board = %+v, want a new terminal in a tab (old %s)", got, brd.Address)
+	if got.Address == brd.Address || got.Label(app.LabelTab) != brd.Label(app.LabelTab) {
+		t.Errorf("board = %+v, want a new terminal in the exited board's tab %s", got, brd.Label(app.LabelTab))
 	}
-	if _, _, ok := e.app.Layout().Tab(brd.Label(app.LabelTab)); ok && brd.Label(app.LabelTab) != got.Label(app.LabelTab) {
-		t.Errorf("exited board's tab %s still open", brd.Label(app.LabelTab))
+	if _, tb, ok := e.app.Layout().FindTerminal(got.Address); !ok || tb.ID != brd.Label(app.LabelTab) {
+		t.Errorf("app shows the board in %+v, %v; want tab %s", tb, ok, brd.Label(app.LabelTab))
+	}
+	if n := e.count("tab.new") - tabs; n != 0 {
+		t.Errorf("init made %d tabs, want the board's reused", n)
 	}
 	if _, err := e.core.Get(t.Context(), brd.Address); !hc.IsKind(err, hc.KindNotFound) {
 		t.Errorf("exited board %s still in the core: %v", brd.Address, err)
 	}
-	if n := len(e.app.Layout().Spaces[0].Tabs); n != 3 {
-		t.Errorf("space has %d tabs, want 3", n)
+	if got := e.tabNames(t); !slices.Equal(got, roleOrder) {
+		t.Errorf("tabs = %v, want %v", got, roleOrder)
+	}
+	if !strings.Contains(e.out.String(), "board: started "+got.Address+" in its tab "+brd.Label(app.LabelTab)) {
+		t.Errorf("output doesn't say the board restarted in its tab:\n%s", e.out.String())
+	}
+}
+
+// loseTerminals removes the role terminals from the core but leaves their tabs, as after
+// herdr-core restarts: the app still shows the tabs, the new core knows none of their terminals.
+func (e *env) loseTerminals(t *testing.T, roles ...string) {
+	t.Helper()
+	for _, role := range roles {
+		term := e.role(t, role)
+		if _, err := e.core.Kill(t.Context(), term.Address); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.core.Remove(t.Context(), term.Address); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestInitReusesRoleTabsAfterCoreRestart(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	tabIDs := map[string]string{}
+	for _, role := range roleOrder {
+		tabIDs[role] = e.role(t, role).Label(app.LabelTab)
+	}
+	e.loseTerminals(t, roleOrder...)
+	tabs := e.count("tab.new")
+	e.init(t)
+	if n := e.count("tab.new") - tabs; n != 0 {
+		t.Errorf("init made %d tabs, want the role tabs reused", n)
+	}
+	if got := e.tabNames(t); !slices.Equal(got, roleOrder) {
+		t.Errorf("tabs = %v, want %v", got, roleOrder)
+	}
+	for _, role := range roleOrder {
+		term := e.role(t, role)
+		if !term.Live() || term.Label(app.LabelTab) != tabIDs[role] {
+			t.Errorf("%s = %+v, want it running in its tab %s", role, term, tabIDs[role])
+		}
+	}
+	if all, _ := e.core.List(t.Context(), hc.ListParams{All: true}); len(all) != 3 {
+		t.Errorf("core terminals = %+v, want only mgmt, planner and board", all)
+	}
+	n := len(e.mutations())
+	e.init(t)
+	if got := e.mutations()[n:]; len(got) > 0 {
+		t.Errorf("second run made changes: %v", got)
+	}
+}
+
+// A role tab showing the terminal init runs in is left to it: the role gets a new tab.
+func TestInitSkipsRoleTabRunningInit(t *testing.T) {
+	e := newEnv(t)
+	cr, err := e.app.NewSpace(t.Context(), app.NewSpace{Name: "scratch", Folder: e.root, Tab: hc.RoleMgmt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.initFrom(t, cr.Terminal)
+	if got, want := e.tabNames(t), append(slices.Clone(roleOrder), hc.RoleMgmt); !slices.Equal(got, want) {
+		t.Errorf("tabs = %v, want %v", got, want)
+	}
+	if tab := e.role(t, hc.RoleMgmt).Label(app.LabelTab); tab == cr.Tab {
+		t.Errorf("mgmt started in init's own tab %s", tab)
+	}
+	if _, tb, ok := e.app.Layout().FindTerminal(cr.Terminal); !ok || tb.ID != cr.Tab {
+		t.Errorf("init's terminal shown in %+v, %v; want its tab %s", tb, ok, cr.Tab)
+	}
+}
+
+// If the core can't start the role, its tab stays open and nothing is left running.
+func TestInitRestartInTabFailure(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	tab := e.role(t, hc.RoleBoard).Label(app.LabelTab)
+	e.loseTerminals(t, hc.RoleBoard)
+	e.core.Fail("terminal.run", hctest.ErrorKind("terminal.run", hc.KindSpawnFailed, "no such program"))
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app}
+	if err := in.Run(t.Context()); !hc.IsKind(err, hc.KindSpawnFailed) {
+		t.Fatalf("init = %v, want spawn_failed", err)
+	}
+	if _, tb, ok := e.app.Layout().Tab(tab); !ok || tb.Name != hc.RoleBoard {
+		t.Errorf("board tab %s = %+v, %v; want it open", tab, tb, ok)
+	}
+	ts, _ := e.core.List(t.Context(), hc.ListParams{All: true, Labels: map[string]string{hc.LabelRole: hc.RoleBoard}})
+	if len(ts) != 0 {
+		t.Errorf("board terminals = %+v, want none", ts)
 	}
 }
 
@@ -421,7 +518,7 @@ var commentedSetting = regexp.MustCompile(`(?m)^# ([a-z_]+ = .*)$`)
 func TestDefaultConfigLoads(t *testing.T) {
 	root := testutil.Mkdir(t, t.TempDir(), "My Project")
 	project := config.Default(root).Project
-	text := setup.DefaultConfig(project)
+	text := setup.DefaultConfig(project, nil)
 
 	testutil.WriteFile(t, root, config.FileName, text)
 	cfg, err := config.Load(root)
@@ -450,6 +547,21 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Planner.Command, want.Planner.Command) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+
+	// With verify commands, verify is set and loads as given.
+	verify := []string{"nix develop -c just lint", `sh -c "echo hi"`}
+	text = setup.DefaultConfig(project, verify)
+	if strings.Contains(text, "# verify =") {
+		t.Errorf("verify still commented out:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, text)
+	cfg, err = config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with verify: %v\n%s", err, text)
+	}
+	if !slices.Equal(cfg.Verify, verify) {
+		t.Errorf("Verify = %q, want %q", cfg.Verify, verify)
+	}
 }
 
 var sessionExample = regexp.MustCompile(`(?m)^#   (command = \["claude", "--session-id", "\{session\}"\])$`)
@@ -458,7 +570,7 @@ var sessionExample = regexp.MustCompile(`(?m)^#   (command = \["claude", "--sess
 // examples that load and are not taken for the defaults.
 func TestDefaultConfigSession(t *testing.T) {
 	root := t.TempDir()
-	text := setup.DefaultConfig("proj")
+	text := setup.DefaultConfig("proj", nil)
 	if !strings.Contains(text, "{session} becomes a fresh UUID") || !strings.Contains(text, "other agent\n# CLIs may have no such flag") {
 		t.Errorf("default rotor.toml doesn't explain {session}:\n%s", text)
 	}
@@ -667,5 +779,235 @@ func TestInitHeadlessDoesNotOrderTabs(t *testing.T) {
 	e.init(t)
 	if n := e.moves(); n != 0 {
 		t.Errorf("headless init called tab.move %d times", n)
+	}
+}
+
+// openSpace opens a space in the fake app with tabs tabs, the first showing a shell in the core, and
+// returns the space and that shell's address: the space and terminal a person runs init from.
+func (e *env) openSpace(t *testing.T, folder string, tabs int) (string, string) {
+	t.Helper()
+	cr, err := e.app.NewSpace(t.Context(), app.NewSpace{Name: "scratch", Folder: folder, Tab: "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < tabs; i++ {
+		if _, err := e.app.NewTab(t.Context(), app.NewTab{Space: cr.Space, Name: "more"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cr.Space, cr.Terminal
+}
+
+func (e *env) count(command string) int {
+	n := 0
+	for _, c := range e.app.Calls() {
+		if c.Command == command {
+			n++
+		}
+	}
+	return n
+}
+
+func TestInitAdoptsSingleTabSpace(t *testing.T) {
+	for _, folder := range []string{"root", ""} {
+		t.Run("folder "+folder, func(t *testing.T) {
+			e := newEnv(t)
+			if folder == "root" {
+				folder = e.root
+			}
+			space, self := e.openSpace(t, folder, 1)
+			before := e.count("space.new")
+			e.initFrom(t, self)
+			if n := e.count("space.new") - before; n != 0 {
+				t.Errorf("init made %d spaces, want it to use the current one", n)
+			}
+			st, _ := app.LoadState(e.root)
+			if st.SpaceID != space {
+				t.Fatalf("app.json space = %q, want the current space %q", st.SpaceID, space)
+			}
+			if !strings.Contains(e.out.String(), "space scratch: using the current space "+space) {
+				t.Errorf("output doesn't say it uses the current space:\n%s", e.out.String())
+			}
+			if got, want := e.tabNames(t), append(slices.Clone(roleOrder), "shell"); !slices.Equal(got, want) {
+				t.Errorf("tabs = %v, want %v", got, want)
+			}
+			if _, tb, ok := e.app.Layout().FindTerminal(self); !ok || tb.Name != "shell" {
+				t.Errorf("init's own tab = %+v, %v; want it still open", tb, ok)
+			}
+			if s, _ := e.app.Layout().Space(space); s.Name != "scratch" {
+				t.Errorf("space renamed to %q", s.Name)
+			}
+			// And a second run changes nothing.
+			n := len(e.mutations())
+			e.initFrom(t, self)
+			if got := e.mutations()[n:]; len(got) > 0 {
+				t.Errorf("second run made changes: %v", got)
+			}
+		})
+	}
+}
+
+// Init makes a new space unless it runs in an adoptable one.
+func TestInitCreatesSpaceUnlessAdoptable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		folder func(e *env) string
+		tabs   int
+		self   bool
+	}{
+		{"two tabs", func(e *env) string { return e.root }, 2, true},
+		{"other folder", func(*env) string { return "/elsewhere" }, 1, true},
+		{"outside herdr", func(e *env) string { return e.root }, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			space, self := e.openSpace(t, tc.folder(e), tc.tabs)
+			if !tc.self {
+				self = ""
+			}
+			before := e.count("space.new")
+			e.initFrom(t, self)
+			if n := e.count("space.new") - before; n != 1 {
+				t.Errorf("init made %d spaces, want 1", n)
+			}
+			st, _ := app.LoadState(e.root)
+			if st.SpaceID == "" || st.SpaceID == space {
+				t.Errorf("app.json space = %q, want a new one (not %q)", st.SpaceID, space)
+			}
+			if s, ok := e.app.Layout().Space(space); !ok || len(s.Tabs) != tc.tabs {
+				t.Errorf("current space = %+v, %v; want it left alone", s, ok)
+			}
+		})
+	}
+}
+
+// A recorded space that is still open wins over a single-tab current space.
+func TestInitPrefersRecordedSpace(t *testing.T) {
+	e := newEnv(t)
+	e.init(t)
+	st, _ := app.LoadState(e.root)
+	space, self := e.openSpace(t, e.root, 1)
+	n := len(e.mutations())
+	e.initFrom(t, self)
+	if got := e.mutations()[n:]; len(got) > 0 {
+		t.Errorf("init made changes: %v", got)
+	}
+	if now, _ := app.LoadState(e.root); now.SpaceID != st.SpaceID {
+		t.Errorf("app.json space = %q, want the recorded %q", now.SpaceID, st.SpaceID)
+	}
+	if s, _ := e.app.Layout().Space(space); len(s.Tabs) != 1 {
+		t.Errorf("current space has %d tabs, want 1", len(s.Tabs))
+	}
+}
+
+// verifyInit runs a headless init with just on PATH or not and the justfile's recipes (nil: no
+// justfile), and returns the loaded config and init's output.
+func verifyInit(t *testing.T, e *env, just bool, recipes []string) (config.Config, string) {
+	t.Helper()
+	e.app.SetUnavailable(true)
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out,
+		LookPath: func(p string) (string, error) {
+			if p == "just" && !just {
+				return "", errors.New("not found")
+			}
+			return "/usr/bin/" + p, nil
+		},
+		Recipes: func(_ context.Context, dir string, nix bool) ([]string, error) {
+			if dir != e.root {
+				t.Errorf("recipes listed in %s, want %s", dir, e.root)
+			}
+			if nix == just {
+				t.Errorf("recipes listed with nix = %v while just on PATH = %v", nix, just)
+			}
+			if recipes == nil {
+				return nil, errors.New("error: No justfile found")
+			}
+			return recipes, nil
+		},
+	}
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatalf("init: %v\n%s", err, e.out.String())
+	}
+	t.Log("\n" + e.out.String())
+	cfg, err := config.Load(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg, e.out.String()
+}
+
+func TestInitSetsVerify(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		just    bool
+		flake   bool
+		recipes []string
+		want    []string
+	}{
+		{"lint and test", true, false, []string{"build", "test", "lint"}, []string{"just lint", "just test"}},
+		{"only test", true, false, []string{"test"}, []string{"just test"}},
+		{"through nix", false, true, []string{"lint", "test"}, []string{"nix develop -c just lint", "nix develop -c just test"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			if tc.flake {
+				testutil.WriteFile(t, e.root, "flake.nix", "{}")
+			}
+			cfg, out := verifyInit(t, e, tc.just, tc.recipes)
+			if !slices.Equal(cfg.Verify, tc.want) {
+				t.Errorf("Verify = %q, want %q", cfg.Verify, tc.want)
+			}
+			if !strings.Contains(out, "verify set to "+strings.Join(tc.want, ", ")) {
+				t.Errorf("output doesn't say verify was set:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitLeavesVerifyUnset(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		just    bool
+		recipes []string
+	}{
+		{"no justfile", true, nil},
+		{"no lint or test recipe", true, []string{"build"}},
+		{"no just and no flake", false, []string{"lint"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			cfg, out := verifyInit(t, e, tc.just, tc.recipes)
+			if len(cfg.Verify) != 0 {
+				t.Errorf("Verify = %q, want none", cfg.Verify)
+			}
+			if !strings.Contains(e.files(t)[config.FileName], `# verify = ["just lint", "just test"]`) {
+				t.Errorf("rotor.toml lacks the commented verify line")
+			}
+			if !strings.Contains(out, "will skip verification") || !strings.Contains(out, "set verify in rotor.toml") {
+				t.Errorf("output doesn't warn that verify will be skipped:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitWarnsOnBrokenVerify(t *testing.T) {
+	e := newEnv(t)
+	toml := "verify = [\"just lint\"]\n"
+	testutil.WriteFile(t, e.root, config.FileName, toml)
+	_, out := verifyInit(t, e, true, []string{"test"})
+	if got := e.files(t)[config.FileName]; got != toml {
+		t.Errorf("rotor.toml changed: %q", got)
+	}
+	if !strings.Contains(out, "FAIL: verify:") || !strings.Contains(out, "no lint recipe") || !strings.Contains(out, "fix:") {
+		t.Errorf("output doesn't warn about the broken verify:\n%s", out)
+	}
+}
+
+func TestInitQuietOnWorkingVerify(t *testing.T) {
+	e := newEnv(t)
+	testutil.WriteFile(t, e.root, config.FileName, "verify = [\"just lint\"]\n")
+	_, out := verifyInit(t, e, true, []string{"lint"})
+	if strings.Contains(out, "verify") {
+		t.Errorf("output mentions verify for a working one:\n%s", out)
 	}
 }

@@ -148,6 +148,11 @@ just test   # go test ./...
   only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
   `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
   digests (`cost.Load`, `cost.Sum`).
+- Whether the project's `verify` commands will run is `doctor.CheckVerify` (its program on PATH
+  after unwrapping `nix develop -c`, a `just <recipe>`'s recipe in `just --summary`). `rotor
+  doctor` reports it and `rotor init` prints it; both take the recipe lister as a dependency
+  (`doctor.RecipeLister`, real one `doctor.JustRecipes`) so tests use a fake. Change the check
+  there, not in either caller.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
@@ -161,6 +166,11 @@ just test   # go test ./...
   `tab.new` and `terminal.run` separately. A program that exits before the app shows it (a
   verify command that fails at once) counts as started, not as a failure: the returned `Tab` has
   no `Terminals`, and the caller collects its result and closes the tab as for any finished one.
+- `rotor init` finds a role's tab (`mgmt`, `planner`, `board`) by its terminal's `herdr.tab`
+  label while the core holds the terminal, and by the tab's name (`window.roleTab`) when the
+  core has lost it (a core restart) or it exited: the role's command restarts in that tab
+  rather than a new one, unless the tab shows the terminal running init. With no recorded space
+  open, init adopts the single-tab space it runs in (`$HC_TERMINAL_ID`, `Init.Self`).
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.

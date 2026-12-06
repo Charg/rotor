@@ -31,8 +31,9 @@ With Go:
 go install github.com/Charg/rotor/cmd/rotor@latest
 ```
 
-rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor doctor` checks them, and
-`rotor --version` says which build you are running.
+rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor doctor` checks them, and that
+the `verify` commands in `rotor.toml` can run (their programs are on PATH, their `just` recipes
+exist); `rotor --version` says which build you are running.
 
 ## How work is organised
 
@@ -50,7 +51,9 @@ rotor needs [herdr](https://herdr.dev), `git` and `gh` at run time. `rotor docto
 ## Project layout
 
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
-checkout:
+checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
+a fresh project space, it uses the current space and keeps that tab after its own; otherwise it
+creates one, and records the space in `.rotor/app.json`:
 
 - **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
   finished jobs, workers' questions, and new concerns. rotor types escalations into it. It raises
@@ -62,6 +65,12 @@ checkout:
 
 mgmt writes concerns, the planner writes jobs. Re-running `rotor init` adds whichever terminal
 is missing and leaves the others; `rotor doctor` warns when the planner isn't running.
+
+A new `rotor.toml` gets `verify` from the justfile: `just lint` and `just test`, whichever recipes
+exist, prefixed with `nix develop -c` when `just` isn't on PATH but `flake.nix` is there. With
+neither recipe init leaves `verify` commented out and warns that workers and graders will skip
+verification. With a `rotor.toml` already there, init leaves it alone and warns when its `verify`
+commands won't run.
 
 ## Usage
 
