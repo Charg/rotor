@@ -43,7 +43,9 @@ exist); `rotor --version` says which build you are running.
 - Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
   `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
-  job. One grader per ticket judges it, then the job goes to review as one PR.
+  job. One grader per ticket judges it, then the job goes to review as one PR. When a job comes
+  back for another round, a ticket already judged satisfied keeps its verdict unless the new
+  commits touch its files; rotor then runs the verify commands first and grades only the rest.
 - The **concern inbox** is a standing job marked `kind: inbox`. It collects the things agents
   notice outside their job as `draft` tickets. It is never readied or dispatched. The human and
   the planner group its tickets into real jobs.

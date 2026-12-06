@@ -188,12 +188,27 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 			t.Fatalf("restart %d did %q, next %v", i, done(pass), pass.Next)
 		}
 	}
+	// Resubmitted with 02 and 03 untouched: the verify gate runs first, and restarted boards
+	// start neither a second gate nor a grader while it runs.
 	p.redo(t, 1)
 	p.submit(t)
-	p.board().Pass(t.Context())
-	for n := 1; n <= 3; n++ {
-		p.answer(t, n, satisfied)
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"grade 00002"}) {
+		t.Fatalf("round 2: %q", got)
 	}
+	p.gateRunning(t)
+	for i := range 2 {
+		if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 || len(pass.Next) != 0 {
+			t.Fatalf("restart %d during the gate did %q, next %v", i, done(pass), pass.Next)
+		}
+	}
+	p.gate(t, verifyPassed)
+	p.board().Pass(t.Context())
+	for i := range 2 {
+		if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 || len(pass.Next) != 0 {
+			t.Fatalf("restart %d during 01's grader did %q, next %v", i, done(pass), pass.Next)
+		}
+	}
+	p.answer(t, 1, satisfied)
 	p.board().Pass(t.Context())
 	if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 {
 		t.Fatalf("after review: %q", done(pass))
@@ -201,7 +216,7 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
-	if want := map[int]int{1: 2, 2: 2, 3: 2}; !maps(p.runs(), want) || len(p.core.Sent(p.worker)) != 1 {
+	if want := map[int]int{0: 1, 1: 2, 2: 1, 3: 1}; !maps(p.runs(), want) || len(p.core.Sent(p.worker)) != 1 {
 		t.Errorf("runs %v, worker sends %d", p.runs(), len(p.core.Sent(p.worker)))
 	}
 	var jobs []string
@@ -214,7 +229,7 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 		"in-progress>grading ",
 		"grading>in-progress needs revision (2/3 criteria met), attempt 1/3: tickets 01 back to ready",
 		"in-progress>grading ",
-		"grading>review satisfied: 3 tickets, 3/3 criteria met",
+		"grading>review satisfied: 3 tickets (02, 03 kept from round 1), 3/3 criteria met",
 	}
 	if !slices.Equal(jobs, want) {
 		t.Errorf("feature moves = %q\nwant %q", jobs, want)

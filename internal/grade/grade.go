@@ -9,7 +9,8 @@
 // step reads its .rotor/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
 // invalid verdict gets one more grader, then counts as failed. Once every ticket has a verdict, the
 // job moves: satisfied → review, needs_revision → in-progress with the feedback sent to the
-// worker (bounded by max_attempts), failed → failed.
+// worker (bounded by max_attempts), failed → failed. A resubmission regrades only the tickets it
+// touched (Regrade), behind a run of the verify commands (Grader.gate).
 //
 // The round is the number of in-progress → grading moves of the job in the event log, so a
 // record left by an earlier round (or a board killed mid-step) is recognised as stale and never
@@ -254,22 +255,27 @@ func RoundOf(evs []events.Event, id ticket.ID) int {
 	return n
 }
 
-// Subjects are what job f's graders judge, as the IDs their hc.LabelGrades carry: each of its
-// tickets when its kind grades per ticket, the job itself (ticket.JobID) when it grades
-// the whole unit.
+// Subjects are what job f's graders judge, as the IDs their hc.LabelGrades carry: the job itself
+// (ticket.JobID) when its kind grades the whole unit; when it grades per ticket, the job itself
+// first, for the round's verify gate (Grader.gate), then each of its tickets. A ticket that keeps
+// its verdict this round (Record.Kept) counts as graded with no grader, and so does the gate in a
+// round that needs none. A busy grader judging the job itself holds the whole step: the tickets'
+// graders start only after the gate passes.
 func Subjects(f *job.Job) []ticket.ID {
+	fid := ticket.JobID(f.Serial)
 	if f.Playbook().Grading.WholeUnit() {
-		return []ticket.ID{ticket.JobID(f.Serial)}
+		return []ticket.ID{fid}
 	}
-	ids := make([]ticket.ID, len(f.Tickets))
-	for i, t := range f.Tickets {
-		ids[i] = t.ID
+	ids := []ticket.ID{fid}
+	for _, t := range f.Tickets {
+		ids = append(ids, t.ID)
 	}
 	return ids
 }
 
 // Graded reports whether subject id (Subjects) of a job in grading round has its verdict
-// collected: its grader finished and needs no more steps.
+// collected: its grader finished and needs no more steps, it kept its verdict with no grader, or
+// it is a verify gate the round doesn't need.
 func Graded(root string, id ticket.ID, round int) (bool, error) {
 	rec, err := LoadGraderRecord(root, id)
 	return err == nil && rec.Done && rec.Round == round, err

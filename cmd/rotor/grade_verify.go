@@ -12,7 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/touches"
 )
 
 // newGradeVerifyCmd is `rotor grade verify`, the plain command rotor runs instead of a grader agent
@@ -65,10 +65,10 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 					changed = append(changed, line)
 				}
 			}
-			touches := f.Touches()
-			check := grade.VerifyCheck{Dir: dir, Commands: cfg.Verify, Touches: len(touches) > 0, Out: a.stdout}
+			globs := f.Touches()
+			check := grade.VerifyCheck{Dir: dir, Commands: cfg.Verify, Touches: len(globs) > 0, Out: a.stdout}
 			if check.Touches {
-				check.Outside = reconcile.Outside(touches, changed)
+				check.Outside = touches.Outside(globs, changed)
 			}
 			v := grade.RunVerify(ctx, check)
 			path := os.Getenv(grade.EnvVerdict)

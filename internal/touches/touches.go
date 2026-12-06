@@ -1,4 +1,7 @@
-package reconcile
+// Package touches matches the touches globs of tickets and jobs: slash-separated paths relative
+// to the repository, where a whole segment ** matches any number of segments. It imports no rotor
+// package, so any package may use it.
+package touches
 
 import (
 	"path"
