@@ -10,7 +10,7 @@ import (
 // -ldflags "-X main.version=<v>" (just build, just release, the nix package).
 var version string
 
-// Version is the version rotor reports (--version, doctor, the board header).
+// Version is the version rotor reports (--version, doctor, the board's status bar).
 func Version() string { return resolveVersion(version, debug.ReadBuildInfo) }
 
 // resolveVersion picks the version in order: the ldflags value; the main module's version when it

@@ -3,8 +3,10 @@ package grade
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Charg/rotor/internal/dispatch"
@@ -117,6 +119,11 @@ func JobTab(id ticket.ID) string { return fmt.Sprintf("g-%05d-%02d", id.Job, id.
 //     the next worker when it is gone), the tickets that need it go back from done to ready, and the
 //     job goes back to in-progress with one more attempt. Past max_attempts the job fails.
 //
+// From round 2 a ticket whose satisfied verdict nothing since has touched (Regrade) keeps it
+// with no grader, and when any is kept the round runs the verify gate first (gate): a failing
+// gate sends the job back like a needs_revision, reopening no ticket. The round's transition
+// detail names the kept tickets.
+//
 // A kind graded by verify alone (job.GradeVerify) is graded the same way, as a whole, but
 // its "grader" is a plain terminal running `rotor grade verify` (startVerifyGrader), not an agent.
 //
@@ -156,14 +163,23 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 		return note, g.applyJob(ctx, f, round, []judged{{id: fid, title: f.Title(), verdict: *v}})
 	}
 	var notes []string
-	pending := false
+	passed, note, err := g.gate(ctx, f, round)
+	if note != "" {
+		notes = append(notes, note)
+	}
+	if err != nil || !passed {
+		return strings.Join(notes, "; "), err
+	}
+	pending, started := false, false
 	verdicts := make([]judged, len(f.Tickets))
+	var kept []judged
 	for i, t := range f.Tickets {
 		v, note, err := g.stepGrader(ctx, t.ID, round, func(rec Record) (string, error) {
 			return g.startJobGrader(ctx, f, t, rec)
 		})
 		if note != "" {
 			notes = append(notes, note)
+			started = true
 		}
 		if err != nil {
 			// The graders started so far are recorded: the next step starts only the rest.
@@ -174,11 +190,156 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 			continue
 		}
 		verdicts[i] = judged{id: t.ID, title: t.Title, verdict: *v}
+		if k, ok, err := g.keptThisRound(t.ID, round); err != nil {
+			return strings.Join(notes, "; "), err
+		} else if ok {
+			verdicts[i].keptFrom = k.Round
+			kept = append(kept, verdicts[i])
+		}
+	}
+	if started && len(kept) > 0 {
+		notes = append(notes, keptNote(kept))
 	}
 	if pending {
 		return strings.Join(notes, "; "), nil
 	}
 	return strings.Join(notes, "; "), g.applyJob(ctx, f, round, verdicts)
+}
+
+// gate takes the step of a per-ticket graded job's verify gate in round and reports whether it
+// has passed, so its tickets' graders may go on. The first step of a round decides it: from round
+// 2, the tickets Regrade keeps get a done grader record for the round marked Kept, with no
+// grader, and when any is kept rotor runs the verify commands first (startVerifyGrader, under the
+// job's own grader record); with none kept the job's grader record is marked done with no
+// terminal and the round grades as before. A failing gate is acted on as a whole-unit
+// needs_revision (applyJob): the job goes back to in-progress, no ticket reopens, and no agent
+// grader starts.
+func (g *Grader) gate(ctx context.Context, f *job.Job, round int) (bool, string, error) {
+	root := g.root()
+	fid := ticket.JobID(f.Serial)
+	rec, err := LoadGraderRecord(root, fid)
+	if err != nil {
+		return false, "", err
+	}
+	if rec.Round == round && rec.Done && rec.Terminal == "" {
+		return true, "", nil // no gate this round
+	}
+	note := ""
+	// A missing record reads as round 0, which a job with no submission in the event log is in.
+	if rec.Round != round || rec.Terminal == "" {
+		kept, err := g.keep(ctx, f, round)
+		if err != nil {
+			return false, "", err
+		}
+		if len(kept) == 0 {
+			return true, "", saveGraderRecord(root, fid, Record{Round: round, Done: true})
+		}
+		note = keptNote(kept) + ", verify gate first"
+	}
+	v, start, err := g.stepGrader(ctx, fid, round, func(rec Record) (string, error) {
+		return g.startVerifyGrader(ctx, f, rec)
+	})
+	note = join(note, start)
+	if err != nil || v == nil {
+		return false, note, err
+	}
+	if v.Verdict == Satisfied {
+		return true, note, nil
+	}
+	return false, note, g.applyJob(ctx, f, round, []judged{{id: fid, title: "verify gate", verdict: *v}})
+}
+
+// keep decides which of job f's tickets keep their satisfied verdict in round (Regrade, from
+// round 2), recording each with a done grader record marked Kept. A ticket already recorded so
+// this round (a step that stopped short) stays kept.
+func (g *Grader) keep(ctx context.Context, f *job.Job, round int) ([]judged, error) {
+	if round < 2 {
+		return nil, nil
+	}
+	root := g.root()
+	graded := map[ticket.ID]string{}
+	saved := map[ticket.ID]Kept{}
+	for _, t := range f.Tickets {
+		k, ok, err := LoadKept(root, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			graded[t.ID], saved[t.ID] = k.Head, k
+		}
+	}
+	if len(graded) == 0 {
+		return nil, nil
+	}
+	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
+	_, keep, err := Regrade(ctx, g.D.Git, root, branch, f.Tickets, graded)
+	if err != nil {
+		return nil, fmt.Errorf("decide which tickets to regrade: %w", err)
+	}
+	var kept []judged
+	for _, t := range f.Tickets {
+		_, already, err := g.keptThisRound(t.ID, round)
+		if err != nil {
+			return nil, err
+		}
+		if !already && !slices.Contains(keep, t.ID) {
+			continue
+		}
+		if !already {
+			if err := saveGraderRecord(root, t.ID, Record{Round: round, Done: true, Kept: true}); err != nil {
+				return nil, err
+			}
+		}
+		kept = append(kept, judged{id: t.ID, title: t.Title, verdict: saved[t.ID].Verdict, keptFrom: saved[t.ID].Round})
+	}
+	return kept, nil
+}
+
+// keptThisRound returns ticket id's Kept when its grader record marks it kept in round.
+func (g *Grader) keptThisRound(id ticket.ID, round int) (Kept, bool, error) {
+	root := g.root()
+	rec, err := LoadGraderRecord(root, id)
+	if err != nil || !rec.Kept || rec.Round != round {
+		return Kept{}, false, err
+	}
+	k, ok, err := LoadKept(root, id)
+	if err == nil && !ok {
+		err = fmt.Errorf("%s: kept this round, but its satisfied verdict is gone", id)
+	}
+	return k, ok, err
+}
+
+// keptNote names the kept tickets of a round: "00002/01, 00002/03 kept from round 1".
+func keptNote(kept []judged) string {
+	return keptList(kept, func(id ticket.ID) string { return id.String() })
+}
+
+// keptList lists the kept tickets by the round their verdict is from, each named by name:
+// "01, 03 kept from round 1; 04 kept from round 2".
+func keptList(kept []judged, name func(ticket.ID) string) string {
+	var rounds []int
+	by := map[int][]string{}
+	for _, k := range kept {
+		if _, ok := by[k.keptFrom]; !ok {
+			rounds = append(rounds, k.keptFrom)
+		}
+		by[k.keptFrom] = append(by[k.keptFrom], name(k.id))
+	}
+	parts := make([]string, len(rounds))
+	for i, r := range rounds {
+		parts[i] = fmt.Sprintf("%s kept from round %d", strings.Join(by[r], ", "), r)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func join(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "; " + b
 }
 
 // stepGrader takes the grading step of subject id (a ticket, or the job itself for a whole-unit
@@ -189,6 +350,16 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 	rec, err := LoadGraderRecord(root, id)
 	if err != nil {
 		return nil, "", err
+	}
+	if rec.Kept && rec.Round == round {
+		k, ok, err := LoadKept(root, id)
+		if err == nil && !ok {
+			err = errors.New("kept this round, but its satisfied verdict is gone")
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", id, err)
+		}
+		return &k.Verdict, "", nil
 	}
 	if rec.Terminal == "" || rec.Round != round {
 		addr, err := start(Record{Round: round})
@@ -235,10 +406,16 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 			return nil, fmt.Sprintf("%s: %s; retrying with grader %s%s", id, problem, addr, g.session(id)), nil
 		}
 		rec.Done, rec.Unusable = true, problem
+		if err := recordVerdict(root, id, round, rec.Head, *unusable(problem)); err != nil {
+			return nil, "", err
+		}
 		if err := saveGraderRecord(root, id, rec); err != nil {
 			return nil, "", err
 		}
 		return unusable(problem), fmt.Sprintf("%s: grader gave no usable verdict twice: %s", id, problem), nil
+	}
+	if err := recordVerdict(root, id, round, rec.Head, v); err != nil {
+		return nil, "", err
 	}
 	rec.Done = true
 	if err := saveGraderRecord(root, id, rec); err != nil {
@@ -275,6 +452,11 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 	if err != nil {
 		return "", fmt.Errorf("find the ticket's commits: %w", err)
 	}
+	head, err := g.D.Git.Run(ctx, root, "rev-parse", "--verify", branch+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("find the branch's head: %w", err)
+	}
+	rec.Head = strings.TrimSpace(head)
 	prompt, err := RenderJobPrompt(root, g.D.Config.Grader.Prompt, JobPromptData{
 		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path,
 		Job: f.ID(), JobTitle: f.Title(), SpecPath: f.Path,
@@ -296,6 +478,9 @@ type judged struct {
 	id      ticket.ID
 	title   string
 	verdict Verdict
+	// keptFrom, for a ticket that kept its satisfied verdict with no grader (Regrade), is the
+	// round that verdict is from.
+	keptFrom int
 }
 
 // startUnitGrader starts the one grader judging the whole of job f (job.GradeWholeUnit).
@@ -386,8 +571,18 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 	criteria := fmt.Sprintf("%d/%d criteria met", met, total)
 	fid := ticket.JobID(f.Serial)
 	pb := f.Playbook()
-	whole := pb.Grading.WholeUnit()
+	// gate: the one verdict is a per-ticket job's verify gate (Grader.gate), acted on as a
+	// whole-unit verdict of a kind graded by verify alone.
+	gate := !pb.Grading.WholeUnit() && len(verdicts) == 1 && verdicts[0].id.IsJob()
+	whole := pb.Grading.WholeUnit() || gate
 	report := pb.Deliverable == job.DeliverReport
+	var kept []judged
+	for _, j := range verdicts {
+		if j.keptFrom > 0 {
+			kept = append(kept, j)
+		}
+	}
+	keptNames := keptList(kept, func(id ticket.ID) string { return fmt.Sprintf("%02d", id.Number) })
 
 	switch Combine(kinds) {
 	case Satisfied:
@@ -405,11 +600,18 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		if whole {
 			return g.finishJob(f, satisfied, "satisfied: whole job, "+criteria, nil)
 		}
-		return g.finishJob(f, satisfied,
-			fmt.Sprintf("satisfied: %d ticket%s, %s", len(f.Tickets), plural(len(f.Tickets), "s"), criteria), nil)
+		count := fmt.Sprintf("%d ticket%s", len(f.Tickets), plural(len(f.Tickets), "s"))
+		if len(kept) > 0 {
+			count += " (" + keptNames + ")"
+		}
+		return g.finishJob(f, satisfied, "satisfied: "+count+", "+criteria, nil)
 	case Failed:
 		ids, _ := which(Failed)
-		return g.finishJob(f, ticket.Failed, "grader: failed ("+criteria+"): "+strings.Join(ids, "; "), nil)
+		detail := "grader: failed (" + criteria + "): " + strings.Join(ids, "; ")
+		if len(kept) > 0 {
+			detail += "; " + keptNames
+		}
+		return g.finishJob(f, ticket.Failed, detail, nil)
 	}
 
 	ids, items := which(NeedsRevision)
@@ -420,14 +622,20 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 	}
 	n := f.Attempts + 1
 	var detail string
-	if whole {
+	switch {
+	case gate:
+		detail = fmt.Sprintf("needs revision (verify gate failed, %s), attempt %d/%d", criteria, n, limit)
+	case whole:
 		detail = fmt.Sprintf("needs revision (%s), attempt %d/%d", criteria, n, limit)
-	} else {
+	default:
 		reopen := make([]string, len(items))
 		for i, it := range items {
 			reopen[i] = fmt.Sprintf("%02d", it.ID.Number)
 		}
 		detail = fmt.Sprintf("needs revision (%s), attempt %d/%d: tickets %s back to ready", criteria, n, limit, strings.Join(reopen, ", "))
+		if len(kept) > 0 {
+			detail += "; " + keptNames
+		}
 	}
 
 	rec, err := LoadRecord(root, fid)
@@ -439,7 +647,11 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		if report {
 			text = ReportFeedback(n, limit, items[0].Feedback)
 		} else if whole {
-			text = UnitFeedback(n, limit, fid, pb.Grading, len(f.Tickets) == 0, items[0].Feedback)
+			grading := pb.Grading
+			if gate {
+				grading = job.GradeVerify
+			}
+			text = UnitFeedback(n, limit, fid, grading, len(f.Tickets) == 0, items[0].Feedback)
 		}
 		sent, err := g.sendFeedback(ctx, f.Worker, text)
 		if err != nil {

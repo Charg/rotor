@@ -43,7 +43,9 @@ exist); `rotor --version` says which build you are running.
 - Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
   `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
-  job. One grader per ticket judges it, then the job goes to review as one PR.
+  job. One grader per ticket judges it, then the job goes to review as one PR. When a job comes
+  back for another round, a ticket already judged satisfied keeps its verdict unless the new
+  commits touch its files; rotor then runs the verify commands first and grades only the rest.
 - The **concern inbox** is a standing job marked `kind: inbox`. It collects the things agents
   notice outside their job as `draft` tickets. It is never readied or dispatched. The human and
   the planner group its tickets into real jobs.
@@ -64,7 +66,13 @@ creates one, and records the space in `.rotor/app.json`:
 - **board**: the rotor board, which also runs the dispatcher.
 
 mgmt writes concerns, the planner writes jobs. Re-running `rotor init` adds whichever terminal
-is missing and leaves the others; `rotor doctor` warns when the planner isn't running.
+is missing and leaves the others; `rotor doctor` warns when the planner isn't running. When it
+starts mgmt or the planner again (the agent exited, herdr restarted), it resumes the Claude session
+the tab last ran (recorded by a `SessionStart` hook init installs in `.claude/settings.local.json`,
+which also reminds each session that it is mgmt or the planner and which skill to use, even after
+`/clear` or compaction);
+`rotor init --fresh` starts them anew, and a `[mgmt]`/`[planner]` `resume` command adapts it to
+another agent.
 
 A new `rotor.toml` gets `verify` from the justfile: `just lint` and `just test`, whichever recipes
 exist, prefixed with `nix develop -c` when `just` isn't on PATH but `flake.nix` is there. With

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	herdrapp "github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/setup"
@@ -17,20 +18,27 @@ import (
 const envTerminalID = "HC_TERMINAL_ID"
 
 func newInitCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var fresh bool
+	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up this repository for rotor",
 		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing.\n\n" +
 			"Writes a commented rotor.toml if there is none, with verify set to the justfile's lint and\n" +
 			"test recipes (through `nix develop -c` when just isn't on PATH but flake.nix is there), or\n" +
 			"left unset with a warning; with a rotor.toml, warns when its verify commands won't run.\n" +
-			"Adds .rotor/ and .scratch/ to .gitignore, installs the rotor-mgmt and rotor-planner skills\n" +
-			"under .claude/skills/ unless the project has them, finds the project's herdr space, and makes sure the mgmt, planner and board\n" +
+			"Adds .rotor/, .scratch/ and .claude/settings.local.json to .gitignore, installs the rotor-mgmt\n" +
+			"and rotor-planner skills under .claude/skills/ unless the project has them, installs a Claude\n" +
+			"Code SessionStart hook in .claude/settings.local.json that records the mgmt and planner sessions\n" +
+			"(rotor role session), finds the project's herdr space, and makes sure the mgmt, planner and board\n" +
 			"terminals run in their own tabs, first in the space in that order. Without the herdr app it\n" +
 			"skips the space and tabs.\n\n" +
 			"The space is the one recorded in .rotor/app.json. If that is gone, or none is recorded, and\n" +
 			"init runs in a space with a single tab whose folder is this checkout (or unset), it uses the\n" +
-			"current space and keeps that tab after the role tabs; otherwise it creates a new space.",
+			"current space and keeps that tab after the role tabs; otherwise it creates a new space.\n\n" +
+			"A running role terminal is left alone. When init starts mgmt or the planner again (it exited,\n" +
+			"herdr restarted), it resumes the session the role last ran with its resume command (by default\n" +
+			"claude --resume <id>, while its command is the default claude) if that session's transcript\n" +
+			"still exists, and otherwise runs its command. --fresh always runs the command.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
@@ -56,8 +64,13 @@ func newInitCmd(a *app) *cobra.Command {
 
 				LookPath: exec.LookPath,
 				Recipes:  doctor.JustRecipes,
+
+				Transcript: cost.Find,
+				Fresh:      fresh,
 			}
 			return in.Run(ctx)
 		},
 	}
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "start mgmt and the planner with new sessions instead of resuming the recorded ones")
+	return cmd
 }

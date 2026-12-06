@@ -22,6 +22,9 @@ type Record struct {
 	Tab      string `json:"tab,omitempty"`
 	// Session is the grader's session id, when its command carries config.SessionPlaceholder.
 	Session string `json:"session,omitempty"`
+	// Head is the commit of the job's branch a ticket's grader judges, saved with a satisfied
+	// verdict as the ticket's Kept.
+	Head string `json:"head,omitempty"`
 	// Turn is the grader's turn when its prompt went in; it has answered once its turn is past it.
 	Turn uint64 `json:"turn"`
 	// Retries is how many more graders were started this round after an unusable verdict.
@@ -31,6 +34,9 @@ type Record struct {
 	// Done: the verdict was valid and the grader removed. Sent: the feedback reached the worker.
 	Done bool `json:"done,omitempty"`
 	Sent bool `json:"sent,omitempty"`
+	// Kept, on a job's ticket, marks it as keeping its satisfied verdict (its Kept) this round with
+	// no grader: Regrade found nothing since that touches it. The record is Done.
+	Kept bool `json:"kept,omitempty"`
 	// Unusable, on a job's ticket, is why its graders gave no usable verdict twice: the
 	// ticket counts as failed.
 	Unusable string `json:"unusable,omitempty"`

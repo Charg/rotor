@@ -70,6 +70,19 @@ func VerdictPath(root string, id ticket.ID) string {
 	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
+// RoundDir is where each grading round's verdict is kept, relative to the main checkout.
+const RoundDir = ticket.RotorDir + "/rounds"
+
+// RoundVerdictPath is <root>/.rotor/rounds/<NNNNN>-<NN>.r<round>.json, the verdict a ticket's
+// grader gave in round, and <NNNNN>.r<round>.json for the job itself (ticket.JobID: a whole-unit
+// grader or a verify gate). Unlike VerdictPath it is never removed, reap included.
+func RoundVerdictPath(root string, id ticket.ID, round int) string {
+	if id.IsJob() {
+		return filepath.Join(root, RoundDir, fmt.Sprintf("%05d.r%d.json", id.Job, round))
+	}
+	return filepath.Join(root, RoundDir, fmt.Sprintf("%05d-%02d.r%d.json", id.Job, id.Number, round))
+}
+
 // ReadVerdict reads and validates id's verdict. A missing file is an fs.ErrNotExist error.
 func ReadVerdict(root string, id ticket.ID) (Verdict, error) {
 	path := VerdictPath(root, id)

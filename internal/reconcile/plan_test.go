@@ -529,6 +529,7 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 				s := alive(fstate(3, grading(t)), "w1")
 				s.Terminals = append(s.Terminals, jobGrader("g1", 1, 1, "working"),
 					jobGrader("g2", 1, 2, "blocked"), jobGrader("g3", 1, 3, "working"))
+				s.Graded = map[ticket.ID]bool{fid(1): true} // no verify gate this round
 				return s
 			},
 		},
@@ -537,9 +538,41 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
 				s.Terminals = append(s.Terminals, jobGrader("g2", 1, 2, "working"))
-				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
+				s.Graded = map[ticket.ID]bool{fid(1): true, {Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
 				return s
 			},
+		},
+		{
+			name: "the verify gate running before a resubmission's regrades: nothing to do",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, jobGrader("gate", 1, 0, "working"))
+				// 01 and 03 keep their verdicts, with no grader; 02 waits for the gate.
+				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
+				s.GraderStarted = map[ticket.ID]bool{fid(1): true}
+				return s
+			},
+		},
+		{
+			name: "the verify gate finished: collect it",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, jobGrader("gate", 1, 0, "exited"))
+				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
+				s.GraderStarted = map[ticket.ID]bool{fid(1): true}
+				return s
+			},
+			want: []string{"grade 00001"},
+		},
+		{
+			name: "kept tickets are neither regraded nor waited on: the one regrade idle, collect it",
+			state: func(t *testing.T) State {
+				s := alive(fstate(3, grading(t)), "w1")
+				s.Terminals = append(s.Terminals, jobGrader("g2", 1, 2, "idle"))
+				s.Graded = map[ticket.ID]bool{fid(1): true, {Job: 1, Number: 1}: true, {Job: 1, Number: 3}: true}
+				return s
+			},
+			want: []string{"grade 00001"},
 		},
 		{
 			name: "one grader idle, the others working: collect its verdict",
@@ -564,7 +597,7 @@ func TestPlanJobGradeReviewReap(t *testing.T) {
 			name: "every ticket graded (an earlier step stopped short of acting): grade it",
 			state: func(t *testing.T) State {
 				s := alive(fstate(3, grading(t)), "w1")
-				s.Graded = map[ticket.ID]bool{{Job: 1, Number: 1}: true, {Job: 1, Number: 2}: true, {Job: 1, Number: 3}: true}
+				s.Graded = map[ticket.ID]bool{fid(1): true, {Job: 1, Number: 1}: true, {Job: 1, Number: 2}: true, {Job: 1, Number: 3}: true}
 				return s
 			},
 			want: []string{"grade 00001"},
@@ -629,6 +662,7 @@ func TestDecidePaused(t *testing.T) {
 	s.Config.WorktreeRoot, s.Worktrees = "/repo-wt", []string{"/repo-wt/00003"}
 	s.Terminals = []hc.Terminal{jobWorker("w2", 2, false), jobGrader("g6", 6, 1, "idle"), jobWorker("w7", 7, false)}
 	s.GraderStarted = map[ticket.ID]bool{{Job: 6, Number: 1}: true}
+	s.Graded = map[ticket.ID]bool{fid(6): true} // no verify gate this round
 
 	d := Decide(s)
 	if got, want := render(d.Actions), []string{"reap 00003", "watch-review 00004", "grade 00006", "reap 00007"}; !slices.Equal(got, want) {

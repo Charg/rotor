@@ -123,6 +123,18 @@ func TestLoadErrors(t *testing.T) {
 			body: "stall_after = \"0s\"\n",
 			want: "stall_after 0s: must be positive",
 		},
+		"resume without {session}": {
+			body: "[mgmt]\nresume = [\"claude\", \"--continue\"]\n",
+			want: "mgmt.resume: must contain {session}",
+		},
+		"resume without a program": {
+			body: "[planner]\nresume = [\"\", \"{session}\"]\n",
+			want: "planner.resume: must name a program",
+		},
+		"worker resume": {
+			body: "[worker]\nresume = [\"claude\", \"--resume\", \"{session}\"]\n",
+			want: "worker.resume: only mgmt and the planner",
+		},
 		"zero workers": {
 			body: "max_workers = 0\n",
 			want: "max_workers 0",
@@ -134,6 +146,41 @@ func TestLoadErrors(t *testing.T) {
 			_, err := config.Load(root)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadResume(t *testing.T) {
+	def := config.DefaultResume
+	codex := []string{"codex", "resume", "{session}"}
+	for name, tc := range map[string]struct {
+		body          string
+		mgmt, planner []string
+	}{
+		"no file":                       {body: "", mgmt: def, planner: def},
+		"default commands":              {body: "project = \"home\"\n", mgmt: def, planner: def},
+		"mgmt's own command, no resume": {body: "[mgmt]\ncommand = [\"codex\"]\n"},
+		"mgmt's own command and resume": {body: "[mgmt]\ncommand = [\"codex\"]\nresume = [\"codex\", \"resume\", \"{session}\"]\n", mgmt: codex, planner: codex},
+		"planner's own command":         {body: "[planner]\ncommand = [\"claude\", \"--model\", \"opus\"]\n", mgmt: def},
+		"planner's own command, resume": {body: "[planner]\ncommand = [\"codex\"]\nresume = [\"codex\", \"resume\", \"{session}\"]\n", mgmt: def, planner: codex},
+		"planner's own resume":          {body: "[mgmt]\ncommand = [\"codex\"]\n[planner]\nresume = [\"codex\", \"resume\", \"{session}\"]\n", planner: codex},
+		"empty resume starts fresh":     {body: "[mgmt]\nresume = []\n", mgmt: []string{}, planner: []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.body != "" {
+				testutil.WriteFile(t, root, config.FileName, tc.body)
+			}
+			cfg, err := config.Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(cfg.Mgmt.Resume, tc.mgmt) || !slices.Equal(cfg.Planner.Resume, tc.planner) {
+				t.Errorf("resume: mgmt %q, planner %q; want %q, %q", cfg.Mgmt.Resume, cfg.Planner.Resume, tc.mgmt, tc.planner)
+			}
+			if len(cfg.Worker.Resume) > 0 || len(cfg.Grader.Resume) > 0 {
+				t.Errorf("worker or grader has a resume: %q, %q", cfg.Worker.Resume, cfg.Grader.Resume)
 			}
 		})
 	}

@@ -1,0 +1,99 @@
+package role_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/role"
+)
+
+func TestPath(t *testing.T) {
+	if got, want := role.Path("/r", "mgmt"), "/r/.rotor/roles/mgmt.json"; got != want {
+		t.Errorf("Path = %q, want %q", got, want)
+	}
+}
+
+func TestLoadMissing(t *testing.T) {
+	r, err := role.Load(t.TempDir(), "mgmt")
+	if err != nil || r.Session != "" {
+		t.Errorf("Load = %+v, %v; want no session, no error", r, err)
+	}
+}
+
+func TestLoadMalformed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, role.Dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(role.Path(root, "mgmt"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := role.Load(root, "mgmt"); err == nil {
+		t.Error("Load of a malformed record: no error")
+	}
+}
+
+func TestSaveWritesOnlyChanges(t *testing.T) {
+	root := t.TempDir()
+	if wrote, err := role.Save(root, "planner", role.Record{Session: "a"}); err != nil || !wrote {
+		t.Fatalf("first Save = %v, %v", wrote, err)
+	}
+	path := role.Path(root, "planner")
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := role.Save(root, "planner", role.Record{Session: "a"}); err != nil || wrote {
+		t.Errorf("same Save = %v, %v; want no write", wrote, err)
+	}
+	if st, _ := os.Stat(path); !st.ModTime().Equal(old) {
+		t.Errorf("same Save touched the file: %v", st.ModTime())
+	}
+	if wrote, err := role.Save(root, "planner", role.Record{Session: "b"}); err != nil || !wrote {
+		t.Errorf("new Save = %v, %v", wrote, err)
+	}
+	if r, err := role.Load(root, "planner"); err != nil || r.Session != "b" {
+		t.Errorf("Load = %+v, %v; want b", r, err)
+	}
+}
+
+func TestContext(t *testing.T) {
+	for r, want := range map[string][]string{
+		"planner": {"rotor-planner", "ticket", "issue", "bug", ".scratch/", "not in GitHub issues"},
+		"mgmt":    {"rotor-mgmt", "rotor: ", "planner tab"},
+	} {
+		got := role.Context(r)
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("Context(%q) lacks %q: %s", r, w, got)
+			}
+		}
+	}
+	for _, r := range []string{"", "worker", "board"} {
+		if got := role.Context(r); got != "" {
+			t.Errorf("Context(%q) = %q, want empty", r, got)
+		}
+		if got := role.HookOutput(r); got != nil {
+			t.Errorf("HookOutput(%q) = %q, want nil", r, got)
+		}
+	}
+}
+
+func TestHookOutput(t *testing.T) {
+	var o struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(role.HookOutput("planner"), &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.HookSpecificOutput.HookEventName != "SessionStart" || o.HookSpecificOutput.AdditionalContext != role.Context("planner") {
+		t.Errorf("HookOutput = %+v", o)
+	}
+}

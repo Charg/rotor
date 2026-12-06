@@ -1,5 +1,6 @@
- rotor                                                                              ● core · 0 terms
+                                                                                    ● core · 0 terms
  READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
+
 READY 2 (1 held)
  00002  Show held work
  ○ 0/1 · 20m · ⚠ held: touches overlap 00001
@@ -8,7 +9,6 @@ READY 2 (1 held)
 IN-PROGRESS 1
  00001  Board cards
  ○ 0/1 · 10m · ✗ no worker
-
 
 
 

@@ -119,16 +119,35 @@ just test   # go test ./...
   whole by an agent, an entry in `grade.unitPrompts`. Loops over what a job's graders judge go
   through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
   `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
-- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers (e.g. the
-  touches glob matcher): compute the input in `cmd/rotor` and pass it in.
+- A resubmitted per-ticket job regrades only the tickets `grade.Regrade` picks: a ticket whose
+  last verdict was satisfied (`grade.Kept`, `.rotor/graded/<NNNNN>-<NN>.json`, saved with the
+  HEAD it was graded at) keeps it when no commit since carries its trailer and no file the
+  worker changed since (the branch's own commits, and only hand-resolved files of its merges)
+  matches its touches or its own commits' files. When any ticket is kept, the round first runs
+  the verify gate (`Grader.gate`: the verify-only grader under the job's own grader record); a
+  failure sends the job back with no agent grader. A kept ticket has a done grader record for
+  the round marked `Kept`, so it counts as graded; the job itself is the first of
+  `grade.Subjects` for a per-ticket job (its gate, done with no terminal when the round needs
+  none), and a busy grader judging the job itself holds the whole grading step.
+- Every grading round's verdict is kept in `.rotor/rounds/` (`grade.RoundVerdictPath`:
+  `<NNNNN>-<NN>.r<round>.json` for a ticket, `<NNNNN>.r<round>.json` for the job itself, a
+  whole-unit grader or verify gate), written by `recordVerdict` when `stepGrader` collects it
+  (an unusable round's file holds the synthesized `failed` verdict; a kept ticket gets none) and
+  only when its content changes. The live `.rotor/verdicts/` file is removed at the next launch;
+  the round files never are, reap included. Code that measures grader quality reads past
+  verdicts there, never from agent transcripts.
+- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
+  the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
+  `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
+  so any package may use them.
 - Jobs are the unit of work. In `reconcile`, `review`, `grade`, `action` and the
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).
 - Graders carry `hc.LabelGrades` (the ticket they judge, or the bare serial for a whole-unit
-  grader, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
+  grader or a verify gate, which is also its `$ROTOR_GRADING`) and `hc.LabelJob`; workers carry only
   `hc.LabelJob`. Find terminals by these labels, not by name: a job's through `Terminal.Job()` or
   `hc.ListJob`. Workers get `$ROTOR_JOB`, the job's serial, which is all the CLI reads to know
-  it runs as a job's worker. A whole-unit grader's record is
+  it runs as a job's worker. A whole-unit grader's (or verify gate's) record is
   `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
 - A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch
@@ -170,6 +189,26 @@ just test   # go test ./...
   core has lost it (a core restart) or it exited: the role's command restarts in that tab
   rather than a new one, unless the tab shows the terminal running init. With no recorded space
   open, init adopts the single-tab space it runs in (`$HC_TERMINAL_ID`, `Init.Self`).
+- A role's live Claude Code session is its record, `.rotor/roles/<role>.json` (`internal/role`:
+  `role.Path`, `role.Load`, `role.Save`, which writes only on change). Only Claude Code's
+  `SessionStart` hook writes it, through the hidden `rotor role session`, which init installs in
+  the main checkout's `.claude/settings.local.json` (gitignored; `setup.SettingsPath`) and which
+  records only when `$ROTOR_ROLE` (`role.Env`) is `mgmt` or `planner`. init sets `ROTOR_ROLE` on
+  the mgmt and planner terminals it starts, never on the board, workers or graders. Code that
+  needs a role's session reads the record. `rotor role session` always exits 0 (errors go to
+  stderr) and prints to stdout, which goes into the agent's context, only when `$ROTOR_ROLE` is
+  `mgmt` or `planner`: one line of Claude Code's SessionStart hook JSON
+  (`role.HookOutput`) whose `additionalContext` (`role.Context`) names the role and its skill, even
+  when recording fails. Change what a role session is told there; keep it a pointer to the skill,
+  not a copy of it.
+- When init starts mgmt or the planner (no live terminal), it resumes the role's recorded session
+  with the role's `resume` command (`config.Agent.Resume`, `{session}` set to the id) if the
+  session's transcript exists (`Init.Transcript`, real one `cost.Find`) and init doesn't run with
+  `--fresh` (`Init.Fresh`); otherwise it runs `command`, any `{session}` in it a fresh UUID
+  (`dispatch.ExpandSession`). `resume` defaults to `config.DefaultResume` only while the role's
+  `command` is the default `claude`: a non-claude agent without `resume` starts fresh, and the
+  planner inherits mgmt's `resume` with its `command`. A live role terminal is never restarted.
+  Only mgmt and the planner take `resume`.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
@@ -191,10 +230,14 @@ just test   # go test ./...
 - Fakes: `internal/hc/hctest` (in-memory `hc.API` and an in-process socket server) and
   `internal/app/apptest`. Keep the fakes as strict as the real core, so they reject what it
   rejects (e.g. an `if` other than `idle` or `working`).
-- The board's global state (rotor's version, drafts, the inbox badge, the core, the reconciler,
-  notices) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
-  pane or between it and the footer. The header drops its lower-priority parts (`headPart.drop`)
-  rather than cut a word.
+- The board's global state (drafts, the inbox badge, the core, the reconciler, notices, rotor's
+  version) lives in the header and the status bar (`internal/tui/header.go`), never in the detail
+  pane or between it and the footer. The header has the project and drafts on the left and the
+  core, the inbox badge and the terminal count on the right; it drops its lower-priority parts
+  (`headPart.drop`) rather than cut a word. The version sits muted at the status bar's far right,
+  dropped first when room runs out. `Render` puts a blank line after the header block (header,
+  banners, filter) on boards of `minGapHeight` lines or more; it is part of `top`, so every view's
+  y origin (`len(top)`) already counts it.
 - The board's default view is the attention list (`attention`, sections from `sections()`);
   `v` switches to the kanban (`m.kanban`), whose layout and `b` draft toggle are unchanged. A job
   is under **Needs you** exactly when `jobCallout` returns a callout, whatever its status: change
@@ -221,7 +264,7 @@ just test   # go test ./...
   outside `theme.go`. A new style gets its slot there. Paint a line on the surface (the selected
   card, the callout) with `onSurface`, which keeps the background through the styles inside it;
   a theme with no `Surface` (`ansi`) gets bright black there, so the selected card always shows as
-  a block. Pills (the header's "rotor", the attention list's headings) are `stPill`, footer keys
+  a block. Pills (the attention list's headings; the header has none) are `stPill`, footer keys
   `stKey`.
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
