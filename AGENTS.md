@@ -195,8 +195,12 @@ just test   # go test ./...
   the main checkout's `.claude/settings.local.json` (gitignored; `setup.SettingsPath`) and which
   records only when `$ROTOR_ROLE` (`role.Env`) is `mgmt` or `planner`. init sets `ROTOR_ROLE` on
   the mgmt and planner terminals it starts, never on the board, workers or graders. Code that
-  needs a role's session reads the record; `rotor role session` never prints to stdout (it goes
-  into the agent's context) and always exits 0.
+  needs a role's session reads the record. `rotor role session` always exits 0 (errors go to
+  stderr) and prints to stdout, which goes into the agent's context, only when `$ROTOR_ROLE` is
+  `mgmt` or `planner`: one line of Claude Code's SessionStart hook JSON
+  (`role.HookOutput`) whose `additionalContext` (`role.Context`) names the role and its skill, even
+  when recording fails. Change what a role session is told there; keep it a pointer to the skill,
+  not a copy of it.
 - When init starts mgmt or the planner (no live terminal), it resumes the role's recorded session
   with the role's `resume` command (`config.Agent.Resume`, `{session}` set to the id) if the
   session's transcript exists (`Init.Transcript`, real one `cost.Find`) and init doesn't run with

@@ -1,8 +1,10 @@
 package role_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,5 +58,42 @@ func TestSaveWritesOnlyChanges(t *testing.T) {
 	}
 	if r, err := role.Load(root, "planner"); err != nil || r.Session != "b" {
 		t.Errorf("Load = %+v, %v; want b", r, err)
+	}
+}
+
+func TestContext(t *testing.T) {
+	for r, want := range map[string][]string{
+		"planner": {"rotor-planner", "ticket", "issue", "bug", ".scratch/", "not in GitHub issues"},
+		"mgmt":    {"rotor-mgmt", "rotor: ", "planner tab"},
+	} {
+		got := role.Context(r)
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("Context(%q) lacks %q: %s", r, w, got)
+			}
+		}
+	}
+	for _, r := range []string{"", "worker", "board"} {
+		if got := role.Context(r); got != "" {
+			t.Errorf("Context(%q) = %q, want empty", r, got)
+		}
+		if got := role.HookOutput(r); got != nil {
+			t.Errorf("HookOutput(%q) = %q, want nil", r, got)
+		}
+	}
+}
+
+func TestHookOutput(t *testing.T) {
+	var o struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(role.HookOutput("planner"), &o); err != nil {
+		t.Fatal(err)
+	}
+	if o.HookSpecificOutput.HookEventName != "SessionStart" || o.HookSpecificOutput.AdditionalContext != role.Context("planner") {
+		t.Errorf("HookOutput = %+v", o)
 	}
 }

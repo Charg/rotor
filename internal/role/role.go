@@ -70,3 +70,47 @@ func Save(root, role string, r Record) (bool, error) {
 	}
 	return true, nil
 }
+
+// Context is what `rotor role session` tells role's Claude Code session it is, as the
+// SessionStart hook's additionalContext: a pointer to the role's skill, not a copy of it. The hook
+// runs on every session start (startup, resume, /clear, compaction), so the session keeps its role
+// through all of them. It is empty for any role but mgmt and the planner.
+func Context(role string) string {
+	switch role {
+	case "planner":
+		return "This terminal is the project's rotor planner. For any request to create, file, add or " +
+			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
+			"concern inbox, use the rotor-planner skill. Tickets and jobs live in rotor's local tracker " +
+			"under .scratch/, not in GitHub issues."
+	case "mgmt":
+		return "This terminal is the project's rotor mgmt agent. For a line starting `rotor: ` or a " +
+			"request to look after rotor jobs, use the rotor-mgmt skill. Planning jobs happens in the " +
+			"planner tab, not here."
+	}
+	return ""
+}
+
+// hookOutput is Claude Code's JSON output for a SessionStart hook.
+type hookOutput struct {
+	HookSpecificOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
+// HookOutput is the SessionStart hook output that gives role's session its Context, as one line
+// of JSON, or nil when role has none.
+func HookOutput(role string) []byte {
+	c := Context(role)
+	if c == "" {
+		return nil
+	}
+	var o hookOutput
+	o.HookSpecificOutput.HookEventName = "SessionStart"
+	o.HookSpecificOutput.AdditionalContext = c
+	b, err := json.Marshal(o)
+	if err != nil {
+		panic(err) // a struct of strings always marshals
+	}
+	return append(b, '\n')
+}
