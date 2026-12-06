@@ -305,6 +305,11 @@ just test   # go test ./...
 
 - Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
+- `hctest.Fake.After(method, fn)` replaces that method's hook; it doesn't add one. The test
+  helpers' default `terminal.run` hook adopts the terminal into the app's tab, so a test that sets
+  its own (`env.onWorkerRun` in `internal/dispatch`, a `core.Finish` for "exits before shown")
+  must add the terminal to its tab and set the trust prompt itself, or the launch times out at
+  "app never showed".
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/review/merge_test.go`) rather than canned git output; canned `GH` output is fine.
 - macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
