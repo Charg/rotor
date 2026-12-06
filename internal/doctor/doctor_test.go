@@ -197,6 +197,16 @@ func TestDoctor(t *testing.T) {
 			want:  map[string]doctor.Level{"verify": doctor.Warn},
 		},
 		{
+			name:  "default grader matches the worker: only a warning",
+			setup: setup{remote: true, toml: "verify = [\"just lint\"]", gh: ghOK, recipes: []string{"lint"}},
+			want:  map[string]doctor.Level{"grader independence": doctor.Warn},
+		},
+		{
+			name:  "a different grader passes independence",
+			setup: setup{remote: true, toml: "[grader]\ncommand = [\"codex\"]", gh: ghOK},
+			want:  map[string]doctor.Level{"grader independence": doctor.Pass, "grader command": doctor.Pass},
+		},
+		{
 			name:  "verify recipe exists",
 			setup: setup{remote: true, gh: ghOK, toml: `verify = ["just lint"]`, recipes: []string{"lint", "test"}},
 			want:  map[string]doctor.Level{"verify": doctor.Pass},
@@ -317,7 +327,7 @@ func TestDoctor(t *testing.T) {
 		},
 		{
 			name:   "grader command missing",
-			setup:  setup{remote: true, gh: ghOK, missing: []string{"codex"}},
+			setup:  setup{remote: true, gh: ghOK, toml: "[grader]\ncommand = [\"codex\"]", missing: []string{"codex"}},
 			want:   map[string]doctor.Level{"worker command": doctor.Pass, "grader command": doctor.Fail},
 			failed: true,
 		},
@@ -418,5 +428,46 @@ func TestCheckVerify(t *testing.T) {
 		if len(calls) > 1 && calls[0] == calls[1] {
 			t.Errorf("CheckVerify(%q) listed recipes twice: %v", tc.verify, calls)
 		}
+	}
+}
+
+func TestCheckGraderIndependence(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		worker, grader []string
+		want           doctor.Level
+		detail         string
+	}{
+		{"defaults", []string{"claude"}, []string{"claude"}, doctor.Warn, "both run claude:"},
+		{"nix develop unwrapped", []string{"nix", "develop", "-c", "claude", "--session-id", "{session}"}, []string{"claude"}, doctor.Warn, "both run claude:"},
+		{"nix develop --command, by base name", []string{"claude"}, []string{"FOO=1", "nix", "develop", "--command", "/usr/bin/claude"}, doctor.Warn, "both run claude:"},
+		{"different models", []string{"claude", "--model", "sonnet"}, []string{"claude", "--model", "opus"}, doctor.Pass, "claude: worker model sonnet, grader model opus"},
+		{"different models, = form", []string{"claude", "--model=sonnet"}, []string{"claude", "--model", "opus"}, doctor.Pass, "claude: worker model sonnet, grader model opus"},
+		{"model on one only", []string{"claude"}, []string{"claude", "--model", "opus"}, doctor.Pass, "claude: worker model default, grader model opus"},
+		{"different agents", []string{"claude"}, []string{"codex"}, doctor.Pass, "worker claude, grader codex"},
+		{"same model, both forms", []string{"claude", "--model", "sonnet"}, []string{"claude", "--model=sonnet"}, doctor.Warn, "both run claude with model sonnet:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := doctor.CheckGraderIndependence(tc.worker, tc.grader)
+			if r.Name != "grader independence" || r.Level != tc.want || !strings.Contains(r.Detail, tc.detail) {
+				t.Errorf("= %+v, want %s with %q", r, tc.want, tc.detail)
+			}
+			if r.Level == doctor.Warn && (!strings.Contains(r.Fix, "[grader].command") || !strings.Contains(r.Detail, "isn't the agent that wrote the work")) {
+				t.Errorf("warning %+v doesn't explain itself", r)
+			}
+		})
+	}
+}
+
+// With the default config, doctor prints the independence warning and its fix, and still doesn't fail.
+func TestDoctorPrintsIndependenceWarning(t *testing.T) {
+	rs := run(t, setup{remote: true, toml: "verify = [\"just lint\"]", gh: ghOK, recipes: []string{"lint"}})
+	var out bytes.Buffer
+	doctor.Print(&out, rs)
+	if !strings.Contains(out.String(), "grader independence") || !strings.Contains(out.String(), "set a different agent or --model") {
+		t.Errorf("doctor output lacks the independence warning and fix:\n%s", out.String())
+	}
+	if doctor.Failed(rs) {
+		t.Errorf("doctor failed on the default config:\n%s", out.String())
 	}
 }

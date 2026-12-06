@@ -20,7 +20,7 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 || cfg.StallAfter != 6*time.Hour ||
-		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"codex"}) ||
+		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"claude"}) ||
 		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) || !slices.Equal(cfg.Planner.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
@@ -54,7 +54,7 @@ command = ["claude", "--model", "sonnet"]
 	if cfg.StallAfter != 90*time.Minute {
 		t.Fatalf("stall_after = %s", cfg.StallAfter)
 	}
-	if strings.Join(cfg.Worker.Command, " ") != "claude --model sonnet" || !slices.Equal(cfg.Grader.Command, []string{"codex"}) {
+	if strings.Join(cfg.Worker.Command, " ") != "claude --model sonnet" || !slices.Equal(cfg.Grader.Command, []string{"claude"}) {
 		t.Fatalf("unexpected agents: %+v %+v", cfg.Worker, cfg.Grader)
 	}
 	if cfg.Path != filepath.Join(root, config.FileName) {
