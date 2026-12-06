@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0](https://github.com/Charg/rotor/compare/v0.2.0...v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **init-reuse-space:** rotor init reuses the space and role tabs it finds ([#83](https://github.com/Charg/rotor/issues/83)) ([059e271](https://github.com/Charg/rotor/commit/059e271af5c54c2399b6c92573b0496f55479a13))
+* **regrade-touched:** Regrade only the tickets a resubmission touches ([#89](https://github.com/Charg/rotor/issues/89)) ([8141dd5](https://github.com/Charg/rotor/commit/8141dd5be43ffcb1ad53a338a893acf99fd90318))
+* **resume-roles:** Resume the mgmt and planner sessions when rotor init restarts them ([#92](https://github.com/Charg/rotor/issues/92)) ([8e168ed](https://github.com/Charg/rotor/commit/8e168ed4e8bdba91c7c4a5fb730c2107444c2a08))
+* **tui-attention:** An attention list instead of the kanban, with the detail on the right ([#81](https://github.com/Charg/rotor/issues/81)) ([188d57e](https://github.com/Charg/rotor/commit/188d57ebd55fd63e5894df7988b21b13e9e31680))
+* **tui-header:** A quieter header: core and mail on the right, version in the status bar ([#91](https://github.com/Charg/rotor/issues/91)) ([6fdb248](https://github.com/Charg/rotor/commit/6fdb248c7a44a63975ba565d2f717012b3148e38))
+* **tui-section-rails:** Section rails and a pane divider on the attention list ([#88](https://github.com/Charg/rotor/issues/88)) ([24c3e9a](https://github.com/Charg/rotor/commit/24c3e9aa9ecb94a1cd08a8b7062723880b8b1d0b))
+* **verdict-history:** Keep every grading round's verdict, not just the last ([#90](https://github.com/Charg/rotor/issues/90)) ([2b62058](https://github.com/Charg/rotor/commit/2b620582f910a4bd3343d3d4ff0bf95fd1cf409f))
+* **verify-check:** doctor and init notice verify commands that won't run ([#85](https://github.com/Charg/rotor/issues/85)) ([f3b602b](https://github.com/Charg/rotor/commit/f3b602b6ba8ff82405b7a2578a890a5d5a03a070))
+
+
+### Bug Fixes
+
+* **markdown-tab-width:** Markdown code blocks with tabs overflow the pane under hex themes ([#86](https://github.com/Charg/rotor/issues/86)) ([2fe626a](https://github.com/Charg/rotor/commit/2fe626a94973c5f0bc8115c506879622fba1c104))
+* **needs-input-escalation:** mgmt isn't told when a worker asks a question ([#80](https://github.com/Charg/rotor/issues/80)) ([5bb314c](https://github.com/Charg/rotor/commit/5bb314c7f74e96af8a749f668e5ac6af999ea0b9))
+* rotor needs to run inside the dev env ([1652638](https://github.com/Charg/rotor/commit/165263855b3d2b467e15bf3eceb73123e1625066))
+
 ## [0.2.0](https://github.com/Charg/rotor/compare/v0.1.0...v0.2.0) (2026-12-05)
 
 
