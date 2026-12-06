@@ -326,6 +326,10 @@ just test   # go test ./...
     (`TestPlannerSkillDescription`).
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
     `rotor ticket` and `rotor job`. Add or remove the name there.
+  - `TestDefaultConfigLoads` (`internal/setup`): uncomments every `# key = value` line of the
+    generated `rotor.toml` and compares it to `config.Default`, so commented lines show the real
+    defaults. Show an alternative indented (`#   command = ...`) or in prose, never as a second
+    `# key = value` line.
   - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
     `go test ./internal/dispatch -update`.
   - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
