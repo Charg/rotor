@@ -44,7 +44,7 @@ func JustRecipes(ctx context.Context, dir string, nix bool) ([]string, error) {
 // VerifyFix is how to set up verify when none is configured.
 const VerifyFix = `set verify in ` + config.FileName + `, e.g. verify = ["just lint", "just test"]`
 
-// shellBuiltins are words a verify command may start with that are not programs on PATH.
+// shellBuiltins are words a verify, setup or teardown command may start with that are not programs on PATH.
 var shellBuiltins = []string{"cd", "export", "set", "unset", ".", "eval", "exec", "true", ":"}
 
 // CheckVerify is the verify check `rotor doctor` reports and `rotor init` prints: whether each of
@@ -53,11 +53,35 @@ var shellBuiltins = []string{"cd", "export", "set", "unset", ".", "eval", "exec"
 // (then only nix is looked up), and checks a `just <recipe>` command's recipe is among those
 // recipes lists in root. It warns when verify is empty and fails when a command can't run.
 func CheckVerify(ctx context.Context, root string, verify []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
-	r := Result{Name: "verify"}
 	if len(verify) == 0 {
-		r.Level, r.Detail, r.Fix = Warn, "none configured: workers and graders skip verification", VerifyFix
-		return r
+		return Result{Name: "verify", Level: Warn, Detail: "none configured: workers and graders skip verification", Fix: VerifyFix}
 	}
+	return checkCommands(ctx, "verify", root, verify, lookPath, recipes)
+}
+
+// CheckSetup is the setup check `rotor doctor` reports: whether each of the project's setup
+// commands will run, as CheckVerify checks verify's. Unlike verify, none configured passes.
+func CheckSetup(ctx context.Context, root string, setup []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "setup", root, setup, lookPath, recipes)
+}
+
+// CheckTeardown is the teardown check `rotor doctor` reports, as CheckSetup is for setup.
+func CheckTeardown(ctx context.Context, root string, teardown []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "teardown", root, teardown, lookPath, recipes)
+}
+
+// checkOptional checks the commands of the optional setting name, passing when there are none.
+func checkOptional(ctx context.Context, name, root string, cmds []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	if len(cmds) == 0 {
+		return Result{Name: name, Level: Pass, Detail: "none configured"}
+	}
+	return checkCommands(ctx, name, root, cmds, lookPath, recipes)
+}
+
+// checkCommands checks that each of the commands of setting name (run through sh -c in root) will
+// run, as CheckVerify describes. cmds is not empty.
+func checkCommands(ctx context.Context, name, root string, cmds []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	r := Result{Name: name}
 	type listing struct {
 		names []string
 		err   error
@@ -73,22 +97,22 @@ func CheckVerify(ctx context.Context, root string, verify []string, lookPath fun
 	}
 
 	var problems []string
-	for _, c := range verify {
-		if p := verifyProblem(c, lookPath, list); p != "" {
+	for _, c := range cmds {
+		if p := commandProblem(c, lookPath, list); p != "" {
 			problems = append(problems, p)
 		}
 	}
 	if len(problems) > 0 {
 		r.Level, r.Detail = Fail, strings.Join(problems, "; ")
-		r.Fix = "install what is missing or add the recipe, or change verify in " + config.FileName
+		r.Fix = "install what is missing or add the recipe, or change " + name + " in " + config.FileName
 		return r
 	}
-	r.Level, r.Detail = Pass, strings.Join(verify, ", ")
+	r.Level, r.Detail = Pass, strings.Join(cmds, ", ")
 	return r
 }
 
-// verifyProblem says why command c won't run, or "" when it will.
-func verifyProblem(c string, lookPath func(string) (string, error), list func(nix bool) ([]string, error)) string {
+// commandProblem says why command c won't run, or "" when it will.
+func commandProblem(c string, lookPath func(string) (string, error), list func(nix bool) ([]string, error)) string {
 	words, nix := unwrap(strings.Fields(c))
 	if nix {
 		if _, err := lookPath("nix"); err != nil {

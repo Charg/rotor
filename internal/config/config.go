@@ -38,9 +38,16 @@ type Config struct {
 	MergePolicy  string        `toml:"merge_policy"`
 	WorktreeRoot string        `toml:"worktree_root"`
 	Verify       []string      `toml:"verify"`
-	Worker       Agent         `toml:"worker"`
-	Grader       Agent         `toml:"grader"`
-	Mgmt         Agent         `toml:"mgmt"`
+	// Setup are commands run in order, each through sh -c, in a job's freshly created worktree
+	// before its worker starts. The first failure fails the dispatch.
+	Setup []string `toml:"setup"`
+	// Teardown are commands run in order, each through sh -c, in a job's worktree just before
+	// rotor removes it (reap, or dispatch's undo once setup has started). A failure never keeps
+	// the worktree.
+	Teardown []string `toml:"teardown"`
+	Worker   Agent    `toml:"worker"`
+	Grader   Agent    `toml:"grader"`
+	Mgmt     Agent    `toml:"mgmt"`
 	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
 

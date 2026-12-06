@@ -549,6 +549,17 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+	if want.Setup != nil || want.Teardown != nil {
+		t.Errorf("default setup = %q, teardown = %q; want none", want.Setup, want.Teardown)
+	}
+	if !slices.Equal(un.Setup, []string{"just worktree-setup"}) || !slices.Equal(un.Teardown, []string{"just worktree-teardown"}) {
+		t.Errorf("uncommented setup = %q, teardown = %q; want the template's examples", un.Setup, un.Teardown)
+	}
+	for _, line := range []string{"\n# setup = [\"just worktree-setup\"]\n", "\n# teardown = [\"just worktree-teardown\"]\n"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("default rotor.toml lacks %q:\n%s", line, text)
+		}
+	}
 	if !strings.Contains(text, "Best a different agent or model.\n[grader]\n# command = [\"claude\"]\n") ||
 		!strings.Contains(text, `Or another agent, e.g. ["codex"].`) {
 		t.Errorf("default rotor.toml doesn't show claude as the grader's default and codex as an alternative:\n%s", text)

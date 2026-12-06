@@ -80,6 +80,26 @@ neither recipe init leaves `verify` commented out and warns that workers and gra
 verification. With a `rotor.toml` already there, init leaves it alone and warns when its `verify`
 commands won't run.
 
+Two more settings, shown commented out in a new `rotor.toml`, prepare and clean up job worktrees
+for projects that need more than a checkout (installed dependencies, local env files, containers):
+
+```toml
+setup = ["just worktree-setup"]       # in a job's new worktree, before its worker starts
+teardown = ["just worktree-teardown"] # in a job's worktree, just before rotor removes it
+```
+
+`setup` runs once, when dispatch creates a fresh worktree; a redispatch that reuses a worktree
+doesn't run it again. Its commands run in order and stop at the first failure, which fails the
+dispatch at step `setup`: the worktree is removed, the job stays ready, and the error names the
+failing command with the tail of its output. `teardown` runs wherever rotor removes a job
+worktree: in reap, after the job's terminals are closed, and when a dispatch is undone after
+setup started (even a setup that failed partway). A failing teardown never keeps the worktree:
+the failure is noted in the reap's detail (event log, board, `rotor reap`) or the dispatch error,
+and the removal goes on. Both run each command through `sh -c` with the worktree as the working
+directory, a 10-minute timeout per command, and `ROTOR_ROOT` (the main checkout), `ROTOR_JOB`
+(the job's serial), `ROTOR_WORKTREE` and `ROTOR_BRANCH` in the environment. `rotor doctor`
+checks their commands the way it checks `verify`; having none is fine.
+
 ## Usage
 
 ```sh

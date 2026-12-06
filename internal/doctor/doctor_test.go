@@ -189,7 +189,25 @@ func TestDoctor(t *testing.T) {
 				"default branch": doctor.Pass, "gh auth": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
+				"setup": doctor.Pass, "teardown": doctor.Pass,
 			},
+		},
+		{
+			name:  "setup and teardown recipes exist",
+			setup: setup{remote: true, gh: ghOK, toml: "setup = [\"just worktree-setup\"]\nteardown = [\"just worktree-teardown\"]", recipes: []string{"worktree-setup", "worktree-teardown"}},
+			want:  map[string]doctor.Level{"setup": doctor.Pass, "teardown": doctor.Pass},
+		},
+		{
+			name:   "setup recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: `setup = ["just worktree-setup"]`, recipes: []string{"lint"}},
+			want:   map[string]doctor.Level{"setup": doctor.Fail, "teardown": doctor.Pass},
+			failed: true,
+		},
+		{
+			name:   "teardown program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: `teardown = ["docker compose down"]`, missing: []string{"docker"}},
+			want:   map[string]doctor.Level{"setup": doctor.Pass, "teardown": doctor.Fail},
+			failed: true,
 		},
 		{
 			name:  "empty verify only warns",
@@ -427,6 +445,39 @@ func TestCheckVerify(t *testing.T) {
 		}
 		if len(calls) > 1 && calls[0] == calls[1] {
 			t.Errorf("CheckVerify(%q) listed recipes twice: %v", tc.verify, calls)
+		}
+	}
+}
+
+func TestCheckSetupTeardown(t *testing.T) {
+	look := func(p string) (string, error) {
+		if p == "just" || p == "npm" {
+			return "/usr/bin/" + p, nil
+		}
+		return "", errors.New("not found")
+	}
+	recipes := func(context.Context, string, bool) ([]string, error) { return []string{"worktree-setup"}, nil }
+	for _, check := range []struct {
+		name string
+		fn   func(context.Context, string, []string, func(string) (string, error), doctor.RecipeLister) doctor.Result
+	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}} {
+		for _, tc := range []struct {
+			cmds   []string
+			want   doctor.Level
+			detail string
+		}{
+			{nil, doctor.Pass, "none configured"},
+			{[]string{"just worktree-setup", "npm ci"}, doctor.Pass, "just worktree-setup, npm ci"},
+			{[]string{"just worktree-teardown"}, doctor.Fail, `"just worktree-teardown": the justfile has no worktree-teardown recipe`},
+			{[]string{"docker compose down"}, doctor.Fail, `"docker compose down": docker not found on PATH`},
+		} {
+			r := check.fn(t.Context(), "/repo", tc.cmds, look, recipes)
+			if r.Name != check.name || r.Level != tc.want || !strings.Contains(r.Detail, tc.detail) {
+				t.Errorf("Check %s(%q) = %+v, want %s containing %q", check.name, tc.cmds, r, tc.want, tc.detail)
+			}
+			if r.Level == doctor.Fail && !strings.Contains(r.Fix, "change "+check.name+" in rotor.toml") {
+				t.Errorf("Check %s(%q) fix = %q", check.name, tc.cmds, r.Fix)
+			}
 		}
 	}
 }

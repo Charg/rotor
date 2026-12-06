@@ -44,6 +44,14 @@ project = %q
 # verification. rotor init sets them from the justfile's lint and test recipes.
 %s
 
+# Commands run in order, each through sh -c, in a job's new worktree before its worker starts
+# (dependencies, local env files). The first failure fails the dispatch and removes the worktree.
+# setup = ["just worktree-setup"]
+
+# Commands run in order, each through sh -c, in a job's worktree just before rotor removes it
+# (stopping containers it started). A failure is noted but never keeps the worktree.
+# teardown = ["just worktree-teardown"]
+
 # Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
 # grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
 # the event log so its transcript can be found later. claude takes it as --session-id; other agent

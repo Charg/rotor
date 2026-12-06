@@ -62,6 +62,29 @@ command = ["claude", "--model", "sonnet"]
 	}
 }
 
+func TestLoadSetupTeardown(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, config.FileName, `
+setup = ["a", "b"]
+teardown = ["c"]
+`)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.Setup, []string{"a", "b"}) || !slices.Equal(cfg.Teardown, []string{"c"}) {
+		t.Fatalf("setup = %q, teardown = %q", cfg.Setup, cfg.Teardown)
+	}
+
+	testutil.WriteFile(t, root, config.FileName, `verify = ["just test"]`)
+	if cfg, err = config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Setup != nil || cfg.Teardown != nil {
+		t.Fatalf("without them, setup = %q, teardown = %q; want nil", cfg.Setup, cfg.Teardown)
+	}
+}
+
 func TestLoadPlanner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
