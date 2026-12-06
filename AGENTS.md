@@ -258,6 +258,17 @@ just test   # go test ./...
   directory under `t.TempDir()`.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+- The board's styles are package globals that `applyTheme` rebuilds, and `New` applies the model's
+  theme (the default when it is zero). A test that checks colours calls `useTheme`
+  (`internal/tui/theme_test.go`) after building the model; it restores the theme in `t.Cleanup`.
+- Board goldens run under the `ansi` theme, which has plain colours, so they miss bugs that show
+  only under hex themes (glamour puts a line's padding inside the colour escape there, so a
+  `TrimRight(" ")` on rendered output removes nothing). Width and layout checks for rendered
+  markdown also run under a hex theme (`TestMarkdownWidthHexThemes`), measured with
+  `ansi.StringWidth`.
+- Job cards mark selection only with the surface (`onSurface`), no glyph (`▌` is left only on
+  inbox concern cards), so a golden can't show it: check `m.sel`, or the surface escape in the
+  raw line.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
