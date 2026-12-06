@@ -23,7 +23,7 @@
           postBuild = "find $out -mindepth 1 -maxdepth 1 ! -name bin -exec rm -r {} +";
         };
       # Bumped by release-please (release-please-config.json); don't edit by hand.
-      version = "0.2.0"; # x-release-please-version
+      version = "0.3.0"; # x-release-please-version
       # rotor built with the Go the dev shell uses: nixpkgs' go can be older than go.mod's go line.
       # vendorHash is kept current by `just vendor-hash` (hack/vendor-hash.sh).
       rotorFor =
