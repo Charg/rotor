@@ -318,6 +318,9 @@ just test   # go test ./...
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
     `SKILL.md` files, checked with `strings.Contains`. Edit the `want` (or `gone`) list to match.
+    The check runs on the wrapped markdown, so keep a pinned phrase on one line of `SKILL.md`.
+    It reads only the body; the frontmatter `description` has its own check
+    (`TestPlannerSkillDescription`).
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
     `rotor ticket` and `rotor job`. Add or remove the name there.
   - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
