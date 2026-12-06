@@ -20,10 +20,6 @@ import (
 // job's worker.
 const EnvJob = "ROTOR_JOB"
 
-// EnvFeature is EnvJob's name before the unit was called a job. Workers get both, with the same
-// value, so one whose prompt still names $ROTOR_FEATURE keeps working.
-const EnvFeature = "ROTOR_FEATURE"
-
 // prompts are the built-in worker prompt templates: frame.md, the part every kind shares, and
 // <kind>.md, each kind's section, which defines the templates "work" (steps 1-3), "finished" (when
 // to verify) and "result" (what the result holds), and may override the frame's blocks
@@ -221,10 +217,9 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		settings: JobWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
 		prompt:   prompt,
 		env: AgentEnv(map[string]string{
-			EnvJob:     f.ID(),
-			EnvFeature: f.ID(),
-			EnvRoot:    root,
-			EnvResult:  job.ResultPath(root, serial),
+			EnvJob:    f.ID(),
+			EnvRoot:   root,
+			EnvResult: job.ResultPath(root, serial),
 		}),
 		// Record where the texts are going before they go, so a restart after the send doesn't
 		// send them twice (settleCarryover). A failed start closes the worker, so they wait again.

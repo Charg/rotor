@@ -39,13 +39,6 @@ type JobPromptData struct {
 	Problem string
 }
 
-// Feature is Job under its name before the rename, so a [grader].prompt override that uses
-// {{.Feature}} keeps rendering.
-func (d JobPromptData) Feature() string { return d.Job }
-
-// FeatureTitle is JobTitle under its name before the rename (see Feature).
-func (d JobPromptData) FeatureTitle() string { return d.JobTitle }
-
 // RenderJobPrompt renders the job grader prompt: the template file at override (relative to
 // root) when set, else JobPrompt.
 func RenderJobPrompt(root, override string, data JobPromptData) (string, error) {

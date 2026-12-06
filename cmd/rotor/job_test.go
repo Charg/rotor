@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -50,28 +49,12 @@ func TestJobLs(t *testing.T) {
 	}
 }
 
-// rotor feature, the job command's name before the rename, is a hidden alias of rotor job.
-func TestFeatureAlias(t *testing.T) {
+// rotor feature, the job command's name before the rename, is gone: rotor job is the only spelling.
+func TestFeatureCommandGone(t *testing.T) {
 	repo := jobProject(t)
-	for _, args := range [][]string{{"ls"}, {"ls", "--json"}, {"show", "1"}} {
-		want, _, err := run(t, append([]string{"-C", repo, "job"}, args...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, _, err := run(t, append([]string{"-C", repo, "feature"}, args...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("rotor feature %v =\n%s\nwant (rotor job)\n%s", args, got, want)
-		}
-	}
-	help, _, err := run(t, "--help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(`(?m)^\s+job\s`).MatchString(help) || regexp.MustCompile(`(?m)^\s+feature\s`).MatchString(help) {
-		t.Errorf("rotor --help should list job and not feature:\n%s", help)
+	_, _, err := run(t, "-C", repo, "feature", "ls")
+	if err == nil || !strings.Contains(err.Error(), `unknown command "feature"`) {
+		t.Errorf("rotor feature ls: err = %v, want unknown command", err)
 	}
 }
 

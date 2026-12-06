@@ -46,9 +46,6 @@ const (
 	// AGENTS.md yet: one docs commit each on the standing docs/agents-md PR, which the human
 	// reviews and merges.
 	JobDone Event = "job-done"
-	// legacyJobDone is JobDone's name before the unit was called a job. Read takes a record
-	// queued under it for a JobDone with today's key, so an upgrade doesn't escalate done jobs again.
-	legacyJobDone Event = "feature-done"
 	// Concern: an agent raised a concern into the inbox. mgmt removes duplicates; the planner
 	// shapes the concern into a job with the human and resolves it with where it went.
 	Concern Event = "concern"
@@ -269,10 +266,6 @@ func Read(root string) ([]Record, error) {
 		var r Record
 		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", File, n, err)
-		}
-		if r.Event == legacyJobDone {
-			// Queued before the rename: the same escalation as a job-done under today's key.
-			r.Event, r.Key = JobDone, string(JobDone)+strings.TrimPrefix(r.Key, string(legacyJobDone))
 		}
 		out = append(out, r)
 	}

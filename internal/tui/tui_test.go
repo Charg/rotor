@@ -506,8 +506,8 @@ func TestJobDetail(t *testing.T) {
 			t.Errorf("answered detail lacks %q:\n%s", w, out)
 		}
 	}
-	if strings.Contains(out, "┃") {
-		t.Errorf("answered question still in a callout:\n%s", out)
+	if pane := strings.Join(paneLines(t, out, "─ 00003"), "\n"); strings.Contains(pane, "┃") {
+		t.Errorf("answered question still in a callout:\n%s", pane)
 	}
 }
 
@@ -594,8 +594,8 @@ func TestGoldenDetailNoCallout(t *testing.T) {
 	m.sel = ticket.JobID(4)
 	out := m.Render()
 	golden(t, "detail_no_callout", out)
-	if strings.Contains(ansi.Strip(out), "┃") {
-		t.Errorf("grading job has a callout:\n%s", ansi.Strip(out))
+	if pane := strings.Join(paneLines(t, out, "─ 00004"), "\n"); strings.Contains(pane, "┃") {
+		t.Errorf("grading job has a callout:\n%s", pane)
 	}
 }
 
@@ -653,7 +653,7 @@ func TestScreenToggle(t *testing.T) {
 	if body < 0 || box <= body || strings.Contains(p[body], "│") {
 		t.Errorf("screen not under the body:\n%s", got)
 	}
-	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-1; bw != pw {
+	if bw, pw := ansi.StringWidth(strings.TrimRight(p[box], " ")), 160-listWidth(160)-paneGap; bw != pw {
 		t.Errorf("screen box is %d wide, want the pane's %d", bw, pw)
 	}
 	// The kanban keeps it beside the body.
@@ -781,8 +781,6 @@ func TestWorkerMapping(t *testing.T) {
 	old, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
 	_ = fake.Finish(old.Address, 0)
 	fresh, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00004"}})
-	// A worker started before the rename carries only the old label.
-	legacy, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", "rotor.feature": "00006"}})
 	// A grader carries its job but is never the job's worker.
 	grader, _ := fake.Run(ctx, hc.RunParams{Labels: map[string]string{hc.LabelProject: "p", hc.LabelJob: "00002",
 		hc.LabelGrades: "00002/01", hc.LabelRole: hc.RoleGrader}})
@@ -802,7 +800,6 @@ func TestWorkerMapping(t *testing.T) {
 		{"live beats finished", spec(t, 4, "d", "D", "status: in-progress\n"), fresh.Address, nil},
 		{"worker field beats live", spec(t, 4, "d", "D", "status: in-progress\nworker: "+old.Address+"\n"), old.Address, nil},
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
-		{"by the label from before the rename", spec(t, 6, "f", "F", "status: in-progress\n"), legacy.Address, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, ok := m.jobWorker(tc.f)

@@ -66,5 +66,4 @@ Issues and specs live in `.scratch/` (gitignored) in the main checkout.
 - Concerns raised outside a job's scope go into the concern inbox: a standing job with slug
   `inbox` and `kind: inbox` in its frontmatter, never readied or dispatched. Its tickets are
   `draft` until they are grouped into real jobs.
-- Change state only through `rotor job ...` and `rotor ticket ...`. `rotor feature ...`, the old
-  name of `rotor job ...`, still works as a deprecated alias.
+- Change state only through `rotor job ...` and `rotor ticket ...`.

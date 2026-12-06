@@ -64,7 +64,7 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker stri
 }
 
 // labels are the labels a new terminal of id, a job's ticket.JobID, carries: the project's and
-// the job's. Look its terminals up with hc.ListJob, which also finds those labelled before the rename.
+// the job's. Look its terminals up with hc.ListJob.
 func (d *Dispatcher) labels(id ticket.ID) map[string]string {
 	return map[string]string{hc.LabelProject: d.Config.Project, hc.LabelJob: id.String()}
 }

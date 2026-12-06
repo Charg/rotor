@@ -1,43 +1,43 @@
  rotor                                                                                                                                          ● core · 4 terms
-   Needs you  2                                                  ─ 00001  Board shows features ─────────────────────────────────────────────────────── try 1/3 ─
-   00003  Ask the human                                          ● in progress · 11m   worker t1 ● working
-   ●○ 1/2 · 33m · ◆ needs input
-                                                                 Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys
-   00007  Gave up                                                Recent   10m  grading → in-progress   needs_revision: add tests
-   ●○ 1/2 · 1h · try 3 · ✗ failed                                         20m  in-progress → grading
-                                                                          40m  01 ready → done
-   Running  3                                                    ╭─ screen · t1 ───────────────────────────────────────────────────────────────────────────────╮
-   00001  Board shows features                                   │building                                                                                     │
-   ●●○○ 2/4 · 11m · try 1 · ● working                            │  go test ./...                                                                              │
-                                                                 │ok  internal/tui                                                                             │
-   00004  Grade per ticket                                       ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
-   ●○ 1/2 · 44m · ● graders 1 working 1 idle
-
-   00005  One PR per feature
-   ●○ 1/2 · 55m
-
-   Queued  1
-   00008  Waits on the board
-   ●○ 1/2 · 1h · ⧗ blocked by 00001
-
-   Drafts  1
-   00002  Write the docs
-   ●○ 1/2 · 22m
-
-   Done  1  (d to show)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ ┃ Needs you  2                                                 │ ─ 00001  Board shows features ────────────────────────────────────────────────────── try 1/3 ─
+ ┃ 00003  Ask the human                                         │ ● in progress · 11m   worker t1 ● working
+ ┃ ●○ 1/2 · 33m · ◆ needs input                                 │
+ ┃                                                              │ Tickets  ✓ 01  ✓ 02  ○ 03 Feature cards  ○ 04 Feature keys
+ ┃ 00007  Gave up                                               │ Recent   10m  grading → in-progress   needs_revision: add tests
+ ┃ ●○ 1/2 · 1h · try 3 · ✗ failed                               │          20m  in-progress → grading
+                                                                │          40m  01 ready → done
+ ┃ Running  3                                                   │ ╭─ screen · t1 ──────────────────────────────────────────────────────────────────────────────╮
+ ┃ 00001  Board shows features                                  │ │building                                                                                    │
+ ┃ ●●○○ 2/4 · 11m · try 1 · ● working                           │ │  go test ./...                                                                             │
+ ┃                                                              │ │ok  internal/tui                                                                            │
+ ┃ 00004  Grade per ticket                                      │ ╰────────────────────────────────────────────────────────────────────────────────────────────╯
+ ┃ ●○ 1/2 · 44m · ● graders 1 working 1 idle                    │
+ ┃                                                              │
+ ┃ 00005  One PR per feature                                    │
+ ┃ ●○ 1/2 · 55m                                                 │
+                                                                │
+ ┃ Queued  1                                                    │
+ ┃ 00008  Waits on the board                                    │
+ ┃ ●○ 1/2 · 1h · ⧗ blocked by 00001                             │
+                                                                │
+ ┃ Drafts  1                                                    │
+ ┃ 00002  Write the docs                                        │
+ ┃ ●○ 1/2 · 22m                                                 │
+                                                                │
+ ┃ Done  1  (d to show)                                         │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
                                         f focus · l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit
