@@ -53,8 +53,13 @@ func LoadKept(root string, id ticket.ID) (k Kept, ok bool, err error) {
 // saveKept writes ticket id's Kept, only when its content changes (a write under .rotor wakes the
 // reconciler).
 func saveKept(root string, id ticket.ID, k Kept) error {
-	path := KeptPath(root, id)
-	b, err := json.MarshalIndent(k, "", "  ")
+	return writeJSON(KeptPath(root, id), k)
+}
+
+// writeJSON writes v to path as indented JSON, creating its directory, only when the content
+// changes (a write under .rotor wakes the reconciler).
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -72,9 +77,13 @@ func saveKept(root string, id ticket.ID, k Kept) error {
 	return os.Rename(tmp, path)
 }
 
-// recordVerdict remembers ticket id's verdict v, given at head in round, for the next round: a
-// satisfied verdict is saved as its Kept, any other clears it.
+// recordVerdict keeps subject id's verdict v, given at head in round: it is saved at its
+// RoundVerdictPath for good and, for a ticket, remembered for the next round: a satisfied verdict
+// is saved as its Kept, any other clears it.
 func recordVerdict(root string, id ticket.ID, round int, head string, v Verdict) error {
+	if err := writeJSON(RoundVerdictPath(root, id, round), v); err != nil {
+		return fmt.Errorf("save round %d's verdict: %w", round, err)
+	}
 	if id.IsJob() {
 		return nil
 	}
