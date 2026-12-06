@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,9 +34,10 @@ func TestRoleSessionRecords(t *testing.T) {
 	t.Setenv(role.Env, "mgmt")
 	// The hook's cwd may be a linked worktree: the record goes in the main checkout.
 	out, errOut, err := runStdin(t, hookInput("s1", wt), "role", "session")
-	if err != nil || out != "" || errOut != "" {
-		t.Fatalf("role session = %q, %q, %v; want silent success", out, errOut, err)
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
 	}
+	checkRoleContext(t, out, "mgmt", "rotor-mgmt")
 	path := role.Path(repo, "mgmt")
 	if r, err := role.Load(repo, "mgmt"); err != nil || r.Session != "s1" {
 		t.Fatalf("record = %+v, %v; want s1", r, err)
@@ -58,19 +60,69 @@ func TestRoleSessionRecords(t *testing.T) {
 	}
 }
 
+// checkRoleContext parses out as Claude Code's SessionStart hook output and checks its
+// additionalContext gives the session role's skill.
+func checkRoleContext(t *testing.T, out, r, skill string) {
+	t.Helper()
+	var o struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out), &o); err != nil {
+		t.Fatalf("%s: stdout %q is not hook JSON: %v", r, out, err)
+	}
+	if got := o.HookSpecificOutput.HookEventName; got != "SessionStart" {
+		t.Errorf("%s: hookEventName = %q, want SessionStart", r, got)
+	}
+	if got := o.HookSpecificOutput.AdditionalContext; !strings.Contains(got, skill) {
+		t.Errorf("%s: additionalContext = %q, want it to name %s", r, got, skill)
+	}
+}
+
+func TestRoleSessionPlannerContext(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "planner")
+	out, errOut, err := runStdin(t, hookInput("p1", repo), "role", "session")
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+	}
+	checkRoleContext(t, out, "planner", "rotor-planner")
+	for _, w := range []string{"ticket", "issue", "bug", ".scratch/", "not in GitHub issues"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("planner context lacks %q: %s", w, out)
+		}
+	}
+	if r, err := role.Load(repo, "planner"); err != nil || r.Session != "p1" {
+		t.Errorf("record = %+v, %v; want p1", r, err)
+	}
+}
+
 func TestRoleSessionIgnored(t *testing.T) {
-	for name, c := range map[string]struct{ env, stdin string }{
-		"unset":     {"", hookInput("s1", "")},
-		"worker":    {"worker", hookInput("s1", "")},
-		"malformed": {"planner", "{not json"},
-		"no id":     {"planner", `{"cwd":""}`},
+	for name, c := range map[string]struct {
+		env, stdin string
+		context    bool // the planner's context still goes out, and an error to stderr
+	}{
+		"unset":     {"", hookInput("s1", ""), false},
+		"worker":    {"worker", hookInput("s1", ""), false},
+		"malformed": {"planner", "{not json", true},
+		"no id":     {"planner", `{"cwd":""}`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := testutil.GitRepo(t)
 			t.Setenv(role.Env, c.env)
-			out, _, err := runStdin(t, strings.ReplaceAll(c.stdin, `"cwd":""`, `"cwd":"`+repo+`"`), "-C", repo, "role", "session")
-			if err != nil || out != "" {
-				t.Errorf("role session = %q, %v; want exit 0 and no stdout", out, err)
+			out, errOut, err := runStdin(t, strings.ReplaceAll(c.stdin, `"cwd":""`, `"cwd":"`+repo+`"`), "-C", repo, "role", "session")
+			if err != nil {
+				t.Errorf("role session: %v; want exit 0", err)
+			}
+			if c.context {
+				checkRoleContext(t, out, "planner", "rotor-planner")
+				if errOut == "" {
+					t.Errorf("no error on stderr")
+				}
+			} else if out != "" {
+				t.Errorf("role session printed %q; want no stdout", out)
 			}
 			if _, err := os.Stat(filepath.Join(repo, role.Dir)); !os.IsNotExist(err) {
 				t.Errorf("wrote %s: %v", role.Dir, err)

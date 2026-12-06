@@ -32,16 +32,22 @@ type sessionStart struct {
 func newRoleSessionCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "session",
-		Short: "Record the role's live Claude Code session (its SessionStart hook)",
+		Short: "Record the role's live Claude Code session and tell it its role (its SessionStart hook)",
 		Long: "Record the role's live Claude Code session: Claude Code's SessionStart hook, which rotor init\n" +
 			"installs in .claude/settings.local.json. It reads the hook's JSON from stdin and, when $" + role.Env + "\n" +
-			"is mgmt or planner, writes the session id to .rotor/roles/<role>.json in the main checkout.\n" +
-			"Otherwise it does nothing. It never prints to stdout (that goes into the agent's context) and\n" +
-			"always exits 0; errors go to stderr.",
+			"is mgmt or planner, writes the session id to .rotor/roles/<role>.json in the main checkout and\n" +
+			"prints the hook's JSON output, whose additionalContext tells the session its role and skill\n" +
+			"(stdout goes into the agent's context). It prints that even when recording fails. For any other\n" +
+			"role it does nothing and prints nothing. It always exits 0; errors go to stderr.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := recordRoleSession(cmd, a); err != nil {
 				fmt.Fprintln(a.stderr, "rotor role session:", err)
+			}
+			if out := role.HookOutput(os.Getenv(role.Env)); out != nil {
+				if _, err := a.stdout.Write(out); err != nil {
+					fmt.Fprintln(a.stderr, "rotor role session:", err)
+				}
 			}
 			return nil
 		},

@@ -68,7 +68,9 @@ creates one, and records the space in `.rotor/app.json`:
 mgmt writes concerns, the planner writes jobs. Re-running `rotor init` adds whichever terminal
 is missing and leaves the others; `rotor doctor` warns when the planner isn't running. When it
 starts mgmt or the planner again (the agent exited, herdr restarted), it resumes the Claude session
-the tab last ran (recorded by a `SessionStart` hook init installs in `.claude/settings.local.json`);
+the tab last ran (recorded by a `SessionStart` hook init installs in `.claude/settings.local.json`,
+which also reminds each session that it is mgmt or the planner and which skill to use, even after
+`/clear` or compaction);
 `rotor init --fresh` starts them anew, and a `[mgmt]`/`[planner]` `resume` command adapts it to
 another agent.
 

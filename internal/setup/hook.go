@@ -12,7 +12,8 @@ import (
 )
 
 // SettingsPath is the main checkout's local Claude Code settings, where init installs the
-// SessionStart hook that records the mgmt and planner sessions (`rotor role session`). It is
+// SessionStart hook that records the mgmt and planner sessions and tells them their role (`rotor
+// role session`). It is
 // personal (it holds this machine's rotor path), so init keeps it out of git.
 var SettingsPath = filepath.Join(".claude", "settings.local.json")
 
@@ -66,7 +67,7 @@ func (in *Init) hook() error {
 	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	in.say("%s: SessionStart hook %s: records the mgmt and planner sessions so init can resume them", SettingsPath, what)
+	in.say("%s: SessionStart hook %s: records the mgmt and planner sessions so init can resume them, and tells them their role", SettingsPath, what)
 	return nil
 }
 

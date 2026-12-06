@@ -84,9 +84,30 @@ func TestPlannerSkill(t *testing.T) {
 		"questions, not tickets", "follow-ups arrive as concerns", "report.md", "becomes a `kind: spike`",
 		// Pointers: the worker starts from the planner's reading, and the tests that pin the change.
 		"**Where to look:**", "## Where to look", "`path:line`", "grep for the tests that assert",
+		// "Create a ticket": the human's word for a job.
+		"create, file, add or write a ticket", "## When the human asks for a ticket",
+		"nothing dispatches a ticket alone", "a ticketless `bug`", "write a follow-up job instead (as in **Editing**)",
+		"A small, fully stated request", "Never open GitHub issues",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+}
+
+// The planner's description, which decides when Claude loads the skill, names the requests that
+// mean a job: the human's "ticket", "issue" and "bug".
+func TestPlannerSkillDescription(t *testing.T) {
+	parse(t, skills.Planner, skills.PlannerName)
+	var fm struct {
+		Description string `yaml:"description"`
+	}
+	if err := yaml.Unmarshal(bytes.SplitN(skills.Planner, []byte("---\n"), 3)[1], &fm); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"create, file, add or write a ticket", "ticket", "issue", "bug"} {
+		if !strings.Contains(fm.Description, want) {
+			t.Errorf("description lacks %q: %s", want, fm.Description)
 		}
 	}
 }
