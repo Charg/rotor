@@ -71,6 +71,22 @@ command = [
   "{session}",
 ]
 
+# Reviews every change against rotor's reconciler-wide invariants, beside the five default
+# reviewers. A new invariant goes here and in AGENTS.md's Conventions.
+[[reviewer]]
+name = "rotor-invariants"
+checks = [
+  "Reconciler steps are idempotent across restarts: progress lives in a record under `.rotor/` and rounds count from the event log, so a restart never starts a second agent or sends twice.",
+  "Records written during a reconciler pass are written only when their content changes.",
+  "`plan(state) -> []action` stays pure; side effects happen in the executor.",
+  "Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context.",
+  "Text is typed into agent terminals only through `hc.SendWhenReady`.",
+  "Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings.",
+  "Job and ticket state change only through `internal/job` and `internal/ticket` transitions.",
+  "Behaviour that differs by kind comes from the playbook; nothing outside `internal/job` compares `f.Kind`.",
+  "External effects (core, app, git, gh) stay behind interfaces with strict fakes.",
+]
+
 # Plans with you and handles escalations, in the space's mgmt tab.
 [mgmt]
 # command = ["claude"]

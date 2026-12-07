@@ -93,6 +93,9 @@ deletes its worktree and branch. Concerns cite a prototype by its kept path, nev
 inbox is a standing `kind: inbox` job that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
 
+A new reconciler-wide invariant goes in both `### Conventions` below and the `checks` of the
+`rotor-invariants` reviewer in `rotor.toml`, so code review checks every change against it.
+
 ### How to verify
 
 Workers and graders check against these:
