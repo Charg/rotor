@@ -44,6 +44,9 @@ const (
 	// Grade takes the next grading step on a grading job: start graders, or act on their
 	// verdicts.
 	Grade Kind = "grade"
+	// Review takes the next code review step on a job in review: start reviewers or the judge,
+	// collect their output, or act on the judge's report.
+	Review Kind = "review"
 	// Redispatch replaces an in-progress job's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
 	// Fail moves an in-progress job whose worker died too often to failed.
@@ -65,7 +68,7 @@ type Action struct {
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
-	case Dispatch, Redispatch, Grade:
+	case Dispatch, Redispatch, Grade, Review:
 		return true
 	}
 	return false
@@ -133,6 +136,9 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
+	// Reviews are the review worktrees git has for each job (dispatch.ReviewWorktrees), by its
+	// ticket.JobID.
+	Reviews map[ticket.ID][]string
 	// Git holds what git says about the branch of each job that has a worktree, by the
 	// job's ticket.JobID.
 	Git map[ticket.ID]GitFacts
@@ -144,14 +150,17 @@ type State struct {
 	// GraderStarted are the tickets (or whole-unit jobs) of grading jobs that have had a
 	// grader this round.
 	GraderStarted map[ticket.ID]bool
+	// ReviewStarted are the jobs in review whose round has started every agent it needs so far
+	// (each reviewer, and the judge once they are all done), so a review step starts none.
+	ReviewStarted map[ticket.ID]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
-	// Grading and Merging say whether the grade and merge hooks are installed; without one, Plan
-	// doesn't plan its actions.
-	Grading, Merging bool
+	// Grading, Reviewing and Merging say whether the grade, review and merge hooks are installed;
+	// without one, Plan doesn't plan its actions.
+	Grading, Reviewing, Merging bool
 }
 
 // Decision is what Plan decided: the actions to take now, and the jobs it holds back.
@@ -211,6 +220,20 @@ func Decide(s State) Decision {
 				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
 			} else {
 				act(id, Grade, "")
+			}
+		}
+	}
+	// 3b. Take the next code review step for jobs in review unless every reviewer (or the judge)
+	// they have running is busy.
+	if s.Reviewing {
+		for _, f := range s.jobs() {
+			if f.Status != ticket.Review || s.reviewersBusy(f) {
+				continue
+			}
+			if id := ticket.JobID(f.Serial); s.Paused && !s.ReviewStarted[id] {
+				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: review would start a reviewer or the judge"})
+			} else {
+				act(id, Review, "")
 			}
 		}
 	}
@@ -393,18 +416,24 @@ type GitFacts struct {
 	Err string
 }
 
-// Leftovers is what of a job is still around from an earlier worker: its terminals (worker
-// and graders, finished ones included), its worktree and its branch.
+// Leftovers is what of a job is still around from an earlier worker: its terminals (worker,
+// graders, reviewers and judge, finished ones included), its worktree, its review worktrees and
+// its branch.
 type Leftovers struct {
 	Terminals []hc.Terminal
 	// Worktree is the job's worktree, "" if git has none.
 	Worktree string
+	// Reviews are the job's review worktrees git has (dispatch.ReviewWorktrees). Detached at a
+	// commit, they hold no work: they are always safe to reap.
+	Reviews []string
 	GitFacts
 }
 
 // Blocks reports whether anything is left that a dispatch would trip over: a terminal or a
 // worktree. A branch on its own is checked out again by the next dispatch.
-func (l Leftovers) Blocks() bool { return len(l.Terminals) > 0 || l.Worktree != "" }
+func (l Leftovers) Blocks() bool {
+	return len(l.Terminals) > 0 || l.Worktree != "" || len(l.Reviews) > 0
+}
 
 // Empty reports whether nothing at all is left, not even a branch.
 func (l Leftovers) Empty() bool { return !l.Blocks() && l.Branch == "" }
@@ -420,6 +449,9 @@ func (l Leftovers) String() string {
 	}
 	if l.Worktree != "" {
 		parts = append(parts, "worktree "+l.Worktree)
+	}
+	for _, p := range l.Reviews {
+		parts = append(parts, "review worktree "+p)
 	}
 	if l.Branch != "" {
 		parts = append(parts, "branch "+l.Branch)
@@ -451,7 +483,7 @@ func (l Leftovers) Unsafe() []string {
 
 // leftovers returns what of u is still around.
 func (s State) leftovers(u unit) Leftovers {
-	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), GitFacts: s.Git[u.id]}
+	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), Reviews: s.Reviews[u.id], GitFacts: s.Git[u.id]}
 }
 
 // gradersBusy reports whether a grading step on f has nothing to do yet: every grader (one per
@@ -491,11 +523,28 @@ func (s State) gradersStarted(f *job.Job) bool {
 	return true
 }
 
+// reviewersBusy reports whether job f has review terminals (reviewers or the judge) and every one
+// of them is busy. An idle or exited one leaves the next step to the review hook, which tells a
+// finished turn from a stale idle.
+func (s State) reviewersBusy(f *job.Job) bool {
+	n := 0
+	for _, term := range s.terminals(jobUnit(s.Config, f)) {
+		if role := term.Label(hc.LabelRole); role != hc.RoleReviewer && role != hc.RoleJudge {
+			continue
+		}
+		if !grade.Busy(term) {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
 // deadWorker says how u's worker died, or "" if one is alive.
 func (s State) deadWorker(u unit) string {
 	var last *hc.Terminal
 	for _, term := range s.terminals(u) {
-		if isGrader(term) {
+		if term.Judges() {
 			continue
 		}
 		if term.Live() {

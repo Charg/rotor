@@ -539,7 +539,7 @@ func (m *Model) raisedBy(t *ticket.Ticket) string {
 
 // active reports whether a job in status s should have an agent running.
 func active(s ticket.Status) bool {
-	return s == ticket.InProgress || s == ticket.NeedsInput || s == ticket.Grading
+	return s == ticket.InProgress || s == ticket.NeedsInput || s == ticket.Grading || s == ticket.Review
 }
 
 func phase(s hc.LiveState) string {

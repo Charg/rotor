@@ -55,8 +55,10 @@ type Row struct {
 	Tickets int     `json:"tickets"`
 	Worker  float64 `json:"worker"`
 	Grader  float64 `json:"grader"`
-	Total   float64 `json:"total"`
-	Tokens  Tokens  `json:"tokens"`
+	// Review is code review's cost: its reviewers and judge.
+	Review float64 `json:"review"`
+	Total  float64 `json:"total"`
+	Tokens Tokens  `json:"tokens"`
 }
 
 // KindSummary sums the jobs of one kind.
@@ -84,13 +86,15 @@ func Sum(ds []Digest, skipped []int) Stats {
 		r := Row{
 			Serial: d.Serial, Slug: d.Slug, Kind: d.Kind, Tickets: d.Tickets,
 			Worker: d.Totals.Roles[RoleWorker].Dollars.Total, Grader: d.Totals.Roles[RoleGrader].Dollars.Total,
-			Total: d.Totals.All.Dollars.Total, Tokens: d.Totals.All.Tokens,
+			Review: d.Totals.Roles[RoleReviewer].Dollars.Total + d.Totals.Roles[RoleJudge].Dollars.Total,
+			Total:  d.Totals.All.Dollars.Total, Tokens: d.Totals.All.Tokens,
 		}
 		s.Jobs = append(s.Jobs, r)
 		t := &s.Total
 		t.Tickets += r.Tickets
 		t.Worker += r.Worker
 		t.Grader += r.Grader
+		t.Review += r.Review
 		t.Total += r.Total
 		t.Tokens = t.Tokens.Add(r.Tokens)
 		k := kinds[d.Kind]

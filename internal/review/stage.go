@@ -1,0 +1,730 @@
+package review
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/ticket"
+)
+
+// EnvFindings is where a reviewer writes its findings, or the judge its report.
+const EnvFindings = "ROTOR_FINDINGS"
+
+// Stage takes a job in review through its round, one idempotent step per reconciler pass. It
+// starts agents the way the Dispatcher starts workers: same core, app, space and timings.
+//
+// A round is the job's n-th entry into review (RoundOf). Its first step resolves the commit under
+// review (the branch head, kept in every record of the round) and starts every enabled reviewer
+// (config.Reviewers) at once, each in a review worktree of its own (dispatch.AddReviewWorktree)
+// and a short-lived tab r-<NNNNN>-<name>, recorded at RecordPath. A later step collects each
+// reviewer that finished: its findings are kept at RoundPath, its tab closed and its worktree
+// removed; unusable findings get one more reviewer, then count as failed. Once every reviewer has
+// reported or failed, the judge starts the same way (tab j-<NNNNN>) and writes the report, kept at
+// ReportPath and RoundPath; a judge failing twice fails the job. The report decides: approved →
+// merging; changes_requested → back to in-progress with the findings sent to the worker (parked
+// when it is gone), or failed once max_review_rounds send-backs are used up.
+type Stage struct {
+	D *dispatch.Dispatcher
+}
+
+func (s *Stage) root() string       { return s.D.Config.Root }
+func (s *Stage) cfg() config.Config { return s.D.Config }
+
+// Review takes the next review step for a job in review, given as its ticket.JobID, and describes
+// it for the event log ("" when there was nothing to do yet, or the step was a transition, which
+// logs itself).
+func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
+	if !id.IsJob() {
+		return "", fmt.Errorf("%s is a ticket: rotor reviews jobs", id)
+	}
+	root := s.root()
+	f, err := job.Find(root, id.Job)
+	if err != nil {
+		return "", err
+	}
+	if f.Status != ticket.Review {
+		return "", fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Review)
+	}
+	if !s.cfg().Review.Enabled {
+		return "", s.finish(ctx, f, ticket.Merging, "review is off ([review] enabled = false)")
+	}
+	reviewers := s.cfg().Reviewers()
+	if len(reviewers) == 0 {
+		return "", s.finish(ctx, f, ticket.Merging, "no reviewer is enabled")
+	}
+	evs, err := events.Read(root)
+	if err != nil {
+		return "", err
+	}
+	round := RoundOf(evs, f.Serial)
+	judge, err := LoadRecord(root, f.Serial, Judge)
+	if err != nil {
+		return "", err
+	}
+	if judge.Round == round {
+		switch judge.State {
+		case Done:
+			return "", s.act(ctx, f, round, evs, judge)
+		case GaveUp:
+			return "", s.finish(ctx, f, ticket.Failed, "review: the judge gave no usable report twice: "+judge.Problem)
+		}
+	}
+	sha, started, err := s.sha(ctx, f, round, reviewers)
+	if err != nil {
+		return "", err
+	}
+	if !started {
+		if note, kept, err := s.keep(ctx, f, round, sha); err != nil || kept {
+			return note, err
+		}
+	}
+
+	var notes []string
+	pending := false
+	for _, r := range reviewers {
+		note, done, err := s.stepReviewer(ctx, f, round, sha, r)
+		if note != "" {
+			notes = append(notes, note)
+		}
+		if err != nil {
+			// The reviewers started so far are recorded: the next step starts only the rest.
+			return strings.Join(notes, "; "), err
+		}
+		pending = pending || !done
+	}
+	if pending {
+		return strings.Join(notes, "; "), nil
+	}
+	if judge.Round != round || judge.State == "" {
+		// The reviewers' last step may be this one: a pause the plan saw no reason to apply still
+		// holds the judge back.
+		if _, paused, err := pause.Read(s.root()); paused {
+			return strings.Join(notes, "; "), nil
+		} else if err != nil {
+			return strings.Join(notes, "; "), err
+		}
+	}
+	note, err := s.stepJudge(ctx, f, round, sha, reviewers, judge)
+	if note != "" {
+		notes = append(notes, note)
+	}
+	return strings.Join(notes, "; "), err
+}
+
+// sha is the commit round reviews: the one its records already name, else the head of the job's
+// branch. started reports whether any agent of the round has a record.
+func (s *Stage) sha(ctx context.Context, f *job.Job, round int, reviewers []config.Reviewer) (sha string, started bool, err error) {
+	names := []string{Judge}
+	for _, r := range reviewers {
+		names = append(names, r.Name)
+	}
+	for _, name := range names {
+		rec, err := LoadRecord(s.root(), f.Serial, name)
+		if err != nil {
+			return "", false, err
+		}
+		if rec.Round == round && rec.SHA != "" {
+			return rec.SHA, true, nil
+		}
+	}
+	head, err := s.D.Git.Run(ctx, s.root(), "rev-parse", "--verify", s.branch(f)+"^{commit}")
+	if err != nil {
+		return "", false, fmt.Errorf("find the branch's head: %w", err)
+	}
+	return head, false, nil
+}
+
+func (s *Stage) branch(f *job.Job) string {
+	if f.Branch != "" {
+		return f.Branch
+	}
+	return dispatch.JobPlanFor(s.cfg(), f).Branch
+}
+
+func (s *Stage) jobWorktree(f *job.Job) string {
+	if f.Worktree != "" {
+		return f.Worktree
+	}
+	return dispatch.JobPlanFor(s.cfg(), f).Worktree
+}
+
+// stepReviewer takes reviewer r's step in round: start it, wait for it, or collect its findings.
+// done reports that it has reported or failed.
+func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha string, r config.Reviewer) (note string, done bool, err error) {
+	root := s.root()
+	rec, err := LoadRecord(root, f.Serial, r.Name)
+	if err != nil {
+		return "", false, err
+	}
+	start := func(rec Record) (string, error) {
+		return s.start(ctx, f, r.Name, "reviewer "+r.Name, r.Command, rec, func(facts Facts) (string, error) {
+			focus, err := Focus(r)
+			if err != nil {
+				return "", err
+			}
+			return RenderReviewer(FrameData{
+				Facts: facts, Reviewer: r.Name, Focus: focus, Blocking: r.Blocking,
+				Verdicts: s.verdicts(f), Findings: FindingsPath(root, f.Serial, r.Name),
+			})
+		})
+	}
+	if rec.Round != round || rec.State == "" {
+		note, err := start(Record{Round: round, SHA: sha})
+		return note, false, err
+	}
+	if rec.State != Running {
+		return "", true, nil
+	}
+	if finished, err := s.finished(ctx, rec); err != nil || !finished {
+		return "", false, err
+	}
+	fs, ferr := ReadFindings(FindingsPath(root, f.Serial, r.Name), r.Blocking)
+	if err := s.clear(ctx, f, r.Name, rec); err != nil {
+		return "", false, err
+	}
+	if ferr != nil {
+		problem := Problem("findings", ferr)
+		if rec.Retries == 0 {
+			note, err := start(Record{Round: round, SHA: sha, Retries: 1, Problem: problem})
+			return fmt.Sprintf("%s: %s; retrying with %s", r.Name, problem, note), false, err
+		}
+		fs = Findings{Reviewer: r.Name, Findings: []Finding{}, Problem: problem}
+		rec.State, rec.Problem = GaveUp, problem
+		note = fmt.Sprintf("%s: reviewer gave no usable findings twice: %s", r.Name, problem)
+	} else {
+		fs.Reviewer = r.Name
+		rec.State, rec.Problem = Done, ""
+	}
+	if err := writeJSON(RoundPath(root, f.Serial, r.Name, round), fs); err != nil {
+		return "", false, fmt.Errorf("save round %d's findings: %w", round, err)
+	}
+	if s.cfg().Review.Isolate {
+		if teardown, err := s.D.RemoveReviewWorktree(ctx, f, rec.Worktree); err != nil {
+			return note, false, err
+		} else if teardown != "" {
+			note = join(note, r.Name+": "+teardown)
+		}
+	}
+	rec.Terminal, rec.Tab, rec.Space, rec.Turn = "", "", "", 0
+	return note, true, saveRecord(root, f.Serial, r.Name, rec)
+}
+
+// stepJudge takes the judge's step in round, once every reviewer has reported or failed: start
+// it, wait for it, or collect its report and act on it.
+func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string, reviewers []config.Reviewer, rec Record) (string, error) {
+	root := s.root()
+	blocking := map[string]bool{}
+	var statuses []ReviewerStatus
+	var judged []JudgeReviewer
+	for _, r := range reviewers {
+		rr, err := LoadRecord(root, f.Serial, r.Name)
+		if err != nil {
+			return "", err
+		}
+		blocking[r.Name] = r.Blocking
+		st := ReviewerStatus{Name: r.Name, Status: Reported}
+		jr := JudgeReviewer{Name: r.Name, Blocking: r.Blocking, Findings: RoundPath(root, f.Serial, r.Name, round)}
+		if rr.State == GaveUp {
+			st.Status, st.Problem = Failed, rr.Problem
+			jr.Findings, jr.Failed, jr.Problem = "", true, rr.Problem
+		}
+		statuses = append(statuses, st)
+		judged = append(judged, jr)
+	}
+	start := func(rec Record) (string, error) {
+		return s.start(ctx, f, Judge, "judge", s.cfg().JudgeCommand(), rec, func(facts Facts) (string, error) {
+			return RenderJudge(JudgeData{Facts: facts, Reviewers: judged, Report: FindingsPath(root, f.Serial, Judge)})
+		})
+	}
+	if rec.Round != round || rec.State == "" {
+		return start(Record{Round: round, SHA: sha})
+	}
+	if finished, err := s.finished(ctx, rec); err != nil || !finished {
+		return "", err
+	}
+	rep, rerr := ReadReport(FindingsPath(root, f.Serial, Judge), blocking)
+	if err := s.clear(ctx, f, Judge, rec); err != nil {
+		return "", err
+	}
+	if rerr != nil {
+		problem := Problem("report", rerr)
+		if rec.Retries == 0 {
+			note, err := start(Record{Round: round, SHA: sha, Retries: 1, Problem: problem})
+			return fmt.Sprintf("judge: %s; retrying with %s", problem, note), err
+		}
+		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Problem: problem}
+		if err := writeJSON(RoundPath(root, f.Serial, Judge, round), failed); err != nil {
+			return "", err
+		}
+		rec.State, rec.Problem, rec.Terminal, rec.Tab, rec.Space = GaveUp, problem, "", "", ""
+		if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+			return "", err
+		}
+		return "", s.finish(ctx, f, ticket.Failed, "review: the judge gave no usable report twice: "+problem)
+	}
+	rep.SHA, rep.Round, rep.Reviewers = sha, round, statuses
+	if err := writeJSON(RoundPath(root, f.Serial, Judge, round), rep); err != nil {
+		return "", fmt.Errorf("save round %d's report: %w", round, err)
+	}
+	if err := writeJSON(ReportPath(root, f.Serial), rep); err != nil {
+		return "", err
+	}
+	rec.State, rec.Problem, rec.Terminal, rec.Tab, rec.Space = Done, "", "", "", ""
+	if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+		return "", err
+	}
+	evs, err := events.Read(root)
+	if err != nil {
+		return "", err
+	}
+	return "", s.act(ctx, f, round, evs, rec)
+}
+
+// act moves job f on its round's report: approved → merging; changes_requested → in-progress with
+// the findings sent to its worker (once: rec, the judge's record, remembers), or failed past
+// max_review_rounds.
+func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Event, rec Record) error {
+	root := s.root()
+	rep, ok, err := LoadReport(root, f.Serial)
+	switch {
+	case err != nil:
+		return err
+	case !ok || rep.Round != round:
+		return fmt.Errorf("round %d's report is missing from %s", round, ReportPath(root, f.Serial))
+	}
+	if rep.Verdict == Approved {
+		return s.finish(ctx, f, ticket.Merging, "approved: "+Summary(rep))
+	}
+	path := ReportPath(root, f.Serial)
+	blocking := rep.With(Blocking)
+	ids := make([]string, len(blocking))
+	for i, b := range blocking {
+		ids[i] = b.ID + " " + b.Title
+	}
+	n, limit := SentBack(evs, f.Serial), s.cfg().MaxReviewRounds
+	if n >= limit {
+		return s.finish(ctx, f, ticket.Failed, fmt.Sprintf("changes requested after %d review round%s sent back (max_review_rounds %d): %s; see %s",
+			n, plural(n), limit, strings.Join(ids, "; "), path))
+	}
+	detail := fmt.Sprintf("changes requested, review round %d (%d/%d sent back): %s", round, n+1, limit, strings.Join(ids, "; "))
+	if !rec.Sent {
+		text := Feedback(n+1, limit, path, rep)
+		sent, err := s.sendFeedback(ctx, f.Worker, text)
+		if err != nil {
+			return err
+		}
+		if !sent {
+			// The reconciler replaces the worker; its successor gets the findings in its first prompt.
+			if err := ticket.SaveFeedback(root, ticket.JobID(f.Serial), text); err != nil {
+				return err
+			}
+			detail += "; worker " + f.Worker + " is gone, findings saved for the next worker"
+		}
+		rec.Sent = true
+		if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+			return err
+		}
+	}
+	return s.finish(ctx, f, ticket.InProgress, detail)
+}
+
+// Summary sums up a report for an event's detail: its findings by severity and its failed
+// reviewers.
+func Summary(rep Report) string {
+	var parts []string
+	for _, sev := range []string{Blocking, Advisory, PreExisting, Rejected} {
+		if n := len(rep.With(sev)); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, sev))
+		}
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "no findings")
+	}
+	out := strings.Join(parts, ", ")
+	if failed := rep.FailedReviewers(); len(failed) > 0 {
+		names := make([]string, len(failed))
+		for i, f := range failed {
+			names[i] = f.Name
+		}
+		out += "; failed: " + strings.Join(names, ", ")
+	}
+	if rep.Kept != "" {
+		out = "approval kept from " + rep.Kept
+	}
+	return out
+}
+
+// Feedback is the message a job's worker gets when review requests changes: send-back n of
+// limit, the report's path, then the blocking findings and the advisory ones, marked optional.
+func Feedback(n, limit int, path string, rep Report) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "rotor: code review requested changes (send-back %d/%d). The report is %s. Fix each blocking "+
+		"finding below; the advisory ones are optional, fix those you agree with. Commit each fix with the `%s` "+
+		"trailer of the ticket it belongs to (the bare serial when the job has no tickets), verify, update "+
+		"$ROTOR_RESULT and run `rotor job submit` again: the job is graded and reviewed again in full.",
+		n, limit, path, job.TrailerKey)
+	section := func(heading string, fs []Finding) {
+		if len(fs) == 0 {
+			return
+		}
+		b.WriteString("\n\n## " + heading)
+		for _, f := range fs {
+			fmt.Fprintf(&b, "\n\n### %s: %s (%s", f.ID, f.Title, or(f.Reviewer, "review"))
+			if w := f.Where(); w != "" {
+				b.WriteString(", " + w)
+			}
+			b.WriteString(")")
+			for _, line := range []struct{ label, text string }{
+				{"", f.Detail}, {"Evidence: ", f.Evidence}, {"Fix: ", f.Fix}, {"Note: ", f.Reason},
+			} {
+				if t := strings.TrimSpace(line.text); t != "" {
+					b.WriteString("\n\n" + line.label + t)
+				}
+			}
+		}
+	}
+	section("Blocking", rep.With(Blocking))
+	section("Optional (advisory)", rep.With(Advisory))
+	return b.String()
+}
+
+// sendFeedback sends worker text. It reports false when the worker is gone (finished or removed)
+// or there is none. A busy worker is an error, so the next pass tries again.
+func (s *Stage) sendFeedback(ctx context.Context, worker, text string) (bool, error) {
+	if worker == "" {
+		return false, nil
+	}
+	r, err := hc.SendWhenReady(ctx, s.D.Core, hc.SendParams{Terminal: worker, Text: text})
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("send the findings to worker %s: %w", worker, err)
+	case r.Outcome == hc.SendBusy:
+		return false, fmt.Errorf("send the findings to worker %s: it is %s", worker, r)
+	}
+	return r.Outcome == hc.SendDelivered, nil
+}
+
+// finish moves job f out of review to status to, after removing what review left of it: its
+// review terminals and worktrees. Then it forgets the round's records and live output; the
+// report and the round files stay.
+func (s *Stage) finish(ctx context.Context, f *job.Job, to ticket.Status, detail string) error {
+	root := s.root()
+	notes, err := s.cleanup(ctx, f)
+	if err != nil {
+		return err
+	}
+	if len(notes) > 0 {
+		detail += "; " + strings.Join(notes, "; ")
+	}
+	if _, _, err := job.Transition(root, job.Request{
+		Serial: f.Serial, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail,
+	}); err != nil {
+		return err
+	}
+	var errs []error
+	for _, dir := range []string{RecordDir, FindingsDir} {
+		matches, err := filepath.Glob(filepath.Join(root, dir, job.FormatSerial(f.Serial)+"-*.json"))
+		errs = append(errs, err)
+		for _, m := range matches {
+			errs = append(errs, removeFile(m))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// cleanup closes job f's review terminals and removes its review worktrees, returning a note per
+// failed teardown.
+func (s *Stage) cleanup(ctx context.Context, f *job.Job) ([]string, error) {
+	terms, err := hc.ListJob(ctx, s.D.Core, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: s.cfg().Project}}, f.ID())
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, term := range terms {
+		if role := term.Label(hc.LabelRole); role == hc.RoleReviewer || role == hc.RoleJudge {
+			errs = append(errs, app.CloseTerminalTab(ctx, s.D.App, s.D.Core, term.Address, term.Label(app.LabelTab)))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	paths, err := s.D.Git.Worktrees(ctx, s.root())
+	if err != nil {
+		return nil, err
+	}
+	var notes []string
+	for _, p := range dispatch.ReviewWorktrees(s.cfg(), f.Serial, paths) {
+		note, err := s.D.RemoveReviewWorktree(ctx, f, p)
+		if err != nil {
+			return nil, err
+		}
+		if note != "" {
+			notes = append(notes, note)
+		}
+	}
+	return notes, nil
+}
+
+// start starts agent name (a reviewer, or Judge) of job f for rec's round: it makes the agent's
+// review worktree at rec.SHA, renders its prompt from the round's facts and launches it. what
+// names it in the returned note: "<what> <address>, session <id>".
+func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv []string, rec Record, prompt func(Facts) (string, error)) (string, error) {
+	cfg := s.cfg()
+	path := dispatch.ReviewWorktree(cfg, f.Serial, name)
+	if cfg.Review.Isolate {
+		// A retry, or a launch a restart cut short, starts from a clean worktree.
+		if _, err := s.D.RemoveReviewWorktree(ctx, f, path); err != nil {
+			return "", err
+		}
+	}
+	if err := s.D.AddReviewWorktree(ctx, f, path, rec.SHA); err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	undo := func(err error) (string, error) {
+		if !cfg.Review.Isolate {
+			return "", err
+		}
+		cleanup, cancel := app.Rollback(ctx)
+		defer cancel()
+		_, rerr := s.D.RemoveReviewWorktree(cleanup, f, path)
+		return "", errors.Join(err, rerr)
+	}
+	facts, err := s.facts(ctx, f, rec.Round, rec.SHA, path, rec.Problem)
+	if err != nil {
+		return undo(err)
+	}
+	text, err := prompt(facts)
+	if err != nil {
+		return undo(err)
+	}
+	rec.Worktree, rec.State = path, Running
+	addr, err := s.launch(ctx, f, name, argv, text, rec)
+	if err != nil {
+		return undo(fmt.Errorf("%s: %w", name, err))
+	}
+	r, err := LoadRecord(s.root(), f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	return what + " " + addr + dispatch.SessionDetail(r.Session), nil
+}
+
+// Tab is the name of the tab agent name of job serial runs in: r-<NNNNN>-<name> for a
+// reviewer, j-<NNNNN> for the judge.
+func Tab(serial int, name string) string {
+	if name == Judge {
+		return "j-" + job.FormatSerial(serial)
+	}
+	return "r-" + job.FormatSerial(serial) + "-" + name
+}
+
+// launch clears any agent name of job f left over, removes its stale output, starts it in a tab of
+// its own in rec.Worktree, waits for it to boot, sends its prompt and records it. It returns the
+// agent's address.
+func (s *Stage) launch(ctx context.Context, f *job.Job, name string, argv []string, prompt string, rec Record) (string, error) {
+	root := s.root()
+	old, err := LoadRecord(root, f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	if err := s.clear(ctx, f, name, old); err != nil {
+		return "", err
+	}
+	out := FindingsPath(root, f.Serial, name)
+	if err := removeFile(out); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return "", err
+	}
+	space, _, err := s.D.Space(ctx)
+	if err != nil {
+		return "", err
+	}
+	role := hc.RoleReviewer
+	if name == Judge {
+		role = hc.RoleJudge
+	}
+	labels := map[string]string{
+		hc.LabelProject: s.cfg().Project, hc.LabelRole: role, hc.LabelJob: f.ID(), hc.LabelReviewer: name,
+	}
+	argv, session := dispatch.ExpandSession(argv)
+	term, tab, err := app.OpenTerminalTab(ctx, s.D.App, s.D.Core, space, Tab(f.Serial, name), hc.RunParams{
+		Argv: argv,
+		Cwd:  rec.Worktree,
+		Env: dispatch.AgentEnv(map[string]string{
+			dispatch.EnvRoot: root, EnvFindings: out, grade.EnvGrading: f.ID(),
+		}),
+		Labels: labels,
+	}, app.ShowTimeout(s.D.ShowTimeout), app.ShowPoll(s.D.Poll))
+	if err != nil {
+		return "", fmt.Errorf("start %s: %w", name, err)
+	}
+	undo := func(err error) (string, error) {
+		cleanup, cancel := app.Rollback(ctx)
+		defer cancel()
+		return "", errors.Join(err, app.CloseTerminalTab(cleanup, s.D.App, s.D.Core, term.Address, tab.ID))
+	}
+	rec.Terminal, rec.Space, rec.Tab, rec.Session = term.Address, space, tab.ID, session
+	if err := s.D.Boot(ctx, term.Address); err != nil {
+		return undo(fmt.Errorf("%s %s: %w", name, term.Address, err))
+	}
+	sent, err := hc.SendWhenReady(ctx, s.D.Core, hc.SendParams{Terminal: term.Address, Text: prompt})
+	if err == nil && sent.Outcome != hc.SendDelivered {
+		err = fmt.Errorf("it is %s", sent)
+	}
+	if err != nil {
+		return undo(fmt.Errorf("%s %s: send prompt: %w", name, term.Address, err))
+	}
+	rec.Turn = sent.Result.Turn
+	if tab.ID == "" {
+		rec.Space = ""
+	}
+	if err := saveRecord(root, f.Serial, name, rec); err != nil {
+		return undo(err)
+	}
+	return term.Address, nil
+}
+
+// clear closes the agent in rec and any other terminal of job f labelled as agent name, with
+// their tabs.
+func (s *Stage) clear(ctx context.Context, f *job.Job, name string, rec Record) error {
+	terms, err := hc.ListJob(ctx, s.D.Core, hc.ListParams{All: true, Labels: map[string]string{
+		hc.LabelProject: s.cfg().Project, hc.LabelReviewer: name,
+	}}, f.ID())
+	if err != nil {
+		return err
+	}
+	tabOf := map[string]string{}
+	if rec.Terminal != "" {
+		tabOf[rec.Terminal] = rec.Tab
+	}
+	for _, term := range terms {
+		if tab := term.Label(app.LabelTab); tab != "" || tabOf[term.Address] == "" {
+			tabOf[term.Address] = tab
+		}
+	}
+	var errs []error
+	for _, addr := range slices.Sorted(maps.Keys(tabOf)) {
+		errs = append(errs, app.CloseTerminalTab(ctx, s.D.App, s.D.Core, addr, tabOf[addr]))
+	}
+	return errors.Join(errs...)
+}
+
+// finished reports whether the agent in rec is done with its turn: gone, exited, errored, or idle
+// since its prompt went in. A stale idle (its turn not past the prompt's) is not finished.
+func (s *Stage) finished(ctx context.Context, rec Record) (bool, error) {
+	if rec.Terminal == "" {
+		return true, nil
+	}
+	term, err := s.D.Core.Get(ctx, rec.Terminal)
+	switch {
+	case hc.IsKind(err, hc.KindNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	case grade.Busy(term):
+		return false, nil
+	case term.Live() && term.LiveState().Phase == hc.PhaseIdle && term.Turn <= rec.Turn:
+		return false, nil
+	}
+	return true, nil
+}
+
+// facts are what the prompts of round's agents say about job f, for an agent reviewing sha in
+// worktree; problem is a retry's.
+func (s *Stage) facts(ctx context.Context, f *job.Job, round int, sha, worktree, problem string) (Facts, error) {
+	root := s.root()
+	base, err := s.base(ctx)
+	if err != nil {
+		return Facts{}, err
+	}
+	mergeBase, err := s.D.Git.Run(ctx, root, "merge-base", base, sha)
+	if err != nil {
+		return Facts{}, fmt.Errorf("find the merge-base with %s: %w", base, err)
+	}
+	facts := Facts{
+		Job: f.ID(), Title: f.Title(), Round: round, SpecPath: f.Path,
+		Worktree: worktree, JobWorktree: s.jobWorktree(f), SHA: sha, Base: base, MergeBase: mergeBase,
+		Instructions: Instructions(worktree), Problem: problem,
+	}
+	for _, t := range f.Tickets {
+		facts.Tickets = append(facts.Tickets, Ticket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+	}
+	if prev := RoundPath(root, f.Serial, Judge, round-1); round > 1 && exists(prev) {
+		facts.Previous = prev
+	}
+	return facts, nil
+}
+
+// verdicts are the round files of job f's last grading round's verdicts that exist.
+func (s *Stage) verdicts(f *job.Job) []string {
+	root := s.root()
+	round, err := grade.Round(root, ticket.JobID(f.Serial))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, id := range grade.Subjects(f) {
+		if p := grade.RoundVerdictPath(root, id, round); exists(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// base is the branch the job merges into: the Dispatcher's Base, else the branch the main
+// checkout has out.
+func (s *Stage) base(ctx context.Context) (string, error) {
+	if s.D.Base != "" {
+		return s.D.Base, nil
+	}
+	out, err := s.D.Git.Run(ctx, s.root(), "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("find the base branch: %w", err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func join(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + "; " + b
+}
+
+func or(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}

@@ -17,6 +17,10 @@ import (
 const (
 	RoleWorker = "worker"
 	RoleGrader = "grader"
+	// RoleReviewer is a code reviewer (review.Stage); its Ref's Subject is the reviewer's name.
+	RoleReviewer = "reviewer"
+	// RoleJudge is code review's judge.
+	RoleJudge = "judge"
 )
 
 // SubjectUnit is the subject of a whole-unit grader: it judged the job, not one ticket.
@@ -33,11 +37,13 @@ func DigestPath(root string, serial int) string {
 // Ref is an agent session the event log records for a job.
 type Ref struct {
 	Session string
-	Role    string // RoleWorker or RoleGrader
-	// Subject is what a grader judged: a ticket ("00034/01") or SubjectUnit; "" for a worker.
+	Role    string // RoleWorker, RoleGrader, RoleReviewer or RoleJudge
+	// Subject is what a grader judged: a ticket ("00034/01") or SubjectUnit; a reviewer's name for
+	// a reviewer; "" for a worker or the judge.
 	Subject string
 	// Round is the job's grading round the session belongs to: a worker's work is graded in the
-	// round after the gradings before it, a grader judges the round its job is in.
+	// round after the gradings before it, a grader judges the round its job is in, and a reviewer
+	// or the judge reviews the work that round graded.
 	Round int
 }
 
@@ -48,9 +54,14 @@ var (
 	// <addr>, session <id>".
 	retryRe   = regexp.MustCompile(`\bretrying with grader [^\s,;]+, session ([\w-]+)`)
 	subjectRe = regexp.MustCompile(`(?:^|: |; )(\d{5}(?:/\d{2})?): `)
+	// Review's start notes (review.Stage), a retry's included: "reviewer <name> <addr>, session
+	// <id>" and "judge <addr>, session <id>".
+	reviewerRe = regexp.MustCompile(`\breviewer ([a-z][a-z0-9_-]*) [^\s,;]+, session ([\w-]+)`)
+	judgeRe    = regexp.MustCompile(`\bjudge [^\s,;:]+, session ([\w-]+)`)
 )
 
-// Refs lists, in order and each once, the worker and grader sessions evs record for job serial:
+// Refs lists, in order and each once, the worker, grader, reviewer and judge sessions evs record
+// for job serial:
 // the ", session <id>" its start events carry (dispatch.SessionDetail).
 func Refs(evs []events.Event, serial int) []Ref {
 	id := fmt.Sprintf("%05d", serial)
@@ -84,6 +95,12 @@ func Refs(evs []events.Event, serial int) []Ref {
 		}
 		for _, m := range retryRe.FindAllStringSubmatchIndex(e.Detail, -1) {
 			grader(lastSubject(e.Detail[:m[0]]), e.Detail[m[2]:m[3]])
+		}
+		for _, m := range reviewerRe.FindAllStringSubmatch(e.Detail, -1) {
+			add(Ref{Session: m[2], Role: RoleReviewer, Subject: m[1], Round: gradings})
+		}
+		for _, m := range judgeRe.FindAllStringSubmatch(e.Detail, -1) {
+			add(Ref{Session: m[1], Role: RoleJudge, Round: gradings})
 		}
 	}
 	return out

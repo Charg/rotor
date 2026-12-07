@@ -1196,9 +1196,16 @@ func TestColumnStrip(t *testing.T) {
 	out := m.Render()
 	checkSize(t, out, 160, 20)
 	golden(t, "strip", out)
-	head := strings.Split(ansi.Strip(out), "\n")[2]
-	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0 · merging 0 · done 0 (d) · failed 0") {
+	lines := strings.Split(ansi.Strip(out), "\n")
+	head := lines[2]
+	strip := strings.Join([]string{lines[2][strings.LastIndex(lines[2], "│"):], lines[3], lines[4]}, " ")
+	if n := strings.Count(head, "│"); n != 2 || !strings.Contains(head, "needs-input 0 · grading 0") {
 		t.Errorf("want two wide columns and one strip:\n%s", head)
+	}
+	for _, want := range []string{"review 0", "merging 0", "done 0 (d)", "failed 0"} {
+		if !strings.Contains(strip, want) {
+			t.Errorf("strip lacks %q:\n%s", want, strings.Join(lines[2:5], "\n"))
+		}
 	}
 
 	// With a failed job the strip stops before FAILED; → from IN-PROGRESS jumps over it.

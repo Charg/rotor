@@ -32,6 +32,9 @@ type Config struct {
 	// MaxPRRounds caps the times an open PR is sent back to its worker for a reason that isn't
 	// failing checks (a conflict, requested changes). They don't count against MaxAttempts.
 	MaxPRRounds int `toml:"max_pr_rounds"`
+	// MaxReviewRounds caps the times code review sends a job back to its worker with changes
+	// requested before the job fails. Review rounds don't count against MaxAttempts.
+	MaxReviewRounds int `toml:"max_review_rounds"`
 	// StallAfter is how long an open PR may sit with the same head and merge state before rotor
 	// tells mgmt it has stalled.
 	StallAfter   time.Duration `toml:"stall_after"`
@@ -50,6 +53,12 @@ type Config struct {
 	Mgmt     Agent    `toml:"mgmt"`
 	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
+	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
+	// ReviewCommand, JudgeCommand), never its fields' raw values.
+	Review Review `toml:"review"`
+	// ReviewerConfigs are the project's [[reviewer]] entries as written. Read reviewers through
+	// Reviewers.
+	ReviewerConfigs []ReviewerConfig `toml:"reviewer"`
 
 	// Root is the main checkout the config belongs to.
 	Root string `toml:"-"`
@@ -90,18 +99,20 @@ var projectRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,22}$`)
 // Default returns the defaults for a project rooted at root.
 func Default(root string) Config {
 	return Config{
-		Project:      projectName(filepath.Base(root)),
-		MaxWorkers:   3,
-		MaxAttempts:  3,
-		MaxPRRounds:  3,
-		StallAfter:   6 * time.Hour,
-		MergePolicy:  MergePR,
-		WorktreeRoot: "../{project}-wt",
-		Worker:       Agent{Command: []string{"claude"}},
-		Grader:       Agent{Command: []string{"claude"}},
-		Mgmt:         Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Planner:      Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Root:         root,
+		Project:         projectName(filepath.Base(root)),
+		MaxWorkers:      3,
+		MaxAttempts:     3,
+		MaxPRRounds:     3,
+		MaxReviewRounds: 2,
+		StallAfter:      6 * time.Hour,
+		MergePolicy:     MergePR,
+		WorktreeRoot:    "../{project}-wt",
+		Worker:          Agent{Command: []string{"claude"}},
+		Grader:          Agent{Command: []string{"claude"}},
+		Mgmt:            Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Planner:         Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Review:          Review{Enabled: true, Isolate: true},
+		Root:            root,
 	}
 }
 
@@ -187,6 +198,10 @@ func (c Config) validate() error {
 	if c.MaxPRRounds < 1 {
 		errs = append(errs, fmt.Errorf("max_pr_rounds %d: must be at least 1", c.MaxPRRounds))
 	}
+	if c.MaxReviewRounds < 1 {
+		errs = append(errs, fmt.Errorf("max_review_rounds %d: must be at least 1", c.MaxReviewRounds))
+	}
+	errs = append(errs, c.validateReview()...)
 	if c.StallAfter <= 0 {
 		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
 	}

@@ -586,9 +586,9 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 
 	switch Combine(kinds) {
 	case Satisfied:
-		// A satisfied job moves to merging for its PR, or straight to done with its result kept
-		// as the report, in the same transition.
-		satisfied := pb.Satisfied()
+		// A satisfied job moves to review (a reviewed kind, review on) or merging for its PR, or
+		// straight to done with its result kept as the report, in the same transition.
+		satisfied := pb.Satisfied(g.D.Config.Review.Enabled)
 		if report {
 			return g.finishJob(f, satisfied, "satisfied: report kept, "+criteria, func(f *job.Job) error {
 				if err := job.KeepReport(root, f); err != nil {

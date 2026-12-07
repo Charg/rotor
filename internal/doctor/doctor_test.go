@@ -522,3 +522,83 @@ func TestDoctorPrintsIndependenceWarning(t *testing.T) {
 		t.Errorf("doctor failed on the default config:\n%s", out.String())
 	}
 }
+
+func TestCheckReview(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Default(root)
+	found := func(missing ...string) func(string) (string, error) {
+		return func(p string) (string, error) {
+			if slices.Contains(missing, p) {
+				return "", errors.New("not found")
+			}
+			return "/bin/" + p, nil
+		}
+	}
+	recipes := func(context.Context, string, bool) ([]string, error) { return []string{"review"}, nil }
+
+	r := doctor.CheckReview(t.Context(), root, cfg, found(), recipes)
+	if r.Name != "review" || r.Level != doctor.Pass {
+		t.Fatalf("= %+v", r)
+	}
+	for _, want := range []string{"correctness (blocking)", "security (blocking)", "tests (blocking)", "design (blocking)", "performance (advisory)", "judge claude"} {
+		if !strings.Contains(r.Detail, want) {
+			t.Errorf("detail %q lacks %q", r.Detail, want)
+		}
+	}
+
+	custom := cfg
+	custom.ReviewerConfigs = []config.ReviewerConfig{{Name: "docs", Checks: []string{"Docs match"}, Command: []string{"codex", "exec"}}}
+	r = doctor.CheckReview(t.Context(), root, custom, found("codex"), recipes)
+	if r.Level != doctor.Fail || !strings.Contains(r.Detail, "codex not found on PATH") || !strings.Contains(r.Fix, "[[reviewer]]") {
+		t.Errorf("missing reviewer program = %+v", r)
+	}
+	custom.ReviewerConfigs = nil
+	custom.Review.Judge.Command = []string{"nix", "develop", "-c", "just", "judge"}
+	if r := doctor.CheckReview(t.Context(), root, custom, found(), recipes); r.Level != doctor.Fail || !strings.Contains(r.Detail, "no judge recipe") {
+		t.Errorf("missing judge recipe = %+v", r)
+	}
+
+	off := cfg
+	off.Review.Enabled = false
+	if r := doctor.CheckReview(t.Context(), root, off, found("claude"), recipes); r.Level != doctor.Pass || !strings.Contains(r.Detail, "off") {
+		t.Errorf("disabled = %+v", r)
+	}
+	none := cfg
+	no := false
+	for _, d := range config.DefaultReviewers {
+		none.ReviewerConfigs = append(none.ReviewerConfigs, config.ReviewerConfig{Name: d.Name, Enabled: &no})
+	}
+	if r := doctor.CheckReview(t.Context(), root, none, found(), recipes); r.Level != doctor.Warn || r.Fix == "" {
+		t.Errorf("no reviewer = %+v", r)
+	}
+}
+
+func TestCheckJudgeIndependence(t *testing.T) {
+	r := doctor.CheckJudgeIndependence([]string{"claude", "--model", "opus"}, []string{"claude", "--model=opus"})
+	if r.Name != "judge independence" || r.Level != doctor.Warn || !strings.Contains(r.Detail, "worker and judge both run claude with model opus") ||
+		!strings.Contains(r.Fix, "[review.judge].command") {
+		t.Errorf("same agent and model = %+v", r)
+	}
+	r = doctor.CheckJudgeIndependence([]string{"claude", "--model", "opus"}, []string{"claude", "--model", "sonnet"})
+	if r.Level != doctor.Pass || r.Detail != "claude: worker model opus, judge model sonnet" {
+		t.Errorf("different model = %+v", r)
+	}
+}
+
+// Doctor reports review on the default config, warns about the judge's independence, and leaves
+// both out of a project with review off.
+func TestDoctorReview(t *testing.T) {
+	rs := run(t, setup{remote: true, toml: "verify = [\"just lint\"]", gh: ghOK, recipes: []string{"lint"}})
+	if level(t, rs, "review") != doctor.Pass || level(t, rs, "judge independence") != doctor.Warn || doctor.Failed(rs) {
+		t.Errorf("default config: %+v", rs)
+	}
+	rs = run(t, setup{remote: true, toml: "[review]\nenabled = false", gh: ghOK})
+	for _, r := range rs {
+		if r.Name == "judge independence" {
+			t.Errorf("judge independence with review off: %+v", r)
+		}
+	}
+	if level(t, rs, "review") != doctor.Pass {
+		t.Errorf("review off: %+v", rs)
+	}
+}

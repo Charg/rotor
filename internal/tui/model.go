@@ -763,7 +763,7 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
 	id := f.ID()
 	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Job() == id && !isGrader(term)
+		return term.Job() == id && !term.Judges()
 	}, f.Worker)
 }
 
@@ -792,7 +792,7 @@ func (m *Model) terminalFor(match func(hc.Terminal) bool, addr string) (hc.Termi
 		}
 	}
 	if len(cands) == 0 && addr != "" {
-		if term, ok := m.mirror.Terminals[addr]; ok && !isGrader(term) {
+		if term, ok := m.mirror.Terminals[addr]; ok && !term.Judges() {
 			return term, true
 		}
 	}

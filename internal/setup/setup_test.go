@@ -549,6 +549,24 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+	if !un.Review.Enabled || !un.Review.Isolate || un.MaxReviewRounds != 2 || len(un.Reviewers()) != 5 ||
+		!slices.Equal(un.ReviewCommand(), want.Grader.Command) || !slices.Equal(un.JudgeCommand(), want.Grader.Command) {
+		t.Errorf("uncommented review = %+v, max_review_rounds %d, %d reviewers; want the defaults", un.Review, un.MaxReviewRounds, len(un.Reviewers()))
+	}
+	if !cfg.Review.Enabled || cfg.MaxReviewRounds != 2 || len(cfg.Reviewers()) != 5 {
+		t.Errorf("default review = %+v, max_review_rounds %d, %d reviewers", cfg.Review, cfg.MaxReviewRounds, len(cfg.Reviewers()))
+	}
+	// The example reviewer loads too, as a sixth, advisory one.
+	head, tail, _ := strings.Cut(text, "# [[reviewer]]")
+	example := head + "[[reviewer]]" + strings.ReplaceAll(tail, "#   ", "")
+	testutil.WriteFile(t, root, config.FileName, example)
+	ex, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with the example reviewer: %v", err)
+	}
+	if rs := ex.Reviewers(); len(rs) != 6 || rs[5].Name != "docs" || rs[5].Blocking || len(rs[5].Checks) != 2 {
+		t.Errorf("example reviewers = %+v", rs)
+	}
 	if want.Setup != nil || want.Teardown != nil {
 		t.Errorf("default setup = %q, teardown = %q; want none", want.Setup, want.Teardown)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -36,6 +37,13 @@ type Effects interface {
 // or act on their verdicts. It returns a detail for the event log, or "" when it did nothing worth logging.
 type Grader interface {
 	Grade(ctx context.Context, id ticket.ID) (string, error)
+}
+
+// Reviewer takes the next code review step on a job in review (review.Stage): start reviewers or
+// the judge, collect their output, or act on the report. It returns a detail for the event log, or
+// "" when it did nothing worth logging.
+type Reviewer interface {
+	Review(ctx context.Context, id ticket.ID) (string, error)
 }
 
 // MergeWatcher takes the next merge-policy step on a merging job (merge.Watcher):
@@ -109,6 +117,9 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	}
 	if res.Worktree != "" {
 		parts = append(parts, "worktree "+filepath.Base(res.Worktree))
+	}
+	for _, p := range res.Reviews {
+		parts = append(parts, "review worktree "+filepath.Base(p))
 	}
 	if res.Branch != "" {
 		parts = append(parts, "branch "+res.Branch)
@@ -206,9 +217,11 @@ type Reconciler struct {
 	Core    hc.API
 	Git     Git
 	Effects Effects
-	// Grader and Merger are the grade and merge hooks; nil leaves those steps out.
-	Grader Grader
-	Merger MergeWatcher
+	// Grader, Reviewer and Merger are the grade, review and merge hooks; nil leaves those steps
+	// out.
+	Grader   Grader
+	Reviewer Reviewer
+	Merger   MergeWatcher
 	// Answers delivers waiting answers; nil leaves that step out.
 	Answers AnswerRelay
 	// Escalations tells mgmt about failures and finished jobs; nil leaves that step out.
@@ -267,12 +280,14 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	reviews := reviewWorktrees(r.Config, store.Jobs, wts)
 	wts = jobWorktrees(r.Config, store.Jobs, wts)
 	s := State{
-		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Redispatches: Redispatches(evs),
-		Now: r.now(), Grading: r.Grader != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
+		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs),
+		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviewer != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(root, store.Jobs, evs)
+	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	_, s.Paused, err = pause.Read(root)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -298,7 +313,7 @@ func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[tick
 	for _, f := range s.jobs() {
 		u := jobUnit(cfg, f)
 		wt := s.worktree(u)
-		if wt != "" || len(s.terminals(u)) > 0 {
+		if wt != "" || len(s.terminals(u)) > 0 || len(s.Reviews[u.id]) > 0 {
 			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
 		}
 	}
@@ -344,7 +359,8 @@ func JobLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, 
 		return Leftovers{}, err
 	}
 	u := jobUnit(cfg, f)
-	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: jobWorktrees(cfg, []*job.Job{f}, wts)}
+	reviews := reviewWorktrees(cfg, []*job.Job{f}, wts)
+	s := State{Config: cfg, Jobs: []*job.Job{f}, Terminals: terms, Worktrees: jobWorktrees(cfg, []*job.Job{f}, wts), Reviews: reviews}
 	s.Git = map[ticket.ID]GitFacts{u.id: branchFacts(ctx, git, cfg, f, s.worktree(u))}
 	return s.leftovers(u), nil
 }
@@ -365,6 +381,18 @@ func jobWorktrees(cfg config.Config, jobs []*job.Job, wts []string) []string {
 		}
 	}
 	return wts
+}
+
+// reviewWorktrees finds each job's review worktrees among wts, the worktrees git lists
+// (dispatch.ReviewWorktrees), so the plan stays pure.
+func reviewWorktrees(cfg config.Config, jobs []*job.Job, wts []string) map[ticket.ID][]string {
+	out := map[ticket.ID][]string{}
+	for _, f := range jobs {
+		if p := dispatch.ReviewWorktrees(cfg, f.Serial, wts); len(p) > 0 {
+			out[ticket.JobID(f.Serial)] = p
+		}
+	}
+	return out
 }
 
 // graded finds what the graders of grading jobs judge (grade.Subjects: their tickets, or the
@@ -388,6 +416,33 @@ func graded(root string, jobs []*job.Job, evs []events.Event) (done, started map
 		}
 	}
 	return done, started
+}
+
+// reviewStarted finds the jobs in review whose round has started every agent it needs so far:
+// every enabled reviewer, and the judge once they have all finished. A record that can't be read
+// counts as not started: the review step then reports it.
+func reviewStarted(cfg config.Config, jobs []*job.Job, evs []events.Event) map[ticket.ID]bool {
+	out := map[ticket.ID]bool{}
+	for _, f := range jobs {
+		if f.Status != ticket.Review {
+			continue
+		}
+		round := review.RoundOf(evs, f.Serial)
+		started := func(name string) (review.Record, bool) {
+			rec, err := review.LoadRecord(cfg.Root, f.Serial, name)
+			return rec, err == nil && rec.Round == round && rec.State != ""
+		}
+		all, finished := true, true
+		for _, r := range cfg.Reviewers() {
+			rec, ok := started(r.Name)
+			all = all && ok
+			finished = finished && ok && rec.State != review.Running
+		}
+		if _, ok := started(review.Judge); all && (!finished || ok) {
+			out[ticket.JobID(f.Serial)] = true
+		}
+	}
+	return out
 }
 
 // Pass runs one pass: observe, plan, act, and observe again to report what's next.
@@ -460,6 +515,10 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 	case Grade:
 		if detail, err = r.Grader.Grade(ctx, a.ID); detail != "" {
 			detail = "grade: " + detail
+		}
+	case Review:
+		if detail, err = r.Reviewer.Review(ctx, a.ID); detail != "" {
+			detail = "review: " + detail
 		}
 	case WatchMerge:
 		if detail, err = r.Merger.WatchMerge(ctx, a.ID); detail != "" {

@@ -122,7 +122,7 @@ func TestUnitGrade(t *testing.T) {
 				}
 				p.unitAnswer(t, satisfied)
 				p.step(t)
-				if got := p.statuses(t); got != "merging"+wantTickets {
+				if got := p.statuses(t); got != "review"+wantTickets {
 					t.Errorf("statuses = %s", got)
 				}
 				if gs := p.unitGraders(t); len(gs) != 0 {
@@ -209,7 +209,7 @@ func TestUnitRestartStartsNoSecondGrader(t *testing.T) {
 	}
 	p.unitAnswer(t, satisfied)
 	p.board().Pass(t.Context())
-	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
 	if n := p.graderRuns(); n != 1 {
@@ -266,7 +266,7 @@ func TestVerifyGrade(t *testing.T) {
 	}{
 		{"satisfied", `{"verdict":"satisfied","criteria":[{"text":"` + "`just test`" + ` passes","met":true},` +
 			`{"text":"changes stay inside touches","met":false,"advisory":true,"evidence":"outside touches: go.mod"}],` +
-			`"feedback":"Warning: outside touches: go.mod"}`, "merging 01:done 02:done 03:done"},
+			`"feedback":"Warning: outside touches: go.mod"}`, "review 01:done 02:done 03:done"},
 		{"needs revision", `{"verdict":"needs_revision","criteria":[{"text":"` + "`just test`" + ` passes","met":false}],` +
 			`"feedback":"Verify command ` + "`just test`" + ` failed"}`, "in-progress 01:done 02:done 03:done"},
 	} {

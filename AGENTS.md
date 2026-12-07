@@ -74,7 +74,8 @@ TUI plus a CLI that runs a project's jobs through agents in herdr terminals and 
 Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for jobs.
 
 A job (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
-lifecycle (its playbook's rules, `job.RulesFor`). Its tickets are a checklist with status
+lifecycle (its playbook's rules, `job.RulesFor`): graded, then code reviewed (`review`, when its
+playbook is `Reviewed`), then merged. Its tickets are a checklist with status
 `draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a
 `Rotor-Ticket: <NNNNN>/<NN>` trailer. A job's `kind` chooses its playbook
 (`job.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
@@ -91,6 +92,9 @@ spike's directory (`job.KeepReport`) and the files its branch changed, at the br
 deletes its worktree and branch. Concerns cite a prototype by its kept path, never the branch. The concern
 inbox is a standing `kind: inbox` job that is never dispatched. No code path dispatches, grades
 or reviews a single ticket.
+
+A new reconciler-wide invariant goes in both `### Conventions` below and the `checks` of the
+`rotor-invariants` reviewer in `rotor.toml`, so code review checks every change against it.
 
 ### How to verify
 
@@ -109,12 +113,15 @@ just test   # go test ./...
   treat `app.ErrUnavailable` as headless, not as a failure.
 - Job state changes only through `internal/job` transitions and ticket state only through
   `internal/ticket` transitions; never edit frontmatter ad hoc.
-- The PR / local-accept stage is the status `merging` (`ticket.Merging`); "review" is reserved
-  for the pre-PR code review stage. Its old name `review` (`ticket.LegacyReview`) survives in
-  old specs (they load as `merging`) and old event-log entries: code that matches a status read
-  from the event log compares `ticket.Status(e.To).Canonical()`, never the raw string.
-  The stage runs in `internal/merge` (PRs, local merges, checks, stalls; the reconciler's
-  `MergeWatcher`, action `WatchMerge`); the name `internal/review` is kept for the code review stage.
+- A job's lifecycle runs `in-progress → grading → review → merging → done`. `review`
+  (`ticket.Review`) is the code review stage: a satisfied grade moves a job whose playbook is
+  `Reviewed` (feature, bug, chore; never a spike) there while `[review] enabled`, else straight
+  to `merging` (`Playbook.Satisfied(review)`); it runs in `internal/review`. The PR /
+  local-accept stage is the status `merging` (`ticket.Merging`), run in `internal/merge` (PRs,
+  local merges, checks, stalls; the reconciler's `MergeWatcher`, action `WatchMerge`). Event-log
+  entries written before 00055 named the PR stage `review`; since the code review stage took the
+  name they read as review, so match statuses on the raw string. A ticket file in `review` is a
+  legacy ticket (`ticket.LegacyStatuses`).
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - Behaviour that differs by kind comes from the job's playbook (`job.PlaybookFor`,
@@ -135,6 +142,12 @@ just test   # go test ./...
   the round marked `Kept`, so it counts as graded; the job itself is the first of
   `grade.Subjects` for a per-ticket job (its gate, done with no terminal when the round needs
   none), and a busy grader judging the job itself holds the whole grading step.
+- A job back in review keeps its last approval, with no reviewer or judge, when that report was
+  `approved` at a commit X that is an ancestor of the branch's head and every commit since on its
+  first-parent line is a merge of commits already in the base with no hand-resolved file
+  (`grade.WorkerChanges`, the regrade's own helper; no own commit, even an empty one). Rotor
+  writes the round's report with `kept` naming X and logs "approval kept from <X>"
+  (`review.Stage`'s `keep`). A `changes_requested` report never carries over.
 - Every grading round's verdict is kept in `.rotor/rounds/` (`grade.RoundVerdictPath`:
   `<NNNNN>-<NN>.r<round>.json` for a ticket, `<NNNNN>.r<round>.json` for the job itself, a
   whole-unit grader or verify gate), written by `recordVerdict` when `stepGrader` collects it
@@ -163,15 +176,16 @@ just test   # go test ./...
   Code that needs an agent's session reads it from the record or, after reap, the event log.
 - Reap writes a job's cost digest, `.rotor/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
-  session the event log's start events record (`cost.Refs`: id, role, the ticket or `unit` a
-  grader judged, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
+  session the event log's start events record (`cost.Refs`: id, role (`worker`, `grader`,
+  `reviewer`, `judge`), the ticket or `unit` a grader judged or the reviewer's name, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
   Code's transcript is gone; and totals by role (`totals.roles`) and overall (`totals.all`), in
   tokens and dollars by token type. Missing sessions count in no total. It is rewritten only when
   its content changes (`cost.Write`), a job whose log records no session gets none, and a failure
   goes into the reap's detail (`ReapResult.Digest`) without stopping the reap. Read transcripts
   only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
   `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
-  digests (`cost.Load`, `cost.Sum`).
+  digests (`cost.Load`, `cost.Sum`), with review (reviewers and judge) as its own column. A new
+  agent role's start note must match a `cost.Refs` pattern, or its cost goes uncounted.
 - Whether the project's `verify` commands will run is `doctor.CheckVerify` (its program on PATH
   after unwrapping `nix develop -c`, a `just <recipe>`'s recipe in `just --summary`). `rotor
   doctor` reports it and `rotor init` prints it; both take the recipe lister as a dependency
@@ -181,13 +195,43 @@ just test   # go test ./...
   that none configured passes. That check and `doctor.CheckGraderIndependence` find a command's
   program with `unwrap` (skips `VAR=value` words, unwraps `nix develop -c`); use it rather than
   parsing commands again. Grader independence is advice: same agent and `--model` for worker and
-  grader is a `Warn`, never a `Fail`.
+  grader is a `Warn`, never a `Fail`; `doctor.CheckJudgeIndependence` is the same advice for the
+  judge (through the shared `independence`). `doctor.CheckReview` reports code review: off when
+  disabled, else every enabled reviewer's and the judge's command through `checkCommands` (the
+  resolved `cfg.Reviewers()` / `cfg.JudgeCommand()`), listing each reviewer as blocking or
+  advisory.
 - A project's worktree `setup` and `teardown` commands run only through `internal/hook`
   (`hook.Run`: in order through `sh -c`, first failure wins, `hook.Timeout` per command) with
   `dispatch.HookEnv` (`ROTOR_ROOT`, `ROTOR_JOB`, `ROTOR_WORKTREE`, `ROTOR_BRANCH`). Setup runs
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- Reviewers and the judge each review in a worktree of their own, detached at the commit under
+  review: `<worktree_root>/<project>-<NNNNN>-review-<name>` (`-review-judge` for the judge), or
+  one shared `<project>-<NNNNN>-review` with `[review] isolate = false`
+  (`dispatch.ReviewWorktree`). Create and remove them only with `(*Dispatcher).AddReviewWorktree`
+  (setup with `HookEnv`, `ROTOR_WORKTREE` the review worktree, `ROTOR_BRANCH` the job's branch;
+  a failed setup removes it on `app.Rollback`) and `RemoveReviewWorktree` (teardown first, never
+  keeping it). Find them among git's worktrees with `dispatch.ReviewWorktrees` (symlink-safe);
+  they count in a job's leftovers (`Leftovers.Reviews`, always safe) and reap removes them. The
+  job's own worktree is never touched during review.
+- A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
+  report has advisory findings or failed reviewers.
+- The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
+  round is the job's n-th entry into review (`review.RoundOf`); every enabled reviewer starts at
+  once, the judge only once each has reported or failed, and each agent's progress is its record,
+  `.rotor/reviewers/<NNNNN>-<name>.json` (`review.RecordPath`, `-judge` for the judge). Reviewers
+  carry `hc.RoleReviewer`, the judge `hc.RoleJudge`, both with `hc.LabelJob` and
+  `hc.LabelReviewer` (the reviewer's name, or `judge`); their tabs are `r-<NNNNN>-<name>` and
+  `j-<NNNNN>`. A terminal that judges a job's work rather than doing it is `Terminal.Judges()`
+  (grader, reviewer, judge): use it, not a role comparison, wherever a worker is told apart. An
+  agent writes to `$ROTOR_FINDINGS` (`.rotor/findings/`, live, removed when the job leaves
+  review); rotor keeps each reviewer's findings and the judge's report per round in
+  `.rotor/reviews/` (`review.RoundPath`) and the last report in `.rotor/reports/<NNNNN>.json`
+  (`review.ReportPath`, `review.LoadReport`), never removed, reap included. Unusable output gets
+  one more agent, then the reviewer counts as failed (the judge still runs) or, for the judge,
+  the job fails. Send-backs (review → in-progress) count against `max_review_rounds`
+  (`review.SentBack`, reset when the job is redispatched from ready), never `max_attempts`.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
@@ -283,6 +327,18 @@ just test   # go test ./...
   a theme with no `Surface` (`ansi`) gets bright black there, so the selected card always shows as
   a block. Pills (the attention list's headings; the header has none) are `stPill`, footer keys
   `stKey`.
+- Code review settings (`[review]`, `[review.judge]`, `[[reviewer]]`, top-level
+  `max_review_rounds`) are read only through the resolved view in `internal/config/review.go`:
+  `cfg.Reviewers()` (the enabled reviewers in order: rotor's five defaults, each replaced by a
+  project reviewer of its name, then the project's own, every command resolved),
+  `cfg.ReviewCommand()` and `cfg.JudgeCommand()`. Never read `cfg.ReviewerConfigs` or a raw
+  `Command` field elsewhere: the fallbacks (reviewer → `[review]` → `[grader]`) live there.
+- Review prompts live in `internal/review/prompts/`: `frame.md` wraps every reviewer's focus,
+  `judge.md` is the judge's prompt, and `<name>.md` is each default reviewer's focus
+  (`review.DefaultFocus`). The frame and the judge's prompt are rotor's: a project changes only a
+  reviewer's focus (`[[reviewer]]` `prompt` or `checks`, `review.Focus`), never them. A
+  reviewer's findings file and the judge's report are parsed only through `review.ParseFindings`
+  / `review.ParseReport` (an unusable one's reason is `review.Problem`).
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
   checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
@@ -320,6 +376,8 @@ just test   # go test ./...
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
+- Review prompt goldens live in `internal/review/testdata`; regenerate with
+  `go test ./internal/review -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
@@ -330,6 +388,8 @@ just test   # go test ./...
     `go test ./internal/dispatch -update`.
   - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
     `go test ./internal/tui -update`.
+  - Review prompt goldens (`TestPromptGoldens`, `internal/review/testdata`):
+    `go test ./internal/review -update`.
 
 ### Working a job
 

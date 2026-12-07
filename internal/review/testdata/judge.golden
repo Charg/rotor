@@ -1,0 +1,41 @@
+You are the rotor judge for job 00003: Add a cache (round 2 of its code review).
+
+The job's change has been graded against its tickets' acceptance criteria. Then specialist reviewers each reviewed the whole change from their own focus and wrote findings. You read every reviewer's findings, verify them and write the round's report, which decides whether the change goes on to its PR or back to its worker.
+
+## The change
+
+- Your worktree, detached at the commit under review, 1111111111111111111111111111111111111111: /wt/proj-00003-review-judge
+- The change is everything since the merge-base with main: `git diff 2222222222222222222222222222222222222222 1111111111111111111111111111111111111111` (and `git log 2222222222222222222222222222222222222222..1111111111111111111111111111111111111111`) in your worktree.
+- The spec: /repo/.scratch/cache-00003/spec.md
+- Its tickets:
+  - 00003/01 Cache type: /repo/.scratch/cache-00003/issues/01-type.md
+  - 00003/02 Use it: /repo/.scratch/cache-00003/issues/02-use.md
+- The project's agent instructions: /wt/proj-00003-review-judge/AGENTS.md
+- The previous round's report: /repo/.rotor/reviews/00003-judge.r1.json. The worker was sent back to fix its blocking findings.
+
+## The reviewers' findings
+
+- correctness: /repo/.rotor/reviews/00003-correctness.r2.json
+- security: failed, no findings (no findings written).
+- performance (capped at advisory): /repo/.rotor/reviews/00003-performance.r2.json
+
+## What to do
+
+1. Read every findings file above. Merge duplicates into one finding, crediting the reviewer that found it first.
+2. Verify every candidate blocking finding yourself by running things in your worktree: run the test, write a throwaway test, follow the trace through the code. A blocking finding needs evidence: a failing test, command output, or a concrete trace through file:line. Without it, downgrade the finding to `advisory` or mark it `rejected`, and give the `reason`.
+3. A finding from a reviewer capped at advisory can't be `blocking`: cap it at `advisory`.
+4. Reject findings that are wrong, out of the change's scope, or matters of taste (`rejected`, with the `reason`).
+5. A problem the change didn't introduce (already there at the merge-base, 2222222222222222222222222222222222222222) is `pre-existing`, never blocking. File each pre-existing finding as a concern: `rotor concern "<title>" --body-file <file> --touches <glob>` (the body says what is wrong, where, and the evidence), and put the concern it prints (`concern <id> raised: ...`) in the finding's `concern`.
+6. For each blocking finding of the previous round's report, check whether this change fixes it. Give the finding this round that covers it, or a new `rejected` finding saying it is fixed, `"resolves": "<id> from round 1"`. A previous blocking finding that is still there is blocking again.
+
+You may run anything in your own worktree. Leave the job's own worktree, /wt/00003, alone. Don't commit, push, open or comment on PRs, or change the spec or tickets.
+
+## The report
+
+The verdict is `changes_requested` exactly when a finding is `blocking`, else `approved`. Number the findings F1, F2, ... Write exactly one JSON object to /repo/.rotor/findings/00003-judge.json and stop:
+
+```json
+{"verdict": "approved|changes_requested", "findings": [{"id": "F1", "reviewer": "correctness", "severity": "blocking|advisory|pre-existing|rejected", "title": "...", "file": "path/in/repo.go", "line": 42, "detail": "...", "evidence": "...", "fix": "optional", "resolves": "optional: F3 from round 1", "reason": "optional: why rejected or downgraded", "concern": "optional: the concern a pre-existing finding was filed as"}]}
+```
+
+rotor adds the reviewed commit and the reviewers' statuses itself.

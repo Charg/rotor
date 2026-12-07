@@ -60,7 +60,7 @@ func TestRoundsKeepEveryVerdict(t *testing.T) {
 	p.step(t)
 	p.answer(t, 2, satisfied)
 	p.step(t)
-	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Fatalf("after round 2: %s", got)
 	}
 

@@ -18,7 +18,7 @@ import (
 
 // Active reports whether a job in status s has a worker that is (or should be) working on it.
 func Active(s ticket.Status) bool {
-	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Merging}, s)
+	return slices.Contains([]ticket.Status{ticket.InProgress, ticket.NeedsInput, ticket.Grading, ticket.Review, ticket.Merging}, s)
 }
 
 // ReapResult lists what Reap removed. Tabs are the tabs it asked the app to close.
@@ -26,7 +26,9 @@ type ReapResult struct {
 	Terminals []string
 	Tabs      []string
 	Worktree  string // "" if there was none
-	Branch    string // "" if there was none
+	// Reviews are the job's review worktrees it removed (ReviewWorktree).
+	Reviews []string
+	Branch  string // "" if there was none
 	// Digest is a note for the reap's event detail when writing the job's cost digest failed,
 	// else "". A failed digest doesn't stop the reap.
 	Digest string
@@ -36,8 +38,8 @@ type ReapResult struct {
 	Teardown string
 }
 
-// Reap removes job serial's terminals (its worker and its tickets' graders), their tabs, its
-// worktree and its local branch. It refuses an active job unless force is set. Anything already
+// Reap removes job serial's terminals (its worker, graders, reviewers and judge), their tabs, its
+// worktree, its review worktrees and its local branch. It refuses an active job unless force is set. Anything already
 // gone is skipped, so Reap is safe to repeat. It doesn't change the job's status. Before removing
 // anything it writes the job's cost digest (writeDigest). Once the terminals are closed it runs
 // the project's teardown commands in the worktree, when it exists, before removing it.
@@ -125,6 +127,16 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	}
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
 		return res, err
+	}
+	for _, p := range ReviewWorktrees(d.Config, serial, paths) {
+		note, err := d.RemoveReviewWorktree(ctx, f, p)
+		if err != nil {
+			return res, err
+		}
+		res.Reviews = append(res.Reviews, p)
+		if note != "" && res.Teardown == "" {
+			res.Teardown = note
+		}
 	}
 	if ok, err := d.Git.BranchExists(ctx, root, branch); err != nil {
 		return res, err

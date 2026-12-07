@@ -143,9 +143,9 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			since[e.Ticket] = left[e.Ticket]
 		}
 		switch {
-		case ticket.Status(e.From).Canonical() == ticket.Merging && ticket.Status(e.To).Canonical() == ticket.Merging && strings.HasPrefix(e.Detail, StallPrefix):
+		case e.From == string(ticket.Merging) && e.To == string(ticket.Merging) && strings.HasPrefix(e.Detail, StallPrefix):
 			stalled[e.Ticket] = e.TS
-		case ticket.Status(e.To).Canonical() == ticket.Merging:
+		case e.To == string(ticket.Merging):
 			delete(stalled, e.Ticket)
 		}
 	}

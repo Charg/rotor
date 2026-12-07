@@ -72,13 +72,27 @@ func TestPlaybookForSpike(t *testing.T) {
 		spike.Grading != job.GradeWholeUnit || spike.Deliverable != job.DeliverReport || spike.PromptOverride {
 		t.Errorf(`PlaybookFor("spike") = %+v, %v`, spike, ok)
 	}
-	if spike.Satisfied() != ticket.Done {
-		t.Errorf("spike Satisfied = %s, want done", spike.Satisfied())
+	for _, review := range []bool{true, false} {
+		if got := spike.Satisfied(review); got != ticket.Done {
+			t.Errorf("spike Satisfied(%v) = %s, want done", review, got)
+		}
 	}
 	for _, kind := range []string{"feature", "bug", "chore"} {
 		p, _ := job.PlaybookFor(kind)
-		if p.Deliverable != job.DeliverPR || p.Satisfied() != ticket.Merging {
-			t.Errorf("%s: Deliverable = %v, Satisfied = %s", kind, p.Deliverable, p.Satisfied())
+		if p.Deliverable != job.DeliverPR || p.Satisfied(true) != ticket.Review || p.Satisfied(false) != ticket.Merging {
+			t.Errorf("%s: Deliverable = %v, Satisfied = %s, %s", kind, p.Deliverable, p.Satisfied(true), p.Satisfied(false))
+		}
+	}
+}
+
+// TestPlaybookReviewed: features, bugs and chores go through code review; spikes and the inbox
+// never do.
+func TestPlaybookReviewed(t *testing.T) {
+	for kind, want := range map[string]bool{
+		"": true, job.KindFeature: true, job.KindBug: true, job.KindChore: true, job.KindSpike: false, job.KindInbox: false,
+	} {
+		if p, _ := job.PlaybookFor(kind); p.Reviewed != want {
+			t.Errorf("%q: Reviewed = %v, want %v", kind, p.Reviewed, want)
 		}
 	}
 }
@@ -91,7 +105,7 @@ func TestCheckSpike(t *testing.T) {
 		for _, to := range ticket.Statuses {
 			for _, actor := range actors {
 				want := false
-				if from != ticket.Merging && to != ticket.Merging {
+				if from != ticket.Merging && to != ticket.Merging && from != ticket.Review && to != ticket.Review {
 					for _, a := range featureMoves[[2]ticket.Status{from, to}] {
 						want = want || a == actor
 					}
@@ -166,6 +180,10 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.InProgress, ticket.Grading}:    {ticket.Worker},
 	{ticket.Grading, ticket.InProgress}:    {ticket.Rotor},
 	{ticket.Grading, ticket.Merging}:       {ticket.Rotor},
+	{ticket.Grading, ticket.Review}:        {ticket.Rotor},
+	{ticket.Review, ticket.Merging}:        {ticket.Rotor},
+	{ticket.Review, ticket.InProgress}:     {ticket.Rotor},
+	{ticket.Review, ticket.Failed}:         {ticket.Human, ticket.Rotor},
 	{ticket.Merging, ticket.Done}:          {ticket.Rotor},
 	{ticket.Merging, ticket.InProgress}:    {ticket.Rotor},
 	{ticket.Ready, ticket.Failed}:          {ticket.Human, ticket.Rotor},

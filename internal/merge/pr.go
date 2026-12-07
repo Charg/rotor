@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -86,7 +87,7 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 		if strings.Contains(e.Detail, AwaitingLocal) {
 			return "", nil
 		}
-		if ticket.Status(e.To).Canonical() == ticket.Merging && ticket.Status(e.From).Canonical() != ticket.Merging {
+		if e.To == string(ticket.Merging) && e.From != string(ticket.Merging) {
 			break
 		}
 	}
@@ -302,13 +303,20 @@ func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
 		}
 		commits[tk.ID.Number] = shas
 	}
-	return JobBody(string(result), t.Job, commits), nil
+	rep, ok, err := review.LoadReport(root, t.ID.Job)
+	if err != nil {
+		return "", err
+	}
+	if !ok || rep.Verdict != review.Approved {
+		rep = review.Report{}
+	}
+	return JobBody(string(result), t.Job, commits, rep), nil
 }
 
 // JobBody is a job's PR body: the worker's result notes, then a line naming the job and
 // a list of its tickets, each with its commits (newest first, as commits gives them by ticket
-// number).
-func JobBody(result string, f *job.Job, commits map[int][]string) string {
+// number), then the code review's notes from rep, its approving report (ReviewNotes).
+func JobBody(result string, f *job.Job, commits map[int][]string, rep review.Report) string {
 	result = strings.TrimSpace(result)
 	if result == "" {
 		result = "(the worker left no result notes)"
@@ -327,6 +335,40 @@ func JobBody(result string, f *job.Job, commits map[int][]string) string {
 				sep = " - "
 			}
 			b.WriteString(sep + sha)
+		}
+		b.WriteString("\n")
+	}
+	if notes := ReviewNotes(rep); notes != "" {
+		b.WriteString("\n" + notes)
+	}
+	return b.String()
+}
+
+// ReviewNotes is the PR body's "## Review notes" section for code review's report rep: a line per
+// advisory finding (reviewer, title, file:line) and per failed reviewer. It is "" when there is
+// nothing to say.
+func ReviewNotes(rep review.Report) string {
+	advisory, failed := rep.With(review.Advisory), rep.FailedReviewers()
+	if len(advisory) == 0 && len(failed) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Review notes\n\n")
+	for _, f := range advisory {
+		b.WriteString("- ")
+		if f.Reviewer != "" {
+			b.WriteString(f.Reviewer + ": ")
+		}
+		b.WriteString(f.Title)
+		if w := f.Where(); w != "" {
+			b.WriteString(" (" + w + ")")
+		}
+		b.WriteString("\n")
+	}
+	for _, r := range failed {
+		fmt.Fprintf(&b, "- Reviewer %s failed and did not review this change", r.Name)
+		if r.Problem != "" {
+			b.WriteString(": " + r.Problem)
 		}
 		b.WriteString("\n")
 	}

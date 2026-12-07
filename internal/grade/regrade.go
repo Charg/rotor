@@ -136,7 +136,7 @@ func keepTicket(ctx context.Context, git job.Git, dir, branch string, t *ticket.
 	}
 	changed, ok := changedSince[head]
 	if !ok {
-		if changed, err = workerChanges(ctx, git, dir, head, branch); err != nil {
+		if changed, err = WorkerChanges(ctx, git, dir, head, branch); err != nil {
 			return false, err
 		}
 		changedSince[head] = changed
@@ -164,10 +164,11 @@ func keepTicket(ctx context.Context, git job.Git, dir, branch string, t *ticket.
 	return true, nil
 }
 
-// workerChanges lists the files the worker changed in from..to: those of the non-merge commits on
+// WorkerChanges lists the files the worker changed in from..to: those of the non-merge commits on
 // to's first-parent line (a merged branch's own commits aren't the worker's), and of each merge on
-// it only the ones whose conflicts were resolved by hand.
-func workerChanges(ctx context.Context, git job.Git, dir, from, to string) ([]string, error) {
+// it only the ones whose conflicts were resolved by hand. Review keeps an approval with it too
+// (review.Stage).
+func WorkerChanges(ctx context.Context, git job.Git, dir, from, to string) ([]string, error) {
 	rng := from + ".." + to
 	out, err := git.Run(ctx, dir, "log", "--first-parent", "--no-merges", "--format=", "--name-only", rng, "--")
 	if err != nil {

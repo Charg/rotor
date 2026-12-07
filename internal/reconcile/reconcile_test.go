@@ -632,6 +632,36 @@ func TestJobLeftoversSymlinkedWorktreeRoot(t *testing.T) {
 	}
 }
 
+// A review worktree under a worktree root reached through a symlink is still found as a leftover,
+// and a pass reaps it with the done job.
+func TestJobLeftoversReviewWorktreeSymlinkedRoot(t *testing.T) {
+	p := newProject(t, 3)
+	link := filepath.Join(t.TempDir(), "wt")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	p.cfg.WorktreeRoot = link
+	writeJob(t, p.root, 1, ticket.Done)
+	f, _ := job.Find(p.root, 1)
+	review := dispatch.ReviewWorktree(p.cfg, 1, "security")
+	testutil.Git(t, p.root, "worktree", "add", "-q", "--detach", review, "HEAD")
+
+	left, err := reconcile.JobLeftovers(t.Context(), p.cfg, p.core, gitx.Git{}, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(left.Reviews, []string{review}) || !left.Blocks() {
+		t.Fatalf("leftovers = %+v, want review worktree %s", left, review)
+	}
+	pass := p.board().Pass(t.Context())
+	if got := done(pass); !slices.Equal(got, []string{"reap 00001"}) {
+		t.Fatalf("pass did %q", got)
+	}
+	if _, err := os.Stat(review); !os.IsNotExist(err) {
+		t.Errorf("review worktree left: %v", err)
+	}
+}
+
 // pauseOnDispatch pauses rotor as its first dispatch runs: a pause landing mid-pass.
 type pauseOnDispatch struct {
 	*fakeEffects

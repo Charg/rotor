@@ -280,7 +280,7 @@ func mergingRound(root string, id ticket.ID) (int, error) {
 	}
 	n := 0
 	for _, e := range evs {
-		if e.Ticket == id.String() && ticket.Status(e.To).Canonical() == ticket.Merging && ticket.Status(e.From).Canonical() != ticket.Merging {
+		if e.Ticket == id.String() && e.To == string(ticket.Merging) && e.From != string(ticket.Merging) {
 			n++
 		}
 	}

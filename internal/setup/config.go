@@ -31,6 +31,10 @@ project = %q
 # Tries per job before it fails.
 # max_attempts = 3
 
+# Times code review may send a job back to its worker before the job fails. Separate from
+# max_attempts.
+# max_review_rounds = 2
+
 # What happens to a submitted job's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human
@@ -88,4 +92,29 @@ project = %q
 # command = ["claude"]
 # Resumes the planner's last session when rotor init restarts it, as for mgmt.
 # resume = ["claude", "--resume", "{session}"]
+
+# Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
+# performance) read the whole change at once, each in a worktree of its own, and a judge weighs
+# their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.
+# Features, bugs and chores are reviewed; spikes never are.
+[review]
+# enabled = true
+# The reviewers' command; defaults to [grader].command. A [[reviewer]] may set its own.
+# command = ["claude"]
+# Each reviewer and the judge in a worktree of its own; false shares one per job.
+# isolate = true
+
+# Weighs the reviewers' findings and writes the report. Defaults to [review].command; best a
+# different agent or model from the worker's.
+[review.judge]
+# command = ["claude"]
+
+# A reviewer of your own, or one replacing a default of the same name (enabled = false drops
+# it). Give it a focus as a prompt file or a list of checks; an advisory reviewer
+# (blocking = false) never sends a job back.
+# [[reviewer]]
+#   name = "docs"
+#   checks = ["README and docs/ match the change", "New flags are documented"]
+#   blocking = false
+#   command = ["claude", "--model", "sonnet"]
 `

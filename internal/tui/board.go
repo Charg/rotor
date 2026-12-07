@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -91,6 +92,7 @@ func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 	cfg, core := d.Config, d.Core
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
+		Reviewer:    &review.Stage{D: d},
 		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
 		Answers:     answerRelay{root: cfg.Root, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Root: cfg.Root, Project: cfg.Project, Core: core}}}
