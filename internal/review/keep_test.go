@@ -114,7 +114,7 @@ func TestKeepApprovalFullReview(t *testing.T) {
 				}
 				testutil.WriteFile(t, p.root, "x.go", "package x // both\n")
 				testutil.Git(t, p.root, "add", "x.go")
-				testutil.Git(t, p.root, "commit", "-q", "--no-edit")
+				testutil.Git(t, p.root, "commit", "-q", "-m", "Merge main")
 			})
 		}},
 		"merge of another branch": {approved, func(t *testing.T, p *rproject) {
