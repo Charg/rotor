@@ -273,6 +273,9 @@ func TestTransitionFollowsRules(t *testing.T) {
 				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
 				f, _, err := job.Transition(r, job.Request{Serial: 1, To: to, Actor: actor})
 				want := job.Check("", from, to, actor) == nil
+				if from == ticket.Failed && to == ticket.Merging {
+					want = false // only a job failed at review, and this log has no failure (TestTransitionFailedToMerging)
+				}
 				if want != (err == nil) {
 					t.Errorf("%s → %s by %s: allowed=%v err=%v", from, to, actor, want, err)
 					continue
@@ -288,6 +291,59 @@ func TestTransitionFollowsRules(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestTransitionFailedToMerging: a person moves a failed job to merging only when its last move
+// into failed came from review.
+func TestTransitionFailedToMerging(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		log  []events.Event
+		ok   bool
+	}{
+		{"failed at review", []events.Event{{Ticket: "00001", From: "review", To: "failed"}}, true},
+		{"failed at grading", []events.Event{{Ticket: "00001", From: "grading", To: "failed"}}, false},
+		{"failed at review, then again at grading", []events.Event{
+			{Ticket: "00001", From: "review", To: "failed"}, {Ticket: "00001", From: "failed", To: "ready"},
+			{Ticket: "00001", From: "grading", To: "failed"},
+		}, false},
+		{"another job failed at review", []events.Event{{Ticket: "00002", From: "review", To: "failed"}}, false},
+		{"no failure logged", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := t.TempDir()
+			testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: failed\n---\nbody\n")
+			for _, e := range tc.log {
+				if err := events.Append(r, e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f, _, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Merging, Actor: ticket.Human})
+			if tc.ok != (err == nil) {
+				t.Fatalf("err = %v, want ok=%v", err, tc.ok)
+			}
+			if err == nil && f.Status != ticket.Merging {
+				t.Errorf("status = %s", f.Status)
+			}
+			if err != nil && !strings.Contains(err.Error(), "only a job failed at review") {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestFailedFrom(t *testing.T) {
+	evs := []events.Event{
+		{Ticket: "00001", From: "grading", To: "failed"},
+		{Ticket: "00001/01", From: "review", To: "failed"},
+		{Ticket: "00001", From: "failed", To: "failed"},
+	}
+	if got := job.FailedFrom(evs, 1); got != ticket.Grading {
+		t.Errorf("FailedFrom = %q", got)
+	}
+	if got := job.FailedFrom(evs, 2); got != "" {
+		t.Errorf("FailedFrom(unfailed) = %q", got)
 	}
 }
 

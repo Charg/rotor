@@ -7,9 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -166,4 +170,99 @@ func RetryJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
 	return ReadyJob(root, actor, serial)
+}
+
+// WaivedDetail starts the detail of a waive's transition to merging: "waived: <reason>".
+const WaivedDetail = "waived: "
+
+// ReviewStopper removes what review left of a job that left review by a waive: its review
+// agents, worktrees and records ((*review.Stage).Stop).
+type ReviewStopper interface {
+	Stop(ctx context.Context, f *job.Job) ([]string, error)
+}
+
+// WaiveResult says what WaiveJob did.
+type WaiveResult struct {
+	// Event is the job's transition to merging.
+	Event events.Event
+	// Waived is how many blocking findings of the last report were waived.
+	Waived int
+	// Stopped notes what stopping review left (failed teardowns, or why nothing was stopped);
+	// empty when review was stopped cleanly.
+	Stopped []string
+}
+
+func (r WaiveResult) String() string {
+	s := fmt.Sprintf("%s: %s → %s (review waived", r.Event.Ticket, r.Event.From, r.Event.To)
+	switch r.Waived {
+	case 0:
+	case 1:
+		s += ", 1 blocking finding"
+	default:
+		s += fmt.Sprintf(", %d blocking findings", r.Waived)
+	}
+	s += ")"
+	if len(r.Stopped) > 0 {
+		s += "; " + strings.Join(r.Stopped, "; ")
+	}
+	return s
+}
+
+// PersonOnly refuses an agent: only a person waives review. getenv is os.Getenv; an agent is
+// told apart by $ROTOR_ROLE (mgmt, the planner) or $ROTOR_JOB (a worker). It is a guard against
+// an agent waiving by mistake, not security.
+func PersonOnly(getenv func(string) string, what string) error {
+	for _, v := range []string{role.Env, dispatch.EnvJob} {
+		if getenv(v) != "" {
+			return fmt.Errorf("only a person may %s: $%s is set, so this is an agent; ask the person to run it", what, v)
+		}
+	}
+	return nil
+}
+
+// WaiveJob is a person's "merge it anyway" (`rotor job waive`, board key W): it moves a job in
+// review, or one that failed at review, to merging with reason logged on the transition
+// ("waived: <reason>") and recorded on the job's last report (review.Waive), whose blocking
+// findings the PR body then lists as waived. Then stop, if not nil, removes what review left of
+// the job, on app.Rollback: the job has moved by then, so a failure there is a note in the result,
+// not an error. A job in any other status, or failed anywhere but review, is refused.
+func WaiveJob(ctx context.Context, root string, actor ticket.Actor, serial int, reason string, stop ReviewStopper) (WaiveResult, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return WaiveResult{}, errors.New("give a reason for waiving review: it goes in the event log and the PR body")
+	}
+	f, err := job.Find(root, serial)
+	if err != nil {
+		return WaiveResult{}, err
+	}
+	if f.Status != ticket.Review && f.Status != ticket.Failed {
+		return WaiveResult{}, fmt.Errorf("job %s is %s: only a job in %s, or failed at %s, can be waived",
+			f.ID(), f.Status, ticket.Review, ticket.Review)
+	}
+	var res WaiveResult
+	moved, ev, err := job.Transition(root, job.Request{
+		Serial: serial, From: f.Status, To: ticket.Merging, Actor: actor, Detail: WaivedDetail + reason,
+		Edit: func(f *job.Job) error {
+			if err := review.Waive(root, f.Serial, reason, time.Now()); err != nil {
+				return fmt.Errorf("record the waiver: %w", err)
+			}
+			rep, _, err := review.LoadReport(root, f.Serial)
+			res.Waived = len(rep.With(review.Blocking))
+			return err
+		},
+	})
+	res.Event = ev
+	if err != nil {
+		return res, err
+	}
+	if stop != nil {
+		cleanup, cancel := app.Rollback(ctx)
+		defer cancel()
+		notes, err := stop.Stop(cleanup, moved)
+		res.Stopped = append(res.Stopped, notes...)
+		if err != nil {
+			res.Stopped = append(res.Stopped, "review not fully stopped ("+err.Error()+"): rotor reap removes what is left")
+		}
+	}
+	return res, nil
 }

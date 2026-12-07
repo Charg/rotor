@@ -232,6 +232,16 @@ just test   # go test ./...
   one more agent, then the reviewer counts as failed (the judge still runs) or, for the judge,
   the job fails. Send-backs (review → in-progress) count against `max_review_rounds`
   (`review.SentBack`, reset when the job is redispatched from ready), never `max_attempts`.
+- Only a person waives review: `rotor job waive <NNNNN> --reason "<why>"` (board key `W`), both
+  through `action.WaiveJob`. It moves a job in `review`, or failed at review, to `merging` as the
+  human actor, with the transition's detail `waived: <reason>` (`action.WaivedDetail`), records
+  the reason on the last report (`review.Waive`, `Report.Waived`; `merge.ReviewNotes` then lists
+  its blocking findings as waived in the PR body) and stops what review left
+  (`(*review.Stage).Stop`, on `app.Rollback`; a failure is a note, not an error). `failed →
+  merging` is a human-only rule that `job.Transition` allows only when the job's last move into
+  failed came from review (`job.FailedFrom`, the event log's raw strings). The command refuses
+  when `$ROTOR_ROLE` or `$ROTOR_JOB` is set (`action.PersonOnly`, a guard, not security): mgmt
+  may suggest a waive, never run one. It takes no board lock, so it works beside a running board.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

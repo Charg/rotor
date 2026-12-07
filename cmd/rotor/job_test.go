@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -197,5 +199,65 @@ func TestJobShowPRStatus(t *testing.T) {
 	}
 	if !strings.Contains(out, pr+"\n") {
 		t.Errorf("recorded PR missing in:\n%s", out)
+	}
+}
+
+// waiveProject is jobProject with job 00002 in review and a changes_requested report.
+func waiveProject(t *testing.T) string {
+	t.Helper()
+	repo := jobProject(t)
+	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: review\nbranch: \"rotor/00002\"\n---\n# Next thing\n")
+	testutil.WriteFile(t, repo, ".rotor/reports/00002.json", `{"verdict": "changes_requested", "sha": "abc", "round": 1,
+"reviewers": [], "findings": [{"id": "B1", "severity": "blocking", "title": "Off by one", "evidence": "x"}]}`)
+	return repo
+}
+
+func TestJobWaive(t *testing.T) {
+	noCore(t)
+	repo := waiveProject(t)
+	if _, _, err := run(t, "-C", repo, "job", "waive", "2"); err == nil || !strings.Contains(err.Error(), "--reason is required") {
+		t.Fatalf("no reason: err = %v", err)
+	}
+	out, stderr, err := run(t, "-C", repo, "job", "waive", "2", "--reason", "bounded by the caller")
+	if err != nil || out != "00002: review → merging (review waived, 1 blocking finding)\n" {
+		t.Fatalf("waive = %q, %v", out, err)
+	}
+	if !strings.Contains(stderr, "review agents not stopped") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	evs, err := events.Read(repo)
+	if err != nil || len(evs) != 1 || evs[0].Detail != "waived: bounded by the caller" || evs[0].Actor != "human" {
+		t.Errorf("events = %+v, %v", evs, err)
+	}
+	// Merging now: a second waive is refused.
+	if _, _, err := run(t, "-C", repo, "job", "waive", "2", "--reason", "again"); err == nil {
+		t.Error("waive of a merging job accepted")
+	}
+}
+
+// Only a person waives: mgmt, the planner and workers are refused, and nothing changes.
+func TestJobWaiveRefusesAgents(t *testing.T) {
+	noCore(t)
+	for _, env := range []string{role.Env, envJob} {
+		t.Run(env, func(t *testing.T) {
+			repo := waiveProject(t)
+			spec := filepath.Join(repo, ".scratch/next-00002/spec.md")
+			before, _ := os.ReadFile(spec)
+			report, _ := os.ReadFile(filepath.Join(repo, ".rotor/reports/00002.json"))
+			t.Setenv(env, map[string]string{role.Env: "mgmt", envJob: "00002"}[env])
+			_, _, err := run(t, "-C", repo, "job", "waive", "2", "--reason", "trust me")
+			if err == nil || !strings.Contains(err.Error(), "only a person may waive review") {
+				t.Fatalf("err = %v", err)
+			}
+			if after, _ := os.ReadFile(spec); string(after) != string(before) {
+				t.Errorf("spec changed: %q", after)
+			}
+			if after, _ := os.ReadFile(filepath.Join(repo, ".rotor/reports/00002.json")); string(after) != string(report) {
+				t.Errorf("report changed: %q", after)
+			}
+			if evs, _ := events.Read(repo); len(evs) != 0 {
+				t.Errorf("events = %+v", evs)
+			}
+		})
 	}
 }

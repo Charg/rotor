@@ -181,7 +181,7 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.Grading, ticket.InProgress}:    {ticket.Rotor},
 	{ticket.Grading, ticket.Merging}:       {ticket.Rotor},
 	{ticket.Grading, ticket.Review}:        {ticket.Rotor},
-	{ticket.Review, ticket.Merging}:        {ticket.Rotor},
+	{ticket.Review, ticket.Merging}:        {ticket.Human, ticket.Rotor},
 	{ticket.Review, ticket.InProgress}:     {ticket.Rotor},
 	{ticket.Review, ticket.Failed}:         {ticket.Human, ticket.Rotor},
 	{ticket.Merging, ticket.Done}:          {ticket.Rotor},
@@ -192,6 +192,7 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.Grading, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Merging, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor},
+	{ticket.Failed, ticket.Merging}:        {ticket.Human},
 }
 
 func TestCheckByKind(t *testing.T) {

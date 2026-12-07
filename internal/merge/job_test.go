@@ -102,6 +102,34 @@ func TestJobBodyReviewNotes(t *testing.T) {
 	}
 }
 
+// TestJobBodyWaived: a waived report's blocking findings are listed as waived, with the reason.
+func TestJobBodyWaived(t *testing.T) {
+	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
+		[]byte("---\nstatus: merging\n---\n# Feature three\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := review.Report{Verdict: review.ChangesRequested, Findings: []review.Finding{
+		{ID: "B1", Reviewer: "correctness", Severity: review.Blocking, Title: "Off by one", File: "x.go", Line: 9},
+		{ID: "B2", Severity: review.Blocking, Title: "No test"},
+		{ID: "F1", Reviewer: "design", Severity: review.Advisory, Title: "Name it better"},
+		{ID: "F2", Reviewer: "design", Severity: review.Rejected, Title: "Style"},
+	}, Waived: &review.Waiver{Reason: "The loop is bounded\nby the caller."}}
+	got := merge.JobBody("Done.", f, nil, rep)
+	want := "Done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n\n## Review notes\n\n" +
+		"- Code review was waived by a person: The loop is bounded by the caller.\n" +
+		"- Waived blocking finding: correctness: Off by one (x.go:9)\n" +
+		"- Waived blocking finding: No test\n" +
+		"- design: Name it better\n"
+	if got != want {
+		t.Errorf("body =\n%s\nwant\n%s", got, want)
+	}
+	bare := merge.JobBody("Done.", f, nil, review.Report{Waived: &review.Waiver{Reason: "urgent"}})
+	if !strings.HasSuffix(bare, "## Review notes\n\n- Code review was waived by a person: urgent\n") {
+		t.Errorf("waived with no report:\n%s", bare)
+	}
+}
+
 func mustTicket(t *testing.T, serial, n int, title string) *ticket.Ticket {
 	t.Helper()
 	tk, err := ticket.Parse(ticket.ID{Job: serial, Number: n}, "x", "t", "/t.md",

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -11,9 +13,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -22,7 +27,7 @@ func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
 	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
-		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a))
+		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a))
 	return cmd
 }
 
@@ -258,6 +263,55 @@ func newJobFailCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the job failed (recorded in the event log)")
+	return cmd
+}
+
+func newJobWaiveCmd(a *app) *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "waive <NNNNN> --reason <why>",
+		Short: "Person only: waive code review, moving a job in review or failed at review to merging",
+		Long: "Waive code review: a job in review, or one that failed at review, moves straight to merging.\n" +
+			"The reason goes in the event log and the PR body's Review notes, which list the last\n" +
+			"report's blocking findings as waived. Review agents still running are stopped and their\n" +
+			"worktrees removed. Only a person waives: it refuses when $ROTOR_ROLE or $ROTOR_JOB is set.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := action.PersonOnly(os.Getenv, "waive review"); err != nil {
+				return err
+			}
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(reason) == "" {
+				return errors.New("--reason is required: say why review is waived (it goes in the event log and the PR body)")
+			}
+			root, err := a.root(cmd.Context())
+			if err != nil {
+				return err
+			}
+			cfg, err := config.Load(root)
+			if err != nil {
+				return err
+			}
+			// No board lock: a running board holds it, and stopping review only closes this job's
+			// review terminals and removes its review worktrees, after the job left review.
+			var stop action.ReviewStopper
+			if core, err := newCore(cmd.Context()); err != nil {
+				fmt.Fprintln(a.stderr, "warning:", err, "(review agents not stopped: rotor reap removes what is left)")
+			} else {
+				stop = &review.Stage{D: &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git}}
+			}
+			res, err := action.WaiveJob(cmd.Context(), root, ticket.Human, serial, reason, stop)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res.String())
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why review is waived (required; recorded in the event log and the PR body)")
 	return cmd
 }
 

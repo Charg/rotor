@@ -24,7 +24,8 @@ type Request struct {
 
 // Transition moves a job under the main checkout root through the state machine of its kind (Check).
 // Under the ticket lock it re-reads the job from disk, checks the move, applies the status (and
-// failed → ready resets attempts), runs req.Edit, writes the spec atomically and appends one event
+// failed → ready resets attempts; failed → merging needs the job to have failed at review,
+// FailedFrom), runs req.Edit, writes the spec atomically and appends one event
 // to the log, with the job's serial as the event's ticket. It returns the job as written and
 // the logged event.
 func Transition(root string, req Request) (*Job, events.Event, error) {
@@ -48,6 +49,11 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 	} else if err != nil {
 		return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 	}
+	if from == ticket.Failed && req.To == ticket.Merging {
+		if err := failedAtReview(root, req.Serial); err != nil {
+			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
+		}
+	}
 	f.SetStatus(req.To)
 	if from == ticket.Failed && req.To == ticket.Ready {
 		f.SetAttempts(0)
@@ -58,6 +64,36 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 		}
 	}
 	return write(root, f, from, req.To, req.Actor, req.Detail)
+}
+
+// FailedFrom is the status job serial's last move into failed came from in evs (its raw string:
+// before 00055 the PR stage was also called review), or "" when it never failed.
+func FailedFrom(evs []events.Event, serial int) ticket.Status {
+	id := FormatSerial(serial)
+	var from ticket.Status
+	for _, e := range evs {
+		if e.Ticket == id && e.To == string(ticket.Failed) && e.From != string(ticket.Failed) {
+			from = ticket.Status(e.From)
+		}
+	}
+	return from
+}
+
+// failedAtReview refuses failed → merging for a job that didn't fail at review: only a review
+// failure can be waived.
+func failedAtReview(root string, serial int) error {
+	evs, err := events.Read(root)
+	if err != nil {
+		return err
+	}
+	if from := FailedFrom(evs, serial); from != ticket.Review {
+		at := "with no failure in the event log"
+		if from != "" {
+			at = "at " + string(from)
+		}
+		return fmt.Errorf("it failed %s, not at review: only a job failed at review can move to merging", at)
+	}
+	return nil
 }
 
 // Update edits a job under root without moving it: under the ticket lock it re-reads the

@@ -155,7 +155,9 @@ var jobRules = []ticket.Rule{
 	{From: ticket.Grading, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.Grading, To: ticket.Merging, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.Grading, To: ticket.Review, Actors: []ticket.Actor{ticket.Rotor}},
-	{From: ticket.Review, To: ticket.Merging, Actors: []ticket.Actor{ticket.Rotor}},
+	// A person waives review (rotor job waive): review → merging, or failed → merging for a job
+	// that failed at review (Transition checks the event log for that).
+	{From: ticket.Review, To: ticket.Merging, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Review, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // changes requested
 	{From: ticket.Merging, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.Merging, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}}, // the PR's required checks failed twice
@@ -167,6 +169,7 @@ var jobRules = []ticket.Rule{
 	{From: ticket.Review, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Merging, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	{From: ticket.Failed, To: ticket.Merging, Actors: []ticket.Actor{ticket.Human}},
 }
 
 // spikeRules is a spike's state machine: a feature's without review and merging, and with
