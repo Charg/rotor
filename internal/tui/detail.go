@@ -83,7 +83,7 @@ func (m *Model) statusLine(f *job.Job) string {
 // statusGlyph is the glyph and style the status line leads a job in status s with.
 func statusGlyph(s ticket.Status) (string, lipgloss.Style) {
 	switch s {
-	case ticket.InProgress, ticket.Grading, ticket.Merging:
+	case ticket.InProgress, ticket.Grading, ticket.Review, ticket.Merging:
 		return glyphWorking, stInfo
 	case ticket.NeedsInput:
 		return glyphInput, stWarn
@@ -105,7 +105,7 @@ func (m *Model) workerText(f *job.Job) string {
 		parts = append(parts, stDim.Render("worker ")+term.Address+" "+phaseStyle(ls.Phase).Render(phaseGlyph(ls.Phase))+" "+phase(ls))
 	} else if f.Worker != "" {
 		parts = append(parts, stDim.Render("worker ")+f.Worker+stDim.Render(" not seen"))
-	} else if active(f.Status) && f.Status != ticket.Grading && m.core == coreUp {
+	} else if active(f.Status) && f.Status != ticket.Grading && f.Status != ticket.Review && m.core == coreUp {
 		parts = append(parts, stErrText.Render(glyphFailed+" no worker"))
 	}
 	if gs := m.jobGraders(f); len(gs) > 0 {

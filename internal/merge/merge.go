@@ -260,7 +260,7 @@ func prRounds(root string, id ticket.ID) (int, error) {
 	}
 	n := 0
 	for _, e := range evs {
-		if e.Ticket == id.String() && ticket.Status(e.From).Canonical() == ticket.Merging && e.To == string(ticket.InProgress) &&
+		if e.Ticket == id.String() && e.From == string(ticket.Merging) && e.To == string(ticket.InProgress) &&
 			strings.HasPrefix(e.Detail, prRoundPrefix) {
 			n++
 		}

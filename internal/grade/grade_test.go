@@ -213,7 +213,7 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 	if pass := p.board().Pass(t.Context()); len(pass.Done) != 0 {
 		t.Fatalf("after review: %q", done(pass))
 	}
-	if got := p.statuses(t); got != "merging 01:done 02:done 03:done" {
+	if got := p.statuses(t); got != "review 01:done 02:done 03:done" {
 		t.Errorf("statuses = %s", got)
 	}
 	if want := map[int]int{0: 1, 1: 2, 2: 1, 3: 1}; !maps(p.runs(), want) || len(p.core.Sent(p.worker)) != 1 {
@@ -229,7 +229,7 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 		"in-progress>grading ",
 		"grading>in-progress needs revision (2/3 criteria met), attempt 1/3: tickets 01 back to ready",
 		"in-progress>grading ",
-		"grading>merging satisfied: 3 tickets (02, 03 kept from round 1), 3/3 criteria met",
+		"grading>review satisfied: 3 tickets (02, 03 kept from round 1), 3/3 criteria met",
 	}
 	if !slices.Equal(jobs, want) {
 		t.Errorf("feature moves = %q\nwant %q", jobs, want)

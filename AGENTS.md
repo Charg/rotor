@@ -74,7 +74,8 @@ TUI plus a CLI that runs a project's jobs through agents in herdr terminals and 
 Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for jobs.
 
 A job (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
-lifecycle (its playbook's rules, `job.RulesFor`). Its tickets are a checklist with status
+lifecycle (its playbook's rules, `job.RulesFor`): graded, then code reviewed (`review`, when its
+playbook is `Reviewed`), then merged. Its tickets are a checklist with status
 `draft`, `ready` or `done` (`ticket.Rules`); the worker makes one commit per ticket with a
 `Rotor-Ticket: <NNNNN>/<NN>` trailer. A job's `kind` chooses its playbook
 (`job.PlaybookFor`): a `bug` is reproduced with a failing test first, may have no tickets (then
@@ -109,12 +110,15 @@ just test   # go test ./...
   treat `app.ErrUnavailable` as headless, not as a failure.
 - Job state changes only through `internal/job` transitions and ticket state only through
   `internal/ticket` transitions; never edit frontmatter ad hoc.
-- The PR / local-accept stage is the status `merging` (`ticket.Merging`); "review" is reserved
-  for the pre-PR code review stage. Its old name `review` (`ticket.LegacyReview`) survives in
-  old specs (they load as `merging`) and old event-log entries: code that matches a status read
-  from the event log compares `ticket.Status(e.To).Canonical()`, never the raw string.
-  The stage runs in `internal/merge` (PRs, local merges, checks, stalls; the reconciler's
-  `MergeWatcher`, action `WatchMerge`); the name `internal/review` is kept for the code review stage.
+- A job's lifecycle runs `in-progress → grading → review → merging → done`. `review`
+  (`ticket.Review`) is the code review stage: a satisfied grade moves a job whose playbook is
+  `Reviewed` (feature, bug, chore; never a spike) there while `[review] enabled`, else straight
+  to `merging` (`Playbook.Satisfied(review)`); it runs in `internal/review`. The PR /
+  local-accept stage is the status `merging` (`ticket.Merging`), run in `internal/merge` (PRs,
+  local merges, checks, stalls; the reconciler's `MergeWatcher`, action `WatchMerge`). Event-log
+  entries written before 00055 named the PR stage `review`; since the code review stage took the
+  name they read as review, so match statuses on the raw string. A ticket file in `review` is a
+  legacy ticket (`ticket.LegacyStatuses`).
 - Keep external effects (core, app, git, gh) behind interfaces so commands and the reconciler are
   testable with fakes.
 - Behaviour that differs by kind comes from the job's playbook (`job.PlaybookFor`,

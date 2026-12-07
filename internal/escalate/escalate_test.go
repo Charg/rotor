@@ -632,25 +632,22 @@ func TestDetectStalled(t *testing.T) {
 	}
 }
 
-// A stall logged before the rename names the stage review. It still escalates for a job in
-// merging, an old spec saying review included, and a later move into merging still clears it.
-func TestDetectStalledLegacyReview(t *testing.T) {
-	for _, spec := range []ticket.Status{ticket.LegacyReview, ticket.Merging} {
-		t.Run(string(spec), func(t *testing.T) {
-			root := t.TempDir()
-			writeSpec(t, root, "feat-00001", spec)
-			writeTicket(t, root, "feat-00001", 1, ticket.Ready)
-			logTransition(t, root, "00001", ticket.Grading, ticket.LegacyReview, t0)
-			logStallAs(t, root, "00001", ticket.LegacyReview, t0.Add(time.Hour))
-			if got := escalate.Detect(load(t, root)); !slices.Equal(names(got), []string{"stalled 00001"}) {
-				t.Fatalf("detected %v", names(got))
-			}
-			logTransition(t, root, "00001", ticket.LegacyReview, ticket.InProgress, t0.Add(2*time.Hour))
-			logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0.Add(3*time.Hour))
-			if got := escalate.Detect(load(t, root)); len(got) != 0 {
-				t.Fatalf("detected %v after a new stay in merging", names(got))
-			}
-		})
+// A stay in review, the code review stage, is not a stay in merging: it never stalls, and a later
+// move into merging starts a fresh stay.
+func TestDetectStalledNotInReview(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.Merging)
+	writeTicket(t, root, "feat-00001", 1, ticket.Ready)
+	logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0)
+	logStallAs(t, root, "00001", ticket.Merging, t0.Add(time.Hour))
+	if got := escalate.Detect(load(t, root)); !slices.Equal(names(got), []string{"stalled 00001"}) {
+		t.Fatalf("detected %v", names(got))
+	}
+	logTransition(t, root, "00001", ticket.Merging, ticket.InProgress, t0.Add(2*time.Hour))
+	logTransition(t, root, "00001", ticket.Grading, ticket.Review, t0.Add(3*time.Hour))
+	logTransition(t, root, "00001", ticket.Review, ticket.Merging, t0.Add(4*time.Hour))
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v after a new stay in merging", names(got))
 	}
 }
 

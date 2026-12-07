@@ -86,7 +86,7 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 		if strings.Contains(e.Detail, AwaitingLocal) {
 			return "", nil
 		}
-		if ticket.Status(e.To).Canonical() == ticket.Merging && ticket.Status(e.From).Canonical() != ticket.Merging {
+		if e.To == string(ticket.Merging) && e.From != string(ticket.Merging) {
 			break
 		}
 	}

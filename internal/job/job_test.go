@@ -424,40 +424,29 @@ func TestTypeAndBreakingSetters(t *testing.T) {
 	}
 }
 
-// A spec written before the rename still says status: review. It loads as merging, and its next
-// transition writes the new name and logs the event from merging.
-func TestLegacyReviewLoadsAsMerging(t *testing.T) {
+// A spec in review is in the code review stage: it loads as review and moves on to merging.
+func TestReviewLoads(t *testing.T) {
 	r := t.TempDir()
-	testutil.WriteFile(t, r, ".scratch/old-00001/spec.md", "---\nstatus: review\n---\n# Old\n")
+	testutil.WriteFile(t, r, ".scratch/x-00001/spec.md", "---\nstatus: review\n---\n# X\n")
 	f, err := job.Find(r, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Status != ticket.Merging {
-		t.Fatalf("status = %s, want %s", f.Status, ticket.Merging)
+	if f.Status != ticket.Review {
+		t.Fatalf("status = %s, want %s", f.Status, ticket.Review)
 	}
-	f, ev, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Done, Actor: ticket.Rotor})
+	f, ev, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Merging, Actor: ticket.Rotor})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Status != ticket.Done || ev.From != "merging" || ev.To != "done" {
+	if f.Status != ticket.Merging || ev.From != "review" || ev.To != "merging" {
 		t.Errorf("f=%s ev=%+v", f.Status, ev)
 	}
-	testutil.WriteFile(t, r, ".scratch/old-00002/spec.md", "---\nstatus: review\n---\n# Older\n")
-	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.InProgress, Actor: ticket.Rotor}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Grading, Actor: ticket.Worker}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := job.Transition(r, job.Request{Serial: 2, To: ticket.Merging, Actor: ticket.Rotor}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(r, ".scratch/old-00002/spec.md"))
+	data, err := os.ReadFile(filepath.Join(r, ".scratch/x-00001/spec.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "---\nstatus: merging\n---\n# Older\n" {
+	if string(data) != "---\nstatus: merging\n---\n# X\n" {
 		t.Errorf("spec = %q", data)
 	}
 }
