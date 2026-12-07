@@ -139,6 +139,12 @@ just test   # go test ./...
   the round marked `Kept`, so it counts as graded; the job itself is the first of
   `grade.Subjects` for a per-ticket job (its gate, done with no terminal when the round needs
   none), and a busy grader judging the job itself holds the whole grading step.
+- A job back in review keeps its last approval, with no reviewer or judge, when that report was
+  `approved` at a commit X that is an ancestor of the branch's head and every commit since on its
+  first-parent line is a merge of commits already in the base with no hand-resolved file
+  (`grade.WorkerChanges`, the regrade's own helper; no own commit, even an empty one). Rotor
+  writes the round's report with `kept` naming X and logs "approval kept from <X>"
+  (`review.Stage`'s `keep`). A `changes_requested` report never carries over.
 - Every grading round's verdict is kept in `.rotor/rounds/` (`grade.RoundVerdictPath`:
   `<NNNNN>-<NN>.r<round>.json` for a ticket, `<NNNNN>.r<round>.json` for the job itself, a
   whole-unit grader or verify gate), written by `recordVerdict` when `stepGrader` collects it
