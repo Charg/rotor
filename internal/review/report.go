@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Severities of a finding. A reviewer reports blocking, advisory or pre-existing; only the judge
@@ -93,6 +94,30 @@ type Report struct {
 	Kept string `json:"kept,omitempty"`
 	// Problem, in a round file, marks a judge that failed: why its report was unusable twice.
 	Problem string `json:"problem,omitempty"`
+	// Waived, set by Waive on the last report (ReportPath) only, records that a person waived
+	// review (rotor job waive): the job went to merging whatever this report found.
+	Waived *Waiver `json:"waived,omitempty"`
+}
+
+// Waiver is a person's waiving of review: why, and when.
+type Waiver struct {
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+// Waive records on job serial's last report (ReportPath) that a person waived review for reason,
+// so the PR body lists its blocking findings as waived (merge.ReviewNotes). A job with no report
+// yet (waived in its first round, or its judge failed) gets one holding only the waiver.
+func Waive(root string, serial int, reason string, at time.Time) error {
+	rep, ok, err := LoadReport(root, serial)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		rep = Report{Reviewers: []ReviewerStatus{}, Findings: []Finding{}}
+	}
+	rep.Waived = &Waiver{Reason: reason, At: at.UTC()}
+	return writeJSON(ReportPath(root, serial), rep)
 }
 
 // With returns the findings of r whose severity is one of severities, in order.

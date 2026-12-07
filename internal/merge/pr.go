@@ -344,18 +344,19 @@ func JobBody(result string, f *job.Job, commits map[int][]string, rep review.Rep
 	return b.String()
 }
 
-// ReviewNotes is the PR body's "## Review notes" section for code review's report rep: a line per
-// advisory finding (reviewer, title, file:line) and per failed reviewer. It is "" when there is
-// nothing to say.
+// ReviewNotes is the PR body's "## Review notes" section for code review's report rep: when a
+// person waived review (rep.Waived, rotor job waive), a line with their reason and one per blocking
+// finding they waived; then a line per advisory finding (reviewer, title, file:line) and per
+// failed reviewer. It is "" when there is nothing to say.
 func ReviewNotes(rep review.Report) string {
 	advisory, failed := rep.With(review.Advisory), rep.FailedReviewers()
-	if len(advisory) == 0 && len(failed) == 0 {
+	if rep.Waived == nil && len(advisory) == 0 && len(failed) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("## Review notes\n\n")
-	for _, f := range advisory {
-		b.WriteString("- ")
+	finding := func(prefix string, f review.Finding) {
+		b.WriteString("- " + prefix)
 		if f.Reviewer != "" {
 			b.WriteString(f.Reviewer + ": ")
 		}
@@ -364,6 +365,15 @@ func ReviewNotes(rep review.Report) string {
 			b.WriteString(" (" + w + ")")
 		}
 		b.WriteString("\n")
+	}
+	if rep.Waived != nil {
+		fmt.Fprintf(&b, "- Code review was waived by a person: %s\n", oneLine(rep.Waived.Reason))
+		for _, f := range rep.With(review.Blocking) {
+			finding("Waived blocking finding: ", f)
+		}
+	}
+	for _, f := range advisory {
+		finding("", f)
 	}
 	for _, r := range failed {
 		fmt.Fprintf(&b, "- Reviewer %s failed and did not review this change", r.Name)
@@ -374,6 +384,9 @@ func ReviewNotes(rep review.Report) string {
 	}
 	return b.String()
 }
+
+// oneLine folds s's lines into one, so it stays one list item.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // lastURL returns the last line of out that is a URL: gh pr create prints the new PR's.
 func lastURL(out []byte) string {

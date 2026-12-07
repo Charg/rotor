@@ -58,6 +58,9 @@ type Files struct {
 	// Reports are the reports of done jobs whose kind delivers one (a spike), by job
 	// serial: only those with a report.md.
 	Reports map[int]Report
+	// Reviews are the jobs' code reviews (a report, or records while in review), by job serial:
+	// only those with one.
+	Reviews map[int]Review
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
 	// decision. The tickets are still usable.
 	Err error
@@ -80,6 +83,15 @@ func LoadFiles(root string) (Files, error) {
 				f.Reports = map[int]Report{}
 			}
 			f.Reports[ft.Serial] = r
+		}
+		switch r, ok, err := readReview(root, ft); {
+		case err != nil:
+			errs = append(errs, err)
+		case ok:
+			if f.Reviews == nil {
+				f.Reviews = map[int]Review{}
+			}
+			f.Reviews[ft.Serial] = r
 		}
 		if info, err := os.Stat(ft.Path); err == nil {
 			f.Since[ticket.JobID(ft.Serial)] = info.ModTime()

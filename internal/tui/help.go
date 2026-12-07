@@ -28,7 +28,7 @@ type helpGroup struct {
 }
 
 // jobHints are every action key a job card can have, in the order actionHints offers them.
-var jobHints = []string{"r ready", "a answer", "f focus", "l log", "x fail", "R retry", "m merge", "o open PR", "D reap", "e report"}
+var jobHints = []string{"r ready", "a answer", "f focus", "l log", "x fail", "R retry", "W waive", "m merge", "o open PR", "D reap", "e report"}
 
 // helpGroups are the board's keys by what they act on: the selected job, moving around the
 // board, what it shows, and the app as a whole.

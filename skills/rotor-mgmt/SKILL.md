@@ -39,6 +39,7 @@ The commands you use:
 | `rotor job answer <NNNNN> "<answer>"` | answer a worker's question (needs-input → in-progress) |
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
+| `rotor job waive <NNNNN> --reason "<why>"` | person only: move a job in or failed at code review to merging; never run it, suggest it |
 | `rotor job merge <NNNNN>` | accept a merging job's branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
@@ -75,6 +76,34 @@ what was learned.
    and what to do differently (split a ticket, clarify a criterion, answer an open question).
 4. Tell the human in two or three lines and suggest the next step, e.g. `rotor job ready
    <NNNNN>` after the job is clarified. Don't ready it yourself.
+
+### `rotor: failed <NNNNN> at review`
+
+**Code review** is the stage between grading and merging: once graders are satisfied, rotor's
+reviewers (correctness, security, tests, design, performance, and any the project adds) each
+read the whole change, and a judge dedupes and checks their findings into one report. An
+approved report moves the job to merging; changes requested send it back to its worker, up to
+`max_review_rounds` times. This line means review gave up: the job used every send-back, or the
+judge gave no usable report twice.
+
+The report is the JSON file the line names, `.rotor/reports/<NNNNN>.json` (every round's is
+kept under `.rotor/reviews/`). Read its `verdict`, then its `findings` by `severity`:
+`blocking` ones (each with `evidence`, a `fix` and the `reviewer` that raised it) are what kept
+the job out of merging; `advisory` ones are optional; `pre-existing` ones were filed as
+concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported and
+who failed.
+
+1. Read the blocking findings and the code they cite, on the job's branch.
+2. Write the handoff summary as for any failure (steps above).
+3. Then either write the human a short recommendation, or retry:
+   - retry (`rotor job ready <NNNNN>`) when the findings are real and a fresh worker can fix them;
+   - a follow-up job when a finding is real but outside the job's scope (raise it as a concern);
+   - a waive, with your reasoning, when you judge a blocking finding wrong or not worth holding
+     the change for: the human runs `rotor job waive <NNNNN> --reason "<why>"` (or `W` on the
+     board), which moves the job to merging and lists the waived findings in the PR body.
+
+**mgmt never runs `rotor job waive`; only the person does.** It refuses when run from an agent's
+terminal. Suggest it and say why; the decision is theirs.
 
 ## `rotor: job-done <job>`
 

@@ -1,0 +1,43 @@
+                                                                                                                             ● core · 1 term
+
+ ┃ Needs you  1                                             │ ─ 00014  Failed at review ────────────────────────────────────────── try 1/3 ─
+ ┃ 00014  Failed at review                                  │ ✗ failed · 2h
+ ┃ 2h · try 1 · ✗ failed                                    │
+                                                            │ ┃ failed at review round 3: changes requested after 2 review rounds sent back
+ ┃ Running  3                                               │ ┃ (max_review_rounds 2): B1 Off by one; see .rotor/reports/00014.json
+ ┃ 00011  Reviewing two of five                             │ ┃                                                R retry · W waive · e report
+ ┃ 30m · ● reviewing 2/5                                    │
+ ┃                                                          │ Branch   rotor/00014-d
+ ┃ 00012  Judging                                           │ Review   ✓ correctness reported
+ ┃ 20m · ● judging                                          │          ✓ security reported
+ ┃                                                          │          ✗ tests failed: invalid findings: not JSON
+ ┃ 00013  Changes requested                                 │ Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-existing…
+ ┃ 40m · try 1 · ◆ changes requested (round 1/2)            │   .rotor/reports/00014.json
+                                                            │   Blocking
+ ┃ Drafts  1                                                │     B1 Off by one in the pager (correctness, pager.go:41)
+ ┃ 00001  rotor                                             │   Advisory
+ ┃ ●○○ 1/3                                                  │     A1 Name the pager's state (design, pager.go)
+                                                            │   Pre-existing
+                                                            │     P1 Token logged at debug (security)
+                                                            │   2 rejected
+                                                            │ Tickets
+                                                            │   none
+                                                            │ Events
+                                                            │   2h ago  job     review→failed rotor: changes requested after 2 review round…
+                                                            │   2h ago  job     grading→review rotor
+                                                            │   2h ago  job     review→in-progress rotor: changes requested, review round 2…
+                                                            │   2h ago  job     grading→review rotor
+                                                            │   2h ago  job     review→in-progress rotor: changes requested, review round 1…
+                                                            │   2h ago  job     grading→review rotor
+                                                            │   3h ago  job     ready→in-progress rotor
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                        l log · R retry · W waive · e report  │  v kanban · enter open · / filter · ? keys · q quit

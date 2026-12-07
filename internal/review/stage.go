@@ -435,9 +435,26 @@ func (s *Stage) finish(ctx context.Context, f *job.Job, to ticket.Status, detail
 	}); err != nil {
 		return err
 	}
+	return s.forget(f)
+}
+
+// Stop removes what review left of job f once it left review some other way (rotor job waive):
+// it closes its review terminals, removes its review worktrees, then forgets the round's records
+// and live output, as finish does around its transition. It returns a note per failed teardown.
+// Run it on app.Rollback: the job has already moved.
+func (s *Stage) Stop(ctx context.Context, f *job.Job) ([]string, error) {
+	notes, err := s.cleanup(ctx, f)
+	if err != nil {
+		return notes, err
+	}
+	return notes, s.forget(f)
+}
+
+// forget removes job f's review records and live output; the report and the round files stay.
+func (s *Stage) forget(f *job.Job) error {
 	var errs []error
 	for _, dir := range []string{RecordDir, FindingsDir} {
-		matches, err := filepath.Glob(filepath.Join(root, dir, job.FormatSerial(f.Serial)+"-*.json"))
+		matches, err := filepath.Glob(filepath.Join(s.root(), dir, job.FormatSerial(f.Serial)+"-*.json"))
 		errs = append(errs, err)
 		for _, m := range matches {
 			errs = append(errs, removeFile(m))

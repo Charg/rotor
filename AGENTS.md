@@ -232,6 +232,19 @@ just test   # go test ./...
   one more agent, then the reviewer counts as failed (the judge still runs) or, for the judge,
   the job fails. Send-backs (review → in-progress) count against `max_review_rounds`
   (`review.SentBack`, reset when the job is redispatched from ready), never `max_attempts`.
+- Only a person waives review: `rotor job waive <NNNNN> --reason "<why>"` (board key `W`), both
+  through `action.WaiveJob`. It moves a job in `review`, or failed at review, to `merging` as the
+  human actor, with the transition's detail `waived: <reason>` (`action.WaivedDetail`), records
+  the reason on the last report (`review.Waive`, `Report.Waived`; `merge.ReviewNotes` then lists
+  its blocking findings as waived in the PR body) and stops what review left
+  (`(*review.Stage).Stop`, on `app.Rollback`; a failure is a note, not an error). `failed →
+  merging` is a human-only rule that `job.Transition` allows only when the job's last move into
+  failed came from review (`job.FailedFrom`, the event log's raw strings). The command refuses
+  when `$ROTOR_ROLE` or `$ROTOR_JOB` is set (`action.PersonOnly`, a guard, not security): mgmt
+  may suggest a waive, never run one. It takes no board lock, so it works beside a running board.
+  The `rotor: failed` escalation of a job failed at review names the stage and the report
+  (`Escalation.Stage`, `Report`: `rotor: failed <NNNNN> at review - see .rotor/reports/<NNNNN>.json
+  and ...`), and the mgmt skill has a section for that line.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
@@ -319,6 +332,16 @@ just test   # go test ./...
   list at `NarrowWidth` and wider the pane sits right of the list (`listWidth`), full height, with
   the worker's screen (`s`) under its body; narrower, and on the kanban, it sits under the board.
   `detail` takes the pane's x origin, so its hits land where it is drawn.
+- Code review on the board (`internal/tui/review.go`) reads `Files.Reviews` (the last report,
+  and the reviewers' records while in review, loaded through `internal/review`). A job in review's
+  card state is `reviewing <finished>/<total>` (a failed reviewer counts as finished; the total is
+  `cfg.Reviewers()`), then `judging`; back in progress after a send-back it is
+  `changes requested (round <n>/<max>)` (`review.SentBack` of `max_review_rounds`). A job failed
+  at review (`job.FailedFrom`) is the `jobCallout` case with `W waive`, `R retry` and `e report`;
+  a reviewer that failed in a round is never a callout, only a line in the expanded pane, which
+  lists each reviewer's status and the report's findings by severity (rejected ones counted).
+  `W` opens the waive form (`modeWaive`, the answer form's text area) for the reason; `e` opens
+  the review report for a job in or failed at review, a done spike's report otherwise.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string
