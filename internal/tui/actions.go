@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -29,6 +30,7 @@ type mode int
 const (
 	modeBoard   mode = iota
 	modeAnswer       // the answer form
+	modeWaive        // the waive form: the reason for waiving review
 	modeConfirm      // a y/n confirmation of a destructive action
 	modeLog          // the selected ticket's event log
 )
@@ -43,11 +45,15 @@ type confirmation struct {
 // in the notice: worker, mgmt or planner.
 type attachMsg struct{ addr, what string }
 
+// answerPlaceholder is the answer form's placeholder; the waive form, which shares its text area,
+// sets its own.
+const answerPlaceholder = "your answer; enter for a new line"
+
 func newAnswerForm() textarea.Model {
 	ta := textarea.New()
 	ta.ShowLineNumbers = false
 	ta.Prompt = "│ "
-	ta.Placeholder = "your answer; enter for a new line"
+	ta.Placeholder = answerPlaceholder
 	return ta
 }
 
@@ -78,8 +84,8 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // jobKey handles an action key on job f's card, calling the same internal/action function
 // as the `rotor job` command: r readies the job and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed job, m accepts a merging job locally, o opens its PR in the browser, D reaps
-// what its workers left behind and e opens a done spike's report.
+// a failed job, W waives review for one in or failed at review (prompting for the reason), m accepts a merging job locally, o opens its PR in the browser, D reaps
+// what its workers left behind and e opens a done spike's report or the review report.
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	root, serial, id := m.opts.Root, f.Serial, ticket.JobID(f.Serial)
 	switch key {
@@ -98,6 +104,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		}
 		m.mode, m.target, m.answerErr = modeAnswer, id, ""
 		m.answer.Reset()
+		m.answer.Placeholder = answerPlaceholder
 		m.sizeAnswer()
 		return m.answer.Focus()
 	case "f":
@@ -128,6 +135,16 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			}
 			return res.String(), nil
 		}))
+	case "W":
+		if !m.waivable(f) {
+			m.fail(fmt.Errorf("waive: job %s is %s: only a job in review, or failed at review, can be waived", f.ID(), f.Status))
+			return nil
+		}
+		m.mode, m.target, m.answerErr = modeWaive, id, ""
+		m.answer.Reset()
+		m.answer.Placeholder = "why review is waived; it goes in the event log and the PR body"
+		m.sizeAnswer()
+		return m.answer.Focus()
 	case "m":
 		return m.merge(id, f.Status)
 	case "o":
@@ -143,7 +160,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "m", "o", "D", "e":
+	case "r", "a", "f", "l", "x", "R", "W", "m", "o", "D", "e":
 		return true
 	}
 	return false
@@ -241,6 +258,38 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "k", "up":
 			m.logOff++
 		}
+	case modeWaive:
+		switch key {
+		case "esc":
+			m.mode = modeBoard
+			m.answer.Blur()
+			m.notice, m.noticeErr = "waive cancelled", false
+		case "ctrl+s":
+			reason := strings.TrimSpace(m.answer.Value())
+			if reason == "" {
+				m.answerErr = "give a reason: type one, or esc to cancel"
+				return m, nil
+			}
+			m.mode = modeBoard
+			m.answer.Blur()
+			root, id := m.opts.Root, m.target
+			var stop action.ReviewStopper
+			if d := m.opts.Dispatcher; d != nil {
+				stop = &review.Stage{D: d}
+			}
+			return m, m.run("waive", func(ctx context.Context) (string, error) {
+				res, err := action.WaiveJob(ctx, root, ticket.Human, id.Job, reason, stop)
+				if err != nil {
+					return "", err
+				}
+				return res.String(), nil
+			})
+		default:
+			m.answerErr = ""
+			var cmd tea.Cmd
+			m.answer, cmd = m.answer.Update(msg)
+			return m, cmd
+		}
 	case modeAnswer:
 		switch key {
 		case "esc":
@@ -291,11 +340,11 @@ func (m *Model) actionHints() []string {
 		add(true, "l log")
 		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
+		add(m.waivable(f), "W waive")
 		add(f.Status == ticket.Merging, "m merge")
 		add(m.prURL(f) != "", "o open PR")
 		add(m.leftover(cardID(f)), "D reap")
-		_, report := m.report(f)
-		add(report, "e report")
+		add(m.hasReport(f), "e report")
 	}
 	return out
 }
@@ -303,7 +352,7 @@ func (m *Model) actionHints() []string {
 // modalPane renders the open form (answer or log) in place of the detail pane: as tall as it needs,
 // in at most max lines. It returns nil on the board.
 func (m *Model) modalPane(w, maxH int) []string {
-	if (m.mode != modeAnswer && m.mode != modeLog) || maxH < 2 {
+	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeLog) || maxH < 2 {
 		return nil
 	}
 	title := m.target.String()
@@ -324,6 +373,13 @@ func (m *Model) modalPane(w, maxH int) []string {
 		}
 		body = append(body, stBold.Render("question"))
 		body = append(body, m.questionLines(q)...)
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
+	case modeWaive:
+		title = "waive review of " + title
+		body = append(body, stBold.Render("reason"), stDim.Render("  the job moves to merging; the reason goes in the event log, and the PR body lists the waived findings"))
 		body = append(body, strings.Split(m.answer.View(), "\n")...)
 		if m.answerErr != "" {
 			body = append(body, stErrText.Render(m.answerErr))
@@ -395,6 +451,8 @@ func (m *Model) modalKeys() string {
 	switch m.mode {
 	case modeAnswer:
 		return "ctrl+s send · enter new line · esc cancel"
+	case modeWaive:
+		return "ctrl+s waive · enter new line · esc cancel"
 	case modeLog:
 		return "jk scroll · esc close"
 	case modeConfirm:

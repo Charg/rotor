@@ -147,7 +147,8 @@ type callout struct {
 	keys  []string
 }
 
-// jobCallout is what f waits on a person for: an open question, why it failed, its PR's bounce,
+// jobCallout is what f waits on a person for: an open question, why it failed (at review: waive or
+// retry; a reviewer that failed in a round is no callout), its PR's bounce,
 // a PR waiting for review or a merge, or a leftover worker to reap.
 func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	keys := func(want ...string) []string {
@@ -167,6 +168,9 @@ func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 			c.where = "asked on " + on.ID.String()
 		}
 		return c, true
+	}
+	if m.failedAtReview(f) {
+		return callout{text: m.reviewFailure(f), keys: keys("W waive", "R retry", "e report")}, true
 	}
 	if f.Status == ticket.Failed {
 		text := "failed"
@@ -377,6 +381,9 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 			for _, l := range m.jobQA(f) {
 				add(l, nil)
 			}
+		}
+		for _, l := range m.reviewLines(f) {
+			add(l, nil)
 		}
 		add(label("Tickets"), nil)
 		for _, l := range m.checklist(f) {

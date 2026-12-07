@@ -329,6 +329,16 @@ just test   # go test ./...
   list at `NarrowWidth` and wider the pane sits right of the list (`listWidth`), full height, with
   the worker's screen (`s`) under its body; narrower, and on the kanban, it sits under the board.
   `detail` takes the pane's x origin, so its hits land where it is drawn.
+- Code review on the board (`internal/tui/review.go`) reads `Files.Reviews` (the last report,
+  and the reviewers' records while in review, loaded through `internal/review`). A job in review's
+  card state is `reviewing <finished>/<total>` (a failed reviewer counts as finished; the total is
+  `cfg.Reviewers()`), then `judging`; back in progress after a send-back it is
+  `changes requested (round <n>/<max>)` (`review.SentBack` of `max_review_rounds`). A job failed
+  at review (`job.FailedFrom`) is the `jobCallout` case with `W waive`, `R retry` and `e report`;
+  a reviewer that failed in a round is never a callout, only a line in the expanded pane, which
+  lists each reviewer's status and the report's findings by severity (rejected ones counted).
+  `W` opens the waive form (`modeWaive`, the answer form's text area) for the reason; `e` opens
+  the review report for a job in or failed at review, a done spike's report otherwise.
 - Board colours come from the slots of a `Theme` (`internal/tui/theme.go`: `text`, `muted`,
   `surface`, `border`, `accent`, `info`, `ok`, `warn`, `held`, `err`), chosen by meaning. Every
   style is built in `applyTheme`; never write a `lipgloss.Color(...)` or a glamour colour string

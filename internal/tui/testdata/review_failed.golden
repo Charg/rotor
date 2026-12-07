@@ -1,0 +1,35 @@
+                                                                                                                             ● core · 1 term
+
+ ┃ Needs you  1                                             │ ─ 00014  Failed at review ────────────────────────────────────────── try 1/3 ─
+ ┃ 00014  Failed at review                                  │ ✗ failed · 2h
+ ┃ 2h · try 1 · ✗ failed                                    │
+                                                            │ ┃ failed at review round 3: changes requested after 2 review rounds sent back
+ ┃ Running  3                                               │ ┃ (max_review_rounds 2): B1 Off by one; see .rotor/reports/00014.json
+ ┃ 00011  Reviewing two of five                             │ ┃                                                R retry · W waive · e report
+ ┃ 30m · ● reviewing 2/5                                    │
+ ┃                                                          │ Tickets  none
+ ┃ 00012  Judging                                           │ Recent   2h   grading → review
+ ┃ 20m · ● judging                                          │          2h   review → in-progress   changes requested, review round 2 (2/2 s…
+ ┃                                                          │          2h   grading → review
+ ┃ 00013  Changes requested                                 │
+ ┃ 40m · try 1 · ◆ changes requested (round 1/2)            │
+                                                            │
+ ┃ Drafts  1                                                │
+ ┃ 00001  rotor                                             │
+ ┃ ●○○ 1/3                                                  │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                        l log · R retry · W waive · e report  │  v kanban · enter open · / filter · ? keys · q quit

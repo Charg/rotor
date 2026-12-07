@@ -19,17 +19,28 @@ func (m *Model) report(f *job.Job) (Report, bool) {
 	return r, ok
 }
 
-// openReport opens done job f's report in $EDITOR (else vi), suspending the board until the
-// editor exits.
+// hasReport reports whether e opens a report for f: a done spike's, or the review report of a
+// job in or failed at review.
+func (m *Model) hasReport(f *job.Job) bool {
+	_, spike := m.report(f)
+	_, rev := m.reviewReport(f)
+	return spike || rev
+}
+
+// openReport opens done job f's report, or the review report of a job in or failed at review, in
+// $EDITOR (else vi), suspending the board until the editor exits.
 func (m *Model) openReport(f *job.Job) tea.Cmd {
-	path, err := action.ReportPath(f)
-	if err != nil {
-		m.fail(fmt.Errorf("report: %w", err))
-		return nil
-	}
-	if _, ok := m.files.Reports[f.Serial]; !ok {
-		m.fail(fmt.Errorf("report: job %s has no report: %s is missing", f.ID(), path))
-		return nil
+	path, ok := m.reviewReport(f)
+	if !ok {
+		var err error
+		if path, err = action.ReportPath(f); err != nil {
+			m.fail(fmt.Errorf("report: %w", err))
+			return nil
+		}
+		if _, ok := m.files.Reports[f.Serial]; !ok {
+			m.fail(fmt.Errorf("report: job %s has no report: %s is missing", f.ID(), path))
+			return nil
+		}
 	}
 	if m.opts.Edit != nil {
 		return m.opts.Edit(path)

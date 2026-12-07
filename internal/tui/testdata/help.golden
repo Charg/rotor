@@ -8,11 +8,11 @@ f      focus              /      filter             s      screen             g 
 l      log                esc    clear filter       b      drafts             g p    planner
 x      fail               i      inbox              d      done               ?      keys
 R      retry                                        M      mouse on           q      quit
+W      waive
 m      merge
 o      open PR
 D      reap
 e      report
-
 
 
 

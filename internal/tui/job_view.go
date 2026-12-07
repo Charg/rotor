@@ -203,6 +203,9 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 		}
 		return text, []hit{{x0: 0, x1: ansi.StringWidth(text), t: target{kind: hitPR, id: id}}}
 	}
+	if r := m.reviewState(f); r != "" {
+		return r, nil
+	}
 	if f.Status == ticket.Grading {
 		if gs := m.jobGraders(f); len(gs) > 0 {
 			return stInfo.Render(glyphWorking) + " graders " + phaseCounts(gs), nil
