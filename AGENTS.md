@@ -192,7 +192,11 @@ just test   # go test ./...
   that none configured passes. That check and `doctor.CheckGraderIndependence` find a command's
   program with `unwrap` (skips `VAR=value` words, unwraps `nix develop -c`); use it rather than
   parsing commands again. Grader independence is advice: same agent and `--model` for worker and
-  grader is a `Warn`, never a `Fail`.
+  grader is a `Warn`, never a `Fail`; `doctor.CheckJudgeIndependence` is the same advice for the
+  judge (through the shared `independence`). `doctor.CheckReview` reports code review: off when
+  disabled, else every enabled reviewer's and the judge's command through `checkCommands` (the
+  resolved `cfg.Reviewers()` / `cfg.JudgeCommand()`), listing each reviewer as blocking or
+  advisory.
 - A project's worktree `setup` and `teardown` commands run only through `internal/hook`
   (`hook.Run`: in order through `sh -c`, first failure wins, `hook.Timeout` per command) with
   `dispatch.HookEnv` (`ROTOR_ROOT`, `ROTOR_JOB`, `ROTOR_WORKTREE`, `ROTOR_BRANCH`). Setup runs
