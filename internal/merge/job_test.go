@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -59,7 +60,7 @@ func TestJobBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := merge.JobBody("## Summary\nAll done.\n", f, map[int][]string{1: {"aaa"}, 2: {"ccc", "bbb"}})
+	got := merge.JobBody("## Summary\nAll done.\n", f, map[int][]string{1: {"aaa"}, 2: {"ccc", "bbb"}}, review.Report{Verdict: review.Approved})
 	want := "## Summary\nAll done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n" +
 		"- 00003/01: First - aaa\n" +
 		"- 00003/02: Second - ccc, bbb\n" +
@@ -67,8 +68,37 @@ func TestJobBody(t *testing.T) {
 	if got != want {
 		t.Errorf("body =\n%s\nwant\n%s", got, want)
 	}
-	if got := merge.JobBody("  ", f, nil); !strings.HasPrefix(got, "(the worker left no result notes)\n") {
+	if got := merge.JobBody("  ", f, nil, review.Report{}); !strings.HasPrefix(got, "(the worker left no result notes)\n") {
 		t.Errorf("empty result: %q", got)
+	}
+}
+
+func TestJobBodyReviewNotes(t *testing.T) {
+	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
+		[]byte("---\nstatus: merging\n---\n# Feature three\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := review.Report{Verdict: review.Approved, Findings: []review.Finding{
+		{ID: "F1", Reviewer: "design", Severity: review.Advisory, Title: "Name it better", File: "x.go", Line: 4},
+		{ID: "F2", Reviewer: "performance", Severity: review.Advisory, Title: "Quadratic loop", File: "y.go"},
+		{ID: "F3", Reviewer: "correctness", Severity: review.Rejected, Title: "Style"},
+		{ID: "F4", Reviewer: "correctness", Severity: review.PreExisting, Title: "Old leak"},
+	}, Reviewers: []review.ReviewerStatus{
+		{Name: "correctness", Status: review.Reported},
+		{Name: "security", Status: review.Failed, Problem: "no findings written"},
+	}}
+	got := merge.JobBody("Done.", f, nil, rep)
+	want := "Done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n\n## Review notes\n\n" +
+		"- design: Name it better (x.go:4)\n" +
+		"- performance: Quadratic loop (y.go)\n" +
+		"- Reviewer security failed and did not review this change: no findings written\n"
+	if got != want {
+		t.Errorf("body =\n%s\nwant\n%s", got, want)
+	}
+	clean := merge.JobBody("Done.", f, nil, review.Report{Verdict: review.Approved, Findings: []review.Finding{rep.Findings[2]}})
+	if strings.Contains(clean, "Review notes") {
+		t.Errorf("body with nothing to note:\n%s", clean)
 	}
 }
 

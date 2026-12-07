@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
@@ -61,7 +62,7 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	cfg := config.Default(root)
 	cfg.Project = "proj"
 	cfg.Grader.Command = []string{"grader-agent", "--session-id", config.SessionPlaceholder}
-	cfg.Review.Judge.Command = []string{"judge-agent"}
+	cfg.Review.Judge.Command = []string{"judge-agent", "--session-id", config.SessionPlaceholder}
 	cfg.WorktreeRoot = filepath.Join(t.TempDir(), "wt")
 	if len(reviewers) > 0 {
 		off := false
@@ -168,6 +169,12 @@ func (p *rproject) step(t *testing.T) string {
 	detail, err := p.stage().Review(t.Context(), jid)
 	if err != nil {
 		t.Fatalf("review: %v", err)
+	}
+	if detail != "" {
+		// As the reconciler's executor logs it.
+		if err := events.Append(p.root, events.Event{Ticket: jid.String(), Actor: string(ticket.Rotor), Detail: "review: " + detail}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return detail
 }
@@ -360,6 +367,19 @@ func TestStageApproved(t *testing.T) {
 	}
 	if got := p.runs(); len(got) != 6 || got["correctness"] != 1 || got[review.Judge] != 1 {
 		t.Errorf("runs = %v", got)
+	}
+
+	// The start events name every session, so the cost digest finds them.
+	evs, err := events.Read(p.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]int{}
+	for _, ref := range cost.Refs(evs, serial) {
+		roles[ref.Role]++
+	}
+	if roles[cost.RoleReviewer] != 5 || roles[cost.RoleJudge] != 1 {
+		t.Errorf("cost refs by role = %v", roles)
 	}
 
 	// Merged and reaped, the job keeps its report and round files.

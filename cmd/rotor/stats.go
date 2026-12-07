@@ -72,11 +72,11 @@ func printStats(out io.Writer, s cost.Stats) error {
 		fmt.Fprintln(out, "no cost digests")
 	} else {
 		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "JOB\tSLUG\tKIND\tTICKETS\tWORKER\tGRADER\tTOTAL\tINPUT\tCACHE READ\tWRITE 5M\tWRITE 1H\tOUTPUT\t")
+		fmt.Fprintln(w, "JOB\tSLUG\tKIND\tTICKETS\tWORKER\tGRADER\tREVIEW\tTOTAL\tINPUT\tCACHE READ\tWRITE 5M\tWRITE 1H\tOUTPUT\t")
 		row := func(r cost.Row, id string) {
 			t := r.Tokens
-			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", id, r.Slug, r.Kind, r.Tickets,
-				usd(r.Worker), usd(r.Grader), usd(r.Total),
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", id, r.Slug, r.Kind, r.Tickets,
+				usd(r.Worker), usd(r.Grader), usd(r.Review), usd(r.Total),
 				tokens(t.Input), tokens(t.CacheRead), tokens(t.CacheWrite5m), tokens(t.CacheWrite1h), tokens(t.Output))
 		}
 		for _, r := range s.Jobs {

@@ -173,15 +173,16 @@ just test   # go test ./...
   Code that needs an agent's session reads it from the record or, after reap, the event log.
 - Reap writes a job's cost digest, `.rotor/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
-  session the event log's start events record (`cost.Refs`: id, role, the ticket or `unit` a
-  grader judged, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
+  session the event log's start events record (`cost.Refs`: id, role (`worker`, `grader`,
+  `reviewer`, `judge`), the ticket or `unit` a grader judged or the reviewer's name, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
   Code's transcript is gone; and totals by role (`totals.roles`) and overall (`totals.all`), in
   tokens and dollars by token type. Missing sessions count in no total. It is rewritten only when
   its content changes (`cost.Write`), a job whose log records no session gets none, and a failure
   goes into the reap's detail (`ReapResult.Digest`) without stopping the reap. Read transcripts
   only through `internal/cost` (`cost.Find` honours `$CLAUDE_CONFIG_DIR`); prices are
   `cost.Prices`, and a model not in it counts tokens and no dollars. `rotor stats` sums the
-  digests (`cost.Load`, `cost.Sum`).
+  digests (`cost.Load`, `cost.Sum`), with review (reviewers and judge) as its own column. A new
+  agent role's start note must match a `cost.Refs` pattern, or its cost goes uncounted.
 - Whether the project's `verify` commands will run is `doctor.CheckVerify` (its program on PATH
   after unwrapping `nix develop -c`, a `just <recipe>`'s recipe in `just --summary`). `rotor
   doctor` reports it and `rotor init` prints it; both take the recipe lister as a dependency
@@ -207,6 +208,8 @@ just test   # go test ./...
   keeping it). Find them among git's worktrees with `dispatch.ReviewWorktrees` (symlink-safe);
   they count in a job's leftovers (`Leftovers.Reviews`, always safe) and reap removes them. The
   job's own worktree is never touched during review.
+- A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
+  report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
   round is the job's n-th entry into review (`review.RoundOf`); every enabled reviewer starts at
   once, the judge only once each has reported or failed, and each agent's progress is its record,
