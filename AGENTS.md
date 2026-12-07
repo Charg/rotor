@@ -283,6 +283,12 @@ just test   # go test ./...
   a theme with no `Surface` (`ansi`) gets bright black there, so the selected card always shows as
   a block. Pills (the attention list's headings; the header has none) are `stPill`, footer keys
   `stKey`.
+- Code review settings (`[review]`, `[review.judge]`, `[[reviewer]]`, top-level
+  `max_review_rounds`) are read only through the resolved view in `internal/config/review.go`:
+  `cfg.Reviewers()` (the enabled reviewers in order: rotor's five defaults, each replaced by a
+  project reviewer of its name, then the project's own, every command resolved),
+  `cfg.ReviewCommand()` and `cfg.JudgeCommand()`. Never read `cfg.ReviewerConfigs` or a raw
+  `Command` field elsewhere: the fallbacks (reviewer → `[review]` → `[grader]`) live there.
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
   checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
