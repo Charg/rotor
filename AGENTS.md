@@ -201,6 +201,21 @@ just test   # go test ./...
   keeping it). Find them among git's worktrees with `dispatch.ReviewWorktrees` (symlink-safe);
   they count in a job's leftovers (`Leftovers.Reviews`, always safe) and reap removes them. The
   job's own worktree is never touched during review.
+- The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
+  round is the job's n-th entry into review (`review.RoundOf`); every enabled reviewer starts at
+  once, the judge only once each has reported or failed, and each agent's progress is its record,
+  `.rotor/reviewers/<NNNNN>-<name>.json` (`review.RecordPath`, `-judge` for the judge). Reviewers
+  carry `hc.RoleReviewer`, the judge `hc.RoleJudge`, both with `hc.LabelJob` and
+  `hc.LabelReviewer` (the reviewer's name, or `judge`); their tabs are `r-<NNNNN>-<name>` and
+  `j-<NNNNN>`. A terminal that judges a job's work rather than doing it is `Terminal.Judges()`
+  (grader, reviewer, judge): use it, not a role comparison, wherever a worker is told apart. An
+  agent writes to `$ROTOR_FINDINGS` (`.rotor/findings/`, live, removed when the job leaves
+  review); rotor keeps each reviewer's findings and the judge's report per round in
+  `.rotor/reviews/` (`review.RoundPath`) and the last report in `.rotor/reports/<NNNNN>.json`
+  (`review.ReportPath`, `review.LoadReport`), never removed, reap included. Unusable output gets
+  one more agent, then the reviewer counts as failed (the judge still runs) or, for the judge,
+  the job fails. Send-backs (review → in-progress) count against `max_review_rounds`
+  (`review.SentBack`, reset when the job is redispatched from ready), never `max_attempts`.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

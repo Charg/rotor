@@ -878,3 +878,64 @@ func TestPlanReviewWorktreeLeftovers(t *testing.T) {
 		t.Errorf("leftovers = %+v: want blocking and safe", left)
 	}
 }
+
+// jobReviewer is a terminal labelled as reviewer name (hc.RoleJudge for review.Judge) of job
+// serial.
+func jobReviewer(addr string, serial int, name, phase string) hc.Terminal {
+	role := hc.RoleReviewer
+	if name == "judge" {
+		role = hc.RoleJudge
+	}
+	term := jobGrader(addr, serial, 1, phase)
+	delete(term.Labels, hc.LabelGrades)
+	term.Labels[hc.LabelRole], term.Labels[hc.LabelReviewer] = role, name
+	return term
+}
+
+// A job in review gets a review step unless every review terminal it has is busy; paused, it
+// waits until the round's agents have started. Reviewers and judges are never taken for workers.
+func TestPlanReview(t *testing.T) {
+	s := fstate(5,
+		ft(t, 1, ticket.Review, ""),
+		ft(t, 2, ticket.Review, ""),
+		ft(t, 3, ticket.Review, ""),
+		ft(t, 4, ticket.Review, ""),
+		ft(t, 5, ticket.InProgress, `worker: "w5"`),
+	)
+	s.Reviewing = true
+	s.Config.WorktreeRoot = "/repo-wt"
+	s.Terminals = []hc.Terminal{
+		jobReviewer("r2a", 2, "security", "working"), jobReviewer("r2b", 2, "tests", "working"),
+		jobReviewer("r3a", 3, "security", "working"), jobReviewer("r3b", 3, "tests", "idle"),
+		jobReviewer("j4", 4, "judge", "exited"),
+		jobWorker("w5", 5, true), jobReviewer("r5", 5, "security", "working"),
+	}
+	if got, want := render(Plan(s)), []string{"review 00001", "review 00003", "review 00004"}; !slices.Equal(got, want) {
+		t.Errorf("actions = %q, want %q", got, want)
+	}
+	s.Terminals[5] = jobWorker("w5", 5, false)
+	if got := render(Plan(s)); !slices.Contains(got, "redispatch 00005") {
+		t.Errorf("a live reviewer kept a dead worker alive: %q", got)
+	}
+
+	s.Reviewing = false
+	if got := render(Plan(s)); slices.ContainsFunc(got, func(a string) bool { return strings.HasPrefix(a, "review") }) {
+		t.Errorf("no review hook, actions = %q", got)
+	}
+
+	s.Reviewing, s.Paused = true, true
+	s.ReviewStarted = map[ticket.ID]bool{fid(3): true}
+	d := Decide(s)
+	if got, want := render(d.Actions), []string{"review 00003"}; !slices.Equal(got, want) {
+		t.Errorf("paused actions = %q, want %q", got, want)
+	}
+	var paused []string
+	for _, w := range d.Waiting {
+		if w.Kind == WaitPaused && w.ID.Job != 5 {
+			paused = append(paused, w.String())
+		}
+	}
+	if want := []string{"00001 paused: review would start a reviewer or the judge", "00004 paused: review would start a reviewer or the judge"}; !slices.Equal(paused, want) {
+		t.Errorf("paused waits = %q, want %q", paused, want)
+	}
+}

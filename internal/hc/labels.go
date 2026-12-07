@@ -11,6 +11,9 @@ const (
 	LabelRole    = "rotor.role"    // one of the Role* values
 	LabelJob     = "rotor.job"     // NNNNN, on a job's worker and its graders
 	LabelGrades  = "rotor.grades"  // NNNNN/NN, on a grader: the ticket it grades; NNNNN for a whole-unit grader
+	// LabelReviewer names the reviewer a code review terminal runs (config.Reviewer.Name), or
+	// "judge" on the judge.
+	LabelReviewer = "rotor.reviewer"
 )
 
 // Values of LabelRole.
@@ -21,7 +24,20 @@ const (
 	RoleGrader = "grader"
 	// RolePlanner is the human's tab for planning jobs. rotor never types into it.
 	RolePlanner = "planner"
+	// RoleReviewer is a code reviewer of a job in review; RoleJudge the judge of its findings.
+	RoleReviewer = "reviewer"
+	RoleJudge    = "judge"
 )
+
+// Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
+// reviewer or a judge. A job's other terminals are its worker's.
+func (t Terminal) Judges() bool {
+	switch t.Label(LabelRole) {
+	case RoleGrader, RoleReviewer, RoleJudge:
+		return true
+	}
+	return false
+}
 
 // Job returns the job serial the terminal is labelled with (LabelJob).
 func (t Terminal) Job() string { return t.Label(LabelJob) }

@@ -69,6 +69,8 @@ func (f Finding) Where() string {
 type Findings struct {
 	Reviewer string    `json:"reviewer,omitempty"`
 	Findings []Finding `json:"findings"`
+	// Problem, in a round file, marks a reviewer that failed: why its output was unusable twice.
+	Problem string `json:"problem,omitempty"`
 }
 
 // ReviewerStatus is how a reviewer did in a round: it reported, or failed twice.
@@ -89,6 +91,8 @@ type Report struct {
 	Findings  []Finding        `json:"findings"`
 	// Kept, on a report rotor wrote with no agents, is the SHA of the approval it carried over.
 	Kept string `json:"kept,omitempty"`
+	// Problem, in a round file, marks a judge that failed: why its report was unusable twice.
+	Problem string `json:"problem,omitempty"`
 }
 
 // With returns the findings of r whose severity is one of severities, in order.
