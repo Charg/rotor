@@ -293,6 +293,12 @@ just test   # go test ./...
   project reviewer of its name, then the project's own, every command resolved),
   `cfg.ReviewCommand()` and `cfg.JudgeCommand()`. Never read `cfg.ReviewerConfigs` or a raw
   `Command` field elsewhere: the fallbacks (reviewer → `[review]` → `[grader]`) live there.
+- Review prompts live in `internal/review/prompts/`: `frame.md` wraps every reviewer's focus,
+  `judge.md` is the judge's prompt, and `<name>.md` is each default reviewer's focus
+  (`review.DefaultFocus`). The frame and the judge's prompt are rotor's: a project changes only a
+  reviewer's focus (`[[reviewer]]` `prompt` or `checks`, `review.Focus`), never them. A
+  reviewer's findings file and the judge's report are parsed only through `review.ParseFindings`
+  / `review.ParseReport` (an unusable one's reason is `review.Problem`).
 - Personal choices (the board's theme) go in the user config file, `config.User`
   (`internal/config/user.go`, `$XDG_CONFIG_HOME/rotor/config.toml`), never in the project's
   checked-in `rotor.toml`. The board's theme is `tui.ChooseTheme`: `$ROTOR_THEME`, else the user
@@ -330,6 +336,8 @@ just test   # go test ./...
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
+- Review prompt goldens live in `internal/review/testdata`; regenerate with
+  `go test ./internal/review -update`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
@@ -340,6 +348,8 @@ just test   # go test ./...
     `go test ./internal/dispatch -update`.
   - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
     `go test ./internal/tui -update`.
+  - Review prompt goldens (`TestPromptGoldens`, `internal/review/testdata`):
+    `go test ./internal/review -update`.
 
 ### Working a job
 
