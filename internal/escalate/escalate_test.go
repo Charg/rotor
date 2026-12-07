@@ -694,3 +694,25 @@ func TestDetectNeedsInput(t *testing.T) {
 		t.Fatalf("detected %+v, want a new needs-input key", got)
 	}
 }
+
+// A job failed at code review says so and names the review report; one that failed at grading
+// after an earlier review failure does not.
+func TestDetectFailedAtReview(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.Failed)
+	writeTicket(t, root, "feat-00001", 1, ticket.Done)
+	logTransition(t, root, "00001", ticket.Review, ticket.Failed, t0)
+	got := escalate.Detect(load(t, root))
+	if !slices.Equal(names(got), []string{"failed 00001"}) {
+		t.Fatalf("detected %v", names(got))
+	}
+	if l := got[0].Line(); l != "rotor: failed 00001 at review - see .rotor/reports/00001.json and rotor job show 00001" {
+		t.Errorf("line %q", l)
+	}
+	logTransition(t, root, "00001", ticket.Failed, ticket.Ready, t0.Add(time.Minute))
+	logTransition(t, root, "00001", ticket.Grading, ticket.Failed, t0.Add(2*time.Minute))
+	got = escalate.Detect(load(t, root))
+	if len(got) != 1 || got[0].Line() != "rotor: failed 00001 - see rotor job show 00001" {
+		t.Errorf("failed at grading: %+v", got)
+	}
+}

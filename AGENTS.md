@@ -242,6 +242,9 @@ just test   # go test ./...
   failed came from review (`job.FailedFrom`, the event log's raw strings). The command refuses
   when `$ROTOR_ROLE` or `$ROTOR_JOB` is set (`action.PersonOnly`, a guard, not security): mgmt
   may suggest a waive, never run one. It takes no board lock, so it works beside a running board.
+  The `rotor: failed` escalation of a job failed at review names the stage and the report
+  (`Escalation.Stage`, `Report`: `rotor: failed <NNNNN> at review - see .rotor/reports/<NNNNN>.json
+  and ...`), and the mgmt skill has a section for that line.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

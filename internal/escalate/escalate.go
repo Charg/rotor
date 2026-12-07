@@ -23,6 +23,7 @@ import (
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -74,8 +75,11 @@ type Escalation struct {
 	Subject string `json:"subject"`
 	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
 	// kind, and the report's path relative to the main checkout (.scratch/<dir>/report.md).
+	// On a failed for a job that failed at code review, Stage is "review" and Report the review
+	// report's path relative to the main checkout (.rotor/reports/<NNNNN>.json).
 	Kind   string `json:"kind,omitempty"`
 	Report string `json:"report,omitempty"`
+	Stage  string `json:"stage,omitempty"`
 	// rekeyed is set on a job-done for a job with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
 	// this one (see Relay.Run). A derived job's key never moved, so it is never set there.
@@ -90,6 +94,10 @@ type Escalation struct {
 func (e Escalation) Line() string {
 	see := "rotor job show " + e.Subject
 	switch e.Event {
+	case Failed:
+		if e.Stage != "" {
+			return fmt.Sprintf("rotor: %s %s at %s - see %s and %s", e.Event, e.Subject, e.Stage, e.Report, see)
+		}
 	case JobDone:
 		if e.Report != "" {
 			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
@@ -113,7 +121,8 @@ func key(ev Event, subject string, at time.Time) string {
 
 // Detect returns the escalations the project's current state calls for, oldest first:
 //
-//   - failed, for each failed job, keyed by its last transition into failed;
+//   - failed, for each failed job, keyed by its last transition into failed; one that failed at
+//     code review names the stage and the review report;
 //   - job-done, for each other job that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
 //     key. A kind that delivers a report (a spike) names its kind and report.md. A job whose tickets are all done but which is still in progress, grading or in
@@ -168,7 +177,11 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		}
 		if f.Status == ticket.Failed {
 			at := last[f.ID()+" "+string(ticket.Failed)]
-			out = append(out, found{Escalation{Key: key(Failed, f.ID(), at), Event: Failed, Subject: f.ID()}, at})
+			e := Escalation{Key: key(Failed, f.ID(), at), Event: Failed, Subject: f.ID()}
+			if job.FailedFrom(evs, f.Serial) == ticket.Review {
+				e.Stage, e.Report = string(ticket.Review), filepath.ToSlash(review.ReportPath("", f.Serial))
+			}
+			out = append(out, found{e, at})
 			continue // its failure is what mgmt needs to hear, not that its tickets are checked off
 		}
 		if f.Status == ticket.NeedsInput {

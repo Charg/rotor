@@ -53,6 +53,11 @@ func TestMgmtSkill(t *testing.T) {
 		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
 		// The PR stage is merging; "review" is the code review stage's word.
 		"stalled in merging", "accept a merging job", "The job is in merging",
+		// Code review: what it is, the report, and that only the person waives.
+		"### `rotor: failed <NNNNN> at review`", "**Code review** is the stage between grading and merging",
+		".rotor/reports/<NNNNN>.json", "`blocking` ones", "`rejected` ones", "max_review_rounds",
+		"write the human a short recommendation, or retry", "a waive, with your reasoning",
+		"**mgmt never runs `rotor job waive`; only the person does.**", "`rotor job waive <NNNNN> --reason \"<why>\"`",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -138,6 +143,7 @@ func TestMgmtSkillMatchesLines(t *testing.T) {
 	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<job>"},
 		{Event: escalate.Concern, Subject: "<id>"}, {Event: escalate.Stalled, Subject: "<NNNNN>"},
 		{Event: escalate.NeedsInput, Subject: "<NNNNN>"},
+		{Event: escalate.Failed, Subject: "<NNNNN>", Stage: "review", Report: ".rotor/reports/<NNNNN>.json"},
 	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")
 		if !bytes.Contains(skills.Mgmt, []byte("## `"+head+"`")) {
