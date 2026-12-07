@@ -192,6 +192,15 @@ just test   # go test ./...
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- Reviewers and the judge each review in a worktree of their own, detached at the commit under
+  review: `<worktree_root>/<project>-<NNNNN>-review-<name>` (`-review-judge` for the judge), or
+  one shared `<project>-<NNNNN>-review` with `[review] isolate = false`
+  (`dispatch.ReviewWorktree`). Create and remove them only with `(*Dispatcher).AddReviewWorktree`
+  (setup with `HookEnv`, `ROTOR_WORKTREE` the review worktree, `ROTOR_BRANCH` the job's branch;
+  a failed setup removes it on `app.Rollback`) and `RemoveReviewWorktree` (teardown first, never
+  keeping it). Find them among git's worktrees with `dispatch.ReviewWorktrees` (symlink-safe);
+  they count in a job's leftovers (`Leftovers.Reviews`, always safe) and reap removes them. The
+  job's own worktree is never touched during review.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

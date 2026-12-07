@@ -858,3 +858,23 @@ func TestPlanWholeUnitGrade(t *testing.T) {
 		t.Errorf("paused actions = %q", got)
 	}
 }
+
+// A job's review worktrees are leftovers: a done job's are reaped, and a ready job's are safe to
+// reap before it is dispatched again.
+func TestPlanReviewWorktreeLeftovers(t *testing.T) {
+	wt := "/repo-wt/proj-00001-review-security"
+	s := fstate(3, touching(t, 1, ticket.Done, "", "a"), touching(t, 2, ticket.Ready, "", "b"))
+	s.Reviews = map[ticket.ID][]string{fid(1): {wt}, fid(2): {"/repo-wt/proj-00002-review"}}
+	var got []string
+	for _, a := range Plan(s) {
+		got = append(got, a.String())
+	}
+	want := []string{"reap 00001 (review worktree " + wt + ")", "reap 00002 (safe leftover: review worktree /repo-wt/proj-00002-review)"}
+	if !slices.Equal(got, want) {
+		t.Errorf("plan = %q, want %q", got, want)
+	}
+	left := s.leftovers(jobUnit(s.Config, s.Jobs[0]))
+	if !left.Blocks() || len(left.Unsafe()) != 0 {
+		t.Errorf("leftovers = %+v: want blocking and safe", left)
+	}
+}

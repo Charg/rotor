@@ -133,6 +133,9 @@ type State struct {
 	CoreErr error
 	// Worktrees are the repository's worktree paths.
 	Worktrees []string
+	// Reviews are the review worktrees git has for each job (dispatch.ReviewWorktrees), by its
+	// ticket.JobID.
+	Reviews map[ticket.ID][]string
 	// Git holds what git says about the branch of each job that has a worktree, by the
 	// job's ticket.JobID.
 	Git map[ticket.ID]GitFacts
@@ -393,18 +396,24 @@ type GitFacts struct {
 	Err string
 }
 
-// Leftovers is what of a job is still around from an earlier worker: its terminals (worker
-// and graders, finished ones included), its worktree and its branch.
+// Leftovers is what of a job is still around from an earlier worker: its terminals (worker,
+// graders, reviewers and judge, finished ones included), its worktree, its review worktrees and
+// its branch.
 type Leftovers struct {
 	Terminals []hc.Terminal
 	// Worktree is the job's worktree, "" if git has none.
 	Worktree string
+	// Reviews are the job's review worktrees git has (dispatch.ReviewWorktrees). Detached at a
+	// commit, they hold no work: they are always safe to reap.
+	Reviews []string
 	GitFacts
 }
 
 // Blocks reports whether anything is left that a dispatch would trip over: a terminal or a
 // worktree. A branch on its own is checked out again by the next dispatch.
-func (l Leftovers) Blocks() bool { return len(l.Terminals) > 0 || l.Worktree != "" }
+func (l Leftovers) Blocks() bool {
+	return len(l.Terminals) > 0 || l.Worktree != "" || len(l.Reviews) > 0
+}
 
 // Empty reports whether nothing at all is left, not even a branch.
 func (l Leftovers) Empty() bool { return !l.Blocks() && l.Branch == "" }
@@ -420,6 +429,9 @@ func (l Leftovers) String() string {
 	}
 	if l.Worktree != "" {
 		parts = append(parts, "worktree "+l.Worktree)
+	}
+	for _, p := range l.Reviews {
+		parts = append(parts, "review worktree "+p)
 	}
 	if l.Branch != "" {
 		parts = append(parts, "branch "+l.Branch)
@@ -451,7 +463,7 @@ func (l Leftovers) Unsafe() []string {
 
 // leftovers returns what of u is still around.
 func (s State) leftovers(u unit) Leftovers {
-	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), GitFacts: s.Git[u.id]}
+	return Leftovers{Terminals: s.terminals(u), Worktree: s.worktree(u), Reviews: s.Reviews[u.id], GitFacts: s.Git[u.id]}
 }
 
 // gradersBusy reports whether a grading step on f has nothing to do yet: every grader (one per
