@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.3.0](https://github.com/Charg/rotor/compare/v0.2.0...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* **claude-grader-default:** Claude grades by default, and doctor warns when the grader matches the worker ([#94](https://github.com/Charg/rotor/issues/94)) ([83bc2b0](https://github.com/Charg/rotor/commit/83bc2b05ebc2fdf4ba2933a7cb904d3f086996eb))
+* **init-reuse-space:** rotor init reuses the space and role tabs it finds ([#83](https://github.com/Charg/rotor/issues/83)) ([059e271](https://github.com/Charg/rotor/commit/059e271af5c54c2399b6c92573b0496f55479a13))
+* **planner-ticket-requests:** The planner picks up "create a ticket" requests ([#93](https://github.com/Charg/rotor/issues/93)) ([4bec7de](https://github.com/Charg/rotor/commit/4bec7de48a28f8c0955fd68df630f71e9a865cb9))
+* **regrade-touched:** Regrade only the tickets a resubmission touches ([#89](https://github.com/Charg/rotor/issues/89)) ([8141dd5](https://github.com/Charg/rotor/commit/8141dd5be43ffcb1ad53a338a893acf99fd90318))
+* **resume-roles:** Resume the mgmt and planner sessions when rotor init restarts them ([#92](https://github.com/Charg/rotor/issues/92)) ([8e168ed](https://github.com/Charg/rotor/commit/8e168ed4e8bdba91c7c4a5fb730c2107444c2a08))
+* **review-board:** Review on the board, and waiving it ([#98](https://github.com/Charg/rotor/issues/98)) ([09569eb](https://github.com/Charg/rotor/commit/09569ebacd4f2cfa19ae4ce7c9f8db1ebf8346ca))
+* **review-stage:** Review the whole change before the PR opens ([#97](https://github.com/Charg/rotor/issues/97)) ([d1e2c01](https://github.com/Charg/rotor/commit/d1e2c01f2737c98ea94495bc0baa88132a7959b5))
+* **tui-attention:** An attention list instead of the kanban, with the detail on the right ([#81](https://github.com/Charg/rotor/issues/81)) ([188d57e](https://github.com/Charg/rotor/commit/188d57ebd55fd63e5894df7988b21b13e9e31680))
+* **tui-header:** A quieter header: core and mail on the right, version in the status bar ([#91](https://github.com/Charg/rotor/issues/91)) ([6fdb248](https://github.com/Charg/rotor/commit/6fdb248c7a44a63975ba565d2f717012b3148e38))
+* **tui-section-rails:** Section rails and a pane divider on the attention list ([#88](https://github.com/Charg/rotor/issues/88)) ([24c3e9a](https://github.com/Charg/rotor/commit/24c3e9aa9ecb94a1cd08a8b7062723880b8b1d0b))
+* **verdict-history:** Keep every grading round's verdict, not just the last ([#90](https://github.com/Charg/rotor/issues/90)) ([2b62058](https://github.com/Charg/rotor/commit/2b620582f910a4bd3343d3d4ff0bf95fd1cf409f))
+* **verify-check:** doctor and init notice verify commands that won't run ([#85](https://github.com/Charg/rotor/issues/85)) ([f3b602b](https://github.com/Charg/rotor/commit/f3b602b6ba8ff82405b7a2578a890a5d5a03a070))
+* **worktree-hooks:** Run a project's setup and teardown commands on job worktrees ([#95](https://github.com/Charg/rotor/issues/95)) ([ec54bc8](https://github.com/Charg/rotor/commit/ec54bc81f56954e8963560e8b1c418a18342ac7d))
+
+
+### Bug Fixes
+
+* **markdown-tab-width:** Markdown code blocks with tabs overflow the pane under hex themes ([#86](https://github.com/Charg/rotor/issues/86)) ([2fe626a](https://github.com/Charg/rotor/commit/2fe626a94973c5f0bc8115c506879622fba1c104))
+* **needs-input-escalation:** mgmt isn't told when a worker asks a question ([#80](https://github.com/Charg/rotor/issues/80)) ([5bb314c](https://github.com/Charg/rotor/commit/5bb314c7f74e96af8a749f668e5ac6af999ea0b9))
+* rotor needs to run inside the dev env ([1652638](https://github.com/Charg/rotor/commit/165263855b3d2b467e15bf3eceb73123e1625066))
+
 ## [0.2.0](https://github.com/Charg/rotor/compare/v0.1.0...v0.2.0) (2026-12-05)
 
 

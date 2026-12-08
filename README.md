@@ -12,7 +12,7 @@ With nix:
 
 ```sh
 nix run github:Charg/rotor                      # run the latest main
-nix profile install github:Charg/rotor/v0.2.0   # install a release; x-release-please-version
+nix profile install github:Charg/rotor/v0.3.0   # install a release; x-release-please-version
 ```
 
 or as a flake input, which also gives an overlay (`overlays.default` adds `pkgs.rotor`):
