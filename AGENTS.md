@@ -390,6 +390,11 @@ just test   # go test ./...
 
 - Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
+- `hctest.Fake.After(method, fn)` replaces that method's hook; it doesn't add one. The test
+  helpers' default `terminal.run` hook adopts the terminal into the app's tab, so a test that sets
+  its own (`env.onWorkerRun` in `internal/dispatch`, a `core.Finish` for "exits before shown")
+  must add the terminal to its tab and set the trust prompt itself, or the launch times out at
+  "app never showed".
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/merge/merge_test.go`) rather than canned git output; canned `GH` output is fine.
 - macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
@@ -397,6 +402,17 @@ just test   # go test ./...
   directory under `t.TempDir()`.
 - Board goldens live in `internal/tui/testdata`; regenerate with `go test ./internal/tui -update`.
   `golden()` strips ANSI, so assert styles (dim, struck-through) in code.
+- The board's styles are package globals that `applyTheme` rebuilds, and `New` applies the model's
+  theme (the default when it is zero). A test that checks colours calls `useTheme`
+  (`internal/tui/theme_test.go`) after building the model; it restores the theme in `t.Cleanup`.
+- Board goldens run under the `ansi` theme, which has plain colours, so they miss bugs that show
+  only under hex themes (glamour puts a line's padding inside the colour escape there, so a
+  `TrimRight(" ")` on rendered output removes nothing). Width and layout checks for rendered
+  markdown also run under a hex theme (`TestMarkdownWidthHexThemes`), measured with
+  `ansi.StringWidth`.
+- Job cards mark selection only with the surface (`onSurface`), no glyph (`▌` is left only on
+  inbox concern cards), so a golden can't show it: check `m.sel`, or the surface escape in the
+  raw line.
 - Worker prompt goldens live in `internal/dispatch/testdata`; regenerate with
   `go test ./internal/dispatch -update`.
 - Review prompt goldens live in `internal/review/testdata`; regenerate with
@@ -405,8 +421,15 @@ just test   # go test ./...
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
     `SKILL.md` files, checked with `strings.Contains`. Edit the `want` (or `gone`) list to match.
+    The check runs on the wrapped markdown, so keep a pinned phrase on one line of `SKILL.md`.
+    It reads only the body; the frontmatter `description` has its own check
+    (`TestPlannerSkillDescription`).
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
     `rotor ticket` and `rotor job`. Add or remove the name there.
+  - `TestDefaultConfigLoads` (`internal/setup`): uncomments every `# key = value` line of the
+    generated `rotor.toml` and compares it to `config.Default`, so commented lines show the real
+    defaults. Show an alternative indented (`#   command = ...`) or in prose, never as a second
+    `# key = value` line.
   - Worker prompt goldens (`TestWorkerPromptGoldens`, `internal/dispatch/testdata`):
     `go test ./internal/dispatch -update`.
   - Board goldens (`TestGolden*` in `internal/tui`, `internal/tui/testdata`):
