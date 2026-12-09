@@ -17,7 +17,8 @@ import (
 const (
 	prURL     = "https://github.com/o/r/pull/7"
 	listCmd   = "pr list --head " + branch + " --state all --json url,state,headRefOid"
-	rulesCmd  = "api repos/{owner}/{repo}/rules/branches/main"
+	rulesCmd  = "api --hostname github.com repos/{owner}/{repo}/rules/branches/main"
+	viewRepo  = "repo view --json url"
 	withRules = `[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "test"}]}}]`
 )
 
@@ -123,6 +124,7 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 			gh := &fakeGH{replies: map[string]ghReply{
 				listCmd:                                  {out: "[]"},
 				"pr create":                              {out: prURL + "\n"},
+				viewRepo:                                 {out: `{"url":"https://github.com/o/r"}`},
 				rulesCmd:                                 tc.rules,
 				"pr merge " + prURL + " --auto --squash": {},
 			}}

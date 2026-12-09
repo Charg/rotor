@@ -57,7 +57,13 @@ func (g fakeGH) Run(_ context.Context, _ string, args ...string) ([]byte, error)
 	return []byte(r.out), r.err
 }
 
-const rulesPath = "api repos/{owner}/{repo}/rules/branches/main"
+const rulesPath = "api --hostname github.com repos/{owner}/{repo}/rules/branches/main"
+
+// repoView is gh's call that resolves the repository, and ghView its answer for github.com/o/r.
+const (
+	repoView = "repo view --json url"
+	ghView   = `{"url":"https://github.com/o/r"}`
+)
 
 // Canned replies of GET repos/{owner}/{repo}/rules/branches/main.
 const (
@@ -171,7 +177,7 @@ func level(t *testing.T, rs []doctor.Result, name string) doctor.Level {
 	return 0
 }
 
-var ghOK = fakeGH{"auth status": {out: "Logged in"}}
+var ghOK = fakeGH{repoView: {out: ghView}}
 
 func TestDoctor(t *testing.T) {
 	for _, tc := range []struct {
@@ -186,7 +192,7 @@ func TestDoctor(t *testing.T) {
 			want: map[string]doctor.Level{
 				"core socket": doctor.Pass, "core version": doctor.Pass, "herdr app": doctor.Pass,
 				"main checkout": doctor.Pass, "config": doctor.Pass, "git remote": doctor.Pass,
-				"default branch": doctor.Pass, "gh auth": doctor.Pass, "merge policy": doctor.Pass,
+				"default branch": doctor.Pass, "gh": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
 				"setup": doctor.Pass, "teardown": doctor.Pass,
@@ -309,38 +315,38 @@ func TestDoctor(t *testing.T) {
 		},
 		{
 			name:   "gh not logged in",
-			setup:  setup{remote: true, gh: fakeGH{"auth status": {err: errors.New("gh auth status: You are not logged into any GitHub hosts")}}},
-			want:   map[string]doctor.Level{"gh auth": doctor.Fail},
+			setup:  setup{remote: true, gh: fakeGH{repoView: {err: errors.New("gh repo view: To get started with GitHub CLI, please run:  gh auth login")}, "auth status --hostname example.invalid": {err: errors.New("gh auth status: You are not logged into any GitHub hosts")}}},
+			want:   map[string]doctor.Level{"gh": doctor.Fail},
 			failed: true,
 		},
 		{
 			name:  "auto with required checks",
-			setup: setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: rulesWithChecks}}},
+			setup: setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesWithChecks}}},
 			want:  map[string]doctor.Level{"merge policy": doctor.Pass},
 		},
 		{
 			name:   "auto without required checks",
-			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: rulesNoChecks}}},
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesNoChecks}}},
 			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
 			failed: true,
 		},
 		{
 			name:   "auto with no rules at all",
-			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {out: "[]"}}},
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: "[]"}}},
 			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
 			failed: true,
 		},
 		{
 			name:   "auto when the rules can't be read",
-			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{"auth status": {}, rulesPath: {err: errors.New("HTTP 404")}}},
+			setup:  setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {err: errors.New("HTTP 404")}}},
 			want:   map[string]doctor.Level{"merge policy": doctor.Fail},
 			failed: true,
 		},
 		{
-			name: "auto without gh auth",
+			name: "auto without gh",
 			setup: setup{remote: true, toml: `merge_policy = "auto"`,
-				gh: fakeGH{"auth status": {err: errors.New("not logged in")}}},
-			want:   map[string]doctor.Level{"gh auth": doctor.Fail, "merge policy": doctor.Fail},
+				gh: fakeGH{repoView: {err: errors.New("not logged in")}}},
+			want:   map[string]doctor.Level{"gh": doctor.Fail, "merge policy": doctor.Fail},
 			failed: true,
 		},
 		{
@@ -600,5 +606,23 @@ func TestDoctorReview(t *testing.T) {
 	}
 	if level(t, rs, "review") != doctor.Pass {
 		t.Errorf("review off: %+v", rs)
+	}
+}
+
+// When gh can't work on the repository, the detail and fix name the remote's host.
+func TestDoctorGHFailureNamesHost(t *testing.T) {
+	rs := run(t, setup{remote: true, gh: fakeGH{
+		repoView:                                 {err: errors.New("gh repo view: none of the git remotes point to a known GitHub host")},
+		"auth status --hostname example.invalid": {err: errors.New("gh auth status: example.invalid: not logged in")},
+	}})
+	i := slices.IndexFunc(rs, func(r doctor.Result) bool { return r.Name == "gh" })
+	if i < 0 || rs[i].Level != doctor.Fail {
+		t.Fatalf("gh check %+v, want a failure", rs)
+	}
+	if !strings.Contains(rs[i].Detail, "example.invalid: not logged in") {
+		t.Errorf("detail %q, want gh auth status for example.invalid", rs[i].Detail)
+	}
+	if want := "gh auth login --hostname example.invalid"; !strings.Contains(rs[i].Fix, want) {
+		t.Errorf("fix %q, want %q", rs[i].Fix, want)
 	}
 }
