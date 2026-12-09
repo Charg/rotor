@@ -141,11 +141,12 @@ func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target
 // readReviews runs reviewsQuery for the PR at prURL.
 func (w *Watcher) readReviews(ctx context.Context, prURL string) (reviewsReply, error) {
 	var reply reviewsReply
-	owner, name, number, err := splitPR(prURL)
+	host, owner, name, number, err := splitPR(prURL)
 	if err != nil {
 		return reply, err
 	}
-	out, err := w.GH.Run(ctx, w.Config.Root, "api", "graphql", "-f", "query="+reviewsQuery,
+	// gh api goes to github.com unless told the host; it doesn't infer it from the repository.
+	out, err := w.GH.Run(ctx, w.Config.Root, "api", "graphql", "--hostname", host, "-f", "query="+reviewsQuery,
 		"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+number)
 	if err != nil {
 		return reply, fmt.Errorf("read PR %s reviews: %w", prURL, err)
@@ -157,15 +158,15 @@ func (w *Watcher) readReviews(ctx context.Context, prURL string) (reviewsReply, 
 }
 
 // splitPR splits a PR URL, https://<host>/<owner>/<name>/pull/<number>.
-func splitPR(prURL string) (owner, name, number string, err error) {
+func splitPR(prURL string) (host, owner, name, number string, err error) {
 	u, err := url.Parse(prURL)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 4 || parts[len(parts)-2] != "pull" {
-		return "", "", "", fmt.Errorf("%s: not a PR URL", prURL)
+	if u.Host == "" || len(parts) < 4 || parts[len(parts)-2] != "pull" {
+		return "", "", "", "", fmt.Errorf("%s: not a PR URL", prURL)
 	}
 	parts = parts[len(parts)-4:]
-	return parts[0], parts[1], parts[3], nil
+	return u.Host, parts[0], parts[1], parts[3], nil
 }

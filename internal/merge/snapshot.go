@@ -68,7 +68,7 @@ func (s PRSnapshot) Stale(now time.Time) bool {
 
 // Number is the PR's number from its URL ("33"), or "" if the URL isn't a PR's.
 func (s PRSnapshot) Number() string {
-	_, _, n, err := splitPR(s.URL)
+	_, _, _, n, err := splitPR(s.URL)
 	if err != nil {
 		return ""
 	}

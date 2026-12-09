@@ -12,7 +12,10 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-const rulesCall = "api repos/{owner}/{repo}/rules/branches/main"
+const (
+	rulesCall = "api --hostname github.com repos/{owner}/{repo}/rules/branches/main"
+	viewCall  = "repo view --json url"
+)
 
 const (
 	noChecks   = `[{"type":"pull_request"}]`
@@ -58,7 +61,7 @@ func policyEnv(t *testing.T, policy string, remote bool, rules ghReply) (*env, *
 	if remote {
 		testutil.Git(t, e.root, "remote", "add", "origin", "https://example.invalid/proj.git")
 	}
-	gh := &fakeGH{replies: map[string]ghReply{rulesCall: rules}}
+	gh := &fakeGH{replies: map[string]ghReply{viewCall: {out: `{"url":"https://github.com/o/proj"}`}, rulesCall: rules}}
 	e.d.GH = gh
 	return e, gh
 }

@@ -109,6 +109,11 @@ just test   # go test ./...
 
 - Talk to herdr-core through `internal/hc` (its socket API), never by shelling out to `hc`: the
   CLI starts a core when none is running, rotor must not.
+- Every `gh api` call passes `--hostname`: `gh api` goes to github.com otherwise and, unlike
+  `gh pr` / `gh run`, doesn't infer the host from the repository, so a GitHub Enterprise Server
+  project breaks. Use the repo's host from `doctor.RepoHost` (`gh repo view --json url`, the
+  only way to find it) or a PR URL's host (`merge.splitPR`). doctor's `gh` check is
+  `RepoHost`, never a bare `gh auth status` (which fails for a problem on any host gh knows).
 - Talk to the desktop app through `internal/app` (the `herdr-app` CLI). The app is optional:
   treat `app.ErrUnavailable` as headless, not as a failure.
 - Job state changes only through `internal/job` transitions and ticket state only through

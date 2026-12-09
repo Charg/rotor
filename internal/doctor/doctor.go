@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -124,7 +125,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	remote, branch, gitRes := d.git(ctx, root)
 	add(gitRes...)
 	if remote != "" {
-		authed := d.ghAuth(ctx, root)
+		authed := d.gh(ctx, root, remote)
 		add(authed)
 		add(d.mergePolicy(ctx, root, cfg, branch, authed.Level == Pass))
 	} else if cfg.MergePolicy != config.MergeLocal {
@@ -341,12 +342,67 @@ func (d *Doctor) git(ctx context.Context, root string) (remote, branch string, r
 	return remote, branch, append(rs, Result{Name: "default branch", Level: Pass, Detail: branch})
 }
 
-func (d *Doctor) ghAuth(ctx context.Context, root string) Result {
-	if _, err := d.GH.Run(ctx, root, "auth", "status"); err != nil {
-		return Result{Name: "gh auth", Level: Fail, Detail: firstLine(err.Error()),
-			Fix: "install gh and run `gh auth login`"}
+// gh checks that gh can work on the repository (RepoHost) and names its host. On failure it asks
+// gh about the remote URL's host alone, so the detail and the fix name the host that matters: a
+// plain `gh auth status` fails for a problem on any host gh knows.
+func (d *Doctor) gh(ctx context.Context, root, remote string) Result {
+	host, err := RepoHost(ctx, d.GH, root)
+	if err == nil {
+		return Result{Name: "gh", Level: Pass, Detail: host}
 	}
-	return Result{Name: "gh auth", Level: Pass, Detail: "logged in"}
+	r := Result{Name: "gh", Level: Fail, Detail: err.Error(), Fix: "install gh and run `gh auth login`"}
+	remoteURL, _ := d.Git.Run(ctx, root, "remote", "get-url", remote)
+	if host := urlHost(strings.TrimSpace(remoteURL)); host != "" {
+		if _, err := d.GH.Run(ctx, root, "auth", "status", "--hostname", host); err != nil {
+			r.Detail = firstLine(err.Error())
+		}
+		r.Fix = "install gh and run `gh auth login --hostname " + host + "`"
+	}
+	return r
+}
+
+// RepoHost returns the host of the GitHub repository gh resolves in dir (github.com, or a GitHub
+// Enterprise Server's host), from `gh repo view --json url`. gh resolves the remote its own way
+// (SSH aliases, GH_HOST, GHE hosts), so success also means gh can work on the repository. It is
+// the one way to find the repo's host: `gh api` doesn't infer it, so every `gh api` call passes
+// it as --hostname.
+func RepoHost(ctx context.Context, gh GH, dir string) (string, error) {
+	out, err := gh.Run(ctx, dir, "repo", "view", "--json", "url")
+	if err != nil {
+		return "", fmt.Errorf("gh can't resolve the repository: %s", firstLine(err.Error()))
+	}
+	var repo struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(out, &repo); err != nil {
+		return "", fmt.Errorf("decode gh repo view: %w", err)
+	}
+	host := urlHost(repo.URL)
+	if host == "" {
+		return "", fmt.Errorf("gh repo view: no host in %q", repo.URL)
+	}
+	return host, nil
+}
+
+// urlHost is the host of a git remote or web URL: https://host/..., ssh://user@host/... or
+// scp-like user@host:path. It returns "" when it finds none.
+func urlHost(s string) string {
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return ""
+		}
+		return u.Hostname()
+	}
+	before, _, ok := strings.Cut(s, ":")
+	if !ok || strings.Contains(before, "/") {
+		return ""
+	}
+	_, host, found := strings.Cut(before, "@")
+	if !found {
+		host = before
+	}
+	return host
 }
 
 // ruleset is one rule from GET repos/{owner}/{repo}/rules/branches/{branch}.
@@ -408,7 +464,11 @@ func AutoMergeFix(branch string) string {
 // error when it has none (auto-merge would merge a PR the moment it opens) or they can't be read.
 // doctor runs it for merge_policy auto, and rotor runs it again before enabling auto-merge on a PR.
 func AutoMergeSafe(ctx context.Context, gh GH, dir, branch string) ([]string, error) {
-	out, err := gh.Run(ctx, dir, "api", "repos/{owner}/{repo}/rules/branches/"+branch)
+	host, err := RepoHost(ctx, gh, dir)
+	if err != nil {
+		return nil, fmt.Errorf("can't read %s's rules: %w", branch, err)
+	}
+	out, err := gh.Run(ctx, dir, "api", "--hostname", host, "repos/{owner}/{repo}/rules/branches/"+branch)
 	if err != nil {
 		return nil, fmt.Errorf("can't read %s's rules: %s", branch, firstLine(err.Error()))
 	}
