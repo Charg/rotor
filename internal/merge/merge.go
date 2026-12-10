@@ -53,6 +53,8 @@ type MergeRecord struct {
 	// review round's reviews included one requesting changes (else they only commented).
 	Reviews          []string `json:"reviews,omitempty"`
 	ChangesRequested bool     `json:"changes_requested,omitempty"`
+	// Replies is the last review round's points and the posting of the worker's replies to them.
+	Replies *ReplyRound `json:"replies,omitempty"`
 	// StallHead and StallState are the PR head and merge state seen since StallSince, in the stay
 	// in merging StallRound (watchStall).
 	StallHead  string    `json:"stall_head,omitempty"`

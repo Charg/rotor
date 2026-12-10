@@ -329,6 +329,10 @@ func newJobSubmitCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// internal/job can't import internal/merge: the replies to a PR review round are checked here.
+			if err := merge.CheckReplies(root, serial); err != nil {
+				return err
+			}
 			ev, err := job.Submit(cmd.Context(), gitx.Git{}, root, serial)
 			if err != nil {
 				return err

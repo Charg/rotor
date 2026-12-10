@@ -92,32 +92,44 @@ Main moved under the job; conflicting files: %s.
 		VerifyList(c.Verify), c.Base)
 }
 
-// PRReview is what a job's worker is told when a reviewer requests changes on its PR.
+// PRReview is what a job's worker is told when reviewers request changes on its PR or comment on
+// it.
 type PRReview struct {
 	URL string
 	// ChangesRequested: at least one review requested changes; else they only commented.
 	ChangesRequested bool
 	Reviews          []ReviewNote
 	Comments         []ReviewComment
-	Verify           []string
-	Round, Limit     int
+	// Replies is the absolute path of the replies file the worker writes (merge.RepliesPath).
+	Replies      string
+	Verify       []string
+	Round, Limit int
 }
 
 // ReviewNote is one review: its GitHub node ID, its state (CHANGES_REQUESTED or COMMENTED), its
-// author and its body.
+// author and its body. A review with a body is a review point keyed by its ID.
 type ReviewNote struct {
 	ID, State, Author, Body string
 }
 
 // ReviewComment is one comment of an unresolved inline thread such a review started; Thread is the
-// thread's GitHub node ID.
+// thread's GitHub node ID, the review point's key.
 type ReviewComment struct {
 	Thread, Author, Path, Body string
 	Line                       int
 }
 
-// JobReviewFeedback is the message a job's worker gets when a reviewer requests changes on
-// its PR: what to do, then each review's body and its unresolved inline comments, verbatim.
+// Review point verdicts, as the worker writes them in the replies file.
+const (
+	VerdictFixed    = "fixed"
+	VerdictDeclined = "declined"
+	VerdictAsked    = "asked"
+)
+
+// JobReviewFeedback is the message a job's worker gets when reviewers request changes on its PR
+// or comment on it: judge each point on its merits (fix it, push back, or ask a person), write one
+// reply per point to the replies file, then each review's body and its unresolved inline threads,
+// verbatim, each under its key.
 func JobReviewFeedback(r PRReview) string {
 	var b strings.Builder
 	what := "has review comments"
@@ -126,27 +138,45 @@ func JobReviewFeedback(r PRReview) string {
 	}
 	fmt.Fprintf(&b, `rotor: PR %s %s (PR round %d/%d). The review follows.
 
-1. Address each point below. Commit each fix with the `+"`%s: <NNNNN>/<NN>`"+` trailer of the ticket
-   it belongs to. A point that needs a person's decision goes to
-   `+"`rotor job ask \"<question>\"`"+`; then stop.
-2. Run the verify commands until they pass: %s.
-3. Add a "Review" note to $ROTOR_RESULT saying how you addressed each point, then run
-   `+"`rotor job submit`"+`.`, r.URL, what, r.Round, r.Limit, job.TrailerKey, VerifyList(r.Verify))
+Judge each point below on its merits; don't just do what the reviewer asks. For each one choose:
+
+- %s: it is a real problem. Fix it and commit with the `+"`%s: <NNNNN>/<NN>`"+` trailer of the
+  ticket it belongs to. The reply says what changed and names the commit.
+- %s: it isn't needed (a style preference, out of the job's scope, or wrong). Leave the code;
+  the reply gives the reason in a sentence or two.
+- %s: only a person can decide it. Run `+"`rotor job ask \"<question>\"`"+` and stop; once
+  answered, act on the answer and reply.
+
+1. Work through the points. A round with no commits is fine when you decline every point.
+2. Write one reply per point to %s, a JSON list with an entry for every key below:
+
+   [{"key": "<key>", "verdict": "%s", "reply": "Renamed the flag to --dry-run in abc1234."}]
+
+   rotor posts each reply on the PR after your next submit. Write it for the reviewer: plain and
+   brief, with no rotor jargon. Don't comment on the PR yourself.
+3. If you changed code, run the verify commands until they pass: %s.
+4. Add a "Review" note to $ROTOR_RESULT saying how you handled each point, then run
+   `+"`rotor job submit`"+`.`, r.URL, what, r.Round, r.Limit,
+		VerdictFixed, job.TrailerKey, VerdictDeclined, VerdictAsked,
+		r.Replies, VerdictFixed, VerifyList(r.Verify))
 	for _, n := range r.Reviews {
-		body := strings.TrimSpace(n.Body)
-		if body == "" {
-			body = "(no summary: see the inline comments)"
+		if body := strings.TrimSpace(n.Body); body != "" {
+			fmt.Fprintf(&b, "\n\n## Review by @%s (key %s)\n\n%s", n.Author, n.ID, body)
 		}
-		fmt.Fprintf(&b, "\n\n## Review by @%s\n\n%s", n.Author, body)
 	}
 	if len(r.Comments) > 0 {
 		b.WriteString("\n\n## Inline comments")
+		thread := ""
 		for _, c := range r.Comments {
-			where := c.Path
-			if c.Line > 0 {
-				where += fmt.Sprintf(":%d", c.Line)
+			if c.Thread != thread || thread == "" {
+				thread = c.Thread
+				where := c.Path
+				if c.Line > 0 {
+					where += fmt.Sprintf(":%d", c.Line)
+				}
+				fmt.Fprintf(&b, "\n\n### %s (key %s)", where, c.Thread)
 			}
-			fmt.Fprintf(&b, "\n\n### %s (@%s)\n\n%s", where, c.Author, strings.TrimSpace(c.Body))
+			fmt.Fprintf(&b, "\n\n@%s: %s", c.Author, strings.TrimSpace(c.Body))
 		}
 	}
 	return b.String()

@@ -225,6 +225,12 @@ just test   # go test ./...
   `reviewDecision` says, with a body or an unresolved thread it started, is a PR round
   (`merge.unsentReviews`). Reviews by the account rotor's `gh` runs as (the query's `viewer`) are
   rotor's own replies and never count. Off, rotor doesn't read reviews at all.
+- A review PR round asks the worker to triage each point (`fixed`, `declined` or `asked`,
+  `grade.Verdict*`) and write one reply per point, keyed by the thread's or review's node ID, to
+  `.rotor/replies/<NNNNN>.json` (`merge.RepliesPath`, parsed only by `merge.ParseReplies`). The
+  round's points are recorded at the bounce (`MergeRecord.Replies`), so `rotor job submit`
+  checks the file with no network (`merge.CheckReplies`, called from `cmd/rotor` because
+  `internal/job` can't import `internal/merge`) until the job is back in merging.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

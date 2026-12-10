@@ -3,6 +3,7 @@ package merge_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -79,8 +80,8 @@ func TestChangesRequestedBounces(t *testing.T) {
 	msg := sent[0]
 	for _, want := range []string{
 		"rotor: PR " + prURL + " has changes requested (PR round 1/3).",
-		"## Review by @carol\n\nPlease rename the flag.",
-		"### cmd/main.go:42 (@carol)\n\nThis name is confusing.",
+		"## Review by @carol (key R1)\n\nPlease rename the flag.",
+		"### cmd/main.go:42 (key T1)\n\n@carol: This name is confusing.",
 		"rotor job ask", "rotor job submit", "Rotor-Ticket",
 	} {
 		if !strings.Contains(msg, want) {
@@ -98,6 +99,26 @@ func TestChangesRequestedBounces(t *testing.T) {
 	if ev := lastEvent(t, p.cfg.Root); ev.Detail != "PR round 1/3: PR "+prURL+" has changes requested" {
 		t.Fatalf("event %+v", ev)
 	}
+	if !strings.Contains(msg, merge.RepliesPath(p.cfg.Root, id1.Job)) {
+		t.Errorf("message lacks the replies path:\n%s", msg)
+	}
+	rec := readRecord(t, p.cfg.Root)
+	if rec.Replies == nil || strings.Join(rec.Replies.Keys(), " ") != "R1 T1" || strings.Join(rec.Replies.Rerequest, " ") != "carol" {
+		t.Fatalf("replies round %+v", rec.Replies)
+	}
+}
+
+func readRecord(t *testing.T, root string) merge.MergeRecord {
+	t.Helper()
+	b, err := os.ReadFile(merge.MergeRecordPath(root, id1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec merge.MergeRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	return rec
 }
 
 // A review already sent stays sent: the worker resubmits at the same head, and the PR waits for

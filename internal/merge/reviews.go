@@ -120,16 +120,39 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 		ids[i] = n.ID
 		changes = changes || n.State == ReviewChangesRequested
 	}
+	replies := replyRound(round, notes, comments)
 	mark := func(r *MergeRecord) {
 		r.Reviews = append(r.Reviews, ids...)
 		r.ChangesRequested = changes
+		r.Replies = &replies
 	}
 	return true, w.prBounce(ctx, t, target, reasonReview, reviewWhat(t.PR, changes), mark, func(n, limit int) string {
 		return grade.JobReviewFeedback(grade.PRReview{
 			URL: t.PR, Reviews: notes, Comments: comments, ChangesRequested: changes,
-			Verify: w.Config.Verify, Round: n, Limit: limit,
+			Replies: RepliesPath(root, t.ID.Job), Verify: w.Config.Verify, Round: n, Limit: limit,
 		})
 	})
+}
+
+// replyRound is the review points of notes and comments, sent in the stay in merging round: each
+// review with a body and each thread, and who to ask to review again (the authors of reviews
+// requesting changes).
+func replyRound(round int, notes []grade.ReviewNote, comments []grade.ReviewComment) ReplyRound {
+	r := ReplyRound{Round: round}
+	for _, n := range notes {
+		if strings.TrimSpace(n.Body) != "" {
+			r.Points = append(r.Points, ReplyPoint{Key: n.ID, Author: n.Author})
+		}
+		if n.State == ReviewChangesRequested && !slices.Contains(r.Rerequest, n.Author) {
+			r.Rerequest = append(r.Rerequest, n.Author)
+		}
+	}
+	for _, c := range comments {
+		if !slices.ContainsFunc(r.Points, func(p ReplyPoint) bool { return p.Key == c.Thread }) {
+			r.Points = append(r.Points, ReplyPoint{Key: c.Thread, Thread: true, Author: c.Author})
+		}
+	}
+	return r
 }
 
 // reviewWhat names the PR and why its review round bounced.
