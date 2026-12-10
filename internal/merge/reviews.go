@@ -26,12 +26,12 @@ const reviewsQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviews(last: 50, states: [CHANGES_REQUESTED, COMMENTED]) {
-        nodes { id state author { login } body commit { oid } }
+        nodes { id state author { login } authorAssociation body commit { oid } }
       }
       reviewThreads(first: 100) {
         nodes {
           id isResolved path line originalLine
-          comments(first: 50) { nodes { author { login } body pullRequestReview { id } } }
+          comments(first: 50) { nodes { author { login } authorAssociation body pullRequestReview { id } } }
         }
       }
     }
@@ -43,11 +43,12 @@ type ghAuthor struct {
 }
 
 type prReview struct {
-	ID     string   `json:"id"`
-	State  string   `json:"state"`
-	Author ghAuthor `json:"author"`
-	Body   string   `json:"body"`
-	Commit struct {
+	ID                string   `json:"id"`
+	State             string   `json:"state"`
+	Author            ghAuthor `json:"author"`
+	AuthorAssociation string   `json:"authorAssociation"`
+	Body              string   `json:"body"`
+	Commit            struct {
 		OID string `json:"oid"`
 	} `json:"commit"`
 }
@@ -61,6 +62,7 @@ type reviewThread struct {
 	Comments     struct {
 		Nodes []struct {
 			Author            ghAuthor `json:"author"`
+			AuthorAssociation string   `json:"authorAssociation"`
 			Body              string   `json:"body"`
 			PullRequestReview struct {
 				ID string `json:"id"`
@@ -104,13 +106,14 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 	}
 	if rec.Sent && rec.Round == round && rec.Reason == reasonReview {
 		// Sent, but the board stopped before the job moved: finish the bounce.
-		return true, w.prBounce(ctx, t, target, reasonReview, reviewWhat(t.PR, rec.ChangesRequested), nil, nil)
+		changes := rec.Replies != nil && len(rec.Replies.Rerequest) > 0
+		return true, w.prBounce(ctx, t, target, reasonReview, reviewStatus(changes), reviewWhat(t.PR, changes), nil, nil)
 	}
 	reply, err := w.readReviews(ctx, t.PR)
 	if err != nil {
 		return false, err
 	}
-	notes, comments := pendingReviews(reply, rec, head)
+	notes, comments := pendingReviews(reply, rec, head, w.Config.TrustedReviewers)
 	if len(notes) == 0 {
 		return false, nil
 	}
@@ -123,10 +126,9 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 	replies := replyRound(round, notes, comments)
 	mark := func(r *MergeRecord) {
 		r.Reviews = append(r.Reviews, ids...)
-		r.ChangesRequested = changes
 		r.Replies = &replies
 	}
-	return true, w.prBounce(ctx, t, target, reasonReview, reviewWhat(t.PR, changes), mark, func(n, limit int) string {
+	return true, w.prBounce(ctx, t, target, reasonReview, reviewStatus(changes), reviewWhat(t.PR, changes), mark, func(n, limit int) string {
 		return grade.JobReviewFeedback(grade.PRReview{
 			URL: t.PR, Reviews: notes, Comments: comments, ChangesRequested: changes,
 			Replies: RepliesPath(root, t.ID.Job), Verify: w.Config.Verify, Round: n, Limit: limit,
@@ -155,6 +157,14 @@ func replyRound(round int, notes []grade.ReviewNote, comments []grade.ReviewComm
 	return r
 }
 
+// reviewStatus is the Status label a review round's bounce marks the PR's snapshot with.
+func reviewStatus(changes bool) string {
+	if changes {
+		return StatusChangesRequested
+	}
+	return StatusReviewComments
+}
+
 // reviewWhat names the PR and why its review round bounced.
 func reviewWhat(prURL string, changes bool) string {
 	if changes {
@@ -163,9 +173,24 @@ func reviewWhat(prURL string, changes bool) string {
 	return fmt.Sprintf("PR %s has review comments", prURL)
 }
 
-// pendingReviews picks from reply the reviews to send (see unsentReviews) and the comments of the
-// unresolved threads they started.
-func pendingReviews(reply reviewsReply, rec MergeRecord, head string) ([]grade.ReviewNote, []grade.ReviewComment) {
+// trustedAssociations are the authorAssociation values of the accounts whose reviews rotor acts on:
+// the repository's owner, its organisation's members and its collaborators.
+var trustedAssociations = []string{"OWNER", "MEMBER", "COLLABORATOR"}
+
+// trusted reports whether rotor acts on what login, of authorAssociation assoc, writes on a PR: a
+// trusted association, or a login in trustedLogins ("[bot]" optional on either side).
+func trusted(login, assoc string, trustedLogins []string) bool {
+	if slices.Contains(trustedAssociations, assoc) {
+		return true
+	}
+	bare := strings.TrimSuffix(login, "[bot]")
+	return bare != "" && slices.ContainsFunc(trustedLogins, func(l string) bool { return strings.TrimSuffix(l, "[bot]") == bare })
+}
+
+// pendingReviews picks from reply the reviews to send (see unsentReviews) and the trusted
+// comments of the unresolved threads they started. Only trusted authors' reviews and comments
+// count: on a public repository anyone can review, and what they write reaches the worker agent.
+func pendingReviews(reply reviewsReply, rec MergeRecord, head string, trustedLogins []string) ([]grade.ReviewNote, []grade.ReviewComment) {
 	pr := reply.Data.Repository.PullRequest
 	viewer := reply.Data.Viewer.Login
 	threads := map[string][]reviewThread{}
@@ -182,6 +207,8 @@ func pendingReviews(reply reviewsReply, rec MergeRecord, head string) ([]grade.R
 		switch {
 		case !onHead, slices.Contains(rec.Reviews, r.ID), viewer != "" && r.Author.Login == viewer:
 			continue
+		case !trusted(r.Author.Login, r.AuthorAssociation, trustedLogins):
+			continue
 		case r.State != ReviewChangesRequested && r.State != ReviewCommented:
 			continue
 		case strings.TrimSpace(r.Body) == "" && len(threads[r.ID]) == 0:
@@ -194,6 +221,9 @@ func pendingReviews(reply reviewsReply, rec MergeRecord, head string) ([]grade.R
 				line = th.OriginalLine
 			}
 			for _, c := range th.Comments.Nodes {
+				if !trusted(c.Author.Login, c.AuthorAssociation, trustedLogins) {
+					continue
+				}
 				comments = append(comments, grade.ReviewComment{
 					Thread: th.ID, Author: c.Author.Login, Path: th.Path, Line: line, Body: c.Body,
 				})

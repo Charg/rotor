@@ -18,6 +18,10 @@ max_workers = 2
 # reviewers who requested changes to review again. false: rotor leaves PR reviews to a person.
 # respond_to_reviews = true
 
+# Only reviews by the repository's owners, members and collaborators count, and those by these
+# logins (review bots, e.g. ["copilot-pull-request-reviewer"]); anyone else's are ignored.
+# trusted_reviewers = []
+
 # How long an open PR may sit with the same head and merge state before mgmt hears it has stalled.
 # stall_after = "6h"
 

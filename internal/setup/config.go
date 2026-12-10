@@ -40,6 +40,10 @@ project = %q
 # who requested changes to review again. false: rotor leaves PR reviews to a person.
 # respond_to_reviews = true
 
+# Only reviews by the repository's owners, members and collaborators count, and those by these
+# logins (review bots, e.g. ["copilot-pull-request-reviewer"]); anyone else's are ignored.
+# trusted_reviewers = []
+
 # What happens to a submitted job's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human

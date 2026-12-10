@@ -36,6 +36,9 @@ type Config struct {
 	// comments (not its own gh account's) to the worker, which triages each point and replies; rotor
 	// posts the replies after the next push. Off, rotor doesn't act on PR reviews at all.
 	RespondToReviews bool `toml:"respond_to_reviews"`
+	// TrustedReviewers are the logins, beyond the repository's owners, members and collaborators,
+	// whose PR reviews rotor acts on (bots such as a code review app; "[bot]" is optional).
+	TrustedReviewers []string `toml:"trusted_reviewers"`
 	// MaxReviewRounds caps the times code review sends a job back to its worker with changes
 	// requested before the job fails. Review rounds don't count against MaxAttempts.
 	MaxReviewRounds int `toml:"max_review_rounds"`

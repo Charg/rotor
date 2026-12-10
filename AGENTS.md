@@ -224,7 +224,10 @@ just test   # go test ./...
   not yet sent (`MergeRecord.Reviews`), requesting changes or only commenting, whatever
   `reviewDecision` says, with a body or an unresolved thread it started, is a PR round
   (`merge.unsentReviews`). Reviews by the account rotor's `gh` runs as (the query's `viewer`) are
-  rotor's own replies and never count. Off, rotor doesn't read reviews at all.
+  rotor's own replies and never count. Only trusted authors' reviews and thread comments count
+  (`merge.trusted`: `authorAssociation` `OWNER`, `MEMBER` or `COLLABORATOR`, or a login in
+  `trusted_reviewers`); anyone else's never reach the worker, since on a public repository
+  anyone can review. Off, rotor doesn't read reviews at all.
 - A review PR round asks the worker to triage each point (`fixed`, `declined` or `asked`,
   `grade.Verdict*`) and write one reply per point, keyed by the thread's or review's node ID, to
   `.rotor/replies/<NNNNN>.json` (`merge.RepliesPath`, parsed only by `merge.ParseReplies`). The
