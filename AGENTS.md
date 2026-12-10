@@ -231,6 +231,11 @@ just test   # go test ./...
   round's points are recorded at the bounce (`MergeRecord.Replies`), so `rotor job submit`
   checks the file with no network (`merge.CheckReplies`, called from `cmd/rotor` because
   `internal/job` can't import `internal/merge`) until the job is back in merging.
+- Replies to PR reviews are posted only by rotor, from the replies file, once the next push has
+  re-adopted the PR (`(*merge.Watcher).postReplies`): one reply per inline thread, one PR comment
+  for review bodies, then `gh pr edit --add-reviewer` for each reviewer who requested changes (a
+  failure is a note in the detail). Each posted key is recorded in `MergeRecord.Replies` so a
+  restart never posts twice. Workers never comment on PRs.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
