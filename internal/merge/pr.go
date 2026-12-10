@@ -50,6 +50,8 @@ type Watcher struct {
 //     job waits for a person to accept it (board key m, `rotor job merge`).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
+//   - pr/auto, once the PR is recorded again after a review PR round: post the worker's replies
+//     to the review and ask the reviewers who requested changes to review again (postReplies).
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a
 //     conflict with the base sends the job back to its worker (a PR round, capped by
 //     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
@@ -68,9 +70,16 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 	case target.Policy == config.MergeLocal:
 		return w.notifyLocal(t, target)
 	case t.PR == "":
-		return "", w.open(ctx, t, target)
+		url, err := w.open(ctx, t, target)
+		if err != nil {
+			return "", err
+		}
+		t.PR = url
+		return w.postNote(ctx, t), nil
 	}
-	return w.poll(ctx, t, target)
+	note := w.postNote(ctx, t)
+	detail, err := w.poll(ctx, t, target)
+	return strings.Join(slices.DeleteFunc([]string{note, detail}, func(s string) bool { return s == "" }), "; "), err
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.
@@ -117,34 +126,34 @@ type pr struct {
 const prViewFields = "state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
-// the job. Every step is safe to repeat: until the PR is recorded, the next pass does
+// the job, and returns the PR's URL. Every step is safe to repeat: until the PR is recorded, the next pass does
 // it again and adopts the PR it opened.
-func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
+func (w *Watcher) open(ctx context.Context, t subject, target Target) (string, error) {
 	root := w.Config.Root
 	b := t.Branch
 	if _, err := w.Git.Run(ctx, root, "push", "--quiet", target.Remote, "refs/heads/"+b+":refs/heads/"+b); err != nil {
-		return fmt.Errorf("push %s: %w", b, err)
+		return "", fmt.Errorf("push %s: %w", b, err)
 	}
 	tip, err := w.Git.Run(ctx, root, "rev-parse", "refs/heads/"+b)
 	if err != nil {
-		return err
+		return "", err
 	}
 	url, state, err := w.find(ctx, b, tip)
 	if err != nil {
-		return err
+		return "", err
 	}
 	detail := "PR " + url + " adopted"
 	if url == "" {
 		body, err := w.body(ctx, t)
 		if err != nil {
-			return err
+			return "", err
 		}
 		out, err := w.GH.Run(ctx, root, "pr", "create", "--head", b, "--base", target.Base, "--title", t.CommitTitle, "--body", body)
 		if err != nil {
-			return fmt.Errorf("open a PR for %s: %w", b, err)
+			return "", fmt.Errorf("open a PR for %s: %w", b, err)
 		}
 		if url = lastURL(out); url == "" {
-			return fmt.Errorf("gh pr create printed no PR URL: %q", strings.TrimSpace(string(out)))
+			return "", fmt.Errorf("gh pr create printed no PR URL: %q", strings.TrimSpace(string(out)))
 		}
 		state, detail = StateOpen, "PR "+url+" opened"
 	}
@@ -152,11 +161,11 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) error {
 		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
 	if _, err := t.move(root, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
-		return err
+		return "", err
 	}
 	// A new or re-adopted PR replaces the snapshot of the one before (bounced, say).
 	_, err = SavePRSnapshot(root, t.ID, PRSnapshot{URL: url, State: state, Base: target.Base}, w.now())
-	return err
+	return url, err
 }
 
 // find returns the PR to adopt for head branch b: the open one, else one merged at tip (opened and

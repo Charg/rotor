@@ -102,19 +102,37 @@ func TestJobConflictFeedback(t *testing.T) {
 
 func TestJobReviewFeedback(t *testing.T) {
 	got := grade.JobReviewFeedback(grade.PRReview{
-		URL: "https://github.com/o/r/pull/7", Round: 2, Limit: 3, Verify: []string{"just test"},
-		Reviews:  []grade.ReviewNote{{Author: "alice", Body: "Rename the flag.\n"}, {Author: "bob"}},
-		Comments: []grade.ReviewComment{{Author: "alice", Path: "a.go", Line: 12, Body: "Typo here."}, {Author: "bob", Path: "b.go", Body: "Why?"}},
+		URL: "https://github.com/o/r/pull/7", ChangesRequested: true, Round: 2, Limit: 3, Verify: []string{"just test"},
+		Replies: "/repo/.rotor/replies/00007.json",
+		Reviews: []grade.ReviewNote{
+			{ID: "PRR_a", State: "CHANGES_REQUESTED", Author: "alice", Body: "Rename the flag.\n"},
+			{ID: "PRR_b", State: "COMMENTED", Author: "bob"},
+		},
+		Comments: []grade.ReviewComment{
+			{Thread: "PRRT_1", Author: "alice", Path: "a.go", Line: 12, Body: "Typo here."},
+			{Thread: "PRRT_1", Author: "carol", Path: "a.go", Line: 12, Body: "Agreed."},
+			{Thread: "PRRT_2", Author: "bob", Path: "b.go", Body: "Why?"},
+		},
 	})
 	for _, want := range []string{
 		"rotor: PR https://github.com/o/r/pull/7 has changes requested (PR round 2/3).",
+		"on its merits", "- fixed:", "- declined:", "- asked:", "names the commit",
+		"A round with no commits is fine when you decline every point.",
+		"/repo/.rotor/replies/00007.json", `"verdict": "fixed"`, "Don't comment on the PR yourself.",
 		"`Rotor-Ticket: <NNNNN>/<NN>` trailer", "`rotor job ask \"<question>\"`", "pass: `just test`.",
 		"$ROTOR_RESULT", "`rotor job submit`",
-		"## Review by @alice\n\nRename the flag.", "## Review by @bob\n\n(no summary",
-		"### a.go:12 (@alice)\n\nTypo here.", "### b.go (@bob)\n\nWhy?",
+		"## Review by @alice (key PRR_a)\n\nRename the flag.",
+		"### a.go:12 (key PRRT_1)\n\n@alice: Typo here.\n\n@carol: Agreed.", "### b.go (key PRRT_2)\n\n@bob: Why?",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("message lacks %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "PRR_b") {
+		t.Errorf("a review with no body is a point:\n%s", got)
+	}
+	comments := grade.JobReviewFeedback(grade.PRReview{URL: "u", Round: 1, Limit: 3})
+	if !strings.HasPrefix(comments, "rotor: PR u has review comments (PR round 1/3).") {
+		t.Errorf("comment-only round:\n%s", comments)
 	}
 }

@@ -164,6 +164,7 @@ func TestWatchReviewPolls(t *testing.T) {
 			gh := &fakeGH{replies: map[string]ghReply{
 				"pr view " + prURL + " --json state": {out: `{"state": "` + tc.state + `"}`},
 				"pr checks " + prURL:                 {out: "[]"},
+				graphqlCmd:                           {out: noReviews},
 			}}
 			if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 				t.Fatal(err)

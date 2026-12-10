@@ -187,6 +187,7 @@ const (
 	StatusRunning          = "running tests"
 	StatusBehind           = "behind base"
 	StatusChangesRequested = "changes requested"
+	StatusReviewComments   = "review comments"
 	StatusWaitingReview    = "waiting for review"
 	StatusAllGreen         = "all green"
 	StatusChecking         = "checking"

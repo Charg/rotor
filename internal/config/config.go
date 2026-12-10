@@ -32,6 +32,13 @@ type Config struct {
 	// MaxPRRounds caps the times an open PR is sent back to its worker for a reason that isn't
 	// failing checks (a conflict, requested changes). They don't count against MaxAttempts.
 	MaxPRRounds int `toml:"max_pr_rounds"`
+	// RespondToReviews: rotor sends every review on an open PR's head that requests changes or
+	// comments (not its own gh account's) to the worker, which triages each point and replies; rotor
+	// posts the replies after the next push. Off, rotor doesn't act on PR reviews at all.
+	RespondToReviews bool `toml:"respond_to_reviews"`
+	// TrustedReviewers are the logins, beyond the repository's owners, members and collaborators,
+	// whose PR reviews rotor acts on. An entry ending in "[bot]" matches only a Bot account.
+	TrustedReviewers []string `toml:"trusted_reviewers"`
 	// MaxReviewRounds caps the times code review sends a job back to its worker with changes
 	// requested before the job fails. Review rounds don't count against MaxAttempts.
 	MaxReviewRounds int `toml:"max_review_rounds"`
@@ -99,20 +106,21 @@ var projectRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,22}$`)
 // Default returns the defaults for a project rooted at root.
 func Default(root string) Config {
 	return Config{
-		Project:         projectName(filepath.Base(root)),
-		MaxWorkers:      3,
-		MaxAttempts:     3,
-		MaxPRRounds:     3,
-		MaxReviewRounds: 2,
-		StallAfter:      6 * time.Hour,
-		MergePolicy:     MergePR,
-		WorktreeRoot:    "../{project}-wt",
-		Worker:          Agent{Command: []string{"claude"}},
-		Grader:          Agent{Command: []string{"claude"}},
-		Mgmt:            Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Planner:         Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Review:          Review{Enabled: true, Isolate: true},
-		Root:            root,
+		Project:          projectName(filepath.Base(root)),
+		MaxWorkers:       3,
+		MaxAttempts:      3,
+		MaxPRRounds:      3,
+		RespondToReviews: true,
+		MaxReviewRounds:  2,
+		StallAfter:       6 * time.Hour,
+		MergePolicy:      MergePR,
+		WorktreeRoot:     "../{project}-wt",
+		Worker:           Agent{Command: []string{"claude"}},
+		Grader:           Agent{Command: []string{"claude"}},
+		Mgmt:             Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Planner:          Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Review:           Review{Enabled: true, Isolate: true},
+		Root:             root,
 	}
 }
 
