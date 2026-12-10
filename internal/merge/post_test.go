@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
@@ -177,8 +178,15 @@ func openUnknown(gh *fakeGH) {
 	gh.replies["pr view "+prURL] = ghReply{out: `{"state": "OPEN", "headRefOid": "y", "mergeable": "UNKNOWN"}`}
 }
 
+// watcherAt is a Watcher whose clock reads *now.
+func watcherAt(cfg config.Config, gh *fakeGH, now *time.Time) *merge.Watcher {
+	w := watcher(cfg, gh)
+	w.Now = func() time.Time { return *now }
+	return w
+}
+
 // A failure to post leaves the job merging, the PR still watched, and the rest of the replies for
-// the next pass.
+// a later try.
 func TestRepliesPostFailureRetried(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
 	gh.replies[commentCmd] = ghReply{err: errors.New("network down")}
@@ -195,21 +203,29 @@ func TestRepliesPostFailureRetried(t *testing.T) {
 		t.Fatalf("status %s, want done", s)
 	}
 	rec := readRecord(t, cfg.Root)
-	if rec.Replies.Done || strings.Join(rec.Replies.Posted, " ") != "T1 T2" || rec.Replies.Failures != 1 {
+	if rec.Replies.Done || strings.Join(rec.Replies.Posted, " ") != "T1 T2" || rec.Replies.Failures != 1 || rec.Replies.NextTry.IsZero() {
 		t.Fatalf("replies round %+v", rec.Replies)
 	}
 }
 
+// A failure's own writes wake the next pass at once: it waits for the retry, quietly, and the
+// retry once due posts the rest.
 func TestRepliesPostRetryThenSucceed(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
 	openUnknown(gh)
-	gh.replies[commentCmd] = ghReply{err: errors.New("network down")}
-	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	gh.replies[commentCmd] = ghReply{err: errors.New("HTTP 502")}
+	if _, err := watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(time.Second)
+	if d, err := watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1); err != nil || d != "" || gh.count(commentCmd) != 1 {
+		t.Fatalf("retried before due: %q, %v, %d comments", d, err, gh.count(commentCmd))
+	}
 	gh.replies[commentCmd] = ghReply{}
-	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
-	if err != nil || !strings.HasPrefix(detail, "posted 4 replies") {
+	now = now.Add(time.Minute)
+	detail, err := watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1)
+	if err != nil || !strings.HasPrefix(detail, "posted 4 replies") || !strings.Contains(detail, "asked @carol") {
 		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
 	if len(threadCalls(gh)) != 2 || !readRecord(t, cfg.Root).Replies.Done {
@@ -217,26 +233,33 @@ func TestRepliesPostRetryThenSucceed(t *testing.T) {
 	}
 }
 
-// A reply that can never be posted (a deleted thread, a locked conversation) is given up after a
-// few passes.
+// A reply that can never be posted (a deleted thread, a locked conversation) is given up once
+// posting has failed for an hour; review is still re-requested.
 func TestRepliesPostGivesUp(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
 	openUnknown(gh)
 	gh.replies[commentCmd] = ghReply{err: errors.New("conversation is locked")}
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	var detail string
-	for range 3 {
+	for range 20 {
 		var err error
-		if detail, err = watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
+		if detail, err = watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1); err != nil {
 			t.Fatal(err)
 		}
+		if readRecord(t, cfg.Root).Replies.Done {
+			break
+		}
+		now = now.Add(15 * time.Minute)
 	}
-	if !strings.HasPrefix(detail, "gave up posting PR review replies after 3 failures (2 of 4 posted): ") {
+	if !strings.Contains(detail, "gave up posting the rest after 5 failures over 1h0m0s (2 of 4 posted): ") ||
+		!strings.HasPrefix(detail, "posted 2 replies to the review of PR "+prURL+" (1 fixed, 1 declined); asked @carol to review again") {
 		t.Fatalf("detail %q", detail)
 	}
-	if !readRecord(t, cfg.Root).Replies.Done {
-		t.Fatal("round not done")
+	if !readRecord(t, cfg.Root).Replies.Done || gh.count(addReviewCmd) != 1 {
+		t.Fatal("round not done, or review not re-requested")
 	}
-	if d, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil || d != "" || gh.count(commentCmd) != 3 {
+	now = now.Add(time.Hour)
+	if d, err := watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1); err != nil || d != "" || gh.count(commentCmd) != 5 {
 		t.Fatalf("after giving up: %q, %v, %d comments", d, err, gh.count(commentCmd))
 	}
 }

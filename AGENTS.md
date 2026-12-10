@@ -226,21 +226,25 @@ just test   # go test ./...
   (`merge.unsentReviews`). Reviews by the account rotor's `gh` runs as (the query's `viewer`) are
   rotor's own replies and never count. Only trusted authors' reviews and thread comments count
   (`merge.trusted`: `authorAssociation` `OWNER`, `MEMBER` or `COLLABORATOR`, or a login in
-  `trusted_reviewers`); anyone else's never reach the worker, since on a public repository
-  anyone can review. Off, rotor doesn't read reviews at all.
+  `trusted_reviewers`, where an entry ending in `[bot]` matches only a `Bot` account); anyone
+  else's never reach the worker, since on a public repository anyone can review. While a round's
+  replies aren't all posted, no new review round starts. Off, rotor doesn't read reviews at all.
 - A review PR round asks the worker to triage each point (`fixed`, `declined` or `asked`,
   `grade.Verdict*`) and write one reply per point, keyed by the thread's or review's node ID, to
   `.rotor/replies/<NNNNN>.json` (`merge.RepliesPath`, parsed only by `merge.ParseReplies`). The
   round's points are recorded at the bounce (`MergeRecord.Replies`), so `rotor job submit`
   checks the file with no network (`merge.CheckReplies`, called from `cmd/rotor` because
-  `internal/job` can't import `internal/merge`) until the job is back in merging.
+  `internal/job` can't import `internal/merge`) until the job is back in merging. The round keeps
+  the message it sent (`ReplyRound.Message`), and submit's refusal includes it, because a
+  worker dispatched after the bounce never got it.
 - Replies to PR reviews are posted only by rotor, from the replies file, once the next push has
   re-adopted the PR (`(*merge.Watcher).postReplies`): one reply per inline thread, one PR comment
   for review bodies, then `gh pr edit --add-reviewer` for each reviewer who requested changes (a
   failure is a note in the detail). Each posted key is recorded in `MergeRecord.Replies` so a
   restart never posts twice. A failure to post never stops the PR being watched (`postNote`
-  notes it and `poll` runs) and is retried up to `maxPostFailures` passes before the round is
-  given up. Workers never comment on PRs.
+  notes it and `poll` runs). It is retried on time, not passes (`ReplyRound.NextTry`, backoff
+  from `postRetryBase`), because a failure's own writes wake the next pass at once. The rest are
+  given up after `postGiveUpAfter`, and review is still re-requested. Workers never comment on PRs.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
