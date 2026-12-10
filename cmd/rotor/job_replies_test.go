@@ -29,7 +29,8 @@ func reviewRoundProject(t *testing.T, reason string) (repo, wt string) {
 	rec := `{"round": 1, "reason": "conflict", "sent": true}`
 	if reason == "review" {
 		rec = `{"round": 1, "reason": "review", "sent": true, "reviews": ["R1"], "replies": {"round": 1,
-			"points": [{"key": "T1", "thread": true, "author": "carol"}, {"key": "R1", "author": "carol"}]}}`
+			"points": [{"key": "T1", "thread": true, "author": "carol"}, {"key": "R1", "author": "carol"}],
+			"message": "rotor: PR https://github.com/o/r/pull/7 has changes requested. ### a.go:3 (key T1)"}}`
 	}
 	testutil.WriteFile(t, repo, ".rotor/merge/00001-00.json", rec)
 	t.Setenv(envJob, "00001")
@@ -84,6 +85,31 @@ func TestJobSubmitAfterLaterMergingStay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, _, err := run(t, "-C", wt, "job", "submit"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A worker dispatched after the bounce (the job failed and was retried from ready) never got the
+// review message: submit's refusal hands it over, and replies let it submit.
+func TestJobSubmitRedispatchedAfterReviewRound(t *testing.T) {
+	repo, wt := reviewRoundProject(t, "review")
+	for _, e := range []events.Event{
+		{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"},
+		{Ticket: "00001", From: "failed", To: "ready", Actor: "human"},
+		{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"},
+	} {
+		if err := events.Append(repo, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := run(t, "-C", wt, "job", "submit")
+	if err == nil || !strings.Contains(err.Error(), "The review round's message follows.") || !strings.Contains(err.Error(), "(key T1)") {
+		t.Fatalf("submit err = %v, want the review message", err)
+	}
+	testutil.WriteFile(t, repo, ".rotor/replies/00001.json", `[
+		{"key": "T1", "verdict": "fixed", "reply": "Fixed in abc1234."},
+		{"key": "R1", "verdict": "declined", "reply": "Out of scope."}]`)
 	if _, _, err := run(t, "-C", wt, "job", "submit"); err != nil {
 		t.Fatal(err)
 	}
