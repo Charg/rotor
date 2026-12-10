@@ -26,12 +26,12 @@ const reviewsQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviews(last: 50, states: [CHANGES_REQUESTED, COMMENTED]) {
-        nodes { id state author { login } authorAssociation body commit { oid } }
+        nodes { id state author { __typename login } authorAssociation body commit { oid } }
       }
       reviewThreads(first: 100) {
         nodes {
           id isResolved path line originalLine
-          comments(first: 50) { nodes { author { login } authorAssociation body pullRequestReview { id } } }
+          comments(first: 50) { nodes { author { __typename login } authorAssociation body pullRequestReview { id } } }
         }
       }
     }
@@ -40,6 +40,8 @@ const reviewsQuery = `query($owner: String!, $name: String!, $number: Int!) {
 
 type ghAuthor struct {
 	Login string `json:"login"`
+	// Typename is the account's GraphQL type: "User", "Bot", ...
+	Typename string `json:"__typename"`
 }
 
 type prReview struct {
@@ -109,6 +111,11 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 		changes := rec.Replies != nil && len(rec.Replies.Rerequest) > 0
 		return true, w.prBounce(ctx, t, target, reasonReview, reviewStatus(changes), reviewWhat(t.PR, changes), nil, nil)
 	}
+	if rec.Replies != nil && !rec.Replies.Done && len(rec.Replies.Points) > 0 {
+		// The last round's replies aren't all up yet (postReplies retries them): a new round would
+		// replace them, so it waits.
+		return false, nil
+	}
 	reply, err := w.readReviews(ctx, t.PR)
 	if err != nil {
 		return false, err
@@ -124,7 +131,8 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 		changes = changes || n.State == ReviewChangesRequested
 	}
 	replies := replyRound(round, notes, comments)
-	mark := func(r *MergeRecord) {
+	mark := func(r *MergeRecord, msg string) {
+		replies.Message = msg
 		r.Reviews = append(r.Reviews, ids...)
 		r.Replies = &replies
 	}
@@ -177,14 +185,20 @@ func reviewWhat(prURL string, changes bool) string {
 // the repository's owner, its organisation's members and its collaborators.
 var trustedAssociations = []string{"OWNER", "MEMBER", "COLLABORATOR"}
 
-// trusted reports whether rotor acts on what login, of authorAssociation assoc, writes on a PR: a
-// trusted association, or a login in trustedLogins ("[bot]" optional on either side).
-func trusted(login, assoc string, trustedLogins []string) bool {
+// trusted reports whether rotor acts on what author, of authorAssociation assoc, writes on a PR: a
+// trusted association, or a login in trustedLogins. An entry ending in "[bot]" matches only a Bot
+// account of that name, so a user can't pass for a trusted bot by registering its bare name.
+func trusted(author ghAuthor, assoc string, trustedLogins []string) bool {
 	if slices.Contains(trustedAssociations, assoc) {
 		return true
 	}
-	bare := strings.TrimSuffix(login, "[bot]")
-	return bare != "" && slices.ContainsFunc(trustedLogins, func(l string) bool { return strings.TrimSuffix(l, "[bot]") == bare })
+	login := strings.TrimSuffix(author.Login, "[bot]")
+	return login != "" && slices.ContainsFunc(trustedLogins, func(l string) bool {
+		if bare, bot := strings.CutSuffix(l, "[bot]"); bot {
+			return author.Typename == "Bot" && bare == login
+		}
+		return l == login
+	})
 }
 
 // pendingReviews picks from reply the reviews to send (see unsentReviews) and the trusted
@@ -207,7 +221,7 @@ func pendingReviews(reply reviewsReply, rec MergeRecord, head string, trustedLog
 		switch {
 		case !onHead, slices.Contains(rec.Reviews, r.ID), viewer != "" && r.Author.Login == viewer:
 			continue
-		case !trusted(r.Author.Login, r.AuthorAssociation, trustedLogins):
+		case !trusted(r.Author, r.AuthorAssociation, trustedLogins):
 			continue
 		case r.State != ReviewChangesRequested && r.State != ReviewCommented:
 			continue
@@ -221,7 +235,7 @@ func pendingReviews(reply reviewsReply, rec MergeRecord, head string, trustedLog
 				line = th.OriginalLine
 			}
 			for _, c := range th.Comments.Nodes {
-				if !trusted(c.Author.Login, c.AuthorAssociation, trustedLogins) {
+				if !trusted(c.Author, c.AuthorAssociation, trustedLogins) {
 					continue
 				}
 				comments = append(comments, grade.ReviewComment{

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/ticket"
@@ -25,12 +26,18 @@ type ReplyRound struct {
 	// Rerequest are the logins whose reviews requested changes: asked to review again once the
 	// replies are up.
 	Rerequest []string `json:"rerequest,omitempty"`
-	// Posted are the keys of the replies already posted; Done: every reply is posted and review
-	// re-requested.
+	// Posted are the keys of the replies already posted. Done: rotor is finished with the round
+	// (its replies posted, or given up, and review re-requested).
 	Posted []string `json:"posted,omitempty"`
 	Done   bool     `json:"done,omitempty"`
-	// Failures counts the passes that failed to post (maxPostFailures).
-	Failures int `json:"failures,omitempty"`
+	// Failures counts the failed attempts to post, failing since FailingSince; the next attempt waits
+	// for NextTry (see postGiveUpAfter).
+	Failures     int       `json:"failures,omitempty"`
+	FailingSince time.Time `json:"failing_since,omitzero"`
+	NextTry      time.Time `json:"next_try,omitzero"`
+	// Message is the review message the round's worker was sent: a worker that never got it (one
+	// dispatched later) reads it in submit's refusal.
+	Message string `json:"message,omitempty"`
 }
 
 // ReplyPoint is one review point: an unresolved inline thread (Thread) or a review's body, keyed
@@ -145,7 +152,12 @@ func CheckReplies(root string, serial int) error {
 		return nil
 	}
 	if _, err := loadReplies(root, serial, *rec.Replies); err != nil {
-		return fmt.Errorf("can't submit after a PR review round: %w", err)
+		msg := ""
+		if m := strings.TrimSpace(rec.Replies.Message); m != "" {
+			// A worker dispatched after the bounce never got the message: this is where it reads it.
+			msg = "\n\nThe review round's message follows.\n\n" + m
+		}
+		return fmt.Errorf("can't submit after a PR review round: %w%s", err, msg)
 	}
 	return nil
 }

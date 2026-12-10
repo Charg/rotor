@@ -180,9 +180,9 @@ func (w *Watcher) conflictFiles(ctx context.Context, target Target, branch strin
 // pushes the fix and adopts the PR again. PR rounds don't count against max_attempts; once
 // max_pr_rounds are used up the job fails instead. what names the PR and the reason, and status
 // is the Status label the PR's snapshot is marked bounced with; mark, if set, notes in the record
-// what was sent, saved with it.
+// what was sent (the message msg), saved with it.
 func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason, status, what string,
-	mark func(*MergeRecord), text func(n, limit int) string,
+	mark func(rec *MergeRecord, msg string), text func(n, limit int) string,
 ) error {
 	root := w.Config.Root
 	limit := w.Config.MaxPRRounds
@@ -219,7 +219,7 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 		}
 		rec.Round, rec.Reason, rec.Sent = round, reason, true
 		if mark != nil {
-			mark(&rec)
+			mark(&rec, msg)
 		}
 		if err := saveRecord(path, rec); err != nil {
 			return err

@@ -41,7 +41,8 @@ project = %q
 # respond_to_reviews = true
 
 # Only reviews by the repository's owners, members and collaborators count, and those by these
-# logins (review bots, e.g. ["copilot-pull-request-reviewer"]); anyone else's are ignored.
+# logins; anyone else's are ignored. Name a bot "<name>[bot]" (e.g. ["copilot-pull-request-reviewer[bot]"])
+# so that a user account of the bare name doesn't count.
 # trusted_reviewers = []
 
 # What happens to a submitted job's branch:
