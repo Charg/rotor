@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/Charg/rotor/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### Features
+
+* **pr-review-replies:** Triage and answer PR reviews while merging ([#102](https://github.com/Charg/rotor/issues/102)) ([40aa92d](https://github.com/Charg/rotor/commit/40aa92d090838d10197c46063aaca08c6e4c3f55))
+
+
+### Bug Fixes
+
+* **gh-host:** rotor assumes github.com, so doctor and `gh api` fail on GitHub Enterprise Server ([#100](https://github.com/Charg/rotor/issues/100)) ([b253eb0](https://github.com/Charg/rotor/commit/b253eb0823d55ea7a5614e0b5ab89f6bef5872bb))
+
 ## [0.3.0](https://github.com/Charg/rotor/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 
