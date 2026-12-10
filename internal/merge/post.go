@@ -19,13 +19,28 @@ const replyMutation = `mutation($thread: ID!, $body: String!) {
   }
 }`
 
+// maxPostFailures is how many passes may fail to post a review round's replies before rotor gives
+// up on the rest (a deleted thread, a locked conversation): it never stops watching the PR for them.
+const maxPostFailures = 3
+
+// postNote runs postReplies and says what it did for the event log, a failure included: the PR is
+// watched (poll) whether or not the replies went up, and the next pass tries again.
+func (w *Watcher) postNote(ctx context.Context, t subject) string {
+	detail, err := w.postReplies(ctx, t)
+	if err != nil {
+		return "PR review replies not posted yet: " + firstLine(err.Error())
+	}
+	return detail
+}
+
 // postReplies posts the worker's replies to t's last review PR round once the job is back in
 // merging with its PR (t.PR): each inline-thread reply on its thread, the replies to review bodies
 // in one PR comment, each under @<author>; then it asks each reviewer who requested changes to
 // review again. Each posted key is recorded as it goes, so a restart posts only what is left, and
 // the round is marked done and the replies file removed at the end. It says what it did for the
-// event log, "" when nothing was pending. A failure to post is an error, retried next pass; one to
-// re-request review is a note in the detail.
+// event log, "" when nothing was pending. A failure to post is an error, retried next pass up to
+// maxPostFailures passes, then the round is given up with a note; a failure to re-request review is
+// a note in the detail.
 func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
 	root := w.Config.Root
 	rec, pending, err := pendingReplies(root, t.ID)
@@ -39,6 +54,18 @@ func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
 	path := MergeRecordPath(root, t.ID)
 	rr := rec.Replies
 	save := func() error { return saveRecord(path, rec) }
+	fail := func(err error) (string, error) {
+		rr.Failures++
+		if rr.Failures < maxPostFailures {
+			return "", errors.Join(err, save())
+		}
+		rr.Done = true
+		if err := save(); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("gave up posting PR review replies after %d failures (%d of %d posted): %s",
+			rr.Failures, len(rr.Posted), len(rr.Points), firstLine(err.Error())), nil
+	}
 	replies, err := loadReplies(root, t.ID.Job, *rr)
 	if err != nil {
 		// Nothing rotor can post, and waiting won't change it.
@@ -68,7 +95,7 @@ func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
 		// gh api goes to github.com unless told the host. -f keeps the reply a string.
 		if _, err := w.GH.Run(ctx, root, "api", "graphql", "--hostname", host, "-f", "query="+replyMutation,
 			"-f", "thread="+r.Key, "-f", "body="+r.Reply); err != nil {
-			return "", fmt.Errorf("reply on review thread %s of PR %s: %w", r.Key, t.PR, err)
+			return fail(fmt.Errorf("reply on review thread %s of PR %s: %w", r.Key, t.PR, err))
 		}
 		rr.Posted = append(rr.Posted, r.Key)
 		if err := save(); err != nil {
@@ -81,7 +108,7 @@ func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
 			parts[i] = fmt.Sprintf("@%s %s", point(r.Key).Author, strings.TrimSpace(r.Reply))
 		}
 		if _, err := w.GH.Run(ctx, root, "pr", "comment", t.PR, "--body", strings.Join(parts, "\n\n")); err != nil {
-			return "", fmt.Errorf("reply to the reviews of PR %s: %w", t.PR, err)
+			return fail(fmt.Errorf("reply to the reviews of PR %s: %w", t.PR, err))
 		}
 		for _, r := range bodies {
 			rr.Posted = append(rr.Posted, r.Key)

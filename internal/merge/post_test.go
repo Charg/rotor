@@ -154,6 +154,7 @@ func TestRepliesPostedOnceAcrossRestart(t *testing.T) {
 // A reviewer that can't be asked again (a bot) is a note, not an error.
 func TestRepliesRerequestFails(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
+	openUnknown(gh)
 	gh.replies[addReviewCmd] = ghReply{err: errors.New("could not request reviewer: 'carol' not found\nmore")}
 	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
 	if err != nil {
@@ -170,37 +171,112 @@ func TestRepliesRerequestFails(t *testing.T) {
 	}
 }
 
-// A failure to post leaves the job merging and the rest of the replies for the next pass.
+// openUnknown makes the next pass find the PR open, its mergeability still unknown, so watching it
+// does nothing more.
+func openUnknown(gh *fakeGH) {
+	gh.replies["pr view "+prURL] = ghReply{out: `{"state": "OPEN", "headRefOid": "y", "mergeable": "UNKNOWN"}`}
+}
+
+// A failure to post leaves the job merging, the PR still watched, and the rest of the replies for
+// the next pass.
 func TestRepliesPostFailureRetried(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
 	gh.replies[commentCmd] = ghReply{err: errors.New("network down")}
-	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
-		t.Fatalf("WatchMerge = %v", err)
+	gh.replies["pr view "+prURL] = ghReply{out: `{"state": "MERGED"}`}
+	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
-		t.Fatalf("status %s", s)
+	if !strings.Contains(detail, "PR review replies not posted yet: ") || !strings.Contains(detail, "network down") {
+		t.Fatalf("detail %q", detail)
+	}
+	// The PR was still watched: its merge was noticed.
+	if s := status(t, cfg.Root).Status; s != ticket.Done {
+		t.Fatalf("status %s, want done", s)
 	}
 	rec := readRecord(t, cfg.Root)
-	if rec.Replies.Done || strings.Join(rec.Replies.Posted, " ") != "T1 T2" {
+	if rec.Replies.Done || strings.Join(rec.Replies.Posted, " ") != "T1 T2" || rec.Replies.Failures != 1 {
 		t.Fatalf("replies round %+v", rec.Replies)
 	}
-	gh.replies[commentCmd] = ghReply{}
+}
+
+func TestRepliesPostRetryThenSucceed(t *testing.T) {
+	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
+	openUnknown(gh)
+	gh.replies[commentCmd] = ghReply{err: errors.New("network down")}
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
+	}
+	gh.replies[commentCmd] = ghReply{}
+	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
+	if err != nil || !strings.HasPrefix(detail, "posted 4 replies") {
+		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
 	if len(threadCalls(gh)) != 2 || !readRecord(t, cfg.Root).Replies.Done {
 		t.Fatalf("retry: %d thread replies, record %+v", len(threadCalls(gh)), readRecord(t, cfg.Root).Replies)
 	}
 }
 
-// Still in the stay the round bounced from (no new push yet): nothing is posted.
+// A reply that can never be posted (a deleted thread, a locked conversation) is given up after a
+// few passes.
+func TestRepliesPostGivesUp(t *testing.T) {
+	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
+	openUnknown(gh)
+	gh.replies[commentCmd] = ghReply{err: errors.New("conversation is locked")}
+	var detail string
+	for range 3 {
+		var err error
+		if detail, err = watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.HasPrefix(detail, "gave up posting PR review replies after 3 failures (2 of 4 posted): ") {
+		t.Fatalf("detail %q", detail)
+	}
+	if !readRecord(t, cfg.Root).Replies.Done {
+		t.Fatal("round not done")
+	}
+	if d, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil || d != "" || gh.count(commentCmd) != 3 {
+		t.Fatalf("after giving up: %q, %v, %d comments", d, err, gh.count(commentCmd))
+	}
+}
+
+// No replies file to post from: the round is closed with a note, nothing is posted, and the PR is
+// watched on.
+func TestRepliesMissingGivesUp(t *testing.T) {
+	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
+	openUnknown(gh)
+	if err := os.Remove(merge.RepliesPath(cfg.Root, 1)); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
+	if err != nil || !strings.HasPrefix(detail, "PR review replies not posted: ") {
+		t.Fatalf("WatchMerge = %q, %v", detail, err)
+	}
+	if !readRecord(t, cfg.Root).Replies.Done || len(threadCalls(gh)) != 0 || gh.count(commentCmd) != 0 || gh.count(addReviewCmd) != 0 {
+		t.Fatalf("posted %q, record %+v", gh.calls, readRecord(t, cfg.Root).Replies)
+	}
+	if gh.count("pr view "+prURL) != 1 {
+		t.Error("PR not watched")
+	}
+	if d, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil || d != "" {
+		t.Fatalf("next pass: %q, %v", d, err)
+	}
+}
+
+// Still in the stay the round bounced from (no new push yet): nothing is posted and the round stays
+// open.
 func TestRepliesWaitForReadopt(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
-	writeRecord(t, cfg.Root, `{"replies": {"round": 2, "points": [{"key": "T1", "thread": true, "author": "carol"}]}}`)
+	writeRecord(t, cfg.Root, `{"replies": {"round": 2, "points": [{"key": "R1", "author": "carol"}, {"key": "R2", "author": "dave"},
+		{"key": "T1", "thread": true, "author": "carol"}, {"key": "T2", "thread": true, "author": "carol"}], "rerequest": ["carol"]}}`)
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
-	if len(threadCalls(gh)) != 0 {
+	if len(threadCalls(gh)) != 0 || gh.count(commentCmd) != 0 || gh.count(addReviewCmd) != 0 {
 		t.Fatalf("posted: %q", gh.calls)
+	}
+	if rr := readRecord(t, cfg.Root).Replies; rr.Done || len(rr.Posted) != 0 {
+		t.Fatalf("replies round %+v", rr)
 	}
 }

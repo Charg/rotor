@@ -29,6 +29,8 @@ type ReplyRound struct {
 	// re-requested.
 	Posted []string `json:"posted,omitempty"`
 	Done   bool     `json:"done,omitempty"`
+	// Failures counts the passes that failed to post (maxPostFailures).
+	Failures int `json:"failures,omitempty"`
 }
 
 // ReplyPoint is one review point: an unresolved inline thread (Thread) or a review's body, keyed

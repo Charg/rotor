@@ -75,12 +75,11 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 			return "", err
 		}
 		t.PR = url
-		return w.postReplies(ctx, t)
+		return w.postNote(ctx, t), nil
 	}
-	if detail, err := w.postReplies(ctx, t); detail != "" || err != nil {
-		return detail, err
-	}
-	return w.poll(ctx, t, target)
+	note := w.postNote(ctx, t)
+	detail, err := w.poll(ctx, t, target)
+	return strings.Join(slices.DeleteFunc([]string{note, detail}, func(s string) bool { return s == "" }), "; "), err
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.
