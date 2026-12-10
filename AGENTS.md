@@ -220,6 +220,11 @@ just test   # go test ./...
   keeping it). Find them among git's worktrees with `dispatch.ReviewWorktrees` (symlink-safe);
   they count in a job's leftovers (`Leftovers.Reviews`, always safe) and reap removes them. The
   job's own worktree is never touched during review.
+- rotor acts on PR reviews only while `respond_to_reviews` (default on): a review on the PR's head
+  not yet sent (`MergeRecord.Reviews`), requesting changes or only commenting, whatever
+  `reviewDecision` says, with a body or an unresolved thread it started, is a PR round
+  (`merge.unsentReviews`). Reviews by the account rotor's `gh` runs as (the query's `viewer`) are
+  rotor's own replies and never count. Off, rotor doesn't read reviews at all.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

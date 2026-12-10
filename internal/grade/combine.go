@@ -94,36 +94,44 @@ Main moved under the job; conflicting files: %s.
 
 // PRReview is what a job's worker is told when a reviewer requests changes on its PR.
 type PRReview struct {
-	URL          string
-	Reviews      []ReviewNote
-	Comments     []ReviewComment
-	Verify       []string
-	Round, Limit int
+	URL string
+	// ChangesRequested: at least one review requested changes; else they only commented.
+	ChangesRequested bool
+	Reviews          []ReviewNote
+	Comments         []ReviewComment
+	Verify           []string
+	Round, Limit     int
 }
 
-// ReviewNote is one review that requested changes.
+// ReviewNote is one review: its GitHub node ID, its state (CHANGES_REQUESTED or COMMENTED), its
+// author and its body.
 type ReviewNote struct {
-	Author, Body string
+	ID, State, Author, Body string
 }
 
-// ReviewComment is one unresolved inline comment of such a review.
+// ReviewComment is one comment of an unresolved inline thread such a review started; Thread is the
+// thread's GitHub node ID.
 type ReviewComment struct {
-	Author, Path, Body string
-	Line               int
+	Thread, Author, Path, Body string
+	Line                       int
 }
 
 // JobReviewFeedback is the message a job's worker gets when a reviewer requests changes on
 // its PR: what to do, then each review's body and its unresolved inline comments, verbatim.
 func JobReviewFeedback(r PRReview) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `rotor: PR %s has changes requested (PR round %d/%d). The review follows.
+	what := "has review comments"
+	if r.ChangesRequested {
+		what = "has changes requested"
+	}
+	fmt.Fprintf(&b, `rotor: PR %s %s (PR round %d/%d). The review follows.
 
 1. Address each point below. Commit each fix with the `+"`%s: <NNNNN>/<NN>`"+` trailer of the ticket
    it belongs to. A point that needs a person's decision goes to
    `+"`rotor job ask \"<question>\"`"+`; then stop.
 2. Run the verify commands until they pass: %s.
 3. Add a "Review" note to $ROTOR_RESULT saying how you addressed each point, then run
-   `+"`rotor job submit`"+`.`, r.URL, r.Round, r.Limit, job.TrailerKey, VerifyList(r.Verify))
+   `+"`rotor job submit`"+`.`, r.URL, what, r.Round, r.Limit, job.TrailerKey, VerifyList(r.Verify))
 	for _, n := range r.Reviews {
 		body := strings.TrimSpace(n.Body)
 		if body == "" {

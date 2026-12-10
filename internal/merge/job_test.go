@@ -221,6 +221,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 	gh := &fakeGH{replies: map[string]ghReply{
 		"pr view " + prURL:   {out: `{"state": "OPEN", "headRefOid": "h1"}`},
 		"pr checks " + prURL: {out: `[{"name": "test", "bucket": "fail", "link": "https://x/checks", "completedAt": "2026-01-01T00:00:00Z"}]`},
+		graphqlCmd:           {out: noReviews},
 	}}
 	wt := &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: gh, Core: core}
 	if _, err := wt.WatchMerge(t.Context(), fid2); err != nil {

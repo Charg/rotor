@@ -50,9 +50,11 @@ func newChecksProject(t *testing.T, attempts int) *checksProject {
 		`pr: "`+prURL+`"`, fmt.Sprintf("attempts: %d", attempts), `worker: "`+w.Address+`"`)
 	withRemote(t, cfg.Root)
 	p := &checksProject{cfg: cfg, core: core, worker: w.Address, gh: &fakeGH{replies: map[string]ghReply{
-		viewCmd:  {out: `{"state": "OPEN", "headRefOid": "` + head + `"}`},
-		rerunCmd: {},
-		logCmd:   {out: "build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)\n"},
+		viewCmd: {out: `{"state": "OPEN", "headRefOid": "` + head + `"}`},
+		// No reviews; see reviews.
+		graphqlCmd: {out: noReviews},
+		rerunCmd:   {},
+		logCmd:     {out: "build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)\n"},
 	}}}
 	return p
 }

@@ -49,8 +49,10 @@ type MergeRecord struct {
 	Round  int    `json:"round,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	Sent   bool   `json:"sent,omitempty"`
-	// Reviews are the IDs of the reviews requesting changes that were sent to a worker.
-	Reviews []string `json:"reviews,omitempty"`
+	// Reviews are the IDs of the PR reviews that were sent to a worker. ChangesRequested: the last
+	// review round's reviews included one requesting changes (else they only commented).
+	Reviews          []string `json:"reviews,omitempty"`
+	ChangesRequested bool     `json:"changes_requested,omitempty"`
 	// StallHead and StallState are the PR head and merge state seen since StallSince, in the stay
 	// in merging StallRound (watchStall).
 	StallHead  string    `json:"stall_head,omitempty"`
@@ -102,9 +104,10 @@ func saveRecord(path string, r any) error {
 //     files and how to merge the base in (a PR round, see prBounce).
 //   - UNKNOWN: nothing; GitHub is still working it out.
 //   - BEHIND: `gh pr update-branch` once per head, then on to the rest.
-//   - changes requested in a review not yet sent: bounce the job to its worker with the review
-//     (a PR round, see changesRequested). It comes before the checks so that a checks bounce, which
-//     moves the head on, never strands a review.
+//   - with respond_to_reviews, a review on the head not yet sent, requesting changes or only
+//     commenting: bounce the job to its worker with the review (a PR round, see unsentReviews).
+//     It comes before the checks so that a checks bounce, which moves the head on, never strands
+//     a review.
 //   - otherwise its required checks (checkPR).
 func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr) (string, error) {
 	if err := w.watchStall(t, p); err != nil {
@@ -120,8 +123,8 @@ func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr)
 			return detail, err
 		}
 	}
-	if p.ReviewDecision == ReviewChangesRequested {
-		if acted, err := w.changesRequested(ctx, t, target, p.HeadRefOid); acted || err != nil {
+	if w.Config.RespondToReviews {
+		if acted, err := w.unsentReviews(ctx, t, target, p.HeadRefOid); acted || err != nil {
 			return "", err
 		}
 	}

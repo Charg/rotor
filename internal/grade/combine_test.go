@@ -102,7 +102,7 @@ func TestJobConflictFeedback(t *testing.T) {
 
 func TestJobReviewFeedback(t *testing.T) {
 	got := grade.JobReviewFeedback(grade.PRReview{
-		URL: "https://github.com/o/r/pull/7", Round: 2, Limit: 3, Verify: []string{"just test"},
+		URL: "https://github.com/o/r/pull/7", ChangesRequested: true, Round: 2, Limit: 3, Verify: []string{"just test"},
 		Reviews:  []grade.ReviewNote{{Author: "alice", Body: "Rename the flag.\n"}, {Author: "bob"}},
 		Comments: []grade.ReviewComment{{Author: "alice", Path: "a.go", Line: 12, Body: "Typo here."}, {Author: "bob", Path: "b.go", Body: "Why?"}},
 	})

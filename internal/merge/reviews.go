@@ -15,17 +15,22 @@ import (
 // for changes.
 const ReviewChangesRequested = "CHANGES_REQUESTED"
 
-// reviewsQuery reads a PR's reviews requesting changes and its review threads (GraphQL: gh has no
-// other way to tell resolved threads apart).
+// ReviewCommented is the state of a review that only comments.
+const ReviewCommented = "COMMENTED"
+
+// reviewsQuery reads a PR's reviews requesting changes or commenting, its review threads (GraphQL:
+// gh has no other way to tell resolved threads apart) and the account gh runs as (viewer), whose
+// own reviews are rotor's replies.
 const reviewsQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      reviews(last: 50, states: [CHANGES_REQUESTED]) {
-        nodes { id author { login } body commit { oid } }
+      reviews(last: 50, states: [CHANGES_REQUESTED, COMMENTED]) {
+        nodes { id state author { login } body commit { oid } }
       }
       reviewThreads(first: 100) {
         nodes {
-          isResolved path line originalLine
+          id isResolved path line originalLine
           comments(first: 50) { nodes { author { login } body pullRequestReview { id } } }
         }
       }
@@ -39,6 +44,7 @@ type ghAuthor struct {
 
 type prReview struct {
 	ID     string   `json:"id"`
+	State  string   `json:"state"`
 	Author ghAuthor `json:"author"`
 	Body   string   `json:"body"`
 	Commit struct {
@@ -47,6 +53,7 @@ type prReview struct {
 }
 
 type reviewThread struct {
+	ID           string `json:"id"`
 	IsResolved   bool   `json:"isResolved"`
 	Path         string `json:"path"`
 	Line         int    `json:"line"`
@@ -64,6 +71,7 @@ type reviewThread struct {
 
 type reviewsReply struct {
 	Data struct {
+		Viewer     ghAuthor `json:"viewer"`
 		Repository struct {
 			PullRequest struct {
 				Reviews struct {
@@ -77,13 +85,15 @@ type reviewsReply struct {
 	} `json:"data"`
 }
 
-// changesRequested bounces t to its worker with the reviews requesting changes on head that no
-// worker has been sent yet, and their unresolved inline comments (a PR round, see prBounce). A
+// unsentReviews bounces t to its worker with the reviews on head that no worker has been sent yet
+// (a PR round, see prBounce): those requesting changes or only commenting, whatever the PR's
+// reviewDecision, not by the account gh runs as (rotor's own replies), with a body or an unresolved
+// inline thread they started. The worker gets each review's body and those threads' comments. A
 // review on the head rotor's own `gh pr update-branch` replaced counts as on head. It reports
-// whether it acted: reviews on older heads, or already sent, leave the PR to the checks.
-func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target, head string) (bool, error) {
+// whether it acted: reviews on older heads, already sent or with nothing to answer leave the PR to
+// the checks.
+func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, head string) (bool, error) {
 	root := w.Config.Root
-	what := fmt.Sprintf("PR %s has changes requested", t.PR)
 	rec, err := loadRecord[MergeRecord](MergeRecordPath(root, t.ID))
 	if err != nil {
 		return false, err
@@ -94,48 +104,80 @@ func (w *Watcher) changesRequested(ctx context.Context, t subject, target Target
 	}
 	if rec.Sent && rec.Round == round && rec.Reason == reasonReview {
 		// Sent, but the board stopped before the job moved: finish the bounce.
-		return true, w.prBounce(ctx, t, target, reasonReview, what, nil, nil)
+		return true, w.prBounce(ctx, t, target, reasonReview, reviewWhat(t.PR, rec.ChangesRequested), nil, nil)
 	}
 	reply, err := w.readReviews(ctx, t.PR)
 	if err != nil {
 		return false, err
 	}
-	pr := reply.Data.Repository.PullRequest
-	var reviews []prReview
-	for _, r := range pr.Reviews.Nodes {
-		onHead := r.Commit.OID == head || (rec.Updated != "" && r.Commit.OID == rec.Updated)
-		if onHead && !slices.Contains(rec.Reviews, r.ID) {
-			reviews = append(reviews, r)
-		}
-	}
-	if len(reviews) == 0 {
+	notes, comments := pendingReviews(reply, rec, head)
+	if len(notes) == 0 {
 		return false, nil
 	}
-	ids := make([]string, len(reviews))
-	notes := make([]grade.ReviewNote, len(reviews))
-	for i, r := range reviews {
-		ids[i] = r.ID
-		notes[i] = grade.ReviewNote{Author: r.Author.Login, Body: r.Body}
+	ids := make([]string, len(notes))
+	changes := false
+	for i, n := range notes {
+		ids[i] = n.ID
+		changes = changes || n.State == ReviewChangesRequested
 	}
-	var comments []grade.ReviewComment
-	for _, th := range pr.ReviewThreads.Nodes {
-		if th.IsResolved || len(th.Comments.Nodes) == 0 || !slices.Contains(ids, th.Comments.Nodes[0].PullRequestReview.ID) {
-			continue
-		}
-		line := th.Line
-		if line == 0 {
-			line = th.OriginalLine
-		}
-		for _, c := range th.Comments.Nodes {
-			comments = append(comments, grade.ReviewComment{Author: c.Author.Login, Path: th.Path, Line: line, Body: c.Body})
-		}
+	mark := func(r *MergeRecord) {
+		r.Reviews = append(r.Reviews, ids...)
+		r.ChangesRequested = changes
 	}
-	mark := func(r *MergeRecord) { r.Reviews = append(r.Reviews, ids...) }
-	return true, w.prBounce(ctx, t, target, reasonReview, what, mark, func(n, limit int) string {
+	return true, w.prBounce(ctx, t, target, reasonReview, reviewWhat(t.PR, changes), mark, func(n, limit int) string {
 		return grade.JobReviewFeedback(grade.PRReview{
-			URL: t.PR, Reviews: notes, Comments: comments, Verify: w.Config.Verify, Round: n, Limit: limit,
+			URL: t.PR, Reviews: notes, Comments: comments, ChangesRequested: changes,
+			Verify: w.Config.Verify, Round: n, Limit: limit,
 		})
 	})
+}
+
+// reviewWhat names the PR and why its review round bounced.
+func reviewWhat(prURL string, changes bool) string {
+	if changes {
+		return fmt.Sprintf("PR %s has changes requested", prURL)
+	}
+	return fmt.Sprintf("PR %s has review comments", prURL)
+}
+
+// pendingReviews picks from reply the reviews to send (see unsentReviews) and the comments of the
+// unresolved threads they started.
+func pendingReviews(reply reviewsReply, rec MergeRecord, head string) ([]grade.ReviewNote, []grade.ReviewComment) {
+	pr := reply.Data.Repository.PullRequest
+	viewer := reply.Data.Viewer.Login
+	threads := map[string][]reviewThread{}
+	for _, th := range pr.ReviewThreads.Nodes {
+		if !th.IsResolved && len(th.Comments.Nodes) > 0 {
+			id := th.Comments.Nodes[0].PullRequestReview.ID
+			threads[id] = append(threads[id], th)
+		}
+	}
+	var notes []grade.ReviewNote
+	var comments []grade.ReviewComment
+	for _, r := range pr.Reviews.Nodes {
+		onHead := r.Commit.OID == head || (rec.Updated != "" && r.Commit.OID == rec.Updated)
+		switch {
+		case !onHead, slices.Contains(rec.Reviews, r.ID), viewer != "" && r.Author.Login == viewer:
+			continue
+		case r.State != ReviewChangesRequested && r.State != ReviewCommented:
+			continue
+		case strings.TrimSpace(r.Body) == "" && len(threads[r.ID]) == 0:
+			continue
+		}
+		notes = append(notes, grade.ReviewNote{ID: r.ID, State: r.State, Author: r.Author.Login, Body: r.Body})
+		for _, th := range threads[r.ID] {
+			line := th.Line
+			if line == 0 {
+				line = th.OriginalLine
+			}
+			for _, c := range th.Comments.Nodes {
+				comments = append(comments, grade.ReviewComment{
+					Thread: th.ID, Author: c.Author.Login, Path: th.Path, Line: line, Body: c.Body,
+				})
+			}
+		}
+	}
+	return notes, comments
 }
 
 // readReviews runs reviewsQuery for the PR at prURL.
