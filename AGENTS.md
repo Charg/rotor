@@ -297,6 +297,16 @@ just test   # go test ./...
   notes it and `poll` runs). It is retried on time, not passes (`ReplyRound.NextTry`, backoff
   from `postRetryBase`), because a failure's own writes wake the next pass at once. The rest are
   given up after `postGiveUpAfter`, and review is still re-requested. Workers never comment on PRs.
+- A merging job holds while any job in its spec's `merges_after` isn't done (`merge.WaitingOn`,
+  the subject's `waiting`, read by `find`): no rerun or send-back of failing checks, no
+  auto-merge, no stall (its clock starts when the wait ends) and no local accept
+  (`merge.WaitError`); conflicts and PR reviews still send it back. `trackWait` keeps the wait in
+  `MergeRecord.WaitingOn`, logs its start and end once each, and at the end clears the checks
+  record's head so `checkPR` reruns failed checks once, and enables auto-merge under `auto`. A new
+  merging step that merges, reruns, bounces for checks or escalates checks `len(t.waiting)`.
+  Readying checks `merges_after` with `job.CheckMergesAfter` (no self, missing job, job also in
+  `blocked_by`, or cycle through both). The board's card shows `waiting on <NNNNN>` and a failed
+  dependency is a `jobCallout` case (`(*Model).mergeWaiting`).
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

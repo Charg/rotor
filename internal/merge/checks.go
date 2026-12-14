@@ -96,7 +96,7 @@ func saveChecksRecord(data string, id ticket.ID, r ChecksRecord) error {
 
 // checkPR acts on the required checks of t's open PR at head:
 //
-//   - any pending, or none failed: nothing.
+//   - any pending, or none failed, or the job waits on its merges_after: nothing.
 //   - failed, and head's failed jobs not rerun yet: rerun them once, in case it was a flake.
 //   - failed again after the rerun (or not rerunnable): bounce the job to in-progress with the
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
@@ -127,7 +127,9 @@ func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head st
 			failed = append(failed, c)
 		}
 	}
-	if len(failed) == 0 {
+	if len(failed) == 0 || len(t.waiting) > 0 {
+		// Waiting on merges_after: failures are expected until those merge (trackWait reruns
+		// them once the wait ends).
 		return "", nil
 	}
 	if rec.Head != head {

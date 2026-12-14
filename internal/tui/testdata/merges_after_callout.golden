@@ -1,0 +1,35 @@
+                                                                                                                             ● core · 1 term
+
+ ┃ Needs you  2                                             │ ─ 00023  App on the new API ──────────────────────────────────────────────────
+ ┃ 00023  App on the new API                                │ ● merging · 0s
+ ┃ 0s · ⧗ waiting on 00024                                  │
+ ┃                                                          │ ┃ merges after 00024 New API, which failed: retry it, or drop it from this
+ ┃ 00024  New API                                           │ ┃ job's merges_after
+ ┃ 0s · ✗ failed                                            │ ┃                                                                       l log
+                                                            │
+ ┃ Running  2                                               │ Tickets  none
+ ┃ 00012  Terraform module                                  │
+ ┃ 0s · ● reviewing 0/5                                     │
+ ┃                                                          │
+ ┃ 00021  Live state                                        │
+ ┃ 0s · ⧗ waiting on 00012                                  │
+                                                            │
+ ┃ Drafts  1                                                │
+ ┃ 00001  rotor                                             │
+ ┃ ●○○ 1/3                                                  │
+                                                            │
+ ┃ Done  1  (d to show)                                     │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                              l log · x fail · m merge  │  v kanban · enter open · / filter · ? keys · q quit

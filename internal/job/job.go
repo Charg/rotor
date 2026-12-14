@@ -49,12 +49,15 @@ type Job struct {
 
 	Status    ticket.Status
 	BlockedBy []int
-	Attempts  int
-	Worker    string
-	Branch    string
-	Worktree  string
-	PR        string
-	Kind      string
+	// MergesAfter are the jobs this one doesn't merge before: it is worked, graded, reviewed
+	// and opened as a PR beside them, but its merging stage holds it until each is done.
+	MergesAfter []int
+	Attempts    int
+	Worker      string
+	Branch      string
+	Worktree    string
+	PR          string
+	Kind        string
 	// Type is the conventional-commit type of the job's PR title and merge commit: "" when the
 	// spec has none, which means the playbook's DefaultType.
 	Type string
@@ -80,18 +83,19 @@ type Job struct {
 }
 
 type fields struct {
-	Status    string   `yaml:"status"`
-	BlockedBy []string `yaml:"blocked_by"`
-	Attempts  int      `yaml:"attempts"`
-	Worker    string   `yaml:"worker"`
-	Branch    string   `yaml:"branch"`
-	Worktree  string   `yaml:"worktree"`
-	PR        string   `yaml:"pr"`
-	Kind      string   `yaml:"kind"`
-	Type      string   `yaml:"type"`
-	Breaking  bool     `yaml:"breaking"`
-	Touches   []string `yaml:"touches"`
-	Repo      string   `yaml:"repo"`
+	Status      string   `yaml:"status"`
+	BlockedBy   []string `yaml:"blocked_by"`
+	MergesAfter []string `yaml:"merges_after"`
+	Attempts    int      `yaml:"attempts"`
+	Worker      string   `yaml:"worker"`
+	Branch      string   `yaml:"branch"`
+	Worktree    string   `yaml:"worktree"`
+	PR          string   `yaml:"pr"`
+	Kind        string   `yaml:"kind"`
+	Type        string   `yaml:"type"`
+	Breaking    bool     `yaml:"breaking"`
+	Touches     []string `yaml:"touches"`
+	Repo        string   `yaml:"repo"`
 }
 
 // ID returns the job's serial as five digits.
@@ -195,6 +199,13 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 		}
 		f.BlockedBy = append(f.BlockedBy, n)
 	}
+	for _, ref := range v.MergesAfter {
+		n, err := ParseSerial(ref)
+		if err != nil {
+			return nil, fmt.Errorf("frontmatter: merges_after: %w", err)
+		}
+		f.MergesAfter = append(f.MergesAfter, n)
+	}
 	return f, nil
 }
 
@@ -222,6 +233,17 @@ func (f *Job) SetBlockedBy(serials []int) {
 		refs[i] = FormatSerial(n)
 	}
 	f.fm.SetStrings("blocked_by", refs)
+	f.dirty = true
+}
+
+// SetMergesAfter sets the merges_after field.
+func (f *Job) SetMergesAfter(serials []int) {
+	f.MergesAfter = serials
+	refs := make([]string, len(serials))
+	for i, n := range serials {
+		refs[i] = FormatSerial(n)
+	}
+	f.fm.SetStrings("merges_after", refs)
 	f.dirty = true
 }
 

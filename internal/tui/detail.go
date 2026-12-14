@@ -148,7 +148,7 @@ type callout struct {
 }
 
 // jobCallout is what f waits on a person for: an open question, why it failed (at review: waive or
-// retry; a reviewer that failed in a round is no callout), its PR's bounce,
+// retry; a reviewer that failed in a round is no callout), a failed job it merges after, its PR's bounce,
 // a PR waiting for review or a merge, or a leftover worker to reap.
 func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	keys := func(want ...string) []string {
@@ -188,9 +188,18 @@ func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	if w, ok := m.held(f); ok && w.Kind == reconcile.WaitLeftover {
 		return callout{text: heldText(w), keys: keys("D reap", "l log")}, true
 	}
+	waiting := m.mergeWaiting(f)
+	for _, n := range waiting {
+		if d := m.files.Jobs[n]; d != nil && d.Status == ticket.Failed {
+			return callout{text: fmt.Sprintf("merges after %s %s, which failed: retry it, or drop it from this job's merges_after",
+				d.ID(), d.Title()), keys: keys("o open PR", "l log")}, true
+		}
+	}
 	s, ok := m.prSnapshot(f)
 	switch {
 	case !ok:
+	case len(waiting) > 0:
+		// Held until the jobs it merges after are done: nothing to merge yet.
 	case s.Bounced != "" && f.Status == ticket.InProgress:
 		return callout{text: prName(s) + " bounced: " + s.Bounced, keys: keys("f focus", "o open PR")}, true
 	case f.Status == ticket.Merging && s.State == merge.StateOpen:
@@ -376,6 +385,12 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 		}
 		if f.Branch != "" {
 			add(label("Branch")+f.Branch, nil)
+		}
+		if len(f.MergesAfter) > 0 {
+			add(stBold.Render("Merges after"), nil)
+			for _, l := range m.mergesAfterLines(f) {
+				add("  "+l, nil)
+			}
 		}
 		if !waiting {
 			for _, l := range m.jobQA(f) {

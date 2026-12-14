@@ -71,7 +71,8 @@ func (e *DirtyError) Error() string {
 
 // PrepareLocal checks that the merging job (its ticket.JobID) id can be accepted
 // locally and says how: it must be in merging under an effective merge_policy of local, the main
-// checkout must be clean and on the default branch, and its branch must exist.
+// checkout must be clean and on the default branch, and its branch must exist. A job whose
+// merges_after aren't all done is refused with a *WaitError.
 func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, error) {
 	m, _, err := prepareLocal(ctx, git, cfg, id)
 	return m, err
@@ -93,6 +94,9 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 			pr = t.PR
 		}
 		return LocalMerge{}, t, fmt.Errorf("merge_policy is %s: %s merges through %s, not locally", target.Policy, id, pr)
+	}
+	if len(t.waiting) > 0 {
+		return LocalMerge{}, t, &WaitError{ID: id, Waiting: t.waiting}
 	}
 	root := cfg.Root
 	m := LocalMerge{ID: id, Title: t.Title, CommitTitle: t.CommitTitle, Branch: t.Branch, Into: target.Base, Warning: target.FallbackWarning()}

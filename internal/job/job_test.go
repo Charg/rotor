@@ -108,10 +108,11 @@ func TestNoFrontmatterDerivesStatus(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	for name, data := range map[string]string{
-		"status":     "---\nstatus: nope\n---\n",
-		"kind":       "---\nstatus: draft\nkind: other\n---\n",
-		"blocked_by": "---\nstatus: draft\nblocked_by: [\"00001/02\"]\n---\n",
-		"unclosed":   "---\nstatus: draft\n",
+		"status":       "---\nstatus: nope\n---\n",
+		"kind":         "---\nstatus: draft\nkind: other\n---\n",
+		"blocked_by":   "---\nstatus: draft\nblocked_by: [\"00001/02\"]\n---\n",
+		"merges_after": "---\nstatus: draft\nmerges_after: [\"x\"]\n---\n",
+		"unclosed":     "---\nstatus: draft\n",
 	} {
 		if _, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil); err == nil {
 			t.Errorf("%s: want error", name)

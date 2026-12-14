@@ -38,7 +38,8 @@ func (r ReadyJobResult) String() string {
 // in one update under the ticket lock (`rotor job ready`, board key r on a job row). Done
 // and already ready tickets are left alone. The concern inbox is never readied. Each readied
 // ticket and the job get an event in the log. repos are the project's repos' names
-// (config.Project.Names): a job whose repo field names none of them is refused.
+// (config.Project.Names): a job whose repo field names none of them is refused, and so is one
+// whose merges_after job.CheckMergesAfter refuses.
 func ReadyJob(data string, repos []string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	// Check here for a clear refusal; Transition checks the move again under the lock.
 	f, err := job.Find(data, serial)
@@ -46,6 +47,13 @@ func ReadyJob(data string, repos []string, actor ticket.Actor, serial int) (Read
 		return ReadyJobResult{}, err
 	}
 	if err := readiable(f, repos, actor); err != nil {
+		return ReadyJobResult{}, err
+	}
+	store, err := job.Load(data)
+	if err != nil {
+		return ReadyJobResult{}, err
+	}
+	if err := job.CheckMergesAfter(f, store.Jobs); err != nil {
 		return ReadyJobResult{}, err
 	}
 	var res ReadyJobResult

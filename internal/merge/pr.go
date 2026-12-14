@@ -54,6 +54,9 @@ type Watcher struct {
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto, once the PR is recorded again after a review PR round: post the worker's replies
 //     to the review and ask the reviewers who requested changes to review again (postReplies).
+//   - with merges_after not all done (subject.waiting), the job is held: no auto-merge, failing
+//     checks neither rerun nor sent back, no stall, no local-merge notice; conflicts and reviews
+//     still send it back. The wait's start and end are logged once each (trackWait).
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a
 //     conflict with the base sends the job back to its worker (a PR round, capped by
 //     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
@@ -69,20 +72,33 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	wait, err := w.trackWait(ctx, t, target)
+	if err != nil {
+		return "", err
+	}
 	switch {
 	case target.Policy == config.MergeLocal:
-		return w.notifyLocal(t, target)
+		if len(t.waiting) > 0 {
+			return wait, nil
+		}
+		note, err := w.notifyLocal(t, target)
+		return joinDetails(wait, note), err
 	case t.PR == "":
 		url, err := w.open(ctx, t, target)
 		if err != nil {
 			return "", err
 		}
 		t.PR = url
-		return w.postNote(ctx, t), nil
+		return joinDetails(wait, w.postNote(ctx, t)), nil
 	}
 	note := w.postNote(ctx, t)
 	detail, err := w.poll(ctx, t, target)
-	return strings.Join(slices.DeleteFunc([]string{note, detail}, func(s string) bool { return s == "" }), "; "), err
+	return joinDetails(wait, note, detail), err
+}
+
+// joinDetails joins the non-empty details with "; ".
+func joinDetails(details ...string) string {
+	return strings.Join(slices.DeleteFunc(details, func(s string) bool { return s == "" }), "; ")
 }
 
 // forJob returns a copy of w working in subject t's repo.
@@ -168,7 +184,11 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) (string, e
 		}
 		state, detail = StateOpen, "PR "+url+" opened"
 	}
-	if target.Policy == config.MergeAuto && state == StateOpen {
+	switch {
+	case target.Policy != config.MergeAuto || state != StateOpen:
+	case len(t.waiting) > 0:
+		detail += "; auto-merge waits for " + WaitingText(t.waiting)
+	default:
 		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
 	if _, err := t.move(data, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
