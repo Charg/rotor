@@ -445,8 +445,9 @@ just test   # go test ./...
 
 ### Testing
 
-- Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
-  `just test` with them set.
+- Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET`, `ROTOR_GRADING` and `ROTOR_PROJECT`:
+  workers run `just test` with them set. `testutil.DataHome` (so `testutil.GitRepo`) clears
+  `ROTOR_PROJECT` for every test; a test that wants one sets it after.
 - Tests never touch the user's data directory: `testutil.GitRepo` points `$XDG_DATA_HOME` at a
   temporary directory (`testutil.DataHome`, one per top-level test), `cmd/rotor`'s `TestMain`
   sets one for the package, and a test that builds a `config.Config` by hand sets its `Data`.

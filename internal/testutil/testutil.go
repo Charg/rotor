@@ -2,6 +2,8 @@
 package testutil
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +48,8 @@ func GitRepo(t testing.TB) string {
 var dataHomes sync.Map
 
 // DataHome points $XDG_DATA_HOME at a fresh temporary directory for the rest of the test, so
-// nothing the test does reaches the user's own data directory, and returns it. Every call in one
+// nothing the test does reaches the user's own data directory, and clears $ROTOR_PROJECT. It
+// returns the directory. Every call in one
 // top-level test (its subtests included) returns the same directory.
 func DataHome(t testing.TB) string {
 	t.Helper()
@@ -56,6 +59,9 @@ func DataHome(t testing.TB) string {
 	}
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
+	// Workers run the tests with $ROTOR_PROJECT set when their project uses it: a test's project
+	// is named by its own config, unless the test sets one after this.
+	t.Setenv(home.ProjectEnv, "")
 	dataHomes.Store(top, dir)
 	t.Cleanup(func() { dataHomes.Delete(top) })
 	return dir
