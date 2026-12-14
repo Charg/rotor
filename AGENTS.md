@@ -131,7 +131,9 @@ just test   # go test ./...
   with a project.toml never claims its data directory (`checkHome`).
 - Code that works one job takes the job's repo's config, never the primary's or whichever repo
   the command ran in: `(*dispatch.Dispatcher).ForJob(f)` (dispatch, reap, grading, review and
-  review worktrees rebind to it once they have found the job), `cfg.ForRepo(f.Repo)` elsewhere,
+  review worktrees rebind to it once they have found the job; merging's `subject` carries the
+  job's repo config, which `WatchMerge` and the local merge work with, so pushes, PRs, `gh`
+  calls and `RepoHost` go to that repo), `cfg.ForRepo(f.Repo)` elsewhere,
   `repoConfig` in `internal/reconcile`. Project-wide things (the data directory, the worker
   pool, the event log, terminals' project label) stay per project; the reconciler lists every
   repo's worktrees (`projectWorktrees`). Agent prompts name the job's repo in a project of

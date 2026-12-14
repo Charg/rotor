@@ -85,13 +85,17 @@ type subject struct {
 	Job         *job.Job
 	// snap is the PR snapshot this pass is filling in (poll), or nil.
 	snap *PRSnapshot
+	// cfg is the config of the job's repo (config.Config.ForRepo): its main checkout, remote and
+	// host, merge_policy and limits. Everything merging does acts on that repo.
+	cfg config.Config
 }
 
 // mergeCmd is the command that accepts the subject locally.
 func (s subject) mergeCmd() string { return "rotor job merge " + s.ID.String() }
 
 // find loads a job and checks it is in merging. A kind that delivers a report (a spike) never
-// reaches merging, and is refused here so no PR is opened or merged for it.
+// reaches merging, and is refused here so no PR is opened or merged for it. The subject carries
+// its repo's config, so cfg may be any repo's of the project.
 func find(cfg config.Config, id ticket.ID) (subject, error) {
 	if !id.IsJob() {
 		return subject{}, fmt.Errorf("%s is a ticket: jobs go through merging, not tickets", id)
@@ -103,8 +107,12 @@ func find(cfg config.Config, id ticket.ID) (subject, error) {
 	if p := f.Playbook(); p.Deliverable != job.DeliverPR {
 		return subject{}, fmt.Errorf("job %s is a %s: it delivers a report, not a PR, and never goes through merging", f.ID(), p.Kind)
 	}
-	s := subject{ID: id, Title: f.Title(), CommitTitle: job.CommitTitle(f), Branch: or(f.Branch, dispatch.JobPlanFor(cfg, f).Branch),
-		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Job: f}
+	rc, err := cfg.ForRepo(f.Repo)
+	if err != nil {
+		return subject{}, fmt.Errorf("job %s: %w", f.ID(), err)
+	}
+	s := subject{ID: id, Title: f.Title(), CommitTitle: job.CommitTitle(f), Branch: or(f.Branch, dispatch.JobPlanFor(rc, f).Branch),
+		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Job: f, cfg: rc}
 	if f.Status != ticket.Merging {
 		return s, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Merging)
 	}
