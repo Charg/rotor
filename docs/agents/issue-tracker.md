@@ -11,8 +11,17 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
 - One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
 - Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
-  `kind`, `touches`, `repo`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
+  `merges_after`, `kind`, `touches`, `repo`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
+- `blocked_by` and `merges_after` list other jobs' serials (`["00012"]`). A job `blocked_by`
+  another isn't dispatched until that one is done (its PR merged). A job that `merges_after`
+  another is dispatched, worked, graded, reviewed and opened as a PR beside it, but doesn't merge
+  until it is done: while it waits its PR's failing checks are neither rerun nor sent back,
+  auto-merge stays off, a local accept is refused and it doesn't stall. Use `merges_after` when
+  the change can be written and reviewed before the other merges but its checks may fail until
+  then (a repo that consumes another's module). rotor refuses to ready a job whose
+  `merges_after` names itself, a job that doesn't exist or one also in its `blocked_by`, or
+  makes a cycle through `blocked_by` and `merges_after` together.
 - `repo` names the repository the job works in, in a project of several repos (a `project.toml`,
   see the README): one of the project's repo names. Without it the job is the primary repo's (the
   first listed). rotor refuses to ready a job naming a repo the project doesn't have. The job's

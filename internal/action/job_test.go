@@ -44,6 +44,37 @@ func TestReadyJobRepo(t *testing.T) {
 	}
 }
 
+// TestReadyJobMergesAfter: readying refuses a bad merges_after and readies a valid one.
+func TestReadyJobMergesAfter(t *testing.T) {
+	for _, tt := range []struct{ name, fm, want string }{
+		{"valid", "status: draft\nmerges_after: [\"00001\"]\n", ""},
+		{"itself", "status: draft\nmerges_after: [\"00004\"]\n", "merges after itself"},
+		{"missing", "status: draft\nmerges_after: [\"00009\"]\n", "doesn't exist"},
+		{"also blocked", "status: draft\nblocked_by: [\"00001\"]\nmerges_after: [\"00001\"]\n", "both blocked_by and merges_after"},
+		{"cycle", "status: draft\nmerges_after: [\"00002\"]\n", "cycle (00004 → 00002 → 00004)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := jobProject(t, tt.fm)
+			testutil.WriteFile(t, root, "jobs/one-00001/spec.md", "---\nstatus: merging\n---\n# One\n")
+			testutil.WriteFile(t, root, "jobs/two-00002/spec.md", "---\nstatus: draft\nblocked_by: [\"00004\"]\n---\n# Two\n")
+			_, err := ReadyJob(root, nil, ticket.Human, 4)
+			f, _ := job.Find(root, 4)
+			if tt.want == "" {
+				if err != nil || f.Status != ticket.Ready {
+					t.Fatalf("err = %v, job %s; want readied", err, f.Status)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			if f.Status != ticket.Draft {
+				t.Errorf("job is %s, want draft", f.Status)
+			}
+		})
+	}
+}
+
 func TestReadyJob(t *testing.T) {
 	for _, tt := range []struct{ name, fm string }{
 		{"derived draft", ""},

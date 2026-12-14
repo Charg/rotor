@@ -71,12 +71,14 @@ type jobJSON struct {
 	Derived   bool          `json:"derived"`
 	Kind      string        `json:"kind"`
 	BlockedBy []string      `json:"blocked_by"`
-	Attempts  int           `json:"attempts"`
-	Worker    string        `json:"worker"`
-	Branch    string        `json:"branch"`
-	Worktree  string        `json:"worktree"`
-	PR        string        `json:"pr"`
-	Path      string        `json:"path"`
+	// MergesAfter are the jobs it doesn't merge before.
+	MergesAfter []string `json:"merges_after"`
+	Attempts    int      `json:"attempts"`
+	Worker      string   `json:"worker"`
+	Branch      string   `json:"branch"`
+	Worktree    string   `json:"worktree"`
+	PR          string   `json:"pr"`
+	Path        string   `json:"path"`
 	// Repo is the repo the job works in, its repo field or else the project's primary.
 	Repo    string       `json:"repo"`
 	Tickets []ticketJSON `json:"tickets"`
@@ -89,14 +91,16 @@ func jobToJSON(p *config.Project, f *job.Job) jobJSON {
 	}
 	return jobJSON{
 		ID: f.ID(), Slug: f.Slug, Title: f.Title(), Status: f.Status, Derived: f.Derived, Kind: f.Kind,
-		BlockedBy: blockers(f), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
+		BlockedBy: blockers(f), MergesAfter: serials(f.MergesAfter), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
 		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Repo: repoOf(p, f), Tickets: tickets,
 	}
 }
 
-func blockers(f *job.Job) []string {
-	out := make([]string, len(f.BlockedBy))
-	for i, n := range f.BlockedBy {
+func blockers(f *job.Job) []string { return serials(f.BlockedBy) }
+
+func serials(ns []int) []string {
+	out := make([]string, len(ns))
+	for i, n := range ns {
 		out[i] = job.FormatSerial(n)
 	}
 	return out
@@ -209,6 +213,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 			}
 			for _, kv := range [][2]string{
 				{"blocked by", strings.Join(blockers(f), ",")},
+				{"merges after", strings.Join(serials(f.MergesAfter), ",")},
 				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Data, f.Serial, f.PR)},
 			} {
 				if kv[1] != "" {
