@@ -152,7 +152,7 @@ func TestWatcherWritesSnapshot(t *testing.T) {
 	if c := p.gh.called("pr view"); c == nil || c[len(c)-1] != "state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest" {
 		t.Fatalf("gh pr view called as %q", c)
 	}
-	got := loadSnapshot(t, p.cfg.Root)
+	got := loadSnapshot(t, p.cfg.Data)
 	want := merge.PRSnapshot{
 		URL: prURL, State: "OPEN", Head: head, Base: "main", Mergeable: "MERGEABLE", MergeState: "BLOCKED",
 		ReviewDecision: "REVIEW_REQUIRED", AutoMerge: true, Checks: merge.PRChecks{Pending: 1, Passed: 2},
@@ -166,7 +166,7 @@ func TestWatcherWritesSnapshot(t *testing.T) {
 	}
 
 	// An unchanged pass doesn't rewrite the file.
-	path := merge.PRSnapshotPath(p.cfg.Root, id1)
+	path := merge.PRSnapshotPath(p.cfg.Data, id1)
 	before := modTime(t, path)
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
@@ -182,7 +182,7 @@ func TestWatcherWritesSnapshot(t *testing.T) {
 	p.checks(list(check("test", "pass", firstFail), check("lint", "pass", laterFail), check("vet", "pass", firstFail)))
 	p.now = p.now.Add(10 * time.Second)
 	p.watch(t)
-	got = loadSnapshot(t, p.cfg.Root)
+	got = loadSnapshot(t, p.cfg.Data)
 	if !got.ChangedAt.Equal(p.now) || got.Checks.Passed != 3 || got.Checks.Pending != 0 {
 		t.Fatalf("after checks pass: %+v", got)
 	}
@@ -195,7 +195,7 @@ func TestWatcherSnapshotRerun(t *testing.T) {
 	p := newChecksProject(t, 0)
 	p.checks(list(check("test", "fail", firstFail), check("lint", "pass", firstFail)))
 	p.watch(t)
-	got := loadSnapshot(t, p.cfg.Root)
+	got := loadSnapshot(t, p.cfg.Data)
 	if !got.Rerun || got.Checks.Failed != 1 || !slices.Equal(got.Checks.FailedNames, []string{"test"}) {
 		t.Fatalf("snapshot %+v", got)
 	}
@@ -210,10 +210,10 @@ func TestWatcherSnapshotBouncedByChecks(t *testing.T) {
 	p.watch(t)
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s", s)
 	}
-	if got := loadSnapshot(t, p.cfg.Root); got.Bounced != "tests failed" || got.URL != prURL {
+	if got := loadSnapshot(t, p.cfg.Data); got.Bounced != "tests failed" || got.URL != prURL {
 		t.Fatalf("snapshot %+v, want bounced: tests failed", got)
 	}
 }
@@ -224,20 +224,20 @@ func TestWatcherSnapshotBouncedByConflict(t *testing.T) {
 	p.view(head, "CONFLICTING", "DIRTY", "")
 	p.noChecks()
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s", s)
 	}
-	got := loadSnapshot(t, p.cfg.Root)
+	got := loadSnapshot(t, p.cfg.Data)
 	if got.Bounced != "has conflicts" || got.Mergeable != "CONFLICTING" {
 		t.Fatalf("snapshot %+v, want bounced: has conflicts", got)
 	}
 
 	// The next submit's review replaces it: the snapshot is the open PR's again.
-	resubmit(t, p.cfg.Root)
+	resubmit(t, p.cfg.Data)
 	p.view(head, "MERGEABLE", "CLEAN", "")
 	p.checks(list(check("test", "pass", firstFail)))
 	p.watch(t)
-	if got := loadSnapshot(t, p.cfg.Root); got.Bounced != "" || merge.Status(got).Label != "all green" {
+	if got := loadSnapshot(t, p.cfg.Data); got.Bounced != "" || merge.Status(got).Label != "all green" {
 		t.Fatalf("snapshot after resubmit %+v", got)
 	}
 }
@@ -246,10 +246,10 @@ func TestWatcherSnapshotMerged(t *testing.T) {
 	p := newChecksProject(t, 0)
 	p.viewJSON(`{"state": "MERGED", "headRefOid": "` + head + `", "baseRefName": "main"}`)
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.Done {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Done {
 		t.Fatalf("status %s", s)
 	}
-	if got := loadSnapshot(t, p.cfg.Root); got.State != "MERGED" || merge.Status(got).Label != "merged" {
+	if got := loadSnapshot(t, p.cfg.Data); got.State != "MERGED" || merge.Status(got).Label != "merged" {
 		t.Fatalf("snapshot %+v", got)
 	}
 }

@@ -96,7 +96,7 @@ func find(cfg config.Config, id ticket.ID) (subject, error) {
 	if !id.IsJob() {
 		return subject{}, fmt.Errorf("%s is a ticket: jobs go through merging, not tickets", id)
 	}
-	f, err := job.Find(cfg.Root, id.Job)
+	f, err := job.Find(cfg.Data, id.Job)
 	if err != nil {
 		return subject{}, err
 	}
@@ -120,7 +120,7 @@ type change struct {
 
 // move moves the subject out of merging to status to (to == merging updates it in place), with the
 // change applied, logging detail. It returns the logged event.
-func (s subject) move(root string, to ticket.Status, detail string, c change) (events.Event, error) {
+func (s subject) move(data string, to ticket.Status, detail string, c change) (events.Event, error) {
 	edit := func(f *job.Job) error {
 		if c.PR != nil {
 			f.SetPR(*c.PR)
@@ -131,10 +131,10 @@ func (s subject) move(root string, to ticket.Status, detail string, c change) (e
 		return nil
 	}
 	if to == ticket.Merging {
-		_, ev, err := job.Update(root, s.ID.Job, ticket.Merging, ticket.Rotor, detail, edit)
+		_, ev, err := job.Update(data, s.ID.Job, ticket.Merging, ticket.Rotor, detail, edit)
 		return ev, err
 	}
-	_, ev, err := job.Transition(root, job.Request{
+	_, ev, err := job.Transition(data, job.Request{
 		Serial: s.ID.Job, From: ticket.Merging, To: to, Actor: ticket.Rotor, Detail: detail, Edit: edit,
 	})
 	return ev, err
@@ -146,3 +146,6 @@ func or(v, def string) string {
 	}
 	return v
 }
+
+// data is the project's data directory: its jobs and rotor's state.
+func (w *Watcher) data() string { return w.Config.Data }

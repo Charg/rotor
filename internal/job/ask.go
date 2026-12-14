@@ -25,7 +25,7 @@ func (f *Job) AppendSection(heading, text string) {
 
 // Ask moves job serial from in-progress to needs-input for its worker (`rotor job ask`)
 // and records question under ## Question: in ticket n's file when n is set, else in the spec.
-func Ask(root string, serial, n int, question string) (events.Event, error) {
+func Ask(data string, serial, n int, question string) (events.Event, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return events.Event{}, fmt.Errorf("empty question")
@@ -34,7 +34,7 @@ func Ask(root string, serial, n int, question string) (events.Event, error) {
 	if n != 0 {
 		detail = fmt.Sprintf("on ticket %02d: %s", n, question)
 	}
-	_, ev, err := Transition(root, Request{
+	_, ev, err := Transition(data, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.NeedsInput, Actor: ticket.Worker, Detail: detail,
 		Edit: func(f *Job) error {
 			if n == 0 {

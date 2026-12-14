@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/touches"
@@ -34,15 +33,11 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(ctx)
+			cfg, err := a.open(ctx)
 			if err != nil {
 				return err
 			}
-			cfg, err := config.Load(root)
-			if err != nil {
-				return err
-			}
-			f, err := job.Find(root, id.Job)
+			f, err := job.Find(cfg.Data, id.Job)
 			if err != nil {
 				return err
 			}
@@ -51,7 +46,7 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 				return err
 			}
 			if base == "" {
-				if base, err = a.git.Run(ctx, root, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
+				if base, err = a.git.Run(ctx, cfg.Root, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
 					return fmt.Errorf("find the base branch: %w", err)
 				}
 			}
@@ -73,7 +68,7 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 			v := grade.RunVerify(ctx, check)
 			path := os.Getenv(grade.EnvVerdict)
 			if path == "" {
-				path = grade.VerdictPath(root, id)
+				path = grade.VerdictPath(cfg.Data, id)
 			}
 			if err := writeVerdict(path, v); err != nil {
 				return err

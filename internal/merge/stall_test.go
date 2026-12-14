@@ -59,12 +59,12 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 		p.now = stallT0.Add(after)
 		p.watch(t)
 	}
-	if got := stalls(t, p.cfg.Root); len(got) != 0 {
+	if got := stalls(t, p.cfg.Data); len(got) != 0 {
 		t.Fatalf("stalled before stall_after: %+v", got)
 	}
 	p.now = stallT0.Add(6 * time.Hour)
 	p.watch(t)
-	got := stalls(t, p.cfg.Root)
+	got := stalls(t, p.cfg.Data)
 	if len(got) != 1 {
 		t.Fatalf("stalls %d, want 1", len(got))
 	}
@@ -76,7 +76,7 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 	if got[0].From != "merging" || got[0].To != "merging" {
 		t.Errorf("event %+v", got[0])
 	}
-	if d := detected(t, p.cfg.Root); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor job show 00001" {
+	if d := detected(t, p.cfg.Data); len(d) != 1 || d[0] != "rotor: stalled 00001 - see rotor job show 00001" {
 		t.Fatalf("escalations %q", d)
 	}
 	// Later passes (each a fresh watcher, as after a restart) log no second stall for this head,
@@ -89,10 +89,10 @@ func TestStallEscalatesOncePerHead(t *testing.T) {
 	p.watch(t)
 	p.now = stallT0.Add(40 * time.Hour)
 	p.watch(t)
-	if got := stalls(t, p.cfg.Root); len(got) != 1 {
+	if got := stalls(t, p.cfg.Data); len(got) != 1 {
 		t.Fatalf("stalls %d, want 1 per head", len(got))
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -109,7 +109,7 @@ func TestStallTimerResets(t *testing.T) {
 	p.watch(t)
 	p.now = stallT0.Add(8 * time.Hour) // 8h since the first pass, 4h in this state
 	p.watch(t)
-	if got := stalls(t, p.cfg.Root); len(got) != 0 {
+	if got := stalls(t, p.cfg.Data); len(got) != 0 {
 		t.Fatalf("stalled though the merge state moved: %+v", got)
 	}
 	p.view("fff9999", "MERGEABLE", "UNSTABLE", "")
@@ -117,12 +117,12 @@ func TestStallTimerResets(t *testing.T) {
 	p.watch(t)
 	p.now = stallT0.Add(16 * time.Hour) // 12h in UNSTABLE, 5h at this head
 	p.watch(t)
-	if got := stalls(t, p.cfg.Root); len(got) != 0 {
+	if got := stalls(t, p.cfg.Data); len(got) != 0 {
 		t.Fatalf("stalled though the head moved: %+v", got)
 	}
 	p.now = stallT0.Add(17 * time.Hour)
 	p.watch(t)
-	if got := stalls(t, p.cfg.Root); len(got) != 1 || !strings.Contains(got[0].Detail, "fff9999") {
+	if got := stalls(t, p.cfg.Data); len(got) != 1 || !strings.Contains(got[0].Detail, "fff9999") {
 		t.Fatalf("stalls %+v, want one for the new head", got)
 	}
 }
@@ -136,7 +136,7 @@ func TestStallAfterConfigured(t *testing.T) {
 	p.watch(t)
 	p.now = stallT0.Add(30 * time.Minute)
 	p.watch(t)
-	if got := stalls(t, p.cfg.Root); len(got) != 1 {
+	if got := stalls(t, p.cfg.Data); len(got) != 1 {
 		t.Fatalf("stalls %d, want 1", len(got))
 	}
 }

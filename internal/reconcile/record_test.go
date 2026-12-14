@@ -86,7 +86,7 @@ func TestPassRecordsDecision(t *testing.T) {
 
 func TestLoadRecordCorrupt(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".rotor/reconcile/last.json", "{not json")
+	testutil.WriteFile(t, root, "state/reconcile/last.json", "{not json")
 	if rec, err := reconcile.LoadRecord(root); rec != nil || err == nil {
 		t.Errorf("LoadRecord = %+v, %v; want an error", rec, err)
 	}

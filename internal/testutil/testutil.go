@@ -2,10 +2,13 @@
 package testutil
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -26,14 +29,41 @@ func Git(t testing.TB, dir string, args ...string) string {
 }
 
 // GitRepo creates a repository with one commit on main and returns its absolute, symlink-free path.
+// It also points $XDG_DATA_HOME at a fresh directory (DataHome), so the data directory a project
+// in the repository gets (config.Config.Data) is the test's own.
 func GitRepo(t testing.TB) string {
 	t.Helper()
+	DataHome(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	Git(t, dir, "init", "-q", "-b", "main")
 	Git(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
+	return dir
+}
+
+// dataHomes holds each running top-level test's data home, so a test that creates several
+// repositories, or a subtest of one, keeps one.
+var dataHomes sync.Map
+
+// DataHome points $XDG_DATA_HOME at a fresh temporary directory for the rest of the test, so
+// nothing the test does reaches the user's own data directory, and clears $ROTOR_PROJECT. It
+// returns the directory. Every call in one
+// top-level test (its subtests included) returns the same directory.
+func DataHome(t testing.TB) string {
+	t.Helper()
+	top, _, _ := strings.Cut(t.Name(), "/")
+	if dir, ok := dataHomes.Load(top); ok {
+		return dir.(string)
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dir)
+	// Workers run the tests with $ROTOR_PROJECT set when their project uses it: a test's project
+	// is named by its own config, unless the test sets one after this.
+	t.Setenv(home.ProjectEnv, "")
+	dataHomes.Store(top, dir)
+	t.Cleanup(func() { dataHomes.Delete(top) })
 	return dir
 }
 

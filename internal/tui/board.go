@@ -33,17 +33,17 @@ func Board(ctx context.Context, cfg config.Config, version string) error {
 	if err != nil {
 		return err
 	}
-	if err := ticket.CheckLegacyAt(cfg.Root); err != nil {
+	if err := ticket.CheckLegacyAt(cfg.Data); err != nil {
 		return err
 	}
-	release, held, err := lock.Try(cfg.Root)
+	release, held, err := lock.Try(cfg.Data)
 	if err != nil {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Version: version, Root: cfg.Root, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
+	opts := Options{Project: cfg.Project, Version: version, Data: cfg.Data, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
 		Opener: action.BrowserOpener{}, Theme: theme}
-	loops := []Loop{WatchFiles(cfg.Root)}
+	loops := []Loop{WatchFiles(cfg.Data)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err
 	} else {
@@ -94,19 +94,19 @@ func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 		Grader:      &grade.Grader{D: d},
 		Reviewer:    &review.Stage{D: d},
 		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
-		Answers:     answerRelay{root: cfg.Root, core: core},
-		Escalations: escalationRelay{&escalate.Relay{Root: cfg.Root, Project: cfg.Project, Core: core}}}
+		Answers:     answerRelay{data: cfg.Data, core: core},
+		Escalations: escalationRelay{&escalate.Relay{Data: cfg.Data, Project: cfg.Project, Core: core}}}
 }
 
 // answerRelay is the reconciler's answer hook: action.DeliverAnswers.
 type answerRelay struct {
-	root string
+	data string
 	core hc.API
 }
 
 func (r answerRelay) DeliverAnswers(ctx context.Context) []reconcile.Outcome {
 	var out []reconcile.Outcome
-	for _, d := range action.DeliverAnswers(ctx, r.root, r.core) {
+	for _, d := range action.DeliverAnswers(ctx, r.data, r.core) {
 		out = append(out, reconcile.Outcome{Kind: reconcile.DeliverAnswer, ID: d.ID, Reason: d.Detail, Err: d.Err})
 	}
 	return out

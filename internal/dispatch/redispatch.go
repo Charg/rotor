@@ -14,8 +14,8 @@ import (
 // at worker (the recorded address), and any other non-grader terminal labelled with id. It refuses
 // while one of them is still live: only a dead worker is replaced.
 func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker string) error {
-	root := d.root()
-	rec, err := LoadRecord(root, id)
+	data := d.data()
+	rec, err := LoadRecord(data, id)
 	if err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker stri
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	return removeRecord(root, id)
+	return removeRecord(data, id)
 }
 
 // labels are the labels a new terminal of id, a job's ticket.JobID, carries: the project's and

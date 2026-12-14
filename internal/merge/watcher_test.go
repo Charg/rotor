@@ -40,21 +40,22 @@ func project(t *testing.T, policy string, status ticket.Status, extra ...string)
 	t.Helper()
 	gitIdentity(t)
 	repo := testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".gitignore", ".scratch/\n.rotor/\n")
+	testutil.WriteFile(t, repo, ".gitignore", "jobs/\n.rotor/\n")
 	testutil.Git(t, repo, "add", ".gitignore")
 	testutil.Git(t, repo, "commit", "-q", "-m", "ignore")
-	writeJob(t, repo, status, extra...)
 	commitOn(t, repo, branch, "work.txt")
 	cfg := config.Default(repo)
+	cfg.Data = t.TempDir() // apart from the repo, so a state path built from Root fails
+	writeJob(t, cfg.Data, status, extra...)
 	cfg.MergePolicy = policy
 	return cfg
 }
 
 func writeJob(t *testing.T, root string, status ticket.Status, extra ...string) {
 	t.Helper()
-	testutil.WriteFile(t, root, ".scratch/feat-00001/spec.md",
+	testutil.WriteFile(t, root, "jobs/feat-00001/spec.md",
 		fmt.Sprintf("---\nstatus: %s\n%s\n---\n# Do the thing\n", status, strings.Join(extra, "\n")))
-	testutil.WriteFile(t, root, ".scratch/feat-00001/issues/01-t1.md", "---\ntitle: T1\nstatus: done\n---\n\n# 01\n")
+	testutil.WriteFile(t, root, "jobs/feat-00001/issues/01-t1.md", "---\ntitle: T1\nstatus: done\n---\n\n# 01\n")
 }
 
 // commitOn adds a commit touching file to branch (creating it at HEAD) and returns to main.

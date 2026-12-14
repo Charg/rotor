@@ -36,7 +36,7 @@ func (g Git) Run(ctx context.Context, dir string, args ...string) (string, error
 var ErrBare = errors.New("bare repository has no main checkout")
 
 // MainRoot returns the absolute path of the main checkout of the repository containing dir. From a
-// linked worktree it returns the primary worktree, which is where ticket files and .rotor/ live.
+// linked worktree it returns the primary worktree, which is where ticket files and state/ live.
 func (g Git) MainRoot(ctx context.Context, dir string) (string, error) {
 	common, err := g.Run(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {

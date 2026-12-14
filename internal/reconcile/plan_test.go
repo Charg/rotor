@@ -29,7 +29,7 @@ func fid(serial int) ticket.ID { return ticket.JobID(serial) }
 func ftk(t *testing.T, serial, n int, status ticket.Status, extra ...string) *ticket.Ticket {
 	t.Helper()
 	data := fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\nbody\n", n, status, strings.Join(extra, "\n"))
-	path := fmt.Sprintf("/repo/.scratch/f-%05d/issues/%02d-t%d.md", serial, n, n)
+	path := fmt.Sprintf("/repo/jobs/f-%05d/issues/%02d-t%d.md", serial, n, n)
 	tt, err := ticket.Parse(ticket.ID{Job: serial, Number: n}, "f", fmt.Sprintf("t%d", n), path, []byte(data))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func ft(t *testing.T, serial int, status ticket.Status, frontmatter string, tick
 	if status != "" {
 		data = fmt.Sprintf("---\nstatus: %s\n%s\n---\n# F\n", status, frontmatter)
 	}
-	f, err := job.Parse(serial, "f", "/repo/.scratch/f", "/repo/.scratch/f/spec.md", []byte(data), tickets)
+	f, err := job.Parse(serial, "f", "/repo/jobs/f", "/repo/jobs/f/spec.md", []byte(data), tickets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -793,13 +793,13 @@ func TestDecideWaitKinds(t *testing.T) {
 // The pass's own record doesn't trigger another pass.
 func TestRelevant(t *testing.T) {
 	for p, want := range map[string]bool{
-		"/r/.scratch/f-00001/spec.md":    true,
-		"/r/.rotor/events.jsonl":         true,
-		"/r/.rotor/lock":                 false,
-		"/r/.rotor/reconcile":            false,
-		"/r/.rotor/reconcile/last.json":  false,
-		"/r/.rotor/reconcile/.last-1.js": false,
-		"/r/README.md":                   false,
+		"/r/jobs/f-00001/spec.md":       true,
+		"/r/state/events.jsonl":         true,
+		"/r/state/lock":                 false,
+		"/r/state/reconcile":            false,
+		"/r/state/reconcile/last.json":  false,
+		"/r/state/reconcile/.last-1.js": false,
+		"/r/README.md":                  false,
 	} {
 		if got := relevant("/r", p); got != want {
 			t.Errorf("relevant(%s) = %v, want %v", p, got, want)

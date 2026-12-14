@@ -1,5 +1,5 @@
                                                                                     ● core · 0 terms
- READ-ONLY  another board or rotor command holds .rotor/lock; this one only watches
+ READ-ONLY  another board or rotor command holds state/lock; this one only watches
 
 READY 2 (1 held)
  00002  Show held work

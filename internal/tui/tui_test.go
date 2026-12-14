@@ -41,7 +41,7 @@ func tk(t *testing.T, f, n int, job, title, status string, extra, body string) *
 	data := fmt.Sprintf("---\ntitle: %s\nstatus: %s\n%s---\n%s", title, status, extra, body)
 	slug := strings.ReplaceAll(strings.ToLower(title), " ", "-")
 	tt, err := ticket.Parse(ticket.ID{Job: f, Number: n}, job, slug,
-		fmt.Sprintf("/repo/.scratch/%s-%05d/issues/%02d-%s.md", job, f, n, slug), []byte(data))
+		fmt.Sprintf("/repo/jobs/%s-%05d/issues/%02d-%s.md", job, f, n, slug), []byte(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func tk(t *testing.T, f, n int, job, title, status string, extra, body string) *
 // spec parses job f's spec with the given frontmatter lines, title and tickets.
 func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket) *job.Job {
 	t.Helper()
-	dir := fmt.Sprintf("/repo/.scratch/%s-%05d", slug, f)
+	dir := fmt.Sprintf("/repo/jobs/%s-%05d", slug, f)
 	ft, err := job.Parse(f, slug, dir, dir+"/spec.md", []byte("---\n"+fm+"---\n# "+title+"\n"), tickets)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket
 }
 
 func files(ts ...*ticket.Ticket) Files {
-	f := Files{Store: &ticket.Store{Root: "/repo", Tickets: ts}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
+	f := Files{Store: &ticket.Store{Data: "/repo", Tickets: ts}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
 	for i, t := range ts {
 		f.Since[t.ID] = now.Add(-time.Duration(i+1) * 7 * time.Minute)
 	}
@@ -210,7 +210,7 @@ func onKanban(m *Model) {
 }
 
 func newModel(api hc.API, opts Options) *Model {
-	opts.Project, opts.Root, opts.MaxAttempts, opts.API = "rotor", "/repo", 3, api
+	opts.Project, opts.Data, opts.MaxAttempts, opts.API = "rotor", "/repo", 3, api
 	opts.Now = func() time.Time { return now }
 	return New(opts)
 }
@@ -725,7 +725,7 @@ func TestGoldenBanners(t *testing.T) {
 	f := files(tc)
 	f.Jobs = map[int]*job.Job{1: spec(t, 1, "rotor", "Feature model", "status: ready\n", tc)}
 	f.Since[ticket.JobID(1)] = now.Add(-7 * time.Minute)
-	f.Store.Problems = []ticket.Problem{{Path: "/repo/.scratch/rotor-00001/issues/02-bad.md", Err: errors.New("missing frontmatter")}}
+	f.Store.Problems = []ticket.Problem{{Path: "/repo/jobs/rotor-00001/issues/02-bad.md", Err: errors.New("missing frontmatter")}}
 	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 20}, FilesMsg{Files: f})
 	out := m.Render()
 	checkSize(t, out, 120, 20)
@@ -820,9 +820,11 @@ func TestWorkerMapping(t *testing.T) {
 // Board refuses to start, naming them, while tickets are still in the per-ticket lifecycle.
 func TestBoardRefusesLegacyTickets(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "done")
-	writeTicket(t, root, ".scratch/rotor-00001/issues/02-two.md", "Two", "in-progress")
-	err := Board(t.Context(), config.Default(root), "dev")
+	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One", "done")
+	writeTicket(t, root, "jobs/rotor-00001/issues/02-two.md", "Two", "in-progress")
+	cfg := config.Default(root)
+	cfg.Data = root
+	err := Board(t.Context(), cfg, "dev")
 	legacy, ok := errors.AsType[*ticket.LegacyError](err)
 	if !ok {
 		t.Fatalf("Board = %v, want a *ticket.LegacyError", err)
@@ -833,7 +835,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 	if !strings.Contains(err.Error(), "00001/02 (in-progress)") {
 		t.Errorf("error doesn't name the ticket: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, ".rotor", "lock")); statErr == nil {
+	if _, statErr := os.Stat(filepath.Join(root, "state", "lock")); statErr == nil {
 		t.Error("refused board took the lock")
 	}
 }
@@ -957,7 +959,7 @@ func writeTicket(t *testing.T, root, rel, title, status string) {
 
 func TestWatchFiles(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "ready")
+	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One", "ready")
 	ctx, cancel := context.WithCancel(t.Context())
 	msgs := make(chan tea.Msg, 16)
 	done := make(chan struct{})
@@ -987,10 +989,10 @@ func TestWatchFiles(t *testing.T) {
 	}
 	next("initial load", title(ticket.ID{Job: 1, Number: 1}, "One"))
 
-	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One, edited", "done")
+	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One, edited", "done")
 	next("external edit", title(ticket.ID{Job: 1, Number: 1}, "One, edited"))
 
-	writeTicket(t, root, ".scratch/docs-00002/issues/01-new.md", "New feature", "draft")
+	writeTicket(t, root, "jobs/docs-00002/issues/01-new.md", "New feature", "draft")
 	next("new feature directory", title(ticket.ID{Job: 2, Number: 1}, "New feature"))
 
 	if err := events.Append(root, events.Event{Ticket: "00001/01", From: "ready", To: "done", Actor: "test"}); err != nil {
@@ -1011,10 +1013,10 @@ func TestWatchFiles(t *testing.T) {
 
 func TestLoadFilesSince(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "done")
-	writeTicket(t, root, ".scratch/rotor-00001/issues/02-two.md", "Two", "ready")
-	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", "---\nstatus: in-progress\n---\n# Feat\n")
-	testutil.WriteFile(t, root, ".scratch/other-00003/spec.md", "---\nstatus: ready\n---\n# Other\n")
+	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One", "done")
+	writeTicket(t, root, "jobs/rotor-00001/issues/02-two.md", "Two", "ready")
+	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", "---\nstatus: in-progress\n---\n# Feat\n")
+	testutil.WriteFile(t, root, "jobs/other-00003/spec.md", "---\nstatus: ready\n---\n# Other\n")
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, e := range []events.Event{
 		{TS: at, Ticket: "00002", From: "ready", To: "in-progress"},
@@ -1056,18 +1058,18 @@ func TestLoadFilesSince(t *testing.T) {
 
 func TestRelevant(t *testing.T) {
 	for p, want := range map[string]bool{
-		"/r/.scratch":                        true,
-		"/r/.scratch/f-00001/issues/01-a.md": true,
-		"/r/.rotor":                          true,
-		"/r/.rotor/events.jsonl":             true,
-		"/r/.rotor/escalations.jsonl":        true,
-		"/r/.rotor/verdicts/00001-01.json":   true,
-		"/r/.rotor/paused":                   true,
-		"/r/.rotor/reconcile/last.json":      true,
-		"/r/.rotor/lock":                     false,
-		"/r/.rotor/results/00001-01.md":      false,
-		"/r/README.md":                       false,
-		"/r/.git/index":                      false,
+		"/r/jobs":                         true,
+		"/r/jobs/f-00001/issues/01-a.md":  true,
+		"/r/state":                        true,
+		"/r/state/events.jsonl":           true,
+		"/r/state/escalations.jsonl":      true,
+		"/r/state/verdicts/00001-01.json": true,
+		"/r/state/paused":                 true,
+		"/r/state/reconcile/last.json":    true,
+		"/r/state/lock":                   false,
+		"/r/state/results/00001-01.md":    false,
+		"/r/README.md":                    false,
+		"/r/.git/index":                   false,
 	} {
 		if got := relevant("/r", p); got != want {
 			t.Errorf("relevant(%s) = %v, want %v", p, got, want)

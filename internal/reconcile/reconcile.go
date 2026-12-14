@@ -106,7 +106,7 @@ func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error
 func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 	res, err := l.D.Reap(ctx, id.Job, false)
 	if err == nil {
-		err = merge.RemovePRSnapshot(l.D.Config.Root, id)
+		err = merge.RemovePRSnapshot(l.D.Config.Data, id)
 	}
 	var parts []string
 	if len(res.Terminals) > 0 {
@@ -177,7 +177,7 @@ func warnSync(branch string, err error) string {
 
 // Fail moves an in-progress job to failed.
 func (l Live) Fail(_ context.Context, id ticket.ID, reason string) error {
-	_, _, err := job.Transition(l.D.Config.Root, job.Request{
+	_, _, err := job.Transition(l.D.Config.Data, job.Request{
 		Serial: id.Job, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor, Detail: reason,
 	})
 	return err
@@ -257,6 +257,9 @@ const (
 	backoffMax  = 10 * time.Minute
 )
 
+// data is the project's data directory: its jobs and rotor's state.
+func (r *Reconciler) data() string { return r.Config.Data }
+
 func (r *Reconciler) now() time.Time {
 	if r.Now != nil {
 		return r.Now()
@@ -266,12 +269,13 @@ func (r *Reconciler) now() time.Time {
 
 // Observe reads the project into a State.
 func (r *Reconciler) Observe(ctx context.Context) (State, error) {
+	data := r.data()
 	root := r.Config.Root
-	store, err := job.Load(root)
+	store, err := job.Load(data)
 	if err != nil {
 		return State{}, err
 	}
-	evs, err := events.Read(root)
+	evs, err := events.Read(data)
 	if err != nil {
 		// Without the log, redispatches can't be counted: better to wait than to redispatch again.
 		return State{}, err
@@ -286,9 +290,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviewer != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
 	}
-	s.Graded, s.GraderStarted = graded(root, store.Jobs, evs)
+	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
-	_, s.Paused, err = pause.Read(root)
+	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
 	}
@@ -399,7 +403,7 @@ func reviewWorktrees(cfg config.Config, jobs []*job.Job, wts []string) map[ticke
 // job itself for a whole-unit grade) whose verdict this round is collected, and those that
 // have had a grader this round. A record that can't be read counts as neither: the grading
 // step then reports it.
-func graded(root string, jobs []*job.Job, evs []events.Event) (done, started map[ticket.ID]bool) {
+func graded(data string, jobs []*job.Job, evs []events.Event) (done, started map[ticket.ID]bool) {
 	done, started = map[ticket.ID]bool{}, map[ticket.ID]bool{}
 	for _, f := range jobs {
 		if f.Status != ticket.Grading {
@@ -407,10 +411,10 @@ func graded(root string, jobs []*job.Job, evs []events.Event) (done, started map
 		}
 		round := grade.RoundOf(evs, ticket.JobID(f.Serial))
 		for _, id := range grade.Subjects(f) {
-			if ok, _ := grade.Graded(root, id, round); ok {
+			if ok, _ := grade.Graded(data, id, round); ok {
 				done[id] = true
 			}
-			if rec, err := grade.LoadGraderRecord(root, id); err == nil && rec.Terminal != "" && rec.Round == round {
+			if rec, err := grade.LoadGraderRecord(data, id); err == nil && rec.Terminal != "" && rec.Round == round {
 				started[id] = true
 			}
 		}
@@ -429,7 +433,7 @@ func reviewStarted(cfg config.Config, jobs []*job.Job, evs []events.Event) map[t
 		}
 		round := review.RoundOf(evs, f.Serial)
 		started := func(name string) (review.Record, bool) {
-			rec, err := review.LoadRecord(cfg.Root, f.Serial, name)
+			rec, err := review.LoadRecord(cfg.Data, f.Serial, name)
 			return rec, err == nil && rec.Round == round && rec.State != ""
 		}
 		all, finished := true, true
@@ -465,7 +469,7 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		// A pause that lands mid-pass holds back what this pass planned unpaused and hasn't
 		// started yet, if it can start an agent; the next pass plans what a pause allows.
 		if !s.Paused && a.Kind.mayStartAgent() {
-			if _, paused, _ := pause.Read(r.Config.Root); paused {
+			if _, paused, _ := pause.Read(r.Config.Data); paused {
 				continue
 			}
 		}
@@ -531,7 +535,7 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		detail = fmt.Sprintf("%s failed: %v", a.Kind, err)
 	}
 	if detail != "" {
-		logErr := events.Append(r.Config.Root, events.Event{Ticket: a.ID.String(), Actor: string(ticket.Rotor), Detail: detail})
+		logErr := events.Append(r.Config.Data, events.Event{Ticket: a.ID.String(), Actor: string(ticket.Rotor), Detail: detail})
 		err = errors.Join(err, logErr)
 	}
 	r.mu.Lock()

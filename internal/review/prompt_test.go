@@ -17,10 +17,10 @@ var update = flag.Bool("update", false, "rewrite golden files")
 func facts() review.Facts {
 	return review.Facts{
 		Job: "00003", Title: "Add a cache", Round: 1,
-		SpecPath: "/repo/.scratch/cache-00003/spec.md",
+		SpecPath: "/repo/jobs/cache-00003/spec.md",
 		Tickets: []review.Ticket{
-			{ID: "00003/01", Title: "Cache type", Path: "/repo/.scratch/cache-00003/issues/01-type.md"},
-			{ID: "00003/02", Title: "Use it", Path: "/repo/.scratch/cache-00003/issues/02-use.md"},
+			{ID: "00003/01", Title: "Cache type", Path: "/repo/jobs/cache-00003/issues/01-type.md"},
+			{ID: "00003/02", Title: "Use it", Path: "/repo/jobs/cache-00003/issues/02-use.md"},
 		},
 		Worktree: "/wt/proj-00003-review-correctness", JobWorktree: "/wt/00003",
 		SHA: "1111111111111111111111111111111111111111", Base: "main", MergeBase: "2222222222222222222222222222222222222222",
@@ -36,8 +36,8 @@ func frame(t *testing.T, r config.Reviewer, f review.Facts) review.FrameData {
 	}
 	return review.FrameData{
 		Facts: f, Reviewer: r.Name, Focus: focus, Blocking: r.Blocking,
-		Verdicts: []string{"/repo/.rotor/rounds/00003-01.r1.json", "/repo/.rotor/rounds/00003-02.r1.json"},
-		Findings: "/repo/.rotor/findings/00003-" + r.Name + ".json",
+		Verdicts: []string{"/repo/state/rounds/00003-01.r1.json", "/repo/state/rounds/00003-02.r1.json"},
+		Findings: "/repo/state/findings/00003-" + r.Name + ".json",
 	}
 }
 
@@ -47,7 +47,7 @@ func TestPromptGoldens(t *testing.T) {
 	testutil.WriteFile(t, dir, "docs/review/api.md", "You review the change's public API.\n\n- Exported names are documented.\n")
 
 	round2 := facts()
-	round2.Round, round2.Previous = 2, "/repo/.rotor/reviews/00003-judge.r1.json"
+	round2.Round, round2.Previous = 2, "/repo/state/reviews/00003-judge.r1.json"
 	retry := facts()
 	retry.Problem = "invalid findings: finding 1 has no title"
 
@@ -78,11 +78,11 @@ func TestPromptGoldens(t *testing.T) {
 		got, err := review.RenderJudge(review.JudgeData{
 			Facts: f,
 			Reviewers: []review.JudgeReviewer{
-				{Name: "correctness", Blocking: true, Findings: "/repo/.rotor/reviews/00003-correctness.r2.json"},
+				{Name: "correctness", Blocking: true, Findings: "/repo/state/reviews/00003-correctness.r2.json"},
 				{Name: "security", Blocking: true, Failed: true, Problem: "no findings written"},
-				{Name: "performance", Blocking: false, Findings: "/repo/.rotor/reviews/00003-performance.r2.json"},
+				{Name: "performance", Blocking: false, Findings: "/repo/state/reviews/00003-performance.r2.json"},
 			},
-			Report: "/repo/.rotor/findings/00003-judge.json",
+			Report: "/repo/state/findings/00003-judge.json",
 		})
 		if err != nil {
 			t.Fatal(err)

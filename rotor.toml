@@ -62,7 +62,7 @@ command = [
   "{session}",
 ]
 # Overrides the built-in worker prompt template.
-# prompt = ".rotor/worker-prompt.md"
+# prompt = "prompts/worker.md"
 
 # Checks each ticket of a submitted feature against its acceptance criteria. Best a different agent or model.
 [grader]
@@ -86,13 +86,14 @@ command = [
 [[reviewer]]
 name = "rotor-invariants"
 checks = [
-  "Reconciler steps are idempotent across restarts: progress lives in a record under `.rotor/` and rounds count from the event log, so a restart never starts a second agent or sends twice.",
+  "Reconciler steps are idempotent across restarts: progress lives in a record under the state directory and rounds count from the event log, so a restart never starts a second agent or sends twice.",
   "Records written during a reconciler pass are written only when their content changes.",
   "`plan(state) -> []action` stays pure; side effects happen in the executor.",
   "Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context.",
   "Text is typed into agent terminals only through `hc.SendWhenReady`.",
   "Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings.",
   "Job and ticket state change only through `internal/job` and `internal/ticket` transitions.",
+  "State and tracker paths are built from `Config.Data` (`home.State`, `home.Jobs`), never `Config.Root`; `Config.Root` is the main checkout, for git, worktrees and the repo's own files.",
   "Behaviour that differs by kind comes from the playbook; nothing outside `internal/job` compares `f.Kind`.",
   "External effects (core, app, git, gh) stay behind interfaces with strict fakes.",
 ]

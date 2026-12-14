@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -21,7 +22,7 @@ const (
 )
 
 // SnapshotRefresh is how old a snapshot's checked_at may get before an otherwise unchanged pass
-// rewrites it. Writes under .rotor trigger reconciler passes, so a snapshot is not rewritten on
+// rewrites it. Writes under state/ trigger reconciler passes, so a snapshot is not rewritten on
 // every pass: once per reconciler resync interval (reconcile.DefaultResync) is enough to tell a live
 // watcher from a stopped one.
 const SnapshotRefresh = time.Minute
@@ -90,16 +91,16 @@ func (s PRSnapshot) Summary(now time.Time) string {
 }
 
 // PRDir is where PR snapshots live, relative to the main checkout.
-const PRDir = ticket.RotorDir + "/pr"
+const PRDir = home.State + "/pr"
 
-// PRSnapshotPath is <root>/.rotor/pr/<NNNNN>-<NN>.json.
-func PRSnapshotPath(root string, id ticket.ID) string {
-	return filepath.Join(root, filepath.FromSlash(PRDir), fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+// PRSnapshotPath is <data>/state/pr/<NNNNN>-<NN>.json.
+func PRSnapshotPath(data string, id ticket.ID) string {
+	return filepath.Join(data, filepath.FromSlash(PRDir), fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // LoadPRSnapshot reads id's snapshot. ok is false when there is none.
-func LoadPRSnapshot(root string, id ticket.ID) (s PRSnapshot, ok bool, err error) {
-	path := PRSnapshotPath(root, id)
+func LoadPRSnapshot(data string, id ticket.ID) (s PRSnapshot, ok bool, err error) {
+	path := PRSnapshotPath(data, id)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return s, false, nil
 	}
@@ -107,10 +108,10 @@ func LoadPRSnapshot(root string, id ticket.ID) (s PRSnapshot, ok bool, err error
 	return s, err == nil, err
 }
 
-// LoadPRSnapshots reads every snapshot under root's .rotor/pr, by job serial. Unreadable ones
+// LoadPRSnapshots reads every snapshot under data's state/pr, by job serial. Unreadable ones
 // are skipped: the board shows what it can.
-func LoadPRSnapshots(root string) map[int]PRSnapshot {
-	paths, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(PRDir), "*.json"))
+func LoadPRSnapshots(data string) map[int]PRSnapshot {
+	paths, _ := filepath.Glob(filepath.Join(data, filepath.FromSlash(PRDir), "*.json"))
 	out := map[int]PRSnapshot{}
 	for _, p := range paths {
 		var serial, number int
@@ -129,8 +130,8 @@ func LoadPRSnapshots(root string) map[int]PRSnapshot {
 // SavePRSnapshot writes s as id's snapshot at now, atomically, unless it says what the one on disk
 // says and that was checked less than SnapshotRefresh ago. ChangedAt moves only when a field other
 // than CheckedAt changes. It reports whether it wrote.
-func SavePRSnapshot(root string, id ticket.ID, s PRSnapshot, now time.Time) (bool, error) {
-	old, ok, err := LoadPRSnapshot(root, id)
+func SavePRSnapshot(data string, id ticket.ID, s PRSnapshot, now time.Time) (bool, error) {
+	old, ok, err := LoadPRSnapshot(data, id)
 	if err != nil {
 		return false, err
 	}
@@ -142,12 +143,12 @@ func SavePRSnapshot(root string, id ticket.ID, s PRSnapshot, now time.Time) (boo
 		}
 		s.ChangedAt = old.ChangedAt
 	}
-	return true, saveRecord(PRSnapshotPath(root, id), s)
+	return true, saveRecord(PRSnapshotPath(data, id), s)
 }
 
 // RemovePRSnapshot removes id's snapshot, if any: a reaped job has no PR to show.
-func RemovePRSnapshot(root string, id ticket.ID) error {
-	err := os.Remove(PRSnapshotPath(root, id))
+func RemovePRSnapshot(data string, id ticket.ID) error {
+	err := os.Remove(PRSnapshotPath(data, id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

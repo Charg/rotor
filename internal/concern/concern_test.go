@@ -20,10 +20,10 @@ import (
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/spec.md", "# Rotor\n")
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n")
-	testutil.Mkdir(t, root, ".scratch", "loose-00002")
-	testutil.WriteFile(t, root, ".scratch/feat-00004/spec.md", "---\nstatus: in-progress\nbranch: \"rotor/00004-feat\"\n---\n\n# Feat\n")
+	testutil.WriteFile(t, root, "jobs/rotor-00001/spec.md", "# Rotor\n")
+	testutil.WriteFile(t, root, "jobs/rotor-00001/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n")
+	testutil.Mkdir(t, root, "jobs", "loose-00002")
+	testutil.WriteFile(t, root, "jobs/feat-00004/spec.md", "---\nstatus: in-progress\nbranch: \"rotor/00004-feat\"\n---\n\n# Feat\n")
 	return root
 }
 
@@ -55,7 +55,7 @@ func TestRaiseCreatesInboxThenAppends(t *testing.T) {
 		c.RaisedBy != "00004/02" || c.RaisedBranch != "rotor/00004-feat" || len(c.Touches) != 1 {
 		t.Errorf("concern %+v", c)
 	}
-	if want := filepath.Join(root, ".scratch/inbox-00005/issues/01-flaky-lock-test.md"); c.Path != want {
+	if want := filepath.Join(root, "jobs/inbox-00005/issues/01-flaky-lock-test.md"); c.Path != want {
 		t.Errorf("path %s, want %s", c.Path, want)
 	}
 	if !strings.Contains(string(c.Body), "# Flaky lock test\n\nIt times out.\n") {
@@ -123,7 +123,7 @@ func TestRaiseConcurrentGetsDistinctNumbers(t *testing.T) {
 	if inbox == nil || len(inbox.Tickets) != n {
 		t.Fatalf("inbox %+v", inbox)
 	}
-	dirs, _ := filepath.Glob(filepath.Join(root, ".scratch", "inbox-*"))
+	dirs, _ := filepath.Glob(filepath.Join(root, "jobs", "inbox-*"))
 	if len(dirs) != 1 {
 		t.Errorf("inbox dirs %v", dirs)
 	}
@@ -131,8 +131,8 @@ func TestRaiseConcurrentGetsDistinctNumbers(t *testing.T) {
 
 func TestRaiseFullInbox(t *testing.T) {
 	root := project(t)
-	testutil.WriteFile(t, root, ".scratch/inbox-00007/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
-	testutil.WriteFile(t, root, ".scratch/inbox-00007/issues/99-last.md", "---\ntitle: Last\nstatus: done\n---\n")
+	testutil.WriteFile(t, root, "jobs/inbox-00007/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+	testutil.WriteFile(t, root, "jobs/inbox-00007/issues/99-last.md", "---\ntitle: Last\nstatus: done\n---\n")
 	_, err := concern.Raise(root, concern.Request{Title: "One more", Actor: ticket.Worker})
 	if err == nil || !strings.Contains(err.Error(), "concern inbox (job 00007) is full") {
 		t.Fatalf("err %v", err)
@@ -201,7 +201,7 @@ func TestIsInbox(t *testing.T) {
 			t.Errorf("IsInbox(%d) = %v, %v; want %v", serial, got, err, want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, ".scratch/inbox-00005/spec.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "jobs/inbox-00005/spec.md")); err != nil {
 		t.Error(err)
 	}
 }

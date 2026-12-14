@@ -10,12 +10,13 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Run runs passes until ctx is done and reports each one. A pass runs at once, then after any
 // change: a core event for the project's terminals, or a change to the ticket files or rotor's
-// state (.scratch, .rotor), let settle for Debounce, and at least every Resync.
+// state (the data directory's jobs and state), let settle for Debounce, and at least every Resync.
 func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 	kick := make(chan struct{}, 1)
 	trigger := func() {
@@ -25,7 +26,7 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 		}
 	}
 	go r.watchCore(ctx, trigger)
-	go watchFiles(ctx, r.Config.Root, trigger)
+	go watchFiles(ctx, r.Config.Data, trigger)
 
 	debounce := r.Debounce
 	if debounce <= 0 {
@@ -67,21 +68,25 @@ func (r *Reconciler) watchCore(ctx context.Context, trigger func()) {
 	}
 }
 
-// watchFiles triggers on changes under root's .scratch (tickets) and .rotor (event log, results,
-// verdicts). Without a watcher the periodic resync still runs.
-func watchFiles(ctx context.Context, root string, trigger func()) {
+// watchFiles triggers on changes under the data directory's jobs (home.Jobs) and state
+// (home.State: event log, results, verdicts). Without a watcher the periodic resync still runs.
+func watchFiles(ctx context.Context, data string, trigger func()) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return
 	}
 	defer func() { _ = w.Close() }()
+	// A new project has no jobs/ or state/ yet: make them, so what appears in them is seen.
+	for _, d := range []string{home.Jobs, home.State} {
+		_ = os.MkdirAll(filepath.Join(data, d), 0o755)
+	}
 	add := func() {
-		dirs := []string{root, filepath.Join(root, ticket.ScratchDir), filepath.Join(root, ticket.RotorDir)}
-		jobs, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
+		dirs := []string{data, filepath.Join(data, home.Jobs), filepath.Join(data, home.State)}
+		jobs, _ := filepath.Glob(filepath.Join(data, home.Jobs, "*"))
 		for _, f := range jobs {
 			dirs = append(dirs, f, filepath.Join(f, "issues"))
 		}
-		sub, _ := filepath.Glob(filepath.Join(root, ticket.RotorDir, "*"))
+		sub, _ := filepath.Glob(filepath.Join(data, home.State, "*"))
 		dirs = append(dirs, sub...)
 		for _, d := range dirs {
 			if fi, err := os.Stat(d); err == nil && fi.IsDir() {
@@ -101,7 +106,7 @@ func watchFiles(ctx context.Context, root string, trigger func()) {
 			if ev.Has(fsnotify.Create) {
 				add()
 			}
-			if relevant(root, ev.Name) {
+			if relevant(data, ev.Name) {
 				trigger()
 			}
 		case _, ok := <-w.Errors:
@@ -114,15 +119,15 @@ func watchFiles(ctx context.Context, root string, trigger func()) {
 	}
 }
 
-// relevant reports whether a change at name can change a pass: anything under .scratch or .rotor
+// relevant reports whether a change at name can change a pass: anything under jobs/ or state/
 // except rotor's lock files, which every ticket write touches, and the pass's own record.
-func relevant(root, name string) bool {
-	rel, err := filepath.Rel(root, name)
+func relevant(data, name string) bool {
+	rel, err := filepath.Rel(data, name)
 	if err != nil {
 		return false
 	}
 	switch rel {
-	case ticket.LockFile, filepath.Join(ticket.RotorDir, "lock"):
+	case ticket.LockFile, filepath.Join(home.State, "lock"):
 		return false
 	}
 	slash := filepath.ToSlash(rel)
@@ -130,7 +135,7 @@ func relevant(root, name string) bool {
 		return false
 	}
 	first, _, _ := strings.Cut(slash, "/")
-	return first == ticket.ScratchDir || first == ticket.RotorDir
+	return first == home.Jobs || first == home.State
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

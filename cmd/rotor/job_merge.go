@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
@@ -43,11 +42,7 @@ func (a *app) merge(cmd *cobra.Command, id ticket.ID, mergeCommit bool) error {
 	if actor != ticket.Human {
 		return errors.New("workers may not merge: a person accepts the work")
 	}
-	root, err := a.root(cmd.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := config.Load(root)
+	cfg, err := a.open(cmd.Context())
 	if err != nil {
 		return err
 	}

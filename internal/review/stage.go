@@ -42,17 +42,18 @@ type Stage struct {
 }
 
 func (s *Stage) root() string       { return s.D.Config.Root }
+func (s *Stage) data() string       { return s.D.Config.Data }
 func (s *Stage) cfg() config.Config { return s.D.Config }
 
 // Review takes the next review step for a job in review, given as its ticket.JobID, and describes
 // it for the event log ("" when there was nothing to do yet, or the step was a transition, which
 // logs itself).
 func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
+	data := s.data()
 	if !id.IsJob() {
 		return "", fmt.Errorf("%s is a ticket: rotor reviews jobs", id)
 	}
-	root := s.root()
-	f, err := job.Find(root, id.Job)
+	f, err := job.Find(data, id.Job)
 	if err != nil {
 		return "", err
 	}
@@ -66,12 +67,12 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 	if len(reviewers) == 0 {
 		return "", s.finish(ctx, f, ticket.Merging, "no reviewer is enabled")
 	}
-	evs, err := events.Read(root)
+	evs, err := events.Read(data)
 	if err != nil {
 		return "", err
 	}
 	round := RoundOf(evs, f.Serial)
-	judge, err := LoadRecord(root, f.Serial, Judge)
+	judge, err := LoadRecord(data, f.Serial, Judge)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +113,7 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 	if judge.Round != round || judge.State == "" {
 		// The reviewers' last step may be this one: a pause the plan saw no reason to apply still
 		// holds the judge back.
-		if _, paused, err := pause.Read(s.root()); paused {
+		if _, paused, err := pause.Read(s.data()); paused {
 			return strings.Join(notes, "; "), nil
 		} else if err != nil {
 			return strings.Join(notes, "; "), err
@@ -133,7 +134,7 @@ func (s *Stage) sha(ctx context.Context, f *job.Job, round int, reviewers []conf
 		names = append(names, r.Name)
 	}
 	for _, name := range names {
-		rec, err := LoadRecord(s.root(), f.Serial, name)
+		rec, err := LoadRecord(s.data(), f.Serial, name)
 		if err != nil {
 			return "", false, err
 		}
@@ -165,8 +166,8 @@ func (s *Stage) jobWorktree(f *job.Job) string {
 // stepReviewer takes reviewer r's step in round: start it, wait for it, or collect its findings.
 // done reports that it has reported or failed.
 func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha string, r config.Reviewer) (note string, done bool, err error) {
-	root := s.root()
-	rec, err := LoadRecord(root, f.Serial, r.Name)
+	data := s.data()
+	rec, err := LoadRecord(data, f.Serial, r.Name)
 	if err != nil {
 		return "", false, err
 	}
@@ -178,7 +179,7 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 			}
 			return RenderReviewer(FrameData{
 				Facts: facts, Reviewer: r.Name, Focus: focus, Blocking: r.Blocking,
-				Verdicts: s.verdicts(f), Findings: FindingsPath(root, f.Serial, r.Name),
+				Verdicts: s.verdicts(f), Findings: FindingsPath(data, f.Serial, r.Name),
 			})
 		})
 	}
@@ -192,7 +193,7 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", false, err
 	}
-	fs, ferr := ReadFindings(FindingsPath(root, f.Serial, r.Name), r.Blocking)
+	fs, ferr := ReadFindings(FindingsPath(data, f.Serial, r.Name), r.Blocking)
 	if err := s.clear(ctx, f, r.Name, rec); err != nil {
 		return "", false, err
 	}
@@ -209,7 +210,7 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		fs.Reviewer = r.Name
 		rec.State, rec.Problem = Done, ""
 	}
-	if err := writeJSON(RoundPath(root, f.Serial, r.Name, round), fs); err != nil {
+	if err := writeJSON(RoundPath(data, f.Serial, r.Name, round), fs); err != nil {
 		return "", false, fmt.Errorf("save round %d's findings: %w", round, err)
 	}
 	if s.cfg().Review.Isolate {
@@ -220,24 +221,24 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		}
 	}
 	rec.Terminal, rec.Tab, rec.Space, rec.Turn = "", "", "", 0
-	return note, true, saveRecord(root, f.Serial, r.Name, rec)
+	return note, true, saveRecord(data, f.Serial, r.Name, rec)
 }
 
 // stepJudge takes the judge's step in round, once every reviewer has reported or failed: start
 // it, wait for it, or collect its report and act on it.
 func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string, reviewers []config.Reviewer, rec Record) (string, error) {
-	root := s.root()
+	data := s.data()
 	blocking := map[string]bool{}
 	var statuses []ReviewerStatus
 	var judged []JudgeReviewer
 	for _, r := range reviewers {
-		rr, err := LoadRecord(root, f.Serial, r.Name)
+		rr, err := LoadRecord(data, f.Serial, r.Name)
 		if err != nil {
 			return "", err
 		}
 		blocking[r.Name] = r.Blocking
 		st := ReviewerStatus{Name: r.Name, Status: Reported}
-		jr := JudgeReviewer{Name: r.Name, Blocking: r.Blocking, Findings: RoundPath(root, f.Serial, r.Name, round)}
+		jr := JudgeReviewer{Name: r.Name, Blocking: r.Blocking, Findings: RoundPath(data, f.Serial, r.Name, round)}
 		if rr.State == GaveUp {
 			st.Status, st.Problem = Failed, rr.Problem
 			jr.Findings, jr.Failed, jr.Problem = "", true, rr.Problem
@@ -247,7 +248,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 	}
 	start := func(rec Record) (string, error) {
 		return s.start(ctx, f, Judge, "judge", s.cfg().JudgeCommand(), rec, func(facts Facts) (string, error) {
-			return RenderJudge(JudgeData{Facts: facts, Reviewers: judged, Report: FindingsPath(root, f.Serial, Judge)})
+			return RenderJudge(JudgeData{Facts: facts, Reviewers: judged, Report: FindingsPath(data, f.Serial, Judge)})
 		})
 	}
 	if rec.Round != round || rec.State == "" {
@@ -256,7 +257,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", err
 	}
-	rep, rerr := ReadReport(FindingsPath(root, f.Serial, Judge), blocking)
+	rep, rerr := ReadReport(FindingsPath(data, f.Serial, Judge), blocking)
 	if err := s.clear(ctx, f, Judge, rec); err != nil {
 		return "", err
 	}
@@ -267,27 +268,27 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 			return fmt.Sprintf("judge: %s; retrying with %s", problem, note), err
 		}
 		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Problem: problem}
-		if err := writeJSON(RoundPath(root, f.Serial, Judge, round), failed); err != nil {
+		if err := writeJSON(RoundPath(data, f.Serial, Judge, round), failed); err != nil {
 			return "", err
 		}
 		rec.State, rec.Problem, rec.Terminal, rec.Tab, rec.Space = GaveUp, problem, "", "", ""
-		if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+		if err := saveRecord(data, f.Serial, Judge, rec); err != nil {
 			return "", err
 		}
 		return "", s.finish(ctx, f, ticket.Failed, "review: the judge gave no usable report twice: "+problem)
 	}
 	rep.SHA, rep.Round, rep.Reviewers = sha, round, statuses
-	if err := writeJSON(RoundPath(root, f.Serial, Judge, round), rep); err != nil {
+	if err := writeJSON(RoundPath(data, f.Serial, Judge, round), rep); err != nil {
 		return "", fmt.Errorf("save round %d's report: %w", round, err)
 	}
-	if err := writeJSON(ReportPath(root, f.Serial), rep); err != nil {
+	if err := writeJSON(ReportPath(data, f.Serial), rep); err != nil {
 		return "", err
 	}
 	rec.State, rec.Problem, rec.Terminal, rec.Tab, rec.Space = Done, "", "", "", ""
-	if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+	if err := saveRecord(data, f.Serial, Judge, rec); err != nil {
 		return "", err
 	}
-	evs, err := events.Read(root)
+	evs, err := events.Read(data)
 	if err != nil {
 		return "", err
 	}
@@ -298,18 +299,18 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 // the findings sent to its worker (once: rec, the judge's record, remembers), or failed past
 // max_review_rounds.
 func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Event, rec Record) error {
-	root := s.root()
-	rep, ok, err := LoadReport(root, f.Serial)
+	data := s.data()
+	rep, ok, err := LoadReport(data, f.Serial)
 	switch {
 	case err != nil:
 		return err
 	case !ok || rep.Round != round:
-		return fmt.Errorf("round %d's report is missing from %s", round, ReportPath(root, f.Serial))
+		return fmt.Errorf("round %d's report is missing from %s", round, ReportPath(data, f.Serial))
 	}
 	if rep.Verdict == Approved {
 		return s.finish(ctx, f, ticket.Merging, "approved: "+Summary(rep))
 	}
-	path := ReportPath(root, f.Serial)
+	path := ReportPath(data, f.Serial)
 	blocking := rep.With(Blocking)
 	ids := make([]string, len(blocking))
 	for i, b := range blocking {
@@ -329,13 +330,13 @@ func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Eve
 		}
 		if !sent {
 			// The reconciler replaces the worker; its successor gets the findings in its first prompt.
-			if err := ticket.SaveFeedback(root, ticket.JobID(f.Serial), text); err != nil {
+			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
 				return err
 			}
 			detail += "; worker " + f.Worker + " is gone, findings saved for the next worker"
 		}
 		rec.Sent = true
-		if err := saveRecord(root, f.Serial, Judge, rec); err != nil {
+		if err := saveRecord(data, f.Serial, Judge, rec); err != nil {
 			return err
 		}
 	}
@@ -422,7 +423,7 @@ func (s *Stage) sendFeedback(ctx context.Context, worker, text string) (bool, er
 // review terminals and worktrees. Then it forgets the round's records and live output; the
 // report and the round files stay.
 func (s *Stage) finish(ctx context.Context, f *job.Job, to ticket.Status, detail string) error {
-	root := s.root()
+	data := s.data()
 	notes, err := s.cleanup(ctx, f)
 	if err != nil {
 		return err
@@ -430,7 +431,7 @@ func (s *Stage) finish(ctx context.Context, f *job.Job, to ticket.Status, detail
 	if len(notes) > 0 {
 		detail += "; " + strings.Join(notes, "; ")
 	}
-	if _, _, err := job.Transition(root, job.Request{
+	if _, _, err := job.Transition(data, job.Request{
 		Serial: f.Serial, From: ticket.Review, To: to, Actor: ticket.Rotor, Detail: detail,
 	}); err != nil {
 		return err
@@ -454,7 +455,7 @@ func (s *Stage) Stop(ctx context.Context, f *job.Job) ([]string, error) {
 func (s *Stage) forget(f *job.Job) error {
 	var errs []error
 	for _, dir := range []string{RecordDir, FindingsDir} {
-		matches, err := filepath.Glob(filepath.Join(s.root(), dir, job.FormatSerial(f.Serial)+"-*.json"))
+		matches, err := filepath.Glob(filepath.Join(s.data(), dir, job.FormatSerial(f.Serial)+"-*.json"))
 		errs = append(errs, err)
 		for _, m := range matches {
 			errs = append(errs, removeFile(m))
@@ -533,7 +534,7 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 	if err != nil {
 		return undo(fmt.Errorf("%s: %w", name, err))
 	}
-	r, err := LoadRecord(s.root(), f.Serial, name)
+	r, err := LoadRecord(s.data(), f.Serial, name)
 	if err != nil {
 		return "", err
 	}
@@ -554,14 +555,15 @@ func Tab(serial int, name string) string {
 // agent's address.
 func (s *Stage) launch(ctx context.Context, f *job.Job, name string, argv []string, prompt string, rec Record) (string, error) {
 	root := s.root()
-	old, err := LoadRecord(root, f.Serial, name)
+	data := s.data()
+	old, err := LoadRecord(data, f.Serial, name)
 	if err != nil {
 		return "", err
 	}
 	if err := s.clear(ctx, f, name, old); err != nil {
 		return "", err
 	}
-	out := FindingsPath(root, f.Serial, name)
+	out := FindingsPath(data, f.Serial, name)
 	if err := removeFile(out); err != nil {
 		return "", err
 	}
@@ -611,7 +613,7 @@ func (s *Stage) launch(ctx context.Context, f *job.Job, name string, argv []stri
 	if tab.ID == "" {
 		rec.Space = ""
 	}
-	if err := saveRecord(root, f.Serial, name, rec); err != nil {
+	if err := saveRecord(data, f.Serial, name, rec); err != nil {
 		return undo(err)
 	}
 	return term.Address, nil
@@ -666,6 +668,7 @@ func (s *Stage) finished(ctx context.Context, rec Record) (bool, error) {
 // worktree; problem is a retry's.
 func (s *Stage) facts(ctx context.Context, f *job.Job, round int, sha, worktree, problem string) (Facts, error) {
 	root := s.root()
+	data := s.data()
 	base, err := s.base(ctx)
 	if err != nil {
 		return Facts{}, err
@@ -682,7 +685,7 @@ func (s *Stage) facts(ctx context.Context, f *job.Job, round int, sha, worktree,
 	for _, t := range f.Tickets {
 		facts.Tickets = append(facts.Tickets, Ticket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
 	}
-	if prev := RoundPath(root, f.Serial, Judge, round-1); round > 1 && exists(prev) {
+	if prev := RoundPath(data, f.Serial, Judge, round-1); round > 1 && exists(prev) {
 		facts.Previous = prev
 	}
 	return facts, nil
@@ -690,14 +693,14 @@ func (s *Stage) facts(ctx context.Context, f *job.Job, round int, sha, worktree,
 
 // verdicts are the round files of job f's last grading round's verdicts that exist.
 func (s *Stage) verdicts(f *job.Job) []string {
-	root := s.root()
-	round, err := grade.Round(root, ticket.JobID(f.Serial))
+	data := s.data()
+	round, err := grade.Round(data, ticket.JobID(f.Serial))
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, id := range grade.Subjects(f) {
-		if p := grade.RoundVerdictPath(root, id, round); exists(p) {
+		if p := grade.RoundVerdictPath(data, id, round); exists(p) {
 			out = append(out, p)
 		}
 	}

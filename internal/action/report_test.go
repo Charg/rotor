@@ -12,9 +12,9 @@ func TestReport(t *testing.T) {
 	project := func(t *testing.T, fm string, report bool) string {
 		t.Helper()
 		root := t.TempDir()
-		testutil.WriteFile(t, root, ".scratch/why-00009/spec.md", "---\n"+fm+"---\n# Why\n")
+		testutil.WriteFile(t, root, "jobs/why-00009/spec.md", "---\n"+fm+"---\n# Why\n")
 		if report {
-			testutil.WriteFile(t, root, ".scratch/why-00009/report.md", "# Why\n\nBecause.\n")
+			testutil.WriteFile(t, root, "jobs/why-00009/report.md", "# Why\n\nBecause.\n")
 		}
 		return root
 	}
@@ -24,7 +24,7 @@ func TestReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(root, ".scratch/why-00009/report.md"); path != want {
+	if want := filepath.Join(root, "jobs/why-00009/report.md"); path != want {
 		t.Errorf("path = %q, want %q", path, want)
 	}
 

@@ -20,9 +20,9 @@ import (
 func askingProject(t *testing.T, addr string) string {
 	t.Helper()
 	repo := testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md",
 		"---\nstatus: needs-input\nworker: "+addr+"\n---\n# The feature\n\n## Question\n\nWhich lock?\n")
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
 	return repo
 }
 
@@ -61,7 +61,7 @@ func TestJobAnswerRelays(t *testing.T) {
 			if got := len(core.Sent(term.Address)) == 1; got != tc.sent {
 				t.Errorf("sent %q", core.Sent(term.Address))
 			}
-			waiting, _ := ticket.PendingAnswer(repo, ticket.JobID(1))
+			waiting, _ := ticket.PendingAnswer(dataDir(t, repo), ticket.JobID(1))
 			if (waiting == "") != tc.sent {
 				t.Errorf("waiting %q", waiting)
 			}

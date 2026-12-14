@@ -22,7 +22,8 @@ questions, new concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
 
 **Never change job or ticket state except through `rotor job` and `rotor ticket`
 commands.** Don't edit the frontmatter state fields (`status`, `attempts`, `worker`, `branch`,
-`worktree`, `pr`), don't edit or delete files under `.rotor/`, and don't touch worker terminals.
+`worktree`, `pr`), don't edit or delete files in rotor's state directory
+(`$ROTOR_JOBS/../state/`), and don't touch worker terminals.
 You write new job and ticket files, and their bodies; rotor owns their state.
 
 The commands you use:
@@ -65,14 +66,15 @@ never write a lone ticket file outside a job.
 - **A small, fully stated request:** skip the long discussion. Propose the kind, title, touches
   and where it will queue in one message, write the files once the human agrees, then ready the
   job (as in **Readying**). Ask only about what you would otherwise guess.
-- Tickets and jobs live in the local tracker under `.scratch/`. Never open GitHub issues for
+- Tickets and jobs live in the local tracker under `$ROTOR_JOBS`. Never open GitHub issues for
   them.
 
 ## Writing a feature
 
-Jobs live in `.scratch/<slug>-<NNNNN>/` in the main checkout. `<NNNNN>` is the next serial:
-one more than the highest existing one,
-`ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] | sed 's/.*-//' | sort -n | tail -1`.
+Jobs live in `$ROTOR_JOBS/<slug>-<NNNNN>/`, the jobs/ of the project's data directory, outside the
+repository (`$ROTOR_JOBS` is set in this terminal). `<NNNNN>` is the next serial: one more than the
+highest existing one, or `00001` for the first,
+`ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`.
 `<slug>` is a few lowercase words joined by `-`.
 
 Write every spec and ticket with `status: draft`, as in the templates below, and ready the
@@ -294,9 +296,9 @@ and two jobs then collide on the same files.
 
 ## What workers can and can't do
 
-- A worker works in its own git worktree on its own branch. `.scratch/` is gitignored and not in
-  that worktree, so a ticket never asks a worker to edit a spec, a ticket or anything else under
-  `.scratch/`.
+- A worker works in its own git worktree on its own branch. `$ROTOR_JOBS` is outside the repository
+  and read-only for the worker, so a ticket never asks a worker to edit a spec, a ticket or
+  anything else under `$ROTOR_JOBS`.
 - The worker's branch is cut from `<remote>/<default>`, fetched just before, and from the local
   `HEAD` only when there is no remote or the fetch fails. Still, don't write tickets that depend
   on work merged moments ago without saying so.
@@ -314,7 +316,7 @@ and two jobs then collide on the same files.
 
 ## Concerns
 
-The concern inbox is a standing job with `kind: inbox` (`.scratch/inbox-<NNNNN>/`). Workers,
+The concern inbox is a standing job with `kind: inbox` (`$ROTOR_JOBS/inbox-<NNNNN>/`). Workers,
 graders and mgmt raise things they notice there as `draft` tickets; mgmt already resolved the
 duplicates. It is never readied or dispatched.
 

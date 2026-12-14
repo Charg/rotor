@@ -1,6 +1,8 @@
 package ticket
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"errors"
 	"fmt"
 	"os"
@@ -8,17 +10,14 @@ import (
 	"syscall"
 )
 
-// RotorDir is the directory under the main checkout that holds rotor's runtime state.
-const RotorDir = ".rotor"
-
 // LockFile is the ticket write lock's path relative to the main checkout.
-const LockFile = RotorDir + "/lock.tickets"
+const LockFile = home.State + "/lock.tickets"
 
 // Lock takes the exclusive ticket write lock for the main checkout root, blocking until it's free.
 // It's an flock, so it excludes other processes and other Lock calls in this one; the kernel drops
 // it if the holder dies. Call unlock to release it.
-func Lock(root string) (unlock func(), err error) {
-	path := filepath.Join(root, LockFile)
+func Lock(data string) (unlock func(), err error) {
+	path := filepath.Join(data, LockFile)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -41,8 +40,8 @@ func Lock(root string) (unlock func(), err error) {
 }
 
 // Find reads the single ticket with id under root, straight from disk.
-func Find(root string, id ID) (*Ticket, error) {
-	pattern := filepath.Join(root, ScratchDir, fmt.Sprintf("*-%05d", id.Job), "issues",
+func Find(data string, id ID) (*Ticket, error) {
+	pattern := filepath.Join(data, home.Jobs, fmt.Sprintf("*-%05d", id.Job), "issues",
 		fmt.Sprintf("%02d-*.md", id.Number))
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
@@ -66,11 +65,11 @@ func Find(root string, id ID) (*Ticket, error) {
 	default:
 		return nil, fmt.Errorf("duplicate ticket id %s: %v", id, found)
 	}
-	data, err := os.ReadFile(found[0])
+	b, err := os.ReadFile(found[0])
 	if err != nil {
 		return nil, err
 	}
-	t, err := Parse(id, jobSlug, slug, found[0], data)
+	t, err := Parse(id, jobSlug, slug, found[0], b)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", found[0], err)
 	}

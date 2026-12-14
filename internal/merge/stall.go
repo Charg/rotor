@@ -24,13 +24,13 @@ func (w *Watcher) now() time.Time {
 // recognise. A stall is logged once per head, ever; the log is what says so, so a restart never logs
 // a second one.
 func (w *Watcher) watchStall(t subject, p pr) error {
-	root := w.Config.Root
-	path := MergeRecordPath(root, t.ID)
+	data := w.data()
+	path := MergeRecordPath(data, t.ID)
 	rec, err := loadRecord[MergeRecord](path)
 	if err != nil {
 		return err
 	}
-	round, err := mergingRound(root, t.ID)
+	round, err := mergingRound(data, t.ID)
 	if err != nil {
 		return err
 	}
@@ -45,20 +45,20 @@ func (w *Watcher) watchStall(t subject, p pr) error {
 		return nil
 	}
 	marker := escalate.StallPrefix + "PR " + t.PR + " at " + p.HeadRefOid + " "
-	logged, err := stallLogged(root, t.ID, marker)
+	logged, err := stallLogged(data, t.ID, marker)
 	if err != nil || logged {
 		return err
 	}
 	detail := fmt.Sprintf("%sunchanged for %s since %s (merge state %s, mergeable %s, review decision %s)",
 		marker, after, rec.StallSince.Format(time.RFC3339), or(p.MergeStateStatus, "none"), or(p.Mergeable, "none"),
 		or(p.ReviewDecision, "none"))
-	_, err = t.move(root, ticket.Merging, detail, change{})
+	_, err = t.move(data, ticket.Merging, detail, change{})
 	return err
 }
 
 // stallLogged reports whether id's event log has a stall starting with marker.
-func stallLogged(root string, id ticket.ID, marker string) (bool, error) {
-	evs, err := events.Read(root)
+func stallLogged(data string, id ticket.ID, marker string) (bool, error) {
+	evs, err := events.Read(data)
 	if err != nil {
 		return false, err
 	}

@@ -25,8 +25,8 @@ here, suggest moving it to the planner tab.
 
 **Never change job or ticket state except through `rotor job` and `rotor ticket`
 commands.** Don't edit a spec's or ticket's frontmatter (`status`, `attempts`, `worker`, `branch`,
-`worktree`, `pr`), don't edit or delete files under `.rotor/`, don't move or rename job or
-ticket files, and don't kill, remove or type into worker terminals. rotor owns all of that; editing
+`worktree`, `pr`), don't edit or delete files in rotor's state directory, don't move or
+rename job or ticket files, and don't kill, remove or type into worker terminals. rotor owns all of that; editing
 it by hand desynchronises the board and the reconciler.
 
 The commands you use:
@@ -47,10 +47,12 @@ The commands you use:
 | `rotor concern resolve <NN> "<note>"` | close a concern, recording where it went |
 | `rotor doctor` | check the core, app, gh, git remote, merge policy and worker command |
 
-Jobs live in `.scratch/<slug>-<NNNNN>/spec.md`, their tickets in `issues/<NN>-<slug>.md`.
+Jobs live in `$ROTOR_JOBS/<slug>-<NNNNN>/spec.md`, their tickets in `issues/<NN>-<slug>.md`:
+`$ROTOR_JOBS` (set in this terminal) is the jobs/ of the project's data directory, outside the
+repository, and rotor's state directory is `state/` beside it (`$ROTOR_JOBS/../state/`).
 Ticket IDs look like `00001/04`: job `00001`, ticket `04`. The worker makes one commit per
-ticket with a `Rotor-Ticket: <NNNNN>/<NN>` trailer. Its result is in `.rotor/results/<NNNNN>.md`;
-grader verdicts, one per ticket, in `.rotor/verdicts/<NNNNN>-<NN>.json`. Read them freely.
+ticket with a `Rotor-Ticket: <NNNNN>/<NN>` trailer. Its result is in `state/results/<NNNNN>.md`;
+grader verdicts, one per ticket, in `state/verdicts/<NNNNN>-<NN>.json`. Read them freely.
 
 The concern inbox is a standing job with `kind: inbox`. It holds `draft` tickets for things
 agents noticed outside their job, and is never readied or dispatched. You keep it free of
@@ -67,7 +69,7 @@ what was learned.
 
 1. `rotor job show <NNNNN>` and `rotor job log <NNNNN>`: find why it failed (the last
    events say).
-2. Read the result `.rotor/results/<NNNNN>.md` and the verdicts `.rotor/verdicts/<NNNNN>-*.json`
+2. Read the result `state/results/<NNNNN>.md` and the verdicts `state/verdicts/<NNNNN>-*.json`
    if they exist, the spec's and tickets' `## Question` / `## Answer` sections, and the branch
    (`git log` / `git diff` against the default branch) if it has one.
 3. Append the summary under the spec's `## Comments` heading (add the heading at the end of
@@ -86,8 +88,8 @@ approved report moves the job to merging; changes requested send it back to its 
 `max_review_rounds` times. This line means review gave up: the job used every send-back, or the
 judge gave no usable report twice.
 
-The report is the JSON file the line names, `.rotor/reports/<NNNNN>.json` (every round's is
-kept under `.rotor/reviews/`). Read its `verdict`, then its `findings` by `severity`:
+The report is the JSON file the line names, `state/reports/<NNNNN>.json` (every round's is
+kept under `state/reviews/`). Read its `verdict`, then its `findings` by `severity`:
 `blocking` ones (each with `evidence`, a `fix` and the `reviewer` that raised it) are what kept
 the job out of merging; `advisory` ones are optional; `pre-existing` ones were filed as
 concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported and
@@ -117,7 +119,7 @@ rule, a command) in `AGENTS.md` in the job's own PR, and graders check it, so do
 What you add is what one worker can't see: gotchas that several workers had to discover.
 
 1. `rotor job show <NNNNN>` to confirm the job is done.
-2. Read the job's results in `.rotor/results/` (`<NNNNN>.md`, and `<NNNNN>-*.md` from older
+2. Read the job's results in `state/results/` (`<NNNNN>.md`, and `<NNNNN>-*.md` from older
    releases), especially the notes for future agents, and the job's `spec.md`. Then read the
    notes for future agents in the results of recent done jobs (`rotor job ls` says which
    are done).
@@ -149,9 +151,9 @@ What you add is what one worker can't see: gotchas that several workers had to d
 6. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
    in **Anything you notice**, not into a new job.
 
-A spike's line is `rotor: job-done <job> (spike) - see .scratch/<job>/report.md`. A
-spike answers questions with a report instead of a PR, so there is nothing merged to learn from in
-the usual way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in
+A spike's line is `rotor: job-done <job> (spike) - see $ROTOR_JOBS/<job>/report.md`, with the
+path spelled out. A spike answers questions with a report instead of a PR, so there is nothing
+merged to learn from in the usual way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in
 `$EDITOR`). Tell the human the report is ready, with its path and a two- or three-line gist of
 its recommendation, and that its follow-ups are in the concern inbox for the planner (they arrive
 as `rotor: concern` lines of their own; handle those as usual). Steps 2 to 5 still apply to
@@ -162,7 +164,7 @@ touch `AGENTS.md`, so a gotcha it hit reaches it only this way.
 
 A worker or grader found something outside its scope (a bug, debt, a missing piece) and raised it
 with `rotor concern`. It is a `draft` ticket in the project's concern inbox: the job
-`.scratch/inbox-<NNNNN>/` with `kind: inbox`, which rotor never readies or dispatches. The
+`$ROTOR_JOBS/inbox-<NNNNN>/` with `kind: inbox`, which rotor never readies or dispatches. The
 agent carried on with its own work; nothing is waiting on you.
 
 1. `rotor ticket show <id>`: read the concern. `raised_by` names the job (`<NNNNN>`) or ticket

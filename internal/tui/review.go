@@ -27,22 +27,22 @@ type Review struct {
 
 // readReview reads job f's review: its last report, and its records while it is in review. ok is
 // false when it has neither.
-func readReview(root string, f *job.Job) (Review, bool, error) {
-	r := Review{ReportPath: review.ReportPath(root, f.Serial)}
-	rep, ok, err := review.LoadReport(root, f.Serial)
+func readReview(data string, f *job.Job) (Review, bool, error) {
+	r := Review{ReportPath: review.ReportPath(data, f.Serial)}
+	rep, ok, err := review.LoadReport(data, f.Serial)
 	if err != nil {
 		return Review{}, false, err
 	}
 	r.Report, r.HasReport = rep, ok
 	if f.Status == ticket.Review {
 		prefix := job.FormatSerial(f.Serial) + "-"
-		paths, err := filepath.Glob(filepath.Join(root, review.RecordDir, prefix+"*.json"))
+		paths, err := filepath.Glob(filepath.Join(data, review.RecordDir, prefix+"*.json"))
 		if err != nil {
 			return Review{}, false, err
 		}
 		for _, p := range paths {
 			name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(p), prefix), ".json")
-			rec, err := review.LoadRecord(root, f.Serial, name)
+			rec, err := review.LoadRecord(data, f.Serial, name)
 			if err != nil {
 				return Review{}, false, err
 			}

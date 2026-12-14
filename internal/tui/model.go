@@ -75,8 +75,9 @@ const TickInterval = 2 * time.Second
 type Options struct {
 	Project string
 	// Version is rotor's version, shown dim at the status bar's right so an old build is visible.
-	Version     string
-	Root        string
+	Version string
+	// Data is the project's data directory: its jobs and rotor's state.
+	Data        string
 	MaxAttempts int
 	// ReadOnly is set when another process holds the board lock: this one only watches.
 	ReadOnly bool

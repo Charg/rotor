@@ -9,11 +9,12 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// VerdictDir is where graders write verdicts, relative to the main checkout.
-const VerdictDir = ticket.RotorDir + "/verdicts"
+// VerdictDir is where graders write verdicts, relative to the project's data directory.
+const VerdictDir = home.State + "/verdicts"
 
 // Verdicts.
 const (
@@ -61,36 +62,36 @@ func (v Verdict) unmetRequired() int {
 	return n
 }
 
-// VerdictPath is <root>/.rotor/verdicts/<NNNNN>-<NN>.json for a ticket's grader, and
+// VerdictPath is <data>/state/verdicts/<NNNNN>-<NN>.json for a ticket's grader, and
 // <NNNNN>.json for a whole-unit grader judging the job itself (ticket.JobID).
-func VerdictPath(root string, id ticket.ID) string {
+func VerdictPath(data string, id ticket.ID) string {
 	if id.IsJob() {
-		return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d.json", id.Job))
+		return filepath.Join(data, VerdictDir, fmt.Sprintf("%05d.json", id.Job))
 	}
-	return filepath.Join(root, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+	return filepath.Join(data, VerdictDir, fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // RoundDir is where each grading round's verdict is kept, relative to the main checkout.
-const RoundDir = ticket.RotorDir + "/rounds"
+const RoundDir = home.State + "/rounds"
 
-// RoundVerdictPath is <root>/.rotor/rounds/<NNNNN>-<NN>.r<round>.json, the verdict a ticket's
+// RoundVerdictPath is <data>/state/rounds/<NNNNN>-<NN>.r<round>.json, the verdict a ticket's
 // grader gave in round, and <NNNNN>.r<round>.json for the job itself (ticket.JobID: a whole-unit
 // grader or a verify gate). Unlike VerdictPath it is never removed, reap included.
-func RoundVerdictPath(root string, id ticket.ID, round int) string {
+func RoundVerdictPath(data string, id ticket.ID, round int) string {
 	if id.IsJob() {
-		return filepath.Join(root, RoundDir, fmt.Sprintf("%05d.r%d.json", id.Job, round))
+		return filepath.Join(data, RoundDir, fmt.Sprintf("%05d.r%d.json", id.Job, round))
 	}
-	return filepath.Join(root, RoundDir, fmt.Sprintf("%05d-%02d.r%d.json", id.Job, id.Number, round))
+	return filepath.Join(data, RoundDir, fmt.Sprintf("%05d-%02d.r%d.json", id.Job, id.Number, round))
 }
 
 // ReadVerdict reads and validates id's verdict. A missing file is an fs.ErrNotExist error.
-func ReadVerdict(root string, id ticket.ID) (Verdict, error) {
-	path := VerdictPath(root, id)
-	data, err := os.ReadFile(path)
+func ReadVerdict(data string, id ticket.ID) (Verdict, error) {
+	path := VerdictPath(data, id)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return Verdict{}, err
 	}
-	v, err := ParseVerdict(data)
+	v, err := ParseVerdict(b)
 	if err != nil {
 		return Verdict{}, fmt.Errorf("%s: %w", path, err)
 	}

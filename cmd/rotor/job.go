@@ -13,9 +13,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/review"
@@ -33,11 +33,11 @@ func newJobCmd(a *app) *cobra.Command {
 
 // jobs loads the main checkout's jobs, warning about any that failed to load.
 func (a *app) jobs(ctx context.Context) (*job.Store, error) {
-	root, err := a.root(ctx)
+	data, err := a.data(ctx)
 	if err != nil {
 		return nil, err
 	}
-	store, err := job.Load(root)
+	store, err := job.Load(data)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func newJobLsCmd(a *app) *cobra.Command {
 				return a.printJSON(out)
 			}
 			if len(store.Jobs) == 0 {
-				fmt.Fprintln(a.stderr, "no jobs under", store.Root+"/"+ticket.ScratchDir)
+				fmt.Fprintln(a.stderr, "no jobs under", store.Data+"/"+home.Jobs)
 				return nil
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
@@ -141,8 +141,8 @@ func statusText(f *job.Job) string {
 // prText is job serial's PR as show prints it: the merge watcher's snapshot summary (URL and
 // status), else recorded, the PR recorded on the job (or ""). A snapshot of another PR than the
 // recorded one is out of date and ignored.
-func prText(root string, serial int, recorded string) string {
-	s, ok, err := merge.LoadPRSnapshot(root, ticket.JobID(serial))
+func prText(data string, serial int, recorded string) string {
+	s, ok, err := merge.LoadPRSnapshot(data, ticket.JobID(serial))
 	if err != nil || !ok || (recorded != "" && s.URL != recorded) {
 		return recorded
 	}
@@ -178,7 +178,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 			fmt.Fprintf(w, "spec:\t%s\n", f.Path)
 			for _, kv := range [][2]string{
 				{"blocked by", strings.Join(blockers(f), ",")},
-				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Root, f.Serial, f.PR)},
+				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Data, f.Serial, f.PR)},
 			} {
 				if kv[1] != "" {
 					fmt.Fprintf(w, "%s:\t%s\n", kv[0], kv[1])
@@ -221,11 +221,11 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			res, err := action.ReadyJob(root, actor, serial)
+			res, err := action.ReadyJob(data, actor, serial)
 			if err != nil {
 				return err
 			}
@@ -250,11 +250,11 @@ func newJobFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			ev, err := action.FailJob(root, actor, serial, reason)
+			ev, err := action.FailJob(data, actor, serial, reason)
 			if err != nil {
 				return err
 			}
@@ -287,11 +287,7 @@ func newJobWaiveCmd(a *app) *cobra.Command {
 			if strings.TrimSpace(reason) == "" {
 				return errors.New("--reason is required: say why review is waived (it goes in the event log and the PR body)")
 			}
-			root, err := a.root(cmd.Context())
-			if err != nil {
-				return err
-			}
-			cfg, err := config.Load(root)
+			cfg, err := a.open(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -303,7 +299,7 @@ func newJobWaiveCmd(a *app) *cobra.Command {
 			} else {
 				stop = &review.Stage{D: &dispatch.Dispatcher{Config: cfg, Core: core, App: newApp(), Git: a.git}}
 			}
-			res, err := action.WaiveJob(cmd.Context(), root, ticket.Human, serial, reason, stop)
+			res, err := action.WaiveJob(cmd.Context(), cfg.Data, ticket.Human, serial, reason, stop)
 			if err != nil {
 				return err
 			}
@@ -325,15 +321,15 @@ func newJobSubmitCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			root, data, err := a.dirs(cmd.Context())
 			if err != nil {
 				return err
 			}
 			// internal/job can't import internal/merge: the replies to a PR review round are checked here.
-			if err := merge.CheckReplies(root, serial); err != nil {
+			if err := merge.CheckReplies(data, serial); err != nil {
 				return err
 			}
-			ev, err := job.Submit(cmd.Context(), gitx.Git{}, root, serial)
+			ev, err := job.Submit(cmd.Context(), gitx.Git{}, root, data, serial)
 			if err != nil {
 				return err
 			}
@@ -390,11 +386,11 @@ Stop after asking: the answer arrives as a message.`,
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			ev, err := job.Ask(root, serial, n, text)
+			ev, err := job.Ask(data, serial, n, text)
 			if err != nil {
 				return err
 			}
@@ -433,7 +429,7 @@ hands it to the worker that replaces a dead one).`,
 				// dispatched kind reaches needs-input, so the job's rules decide.
 				return job.Check(job.KindFeature, ticket.NeedsInput, ticket.InProgress, actor)
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -442,7 +438,7 @@ hands it to the worker that replaces a dead one).`,
 				fmt.Fprintln(a.stderr, "warning:", err)
 				core = nil
 			}
-			res, err := action.AnswerJob(cmd.Context(), root, core, actor, serial, text)
+			res, err := action.AnswerJob(cmd.Context(), data, core, actor, serial, text)
 			if err != nil {
 				return err
 			}

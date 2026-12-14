@@ -159,7 +159,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	if err != nil {
 		return LocalResult{}, err
 	}
-	root := cfg.Root
+	root, data := cfg.Root, cfg.Data
 	res := LocalResult{LocalMerge: m}
 	var detail string
 	switch {
@@ -186,7 +186,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	if !m.Merged {
 		detail += " (" + short(res.Commit) + ")"
 	}
-	res.Event, err = t.move(root, ticket.Done, detail, change{})
+	res.Event, err = t.move(data, ticket.Done, detail, change{})
 	return res, err
 }
 

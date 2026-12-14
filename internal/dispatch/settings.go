@@ -7,12 +7,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// SettingsFile is the worker's Claude Code settings, relative to its worktree. .rotor/ is rotor's
-// gitignored runtime directory, so the file is never committed.
-const SettingsFile = ticket.RotorDir + "/worker-settings.json"
+// SettingsDir holds each job's worker Claude Code settings, relative to the project's data
+// directory: outside the worktree, so the file is never committed.
+const SettingsDir = home.State + "/worker-settings"
+
+// SettingsPath is <data>/state/worker-settings/<NNNNN>.json, job id's worker settings.
+func SettingsPath(data string, id ticket.ID) string {
+	return filepath.Join(data, SettingsDir, fmt.Sprintf("%05d.json", id.Job))
+}
 
 // Settings is the subset of Claude Code's settings.json rotor writes for a worker.
 type Settings struct {
@@ -63,9 +69,8 @@ func workerSettings(branch, worktree string, verify []string, rotor string) Sett
 	}
 }
 
-// writeSettings writes s to worktree/SettingsFile and returns its absolute path.
-func writeSettings(worktree string, s Settings) (string, error) {
-	path := filepath.Join(worktree, SettingsFile)
+// writeSettings writes s to path and returns it.
+func writeSettings(path string, s Settings) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}

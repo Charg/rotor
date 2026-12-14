@@ -39,11 +39,11 @@ mgmt only removes duplicates.
 Use rotor job ask instead when you can't continue without a decision.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			req, err := raiser(root, on)
+			req, err := raiser(data, on)
 			if err != nil {
 				return err
 			}
@@ -56,7 +56,7 @@ Use rotor job ask instead when you can't continue without a decision.`,
 					return err
 				}
 			}
-			c, err := concern.Raise(root, req)
+			c, err := concern.Raise(data, req)
 			if err != nil {
 				return err
 			}
@@ -87,13 +87,13 @@ func readBody(stdin io.Reader, path string) (string, error) {
 // ($ROTOR_GRADING), each with its job's branch from the record in root. A grader may repeat
 // its own ticket with --ticket but not name another. Anyone else is a person, who may name any
 // job or ticket.
-func raiser(root, on string) (concern.Request, error) {
+func raiser(data, on string) (concern.Request, error) {
 	serial, err := jobScope()
 	if err != nil {
 		return concern.Request{}, err
 	}
 	if serial != 0 {
-		f, err := job.Find(root, serial)
+		f, err := job.Find(data, serial)
 		if err != nil {
 			return concern.Request{}, err
 		}
@@ -120,7 +120,7 @@ func raiser(root, on string) (concern.Request, error) {
 			}
 			id = ticket.JobID(serial)
 		}
-		return graded(root, id, on)
+		return graded(data, id, on)
 	}
 	req := concern.Request{Actor: ticket.Human}
 	if on != "" {
@@ -137,7 +137,7 @@ func raiser(root, on string) (concern.Request, error) {
 
 // graded is the request of the grader of ticket id (or of a whole job, ticket.JobID):
 // raised by id, on its job's branch. on may only repeat id.
-func graded(root string, id ticket.ID, on string) (concern.Request, error) {
+func graded(data string, id ticket.ID, on string) (concern.Request, error) {
 	if on != "" {
 		n, err := jobTicket(id.Job, on)
 		if err != nil {
@@ -149,11 +149,11 @@ func graded(root string, id ticket.ID, on string) (concern.Request, error) {
 		}
 	}
 	if !id.IsJob() {
-		if _, err := ticket.Find(root, id); err != nil {
+		if _, err := ticket.Find(data, id); err != nil {
 			return concern.Request{}, err
 		}
 	}
-	f, err := job.Find(root, id.Job)
+	f, err := job.Find(data, id.Job)
 	if err != nil {
 		return concern.Request{}, err
 	}
@@ -221,7 +221,7 @@ func newConcernResolveCmd(a *app) *cobra.Command {
 			if os.Getenv(envGrading) != "" {
 				actor = graderActor
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -229,7 +229,7 @@ func newConcernResolveCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ev, err := concern.Resolve(root, actor, n, args[1])
+			ev, err := concern.Resolve(data, actor, n, args[1])
 			if err != nil {
 				return err
 			}

@@ -31,13 +31,13 @@ func (s *fakeStopper) Stop(ctx context.Context, f *job.Job) ([]string, error) {
 func waiveProject(t *testing.T, status ticket.Status, log ...events.Event) string {
 	t.Helper()
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/four-00004/spec.md", "---\nstatus: "+string(status)+"\n---\n# Feature four\n")
+	testutil.WriteFile(t, root, "jobs/four-00004/spec.md", "---\nstatus: "+string(status)+"\n---\n# Feature four\n")
 	for _, e := range log {
 		if err := events.Append(root, e); err != nil {
 			t.Fatal(err)
 		}
 	}
-	testutil.WriteFile(t, root, ".rotor/reports/00004.json", `{"verdict": "changes_requested", "sha": "abc", "round": 3,
+	testutil.WriteFile(t, root, "state/reports/00004.json", `{"verdict": "changes_requested", "sha": "abc", "round": 3,
 "reviewers": [], "findings": [{"id": "B1", "severity": "blocking", "title": "Off by one", "evidence": "x"},
 {"id": "A1", "severity": "advisory", "title": "Name"}]}`)
 	return root
@@ -136,7 +136,7 @@ func TestWaiveJobRefuses(t *testing.T) {
 
 func TestWaiveSpikeRefused(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/s-00004/spec.md", "---\nstatus: failed\nkind: spike\n---\n# S\n\n## Questions\n")
+	testutil.WriteFile(t, root, "jobs/s-00004/spec.md", "---\nstatus: failed\nkind: spike\n---\n# S\n\n## Questions\n")
 	if err := events.Append(root, events.Event{Ticket: "00004", From: "grading", To: "failed"}); err != nil {
 		t.Fatal(err)
 	}

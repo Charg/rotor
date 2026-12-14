@@ -33,15 +33,15 @@ func replyRound(t *testing.T, posted string, extra ...string) (config.Config, *f
 		{Ticket: "00001", From: "in-progress", To: "grading", Actor: "worker"},
 		{Ticket: "00001", From: "grading", To: "merging", Actor: "rotor"},
 	} {
-		if err := events.Append(cfg.Root, e); err != nil {
+		if err := events.Append(cfg.Data, e); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeRecord(t, cfg.Root, `{"round": 1, "reason": "review", "sent": true, "reviews": ["R1", "R2"], "replies": {"round": 1,
+	writeRecord(t, cfg.Data, `{"round": 1, "reason": "review", "sent": true, "reviews": ["R1", "R2"], "replies": {"round": 1,
 		"points": [{"key": "R1", "author": "carol"}, {"key": "R2", "author": "dave"},
 			{"key": "T1", "thread": true, "author": "carol"}, {"key": "T2", "thread": true, "author": "carol"}],
 		"rerequest": ["carol"], "posted": [`+posted+`]}}`)
-	testutil.WriteFile(t, cfg.Root, ".rotor/replies/00001.json", `[
+	testutil.WriteFile(t, cfg.Data, "state/replies/00001.json", `[
 		{"key": "T1", "verdict": "fixed", "reply": "Renamed it in abc1234."},
 		{"key": "T2", "verdict": "declined", "reply": "The other callers use this name too."},
 		{"key": "R1", "verdict": "declined", "reply": "Out of scope here."},
@@ -110,14 +110,14 @@ func TestRepliesPostedOnReadopt(t *testing.T) {
 	if detail != want {
 		t.Errorf("detail %q, want %q", detail, want)
 	}
-	rec := readRecord(t, cfg.Root)
+	rec := readRecord(t, cfg.Data)
 	if !rec.Replies.Done || len(rec.Replies.Posted) != 4 {
 		t.Errorf("replies round %+v", rec.Replies)
 	}
-	if _, err := os.Stat(merge.RepliesPath(cfg.Root, 1)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(merge.RepliesPath(cfg.Data, 1)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("replies file left: %v", err)
 	}
-	if f := status(t, cfg.Root); f.Status != ticket.Merging || f.PR != prURL {
+	if f := status(t, cfg.Data); f.Status != ticket.Merging || f.PR != prURL {
 		t.Fatalf("status %s pr %q", f.Status, f.PR)
 	}
 
@@ -164,10 +164,10 @@ func TestRepliesRerequestFails(t *testing.T) {
 	if !strings.Contains(detail, "posted 4 replies") || !strings.Contains(detail, "couldn't ask @carol to review again: could not request reviewer: 'carol' not found") {
 		t.Errorf("detail %q", detail)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
-	if !readRecord(t, cfg.Root).Replies.Done {
+	if !readRecord(t, cfg.Data).Replies.Done {
 		t.Error("round not done")
 	}
 }
@@ -199,10 +199,10 @@ func TestRepliesPostFailureRetried(t *testing.T) {
 		t.Fatalf("detail %q", detail)
 	}
 	// The PR was still watched: its merge was noticed.
-	if s := status(t, cfg.Root).Status; s != ticket.Done {
+	if s := status(t, cfg.Data).Status; s != ticket.Done {
 		t.Fatalf("status %s, want done", s)
 	}
-	rec := readRecord(t, cfg.Root)
+	rec := readRecord(t, cfg.Data)
 	if rec.Replies.Done || strings.Join(rec.Replies.Posted, " ") != "T1 T2" || rec.Replies.Failures != 1 || rec.Replies.NextTry.IsZero() {
 		t.Fatalf("replies round %+v", rec.Replies)
 	}
@@ -228,8 +228,8 @@ func TestRepliesPostRetryThenSucceed(t *testing.T) {
 	if err != nil || !strings.HasPrefix(detail, "posted 4 replies") || !strings.Contains(detail, "asked @carol") {
 		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
-	if len(threadCalls(gh)) != 2 || !readRecord(t, cfg.Root).Replies.Done {
-		t.Fatalf("retry: %d thread replies, record %+v", len(threadCalls(gh)), readRecord(t, cfg.Root).Replies)
+	if len(threadCalls(gh)) != 2 || !readRecord(t, cfg.Data).Replies.Done {
+		t.Fatalf("retry: %d thread replies, record %+v", len(threadCalls(gh)), readRecord(t, cfg.Data).Replies)
 	}
 }
 
@@ -246,7 +246,7 @@ func TestRepliesPostGivesUp(t *testing.T) {
 		if detail, err = watcherAt(cfg, gh, &now).WatchMerge(t.Context(), id1); err != nil {
 			t.Fatal(err)
 		}
-		if readRecord(t, cfg.Root).Replies.Done {
+		if readRecord(t, cfg.Data).Replies.Done {
 			break
 		}
 		now = now.Add(15 * time.Minute)
@@ -255,7 +255,7 @@ func TestRepliesPostGivesUp(t *testing.T) {
 		!strings.HasPrefix(detail, "posted 2 replies to the review of PR "+prURL+" (1 fixed, 1 declined); asked @carol to review again") {
 		t.Fatalf("detail %q", detail)
 	}
-	if !readRecord(t, cfg.Root).Replies.Done || gh.count(addReviewCmd) != 1 {
+	if !readRecord(t, cfg.Data).Replies.Done || gh.count(addReviewCmd) != 1 {
 		t.Fatal("round not done, or review not re-requested")
 	}
 	now = now.Add(time.Hour)
@@ -269,15 +269,15 @@ func TestRepliesPostGivesUp(t *testing.T) {
 func TestRepliesMissingGivesUp(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
 	openUnknown(gh)
-	if err := os.Remove(merge.RepliesPath(cfg.Root, 1)); err != nil {
+	if err := os.Remove(merge.RepliesPath(cfg.Data, 1)); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := watcher(cfg, gh).WatchMerge(t.Context(), id1)
 	if err != nil || !strings.HasPrefix(detail, "PR review replies not posted: ") {
 		t.Fatalf("WatchMerge = %q, %v", detail, err)
 	}
-	if !readRecord(t, cfg.Root).Replies.Done || len(threadCalls(gh)) != 0 || gh.count(commentCmd) != 0 || gh.count(addReviewCmd) != 0 {
-		t.Fatalf("posted %q, record %+v", gh.calls, readRecord(t, cfg.Root).Replies)
+	if !readRecord(t, cfg.Data).Replies.Done || len(threadCalls(gh)) != 0 || gh.count(commentCmd) != 0 || gh.count(addReviewCmd) != 0 {
+		t.Fatalf("posted %q, record %+v", gh.calls, readRecord(t, cfg.Data).Replies)
 	}
 	if gh.count("pr view "+prURL) != 1 {
 		t.Error("PR not watched")
@@ -291,7 +291,7 @@ func TestRepliesMissingGivesUp(t *testing.T) {
 // open.
 func TestRepliesWaitForReadopt(t *testing.T) {
 	cfg, gh := replyRound(t, "", `pr: "`+prURL+`"`)
-	writeRecord(t, cfg.Root, `{"replies": {"round": 2, "points": [{"key": "R1", "author": "carol"}, {"key": "R2", "author": "dave"},
+	writeRecord(t, cfg.Data, `{"replies": {"round": 2, "points": [{"key": "R1", "author": "carol"}, {"key": "R2", "author": "dave"},
 		{"key": "T1", "thread": true, "author": "carol"}, {"key": "T2", "thread": true, "author": "carol"}], "rerequest": ["carol"]}}`)
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
@@ -299,7 +299,7 @@ func TestRepliesWaitForReadopt(t *testing.T) {
 	if len(threadCalls(gh)) != 0 || gh.count(commentCmd) != 0 || gh.count(addReviewCmd) != 0 {
 		t.Fatalf("posted: %q", gh.calls)
 	}
-	if rr := readRecord(t, cfg.Root).Replies; rr.Done || len(rr.Posted) != 0 {
+	if rr := readRecord(t, cfg.Data).Replies; rr.Done || len(rr.Posted) != 0 {
 		t.Fatalf("replies round %+v", rr)
 	}
 }

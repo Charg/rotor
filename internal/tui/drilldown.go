@@ -117,9 +117,9 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 			m.fail(fmt.Errorf("%s: read-only board (another board or rotor command holds %s)", key, lock.Board))
 			return nil, true
 		}
-		root, id := m.opts.Root, t.ID
+		data, id := m.opts.Data, t.ID
 		return m.run("ready", func(context.Context) (string, error) {
-			return transitionText(action.Ready(root, ticket.Human, id))
+			return transitionText(action.Ready(data, ticket.Human, id))
 		}), true
 	case "q", "ctrl+c", "tab", "a", "f", "l", "x", "R", "m", "M", "o", "e":
 		return nil, false

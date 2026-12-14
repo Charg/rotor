@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	herdrapp "github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
@@ -45,15 +44,11 @@ func jobArg(args []string) (ticket.ID, error) {
 // command can't race a running board's reconciler, and fails with lock.ErrHeld if another process
 // has it. The caller holds the lock until it calls release.
 func (a *app) dispatcher(ctx context.Context) (d *dispatch.Dispatcher, release func(), err error) {
-	root, err := a.root(ctx)
+	cfg, err := a.open(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg, err := config.Load(root)
-	if err != nil {
-		return nil, nil, err
-	}
-	release, err = lock.Acquire(root)
+	release, err = lock.Acquire(cfg.Data)
 	if err != nil {
 		return nil, nil, err
 	}

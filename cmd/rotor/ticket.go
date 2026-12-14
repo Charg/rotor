@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -80,7 +81,7 @@ func newTicketLsCmd(a *app) *cobra.Command {
 				return enc.Encode(out)
 			}
 			if len(store.Tickets) == 0 {
-				fmt.Fprintln(a.stderr, "no tickets under", store.Root+"/"+ticket.ScratchDir)
+				fmt.Fprintln(a.stderr, "no tickets under", store.Data+"/"+home.Jobs)
 				return nil
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
@@ -128,7 +129,7 @@ func newTicketShowCmd(a *app) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(a.stdout, "# %s\n", t.Path)
-			if pr := prText(store.Root, id.Job, ""); pr != "" {
+			if pr := prText(store.Data, id.Job, ""); pr != "" {
 				fmt.Fprintf(a.stdout, "# pr: %s\n", pr)
 			}
 			_, err = a.stdout.Write(data)

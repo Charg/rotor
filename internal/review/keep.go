@@ -16,8 +16,8 @@ import (
 // ticket). It then writes the round's report (Report.Kept naming X, X's findings carried over)
 // and moves the job to merging, reporting true. Anything else is a full review.
 func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string) (string, bool, error) {
-	root := s.root()
-	last, ok, err := LoadReport(root, f.Serial)
+	data := s.data()
+	last, ok, err := LoadReport(data, f.Serial)
 	if err != nil || !ok || last.Verdict != Approved || last.SHA == "" || last.Round >= round {
 		return "", false, err
 	}
@@ -26,10 +26,10 @@ func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string) (st
 	}
 	kept := last
 	kept.SHA, kept.Round, kept.Kept, kept.Problem = sha, round, last.SHA, ""
-	if err := writeJSON(RoundPath(root, f.Serial, Judge, round), kept); err != nil {
+	if err := writeJSON(RoundPath(data, f.Serial, Judge, round), kept); err != nil {
 		return "", false, err
 	}
-	if err := writeJSON(ReportPath(root, f.Serial), kept); err != nil {
+	if err := writeJSON(ReportPath(data, f.Serial), kept); err != nil {
 		return "", false, err
 	}
 	return "", true, s.finish(ctx, f, ticket.Merging, "approval kept from "+last.SHA)

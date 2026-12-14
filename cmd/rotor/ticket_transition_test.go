@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/testutil"
 )
 
@@ -20,7 +21,7 @@ func stateProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
 	for name, status := range map[string]string{"01-draft": "draft", "02-ready": "ready", "03-done": "done"} {
-		testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/"+name+".md",
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/"+name+".md",
 			"---\ntitle: "+name+"\nstatus: "+status+"\n---\n\nBody.\n")
 	}
 	wt = filepath.Join(t.TempDir(), "wt")
@@ -30,7 +31,7 @@ func stateProject(t *testing.T) (repo, wt string) {
 
 func readTicket(t *testing.T, repo, name string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repo, ".scratch/rotor-00001/issues", name+".md"))
+	data, err := os.ReadFile(filepath.Join(dataDir(t, repo), "jobs/rotor-00001/issues", name+".md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 			// Run from the worktree: writes must land in the main checkout.
 			out, _, err := run(t, append([]string{"-C", wt, "ticket"}, tt.args...)...)
 			after := readTicket(t, repo, tt.file)
-			evs, rerr := events.Read(repo)
+			evs, rerr := events.Read(dataDir(t, repo))
 			if rerr != nil {
 				t.Fatal(rerr)
 			}
@@ -103,8 +104,10 @@ func TestTicketTransitionCommands(t *testing.T) {
 			if len(evs) != 1 {
 				t.Fatalf("events = %v", evs)
 			}
-			if _, err := os.Stat(filepath.Join(wt, ".rotor")); !os.IsNotExist(err) {
-				t.Errorf(".rotor created in the worktree: %v", err)
+			for _, d := range []string{home.LegacyState, home.State} {
+				if _, err := os.Stat(filepath.Join(wt, d)); !os.IsNotExist(err) {
+					t.Errorf("%s created in the worktree: %v", d, err)
+				}
 			}
 		})
 	}
@@ -157,7 +160,7 @@ func TestTicketEventFields(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "ticket", "ready", "00001/01"); err != nil {
 		t.Fatal(err)
 	}
-	evs, err := events.Read(repo)
+	evs, err := events.Read(dataDir(t, repo))
 	if err != nil {
 		t.Fatal(err)
 	}

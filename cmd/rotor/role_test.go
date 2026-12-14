@@ -38,8 +38,8 @@ func TestRoleSessionRecords(t *testing.T) {
 		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
 	}
 	checkRoleContext(t, out, "mgmt", "rotor-mgmt")
-	path := role.Path(repo, "mgmt")
-	if r, err := role.Load(repo, "mgmt"); err != nil || r.Session != "s1" {
+	path := role.Path(dataDir(t, repo), "mgmt")
+	if r, err := role.Load(dataDir(t, repo), "mgmt"); err != nil || r.Session != "s1" {
 		t.Fatalf("record = %+v, %v; want s1", r, err)
 	}
 	old := time.Unix(1, 0)
@@ -55,7 +55,7 @@ func TestRoleSessionRecords(t *testing.T) {
 	if _, _, err := runStdin(t, hookInput("s2", repo), "role", "session"); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := role.Load(repo, "mgmt"); r.Session != "s2" {
+	if r, _ := role.Load(dataDir(t, repo), "mgmt"); r.Session != "s2" {
 		t.Errorf("record = %+v, want s2", r)
 	}
 }
@@ -89,12 +89,12 @@ func TestRoleSessionPlannerContext(t *testing.T) {
 		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
 	}
 	checkRoleContext(t, out, "planner", "rotor-planner")
-	for _, w := range []string{"ticket", "issue", "bug", ".scratch/", "not in GitHub issues"} {
+	for _, w := range []string{"ticket", "issue", "bug", "$ROTOR_JOBS", "not in GitHub issues"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("planner context lacks %q: %s", w, out)
 		}
 	}
-	if r, err := role.Load(repo, "planner"); err != nil || r.Session != "p1" {
+	if r, err := role.Load(dataDir(t, repo), "planner"); err != nil || r.Session != "p1" {
 		t.Errorf("record = %+v, %v; want p1", r, err)
 	}
 }

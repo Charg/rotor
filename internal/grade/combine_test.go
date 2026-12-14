@@ -103,7 +103,7 @@ func TestJobConflictFeedback(t *testing.T) {
 func TestJobReviewFeedback(t *testing.T) {
 	got := grade.JobReviewFeedback(grade.PRReview{
 		URL: "https://github.com/o/r/pull/7", ChangesRequested: true, Round: 2, Limit: 3, Verify: []string{"just test"},
-		Replies: "/repo/.rotor/replies/00007.json",
+		Replies: "/repo/state/replies/00007.json",
 		Reviews: []grade.ReviewNote{
 			{ID: "PRR_a", State: "CHANGES_REQUESTED", Author: "alice", Body: "Rename the flag.\n"},
 			{ID: "PRR_b", State: "COMMENTED", Author: "bob"},
@@ -118,7 +118,7 @@ func TestJobReviewFeedback(t *testing.T) {
 		"rotor: PR https://github.com/o/r/pull/7 has changes requested (PR round 2/3).",
 		"on its merits", "- fixed:", "- declined:", "- asked:", "names the commit",
 		"A round with no commits is fine when you decline every point.",
-		"/repo/.rotor/replies/00007.json", `"verdict": "fixed"`, "Don't comment on the PR yourself.",
+		"/repo/state/replies/00007.json", `"verdict": "fixed"`, "Don't comment on the PR yourself.",
 		"`Rotor-Ticket: <NNNNN>/<NN>` trailer", "`rotor job ask \"<question>\"`", "pass: `just test`.",
 		"$ROTOR_RESULT", "`rotor job submit`",
 		"## Review by @alice (key PRR_a)\n\nRename the flag.",

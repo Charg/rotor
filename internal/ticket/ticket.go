@@ -1,5 +1,5 @@
 // Package ticket parses, edits and stores rotor tickets: markdown files with YAML frontmatter under
-// .scratch/<job>-<NNNNN>/issues/<NN>-<slug>.md.
+// jobs/<job>-<NNNNN>/issues/<NN>-<slug>.md.
 package ticket
 
 import (

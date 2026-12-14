@@ -2,7 +2,7 @@
 // a job that is done, a job whose PR has stalled in merging, a job whose worker asked a
 // question, and a concern an agent raised into the inbox. Each escalation is a single line typed into the
 // project's mgmt terminal (label rotor.role=mgmt) only when it is ready for input; until then it
-// waits in <main>/.rotor/escalations.jsonl.
+// waits in <data>/state/escalations.jsonl.
 //
 // What to escalate is derived from the job and ticket files and the event log (Detect), so it
 // doesn't matter which code path failed a job. Each escalation has a key built from the event that
@@ -22,16 +22,17 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// File is the escalation queue's path relative to the main checkout.
-const File = ticket.RotorDir + "/escalations.jsonl"
+// File is the escalation queue's path relative to the project's data directory.
+const File = home.State + "/escalations.jsonl"
 
-// Path returns the queue's path under the main checkout root.
-func Path(root string) string { return filepath.Join(root, File) }
+// Path returns the queue's path under the project's data directory.
+func Path(data string) string { return filepath.Join(data, File) }
 
 // Event is what an escalation is about.
 type Event string
@@ -74,12 +75,15 @@ type Escalation struct {
 	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern.
 	Subject string `json:"subject"`
 	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
-	// kind, and the report's path relative to the main checkout (.scratch/<dir>/report.md).
-	// On a failed for a job that failed at code review, Stage is "review" and Report the review
-	// report's path relative to the main checkout (.rotor/reports/<NNNNN>.json).
+	// kind, and the report's absolute path (<data>/jobs/<dir>/report.md). On a failed for a job
+	// that failed at code review, Stage is "review" and Report the review report's absolute path
+	// (<data>/state/reports/<NNNNN>.json).
 	Kind   string `json:"kind,omitempty"`
 	Report string `json:"report,omitempty"`
 	Stage  string `json:"stage,omitempty"`
+	// Data is the project's data directory, set on a job-done: its line names the job's
+	// directory and the results under it.
+	Data string `json:"data,omitempty"`
 	// rekeyed is set on a job-done for a job with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
 	// this one (see Relay.Run). A derived job's key never moved, so it is never set there.
@@ -102,7 +106,8 @@ func (e Escalation) Line() string {
 		if e.Report != "" {
 			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
 		}
-		see = "rotor ticket ls, .scratch/" + e.Subject + "/ and " + ticket.RotorDir + "/results/"
+		see = "rotor ticket ls, " + filepath.Join(e.Data, home.Jobs, e.Subject) + "/ and " +
+			filepath.Join(e.Data, home.State, "results") + "/"
 	case Concern:
 		see = "rotor ticket show " + e.Subject
 	}
@@ -179,7 +184,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			at := last[f.ID()+" "+string(ticket.Failed)]
 			e := Escalation{Key: key(Failed, f.ID(), at), Event: Failed, Subject: f.ID()}
 			if job.FailedFrom(evs, f.Serial) == ticket.Review {
-				e.Stage, e.Report = string(ticket.Review), filepath.ToSlash(review.ReportPath("", f.Serial))
+				e.Stage, e.Report = string(ticket.Review), review.ReportPath(store.Data, f.Serial)
 			}
 			out = append(out, found{e, at})
 			continue // its failure is what mgmt needs to hear, not that its tickets are checked off
@@ -195,9 +200,9 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		if !f.Derived {
 			if f.Status == ticket.Done {
 				at := last[f.ID()+" "+string(ticket.Done)]
-				e := Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, rekeyed: true, since: since[f.ID()]}
+				e := Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data, rekeyed: true, since: since[f.ID()]}
 				if p := f.Playbook(); p.Deliverable == job.DeliverReport {
-					e.Kind, e.Report = p.Kind, ticket.ScratchDir+"/"+dir+"/report.md"
+					e.Kind, e.Report = p.Kind, job.ReportPath(f)
 				}
 				out = append(out, found{e, at})
 			}
@@ -205,7 +210,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		}
 		if len(f.Tickets) == 0 || slices.ContainsFunc(store.Problems, func(p ticket.Problem) bool {
 			// A ticket that didn't parse may not be done.
-			return strings.Contains(filepath.ToSlash(p.Path), "/"+ticket.ScratchDir+"/"+dir+"/")
+			return strings.Contains(filepath.ToSlash(p.Path), "/"+home.Jobs+"/"+dir+"/")
 		}) {
 			continue
 		}
@@ -221,7 +226,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			}
 		}
 		if done {
-			out = append(out, found{Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir}, at})
+			out = append(out, found{Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data}, at})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.at.Compare(b.at) })
@@ -260,8 +265,8 @@ type Pending struct {
 }
 
 // Read returns every record in root's queue, oldest first. A missing queue is empty.
-func Read(root string) ([]Record, error) {
-	f, err := os.Open(Path(root))
+func Read(data string) ([]Record, error) {
+	f, err := os.Open(Path(data))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -286,7 +291,7 @@ func Read(root string) ([]Record, error) {
 }
 
 // Append writes r as one line to root's queue, creating it if needed. A zero TS is set to now.
-func Append(root string, r Record) error {
+func Append(data string, r Record) error {
 	if r.TS.IsZero() {
 		r.TS = time.Now().UTC()
 	}
@@ -294,7 +299,7 @@ func Append(root string, r Record) error {
 	if err != nil {
 		return err
 	}
-	path := Path(root)
+	path := Path(data)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -329,8 +334,8 @@ func PendingOf(recs []Record) []Pending {
 }
 
 // ReadPending returns root's pending escalations, oldest first (the board shows them).
-func ReadPending(root string) ([]Pending, error) {
-	recs, err := Read(root)
+func ReadPending(data string) ([]Pending, error) {
+	recs, err := Read(data)
 	if err != nil {
 		return nil, err
 	}

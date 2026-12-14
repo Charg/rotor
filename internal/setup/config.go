@@ -77,7 +77,7 @@ project = %q
 # With its session recorded:
 #   command = ["claude", "--session-id", "{session}"]
 # Overrides the built-in worker prompt template.
-# prompt = ".rotor/worker-prompt.md"
+# prompt = "prompts/worker.md"
 
 # Checks each ticket of a submitted job against its acceptance criteria. Best a different agent or model.
 [grader]

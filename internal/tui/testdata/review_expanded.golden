@@ -12,7 +12,7 @@
  ┃ 20m · ● judging                                          │          ✓ security reported
  ┃                                                          │          ✗ tests failed: invalid findings: not JSON
  ┃ 00013  Changes requested                                 │ Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-existing…
- ┃ 40m · try 1 · ◆ changes requested (round 1/2)            │   .rotor/reports/00014.json
+ ┃ 40m · try 1 · ◆ changes requested (round 1/2)            │   state/reports/00014.json
                                                             │   Blocking
  ┃ Drafts  1                                                │     B1 Off by one in the pager (correctness, pager.go:41)
  ┃ 00001  rotor                                             │   Advisory

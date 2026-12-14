@@ -51,8 +51,8 @@ type Record struct {
 
 // LoadRecord reads the record of reviewer name (or Judge) of job serial; a missing one is the zero
 // Record (round 0).
-func LoadRecord(root string, serial int, name string) (Record, error) {
-	path := RecordPath(root, serial, name)
+func LoadRecord(data string, serial int, name string) (Record, error) {
+	path := RecordPath(data, serial, name)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, nil
@@ -68,12 +68,12 @@ func LoadRecord(root string, serial int, name string) (Record, error) {
 }
 
 // saveRecord writes a reviewer's or the judge's record, only when its content changes.
-func saveRecord(root string, serial int, name string, r Record) error {
-	return writeJSON(RecordPath(root, serial, name), r)
+func saveRecord(data string, serial int, name string, r Record) error {
+	return writeJSON(RecordPath(data, serial, name), r)
 }
 
 // writeJSON writes v to path as indented JSON, creating its directory, only when the content
-// changes (a write under .rotor wakes the reconciler).
+// changes (a write under state/ wakes the reconciler).
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

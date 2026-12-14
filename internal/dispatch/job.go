@@ -144,7 +144,8 @@ func (d *Dispatcher) RedispatchJob(ctx context.Context, serial int, reason strin
 
 func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string) (res Result, err error) {
 	root := d.root()
-	f, err := job.Find(root, serial)
+	data := d.data()
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return Result{}, err
 	}
@@ -160,7 +161,7 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 	}
 	plan := JobPlanFor(d.Config, f)
 	if redispatch == "" {
-		if err := jobBlockersDone(root, f); err != nil {
+		if err := jobBlockersDone(data, f); err != nil {
 			return Result{}, err
 		}
 		if err := d.autoMergeSafe(ctx); err != nil {
@@ -199,13 +200,13 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 	// Revision feedback and an answer the dead worker never got go to the new one.
 	var feedback, waiting string
 	if redispatch != "" {
-		if feedback, err = ticket.PendingFeedback(root, plan.ID); err != nil {
+		if feedback, err = ticket.PendingFeedback(data, plan.ID); err != nil {
 			return res, err
 		}
 		if feedback != "" {
 			prompt += "\n\n" + LostFeedbackNote + "\n\n" + feedback
 		}
-		if waiting, err = ticket.PendingAnswer(root, plan.ID); err != nil {
+		if waiting, err = ticket.PendingAnswer(data, plan.ID); err != nil {
 			return res, err
 		}
 		if waiting != "" {
@@ -219,13 +220,13 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		env: AgentEnv(map[string]string{
 			EnvJob:    f.ID(),
 			EnvRoot:   root,
-			EnvResult: job.ResultPath(root, serial),
+			EnvResult: job.ResultPath(data, serial),
 		}),
 		// Record where the texts are going before they go, so a restart after the send doesn't
 		// send them twice (settleCarryover). A failed start closes the worker, so they wait again.
 		beforeSend: func(addr string) error {
 			for _, carried := range []struct{ path, text string }{
-				{ticket.FeedbackPath(root, plan.ID), feedback}, {ticket.AnswerPath(root, plan.ID), waiting},
+				{ticket.FeedbackPath(data, plan.ID), feedback}, {ticket.AnswerPath(data, plan.ID), waiting},
 			} {
 				if carried.text == "" {
 					continue
@@ -250,33 +251,33 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		return nil
 	}
 	if redispatch != "" {
-		_, _, err = job.Update(root, serial, ticket.InProgress, ticket.Rotor,
+		_, _, err = job.Update(data, serial, ticket.InProgress, ticket.Rotor,
 			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
 		if err == nil && feedback != "" {
-			err = ticket.ClearFeedback(root, plan.ID)
+			err = ticket.ClearFeedback(data, plan.ID)
 		}
 		if err == nil && waiting != "" {
-			err = ticket.ClearAnswer(root, plan.ID)
+			err = ticket.ClearAnswer(data, plan.ID)
 		}
 		return res, err
 	}
-	_, _, err = job.Transition(root, job.Request{
+	_, _, err = job.Transition(data, job.Request{
 		Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor,
 		Detail: "worker " + res.Terminal + SessionDetail(res.Session), Edit: edit,
 	})
 	if err == nil {
 		// Feedback left from an earlier run of a job reset to ready is stale: this worker starts
 		// over, and a later redispatch mustn't hand it on.
-		err = ticket.ClearFeedback(root, plan.ID)
+		err = ticket.ClearFeedback(data, plan.ID)
 	}
 	return res, err
 }
 
 // jobBlockersDone fails unless every job blocking f is done.
-func jobBlockersDone(root string, f *job.Job) error {
+func jobBlockersDone(data string, f *job.Job) error {
 	var open []string
 	for _, b := range f.BlockedBy {
-		bf, err := job.Find(root, b)
+		bf, err := job.Find(data, b)
 		if err != nil {
 			return fmt.Errorf("blocker %s: %w", job.FormatSerial(b), err)
 		}
@@ -293,7 +294,7 @@ func jobBlockersDone(root string, f *job.Job) error {
 func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPromptData {
 	data := JobPromptData{
 		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
-		Root: d.root(), Result: job.ResultPath(d.root(), f.Serial), Prototypes: job.PrototypesPath(f), Verify: d.Config.Verify,
+		Root: d.root(), Result: job.ResultPath(d.data(), f.Serial), Prototypes: job.PrototypesPath(f), Verify: d.Config.Verify,
 		Project: d.Config.Project, Redispatch: redispatch,
 	}
 	for _, t := range f.Ordered() {

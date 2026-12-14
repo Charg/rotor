@@ -108,8 +108,8 @@ type Waiver struct {
 // Waive records on job serial's last report (ReportPath) that a person waived review for reason,
 // so the PR body lists its blocking findings as waived (merge.ReviewNotes). A job with no report
 // yet (waived in its first round, or its judge failed) gets one holding only the waiver.
-func Waive(root string, serial int, reason string, at time.Time) error {
-	rep, ok, err := LoadReport(root, serial)
+func Waive(data string, serial int, reason string, at time.Time) error {
+	rep, ok, err := LoadReport(data, serial)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func Waive(root string, serial int, reason string, at time.Time) error {
 		rep = Report{Reviewers: []ReviewerStatus{}, Findings: []Finding{}}
 	}
 	rep.Waived = &Waiver{Reason: reason, At: at.UTC()}
-	return writeJSON(ReportPath(root, serial), rep)
+	return writeJSON(ReportPath(data, serial), rep)
 }
 
 // With returns the findings of r whose severity is one of severities, in order.
@@ -264,16 +264,16 @@ func ReadReport(path string, blocking map[string]bool) (Report, error) {
 
 // LoadReport reads job serial's last report (ReportPath), as rotor saved it; ok is false when it
 // has none.
-func LoadReport(root string, serial int) (r Report, ok bool, err error) {
-	path := ReportPath(root, serial)
-	data, err := os.ReadFile(path)
+func LoadReport(data string, serial int) (r Report, ok bool, err error) {
+	path := ReportPath(data, serial)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Report{}, false, nil
 	}
 	if err != nil {
 		return Report{}, false, err
 	}
-	if err := json.Unmarshal(data, &r); err != nil {
+	if err := json.Unmarshal(b, &r); err != nil {
 		return Report{}, false, fmt.Errorf("%s: %w", path, err)
 	}
 	return r, true, nil

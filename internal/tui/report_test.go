@@ -13,7 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-const reportPath = "/repo/.scratch/why-00009/report.md"
+const reportPath = "/repo/jobs/why-00009/report.md"
 
 // spikeBoard is the mixed board with job 00009, a done spike with a report, selected.
 func spikeBoard(t *testing.T) *Model {

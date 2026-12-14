@@ -80,16 +80,17 @@ func TestLoadFilesEscalations(t *testing.T) {
 // The board's reconciler escalates through the real relay: a failed job reaches an idle mgmt
 // once, and the pass reports it.
 func TestReconcilerEscalates(t *testing.T) {
-	root := testutil.GitRepo(t)
-	testutil.WriteFile(t, root, ".scratch/feat-00001/spec.md", "---\nstatus: failed\n---\n# Feat\n")
-	testutil.WriteFile(t, root, ".scratch/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
-	if err := events.Append(root, events.Event{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
+	root, data := testutil.GitRepo(t), t.TempDir() // apart, so a state path built from Root fails
+	testutil.WriteFile(t, data, "jobs/feat-00001/spec.md", "---\nstatus: failed\n---\n# Feat\n")
+	testutil.WriteFile(t, data, "jobs/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
+	if err := events.Append(data, events.Event{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
 		t.Fatal(err)
 	}
 	fake := hctest.New()
 	mgmt, _ := fake.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RoleMgmt}})
 	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusIdle})
 	cfg := config.Default(root)
+	cfg.Data = data
 	cfg.Project = "proj"
 	r := NewReconciler(NewDispatcher(cfg, fake, nil))
 	var got []reconcile.Outcome
@@ -112,11 +113,11 @@ func TestReconcilerEscalates(t *testing.T) {
 // A bug's whole-unit verdict loads under the job's own ID; a feature's never does.
 func TestLoadFilesUnitVerdict(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/crash-00001/spec.md", "---\nstatus: grading\nkind: bug\n---\n# Crash\n")
-	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", "---\nstatus: grading\n---\n# Feat\n")
+	testutil.WriteFile(t, root, "jobs/crash-00001/spec.md", "---\nstatus: grading\nkind: bug\n---\n# Crash\n")
+	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", "---\nstatus: grading\n---\n# Feat\n")
 	v := `{"verdict":"needs_revision","criteria":[{"text":"fails without the fix","met":false}],"feedback":"no"}`
-	testutil.WriteFile(t, root, ".rotor/verdicts/00001.json", v)
-	testutil.WriteFile(t, root, ".rotor/verdicts/00002.json", v)
+	testutil.WriteFile(t, root, "state/verdicts/00001.json", v)
+	testutil.WriteFile(t, root, "state/verdicts/00002.json", v)
 	f, err := LoadFiles(root)
 	if err != nil || f.Err != nil {
 		t.Fatal(err, f.Err)

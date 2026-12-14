@@ -10,15 +10,16 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // RecordDir is where the reconciler keeps its last decision, relative to the main checkout.
-const RecordDir = ticket.RotorDir + "/reconcile"
+const RecordDir = home.State + "/reconcile"
 
-// RecordPath is <root>/.rotor/reconcile/last.json.
-func RecordPath(root string) string { return filepath.Join(root, RecordDir, "last.json") }
+// RecordPath is <data>/state/reconcile/last.json.
+func RecordPath(data string) string { return filepath.Join(data, RecordDir, "last.json") }
 
 // RecordHeartbeat is how old Record.Checked may get before an unchanged pass rewrites the record
 // anyway, so a board can tell a reconciler that has nothing new to say from one that stopped.
@@ -50,8 +51,8 @@ func (r *Record) Wait(id ticket.ID) (Wait, bool) {
 }
 
 // LoadRecord reads the last decision under root; a missing file is nil and no error.
-func LoadRecord(root string) (*Record, error) {
-	path := RecordPath(root)
+func LoadRecord(data string) (*Record, error) {
+	path := RecordPath(data)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -91,9 +92,9 @@ func recordOf(p Pass, prev *Record) Record {
 // one is older than RecordHeartbeat. The first pass after a restart reads the last record back, so
 // a hold keeps its Since. It returns the decision with every wait's Since filled in.
 func (r *Reconciler) record(p Pass) (Record, error) {
-	root := r.Config.Root
+	data := r.data()
 	if !r.loaded {
-		prev, err := LoadRecord(root)
+		prev, err := LoadRecord(data)
 		if err != nil {
 			// A corrupt record is replaced; holds then start over.
 			prev = nil
@@ -112,7 +113,7 @@ func (r *Reconciler) record(p Pass) (Record, error) {
 		}
 		next.Checked = p.At
 	}
-	if err := writeRecord(root, next); err != nil {
+	if err := writeRecord(data, next); err != nil {
 		return next, err
 	}
 	r.last = &next
@@ -128,8 +129,8 @@ func sameRecord(a, b Record) bool {
 }
 
 // writeRecord replaces the record atomically: a temp file in the same directory, then a rename.
-func writeRecord(root string, rec Record) error {
-	path := RecordPath(root)
+func writeRecord(data string, rec Record) error {
+	path := RecordPath(data)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

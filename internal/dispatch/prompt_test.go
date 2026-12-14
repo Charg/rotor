@@ -13,9 +13,9 @@ import (
 
 func TestRenderJobPrompt(t *testing.T) {
 	data := dispatch.JobPromptData{
-		ID: "00001", Title: "Dispatch", SpecPath: "/r/.scratch/f-00001/spec.md", Branch: "rotor/00001-f",
-		Worktree: "/wt/00001", Root: "/r", Result: "/r/.rotor/results/00001.md", Verify: []string{"just lint", "just test"},
-		Project: "proj", Tickets: []dispatch.PromptTicket{{ID: "00001/02", Title: "Wire up", Path: "/r/.scratch/f-00001/issues/02-w.md"}},
+		ID: "00001", Title: "Dispatch", SpecPath: "/r/jobs/f-00001/spec.md", Branch: "rotor/00001-f",
+		Worktree: "/wt/00001", Root: "/r", Result: "/r/state/results/00001.md", Verify: []string{"just lint", "just test"},
+		Project: "proj", Tickets: []dispatch.PromptTicket{{ID: "00001/02", Title: "Wire up", Path: "/r/jobs/f-00001/issues/02-w.md"}},
 	}
 	got, err := dispatch.RenderJobPrompt(t.TempDir(), "", data)
 	if err != nil {
@@ -33,8 +33,8 @@ func TestRenderJobPrompt(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".rotor/worker-prompt.md", "work on {{.ID}} in {{.Worktree}}\n")
-	got, err = dispatch.RenderJobPrompt(root, ".rotor/worker-prompt.md", data)
+	testutil.WriteFile(t, root, "state/worker-prompt.md", "work on {{.ID}} in {{.Worktree}}\n")
+	got, err = dispatch.RenderJobPrompt(root, "state/worker-prompt.md", data)
 	if err != nil || got != "work on 00001 in /wt/00001" {
 		t.Errorf("override = %q, %v", got, err)
 	}

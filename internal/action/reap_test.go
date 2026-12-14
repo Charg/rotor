@@ -15,11 +15,12 @@ import (
 
 // A failing teardown goes into rotor reap's line; the worktree and branch still go.
 func TestReapTeardownFailsNoted(t *testing.T) {
-	root := testutil.GitRepo(t)
-	testutil.WriteFile(t, root, ".scratch/f-00004/spec.md", "---\nstatus: done\n---\n\n# F\n")
+	root, data := testutil.GitRepo(t), t.TempDir() // apart, so a state path built from Root fails
+	testutil.WriteFile(t, data, "jobs/f-00004/spec.md", "---\nstatus: done\n---\n\n# F\n")
 	cfg := config.Default(root)
+	cfg.Data = data
 	cfg.Teardown = []string{"false"}
-	f, err := job.Find(root, 4)
+	f, err := job.Find(data, 4)
 	if err != nil {
 		t.Fatal(err)
 	}

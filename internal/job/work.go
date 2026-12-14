@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -17,9 +18,9 @@ import (
 // "Rotor-Ticket: <NNNNN>/<NN>".
 const TrailerKey = "Rotor-Ticket"
 
-// ResultPath returns where a job's worker writes its result: <root>/.rotor/results/<NNNNN>.md.
-func ResultPath(root string, serial int) string {
-	return filepath.Join(root, ticket.RotorDir, "results", FormatSerial(serial)+".md")
+// ResultPath returns where a job's worker writes its result: <data>/state/results/<NNNNN>.md.
+func ResultPath(data string, serial int) string {
+	return filepath.Join(data, home.State, "results", FormatSerial(serial)+".md")
 }
 
 // ReportPath returns where a done spike's report is kept: report.md in its spec directory, in the
@@ -28,12 +29,12 @@ func ReportPath(f *Job) string { return filepath.Join(f.Dir, "report.md") }
 
 // KeepReport copies job f's result file (ResultPath) to its ReportPath, replacing any earlier
 // report. Grading calls it within the move of a spike from grading to done.
-func KeepReport(root string, f *Job) error {
-	data, err := os.ReadFile(ResultPath(root, f.Serial))
+func KeepReport(data string, f *Job) error {
+	b, err := os.ReadFile(ResultPath(data, f.Serial))
 	if err != nil {
 		return fmt.Errorf("keep the report: %w", err)
 	}
-	return ticket.WriteAtomic(ReportPath(f), data)
+	return ticket.WriteAtomic(ReportPath(f), b)
 }
 
 // PrototypesPath returns where a done spike's prototypes are kept: prototypes/ in its spec
@@ -187,9 +188,10 @@ func TicketCommits(ctx context.Context, git Git, dir, branch string, id ticket.I
 
 // TicketDone checks off ticket number n of job serial for the job's worker: it moves the
 // ticket from ready to done, but only while the job is in progress and once a commit with the
-// ticket's Rotor-Ticket trailer is on the job's branch.
-func TicketDone(ctx context.Context, git Git, root string, serial, n int) (events.Event, error) {
-	f, err := Find(root, serial)
+// ticket's Rotor-Ticket trailer is on the job's branch. root is the main checkout (git), data the
+// project's data directory.
+func TicketDone(ctx context.Context, git Git, root, data string, serial, n int) (events.Event, error) {
+	f, err := Find(data, serial)
 	if err != nil {
 		return events.Event{}, err
 	}
@@ -213,7 +215,7 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 		return events.Event{}, fmt.Errorf("no commit on %s has the trailer \"%s: %s\": commit the ticket's work with it first",
 			f.Branch, TrailerKey, id)
 	}
-	_, ev, err := ticket.Transition(root, ticket.Request{
+	_, ev, err := ticket.Transition(data, ticket.Request{
 		ID: id, From: ticket.Ready, To: ticket.Done, Actor: ticket.Worker, Detail: "commit " + sha,
 	})
 	return ev, err
@@ -223,15 +225,15 @@ func TicketDone(ctx context.Context, git Git, root string, serial, n int) (event
 // the job's tickets is not done or the result file is missing, and a job with no tickets
 // until a commit with the bare-serial trailer "Rotor-Ticket: <NNNNN>" is on its branch. A kind that
 // takes no tickets (TicketsNone, a spike) needs only the result file.
-func Submit(ctx context.Context, git Git, root string, serial int) (events.Event, error) {
-	result := ResultPath(root, serial)
+func Submit(ctx context.Context, git Git, root, data string, serial int) (events.Event, error) {
+	result := ResultPath(data, serial)
 	if _, err := os.Stat(result); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return events.Event{}, fmt.Errorf("write the result to %s before submitting", result)
 		}
 		return events.Event{}, err
 	}
-	_, ev, err := Transition(root, Request{
+	_, ev, err := Transition(data, Request{
 		Serial: serial, From: ticket.InProgress, To: ticket.Grading, Actor: ticket.Worker,
 		Edit: func(f *Job) error {
 			if f.Playbook().Tickets == TicketsNone {

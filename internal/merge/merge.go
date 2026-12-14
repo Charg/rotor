@@ -13,6 +13,7 @@ import (
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -58,9 +59,9 @@ type MergeRecord struct {
 	StallSince time.Time `json:"stall_since,omitzero"`
 }
 
-// MergeRecordPath is <root>/.rotor/merge/<NNNNN>-<NN>.json.
-func MergeRecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "merge", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+// MergeRecordPath is <data>/state/merge/<NNNNN>-<NN>.json.
+func MergeRecordPath(data string, id ticket.ID) string {
+	return filepath.Join(data, home.State, "merge", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // loadRecord reads the JSON record at path into a T; a missing file is the zero T.
@@ -131,7 +132,7 @@ func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr)
 // updateBranch merges the base into t's PR branch on GitHub, once per head. A failure is logged,
 // not retried: a PR that stays behind is a stall for mgmt.
 func (w *Watcher) updateBranch(ctx context.Context, t subject, head string) (string, error) {
-	path := MergeRecordPath(w.Config.Root, t.ID)
+	path := MergeRecordPath(w.Config.Data, t.ID)
 	rec, err := loadRecord[MergeRecord](path)
 	if err != nil || rec.Updated == head {
 		return "", err
@@ -184,22 +185,22 @@ func (w *Watcher) conflictFiles(ctx context.Context, target Target, branch strin
 func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason, status, what string,
 	mark func(rec *MergeRecord, msg string), text func(n, limit int) string,
 ) error {
-	root := w.Config.Root
+	data := w.data()
 	limit := w.Config.MaxPRRounds
-	used, err := prRounds(root, t.ID)
+	used, err := prRounds(data, t.ID)
 	if err != nil {
 		return err
 	}
 	if used >= limit {
-		_, err := t.move(root, ticket.Failed, fmt.Sprintf("%s after %d PR rounds (max_pr_rounds %d)", what, used, limit), change{})
+		_, err := t.move(data, ticket.Failed, fmt.Sprintf("%s after %d PR rounds (max_pr_rounds %d)", what, used, limit), change{})
 		return err
 	}
 	n := used + 1
-	round, err := mergingRound(root, t.ID)
+	round, err := mergingRound(data, t.ID)
 	if err != nil {
 		return err
 	}
-	path := MergeRecordPath(root, t.ID)
+	path := MergeRecordPath(data, t.ID)
 	rec, err := loadRecord[MergeRecord](path)
 	if err != nil {
 		return err
@@ -212,7 +213,7 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 			return err
 		}
 		if !sent {
-			if err := ticket.SaveFeedback(root, t.ID, msg); err != nil {
+			if err := ticket.SaveFeedback(data, t.ID, msg); err != nil {
 				return err
 			}
 			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
@@ -229,7 +230,7 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 		return err
 	}
 	noPR := ""
-	_, err = t.move(root, ticket.InProgress, detail, change{PR: &noPR})
+	_, err = t.move(data, ticket.InProgress, detail, change{PR: &noPR})
 	return err
 }
 
@@ -254,8 +255,8 @@ func (w *Watcher) syncNote(ctx context.Context, t subject, target Target) string
 
 // prRounds counts id's PR rounds in the event log: moves out of merging whose detail starts with
 // prRoundPrefix.
-func prRounds(root string, id ticket.ID) (int, error) {
-	evs, err := events.Read(root)
+func prRounds(data string, id ticket.ID) (int, error) {
+	evs, err := events.Read(data)
 	if err != nil {
 		return 0, err
 	}

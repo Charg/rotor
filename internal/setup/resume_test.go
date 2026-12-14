@@ -48,7 +48,7 @@ func (e *env) argv(n int) map[string][]string {
 
 func (e *env) record(t *testing.T, r, id string) {
 	t.Helper()
-	if _, err := role.Save(e.root, r, role.Record{Session: id}); err != nil {
+	if _, err := role.Save(e.data, r, role.Record{Session: id}); err != nil {
 		t.Fatal(err)
 	}
 }

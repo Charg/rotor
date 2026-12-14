@@ -38,7 +38,7 @@ func newResumeCmd(a *app) *cobra.Command {
 
 // pauseOrResume runs action.Pause or action.Resume for a person. It takes no lock: it only sets
 // the flag the board's reconciler reads.
-func (a *app) pauseOrResume(cmd *cobra.Command, do func(root, by string, now time.Time) (string, error)) error {
+func (a *app) pauseOrResume(cmd *cobra.Command, do func(data, by string, now time.Time) (string, error)) error {
 	actor, err := caller()
 	if err != nil {
 		return err
@@ -46,11 +46,11 @@ func (a *app) pauseOrResume(cmd *cobra.Command, do func(root, by string, now tim
 	if actor != ticket.Human {
 		return errors.New("workers may not pause or resume rotor")
 	}
-	root, err := a.root(cmd.Context())
+	data, err := a.data(cmd.Context())
 	if err != nil {
 		return err
 	}
-	text, err := do(root, action.Pauser(), time.Now())
+	text, err := do(data, action.Pauser(), time.Now())
 	if err != nil {
 		return err
 	}

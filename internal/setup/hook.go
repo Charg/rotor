@@ -35,18 +35,14 @@ func shellQuote(s string) string {
 // entry already there is left alone, or has its rotor path updated when it names another binary.
 // A file that isn't a JSON object is left alone with a warning.
 func (in *Init) hook() error {
-	path := filepath.Join(in.Root, SettingsPath)
 	want := HookCommand(in.Board[0])
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	settings, ok, err := in.readSettings()
+	if err != nil {
 		return err
 	}
-	settings := map[string]any{}
-	if len(bytes.TrimSpace(b)) > 0 {
-		if err := json.Unmarshal(b, &settings); err != nil || settings == nil {
-			in.say("%s: warning: not a JSON object, so the SessionStart hook that lets init resume mgmt and the planner isn't installed", SettingsPath)
-			return nil
-		}
+	if !ok {
+		in.say("%s: warning: not a JSON object, so the SessionStart hook that lets init resume mgmt and the planner isn't installed", SettingsPath)
+		return nil
 	}
 	what, ok := mergeHook(settings, want)
 	if !ok {
@@ -57,15 +53,8 @@ func (in *Init) hook() error {
 		in.say("%s: SessionStart hook present", SettingsPath)
 		return nil
 	}
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
+	if err := in.writeSettings(settings); err != nil {
 		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
 	}
 	in.say("%s: SessionStart hook %s: records the mgmt and planner sessions so init can resume them, and tells them their role", SettingsPath, what)
 	return nil
@@ -109,4 +98,93 @@ func mergeHook(settings map[string]any, want string) (string, bool) {
 	hooks["SessionStart"] = groups
 	settings["hooks"] = hooks
 	return "added", true
+}
+
+// readSettings reads SettingsPath as a JSON object: empty when the file is missing or blank, and
+// ok false when it holds something else.
+func (in *Init) readSettings() (settings map[string]any, ok bool, err error) {
+	b, err := os.ReadFile(filepath.Join(in.Root, SettingsPath))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, err
+	}
+	settings = map[string]any{}
+	if len(bytes.TrimSpace(b)) > 0 {
+		if err := json.Unmarshal(b, &settings); err != nil || settings == nil {
+			return nil, false, nil
+		}
+	}
+	return settings, true, nil
+}
+
+// writeSettings writes settings to SettingsPath.
+func (in *Init) writeSettings(settings map[string]any) error {
+	path := filepath.Join(in.Root, SettingsPath)
+	out, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+// access lists the project's data directory in SettingsPath's permissions.additionalDirectories,
+// so mgmt and the planner, Claude Code sessions in the main checkout, can read and write the jobs
+// there. It keeps the entries already listed and writes only when it adds the directory. A file
+// that isn't a JSON object, or whose permissions aren't in Claude Code's shape, is left alone with
+// a warning.
+func (in *Init) access() error {
+	settings, ok, err := in.readSettings()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		in.say("%s: warning: not a JSON object, so mgmt and the planner aren't given access to %s", SettingsPath, in.data)
+		return nil
+	}
+	added, ok := mergeDir(settings, in.data)
+	switch {
+	case !ok:
+		in.say("%s: warning: its permissions aren't in the expected shape, so mgmt and the planner aren't given access to %s", SettingsPath, in.data)
+		return nil
+	case !added:
+		in.say("%s: access to %s present", SettingsPath, in.data)
+		return nil
+	}
+	if err := in.writeSettings(settings); err != nil {
+		return err
+	}
+	in.say("%s: added %s to permissions.additionalDirectories: mgmt and the planner work on the jobs there", SettingsPath, in.data)
+	return nil
+}
+
+// mergeDir adds dir to settings' permissions.additionalDirectories. It returns whether it added
+// it (false when listed already) and false when the permissions aren't in Claude Code's shape.
+func mergeDir(settings map[string]any, dir string) (added, ok bool) {
+	perms, ok := settings["permissions"].(map[string]any)
+	if settings["permissions"] == nil {
+		perms, ok = map[string]any{}, true
+	}
+	if !ok {
+		return false, false
+	}
+	dirs, ok := perms["additionalDirectories"].([]any)
+	if perms["additionalDirectories"] == nil {
+		dirs, ok = nil, true
+	}
+	if !ok {
+		return false, false
+	}
+	for _, d := range dirs {
+		if s, _ := d.(string); filepath.Clean(s) == filepath.Clean(dir) {
+			return false, true
+		}
+	}
+	perms["additionalDirectories"] = append(dirs, dir)
+	settings["permissions"] = perms
+	return true, true
 }

@@ -108,7 +108,7 @@ func TestChecksPendingDoesNothing(t *testing.T) {
 	if p.count("run rerun") != 0 {
 		t.Fatal("reran while checks are pending")
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -138,7 +138,7 @@ func TestChecksRerunThenPass(t *testing.T) {
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail after pass %q", d)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
@@ -160,7 +160,7 @@ func TestChecksRestartBetweenRerunAndResult(t *testing.T) {
 	if p.count("run rerun") != 1 {
 		t.Fatalf("reruns %d, want 1", p.count("run rerun"))
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -175,7 +175,7 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 	if p.count("run rerun") != 1 {
 		t.Fatalf("reruns %d, want 1", p.count("run rerun"))
 	}
-	tk := status(t, p.cfg.Root)
+	tk := status(t, p.cfg.Data)
 	if tk.Status != ticket.InProgress || tk.Attempts != 2 {
 		t.Fatalf("status %s attempts %d, want in-progress 2", tk.Status, tk.Attempts)
 	}
@@ -200,10 +200,10 @@ func TestChecksFailTwiceBounces(t *testing.T) {
 	if strings.Contains(msg, "lint") {
 		t.Errorf("message names the passing check:\n%s", msg)
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.From != "merging" || ev.To != "in-progress" || !strings.Contains(ev.Detail, "attempt 2/3") {
+	if ev := lastEvent(t, p.cfg.Data); ev.From != "merging" || ev.To != "in-progress" || !strings.Contains(ev.Detail, "attempt 2/3") {
 		t.Fatalf("event %+v", ev)
 	}
-	if fb, _ := ticket.PendingFeedback(p.cfg.Root, id1); fb != "" {
+	if fb, _ := ticket.PendingFeedback(p.cfg.Data, id1); fb != "" {
 		t.Fatalf("feedback saved for a live worker: %q", fb)
 	}
 }
@@ -223,17 +223,17 @@ func TestChecksBounceWorkerGone(t *testing.T) {
 	p.watch(t)
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s", s)
 	}
-	fb, err := ticket.PendingFeedback(p.cfg.Root, id1)
+	fb, err := ticket.PendingFeedback(p.cfg.Data, id1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(fb, "rotor: revision attempt 1/3.") || !strings.Contains(fb, "FAIL: TestThing") {
 		t.Fatalf("saved feedback %q", fb)
 	}
-	if ev := lastEvent(t, p.cfg.Root); !strings.Contains(ev.Detail, "feedback saved") {
+	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, "feedback saved") {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -244,14 +244,14 @@ func TestChecksAttemptsExhausted(t *testing.T) {
 	p.watch(t)
 	p.checks(list(check("test", "fail", laterFail)))
 	p.watch(t)
-	tk := status(t, p.cfg.Root)
+	tk := status(t, p.cfg.Data)
 	if tk.Status != ticket.Failed {
 		t.Fatalf("status %s, want failed", tk.Status)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
 		t.Fatalf("worker sent %q", got)
 	}
-	if ev := lastEvent(t, p.cfg.Root); !strings.Contains(ev.Detail, "max_attempts 3") || !strings.Contains(ev.Detail, "test") {
+	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, "max_attempts 3") || !strings.Contains(ev.Detail, "test") {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -292,7 +292,7 @@ func TestChecksBounceEachRound(t *testing.T) {
 		to    ticket.Status
 		actor ticket.Actor
 	}{{ticket.Grading, ticket.Worker}, {ticket.Merging, ticket.Rotor}} {
-		if _, _, err := job.Transition(p.cfg.Root, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
+		if _, _, err := job.Transition(p.cfg.Data, job.Request{Serial: id1.Job, To: step.to, Actor: step.actor,
 			Edit: func(f *job.Job) error {
 				f.SetPR(prURL)
 				return nil
@@ -307,7 +307,7 @@ func TestChecksBounceEachRound(t *testing.T) {
 	if got := p.core.Sent(p.worker); len(got) != 2 {
 		t.Fatalf("worker sent %d messages, want 2", len(got))
 	}
-	if tk := status(t, p.cfg.Root); tk.Attempts != 2 || tk.Status != ticket.InProgress {
+	if tk := status(t, p.cfg.Data); tk.Attempts != 2 || tk.Status != ticket.InProgress {
 		t.Fatalf("status %s attempts %d", tk.Status, tk.Attempts)
 	}
 }

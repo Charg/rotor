@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/testutil"
 )
 
@@ -107,6 +108,10 @@ type setup struct {
 	gh       fakeGH
 	missing  []string
 	appJSON  string
+	// unmigrated leaves a job in the main checkout's .scratch/.
+	unmigrated bool
+	// claimedBy is another checkout that has claimed the project's data directory.
+	claimedBy string
 	// noPlanner leaves the project without a live planner terminal.
 	noPlanner bool
 	// recipes are the justfile's recipes; nil means just can't list any.
@@ -121,11 +126,20 @@ func run(t *testing.T, s setup) []doctor.Result {
 		testutil.Git(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 		testutil.Git(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	}
-	if s.appJSON != "" {
-		testutil.WriteFile(t, repo, ".rotor/app.json", s.appJSON)
-	}
 	if s.toml != "" {
 		testutil.WriteFile(t, repo, "rotor.toml", s.toml)
+	}
+	cfg := config.Default(repo) // an invalid rotor.toml is doctor's to report; the data directory is the default project's
+	if s.appJSON != "" {
+		testutil.WriteFile(t, cfg.Data, "state/app.json", s.appJSON)
+	}
+	if s.unmigrated {
+		testutil.WriteFile(t, repo, filepath.Join(home.LegacyJobs, "x-00001", "spec.md"), "---\nstatus: ready\n---\n# X\n")
+	}
+	if s.claimedBy != "" {
+		if err := home.Claim(cfg.Data, s.claimedBy); err != nil {
+			t.Fatal(err)
+		}
 	}
 	sock := filepath.Join(t.TempDir(), "missing.sock")
 	if !s.noSocket {
@@ -532,6 +546,7 @@ func TestDoctorPrintsIndependenceWarning(t *testing.T) {
 func TestCheckReview(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default(root)
+	cfg.Data = root
 	found := func(missing ...string) func(string) (string, error) {
 		return func(p string) (string, error) {
 			if slices.Contains(missing, p) {
@@ -624,5 +639,50 @@ func TestDoctorGHFailureNamesHost(t *testing.T) {
 	}
 	if want := "gh auth login --hostname example.invalid"; !strings.Contains(rs[i].Fix, want) {
 		t.Errorf("fix %q, want %q", rs[i].Fix, want)
+	}
+}
+
+// An unmigrated main checkout and a data directory another checkout claimed are failures with
+// their fix; doctor itself claims nothing.
+func TestDoctorDataDir(t *testing.T) {
+	elsewhere := t.TempDir() // another clone, which exists
+	for _, tc := range []struct {
+		name  string
+		setup setup
+		want  doctor.Level
+		has   []string
+	}{
+		{"migrated", setup{remote: true, gh: ghOK}, doctor.Pass, []string{"rotor/projects/"}},
+		{"unmigrated", setup{remote: true, gh: ghOK, unmigrated: true}, doctor.Fail,
+			[]string{home.LegacyJobs + "/", "rotor migrate"}},
+		{"claimed", setup{remote: true, gh: ghOK, claimedBy: elsewhere}, doctor.Fail,
+			[]string{elsewhere, "$ROTOR_PROJECT"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rs := run(t, tc.setup)
+			if got := level(t, rs, "data directory"); got != tc.want {
+				t.Errorf("level %v, want %v", got, tc.want)
+			}
+			var out bytes.Buffer
+			doctor.Print(&out, rs)
+			for _, w := range tc.has {
+				if !strings.Contains(out.String(), w) {
+					t.Errorf("output lacks %q:\n%s", w, out.String())
+				}
+			}
+		})
+	}
+	// Doctor doesn't claim the data directory.
+	repo := testutil.GitRepo(t)
+	d := &doctor.Doctor{Dir: repo, Socket: func() (string, error) { return "", errors.New("no core") },
+		Core: func(string) doctor.Core { return fakeCore{} }, App: apptest.New(), GH: ghOK,
+		LookPath: func(p string) (string, error) { return "/usr/bin/" + p, nil }}
+	d.Run(t.Context())
+	cfg, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := home.Owner(cfg.Data); err != nil || owner != "" {
+		t.Errorf("doctor claimed the data directory for %q (%v)", owner, err)
 	}
 }

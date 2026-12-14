@@ -12,21 +12,21 @@ import (
 )
 
 // Load reads job serial's digest under root; the error wraps os.ErrNotExist when there is none.
-func Load(root string, serial int) (Digest, error) {
-	data, err := os.ReadFile(DigestPath(root, serial))
+func Load(data string, serial int) (Digest, error) {
+	b, err := os.ReadFile(DigestPath(data, serial))
 	if err != nil {
 		return Digest{}, err
 	}
 	var d Digest
-	if err := json.Unmarshal(data, &d); err != nil {
-		return Digest{}, fmt.Errorf("%s: %w", DigestPath(root, serial), err)
+	if err := json.Unmarshal(b, &d); err != nil {
+		return Digest{}, fmt.Errorf("%s: %w", DigestPath(data, serial), err)
 	}
 	return d, nil
 }
 
 // Serials lists the jobs that have a digest under root, in order.
-func Serials(root string) ([]int, error) {
-	ents, err := os.ReadDir(filepath.Join(root, Dir))
+func Serials(data string) ([]int, error) {
+	ents, err := os.ReadDir(filepath.Join(data, Dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

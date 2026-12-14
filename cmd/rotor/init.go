@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	herdrapp "github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
@@ -26,14 +27,18 @@ func newInitCmd(a *app) *cobra.Command {
 			"Writes a commented rotor.toml if there is none, with verify set to the justfile's lint and\n" +
 			"test recipes (through `nix develop -c` when just isn't on PATH but flake.nix is there), or\n" +
 			"left unset with a warning; with a rotor.toml, warns when its verify commands won't run.\n" +
-			"Adds .rotor/, .scratch/ and .claude/settings.local.json to .gitignore, installs the rotor-mgmt\n" +
+			"Adds .claude/settings.local.json to .gitignore, installs the rotor-mgmt\n" +
 			"and rotor-planner skills under .claude/skills/ unless the project has them, installs a Claude\n" +
 			"Code SessionStart hook in .claude/settings.local.json that records the mgmt and planner sessions\n" +
-			"(rotor role session), finds the project's herdr space, and makes sure the mgmt, planner and board\n" +
-			"terminals run in their own tabs, first in the space in that order. Without the herdr app it\n" +
-			"skips the space and tabs.\n\n" +
-			"The space is the one recorded in .rotor/app.json. If that is gone, or none is recorded, and\n" +
-			"init runs in a space with a single tab whose folder is this checkout (or unset), it uses the\n" +
+			"(rotor role session), lists the project's data directory\n" +
+			"($XDG_DATA_HOME/rotor/projects/<project>/, where its jobs and rotor's state live) in that file's\n" +
+			"permissions.additionalDirectories, finds the project's herdr space, and makes sure the mgmt,\n" +
+			"planner and board terminals run in their own tabs, first in the space in that order. mgmt and the\n" +
+			"planner get $ROTOR_JOBS, the data directory's jobs/; every terminal gets $ROTOR_PROJECT when it\n" +
+			"is set. Without the herdr app it skips the space and tabs.\n\n" +
+			"The space is the one recorded in the project's data directory (state/app.json). If that is\n" +
+			"gone, or none is recorded, and init runs in a space with a single tab whose folder is this\n" +
+			"checkout (or unset), it uses the\n" +
 			"current space and keeps that tab after the role tabs; otherwise it creates a new space.\n\n" +
 			"A running role terminal is left alone. When init starts mgmt or the planner again (it exited,\n" +
 			"herdr restarted), it resumes the session the role last ran with its resume command (by default\n" +
@@ -45,6 +50,12 @@ func newInitCmd(a *app) *cobra.Command {
 			root, err := a.root(ctx)
 			if err != nil {
 				return err
+			}
+			// A rotor.toml that doesn't load is setup's to report.
+			if cfg, err := config.Load(root); err == nil {
+				if err := checkHome(cfg); err != nil {
+					return err
+				}
 			}
 			socket, err := hc.SocketPath()
 			if err != nil {

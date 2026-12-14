@@ -14,7 +14,7 @@ import (
 // roundVerdict reads the verdict id was given in round from its round file.
 func (p *fproject) roundVerdict(t *testing.T, id ticket.ID, round int) grade.Verdict {
 	t.Helper()
-	b, err := os.ReadFile(grade.RoundVerdictPath(p.root, id, round))
+	b, err := os.ReadFile(grade.RoundVerdictPath(p.data, id, round))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,16 +28,16 @@ func (p *fproject) roundVerdict(t *testing.T, id ticket.ID, round int) grade.Ver
 // noRoundVerdict fails when id has a round file for round.
 func (p *fproject) noRoundVerdict(t *testing.T, id ticket.ID, round int) {
 	t.Helper()
-	if _, err := os.Stat(grade.RoundVerdictPath(p.root, id, round)); !os.IsNotExist(err) {
+	if _, err := os.Stat(grade.RoundVerdictPath(p.data, id, round)); !os.IsNotExist(err) {
 		t.Errorf("round %d of %s has a round file: %v", round, id, err)
 	}
 }
 
 func TestRoundVerdictPath(t *testing.T) {
-	if got, want := grade.RoundVerdictPath("/r", ftid(3), 2), "/r/.rotor/rounds/00002-03.r2.json"; got != want {
+	if got, want := grade.RoundVerdictPath("/r", ftid(3), 2), "/r/state/rounds/00002-03.r2.json"; got != want {
 		t.Errorf("ticket: %q, want %q", got, want)
 	}
-	if got, want := grade.RoundVerdictPath("/r", fid, 11), "/r/.rotor/rounds/00002.r11.json"; got != want {
+	if got, want := grade.RoundVerdictPath("/r", fid, 11), "/r/state/rounds/00002.r11.json"; got != want {
 		t.Errorf("job: %q, want %q", got, want)
 	}
 }
@@ -85,7 +85,7 @@ func TestRoundsKeepEveryVerdict(t *testing.T) {
 		t.Errorf("gate's round 2 = %+v", v)
 	}
 	// The live verdict file is the last grader's, as before.
-	if v, err := grade.ReadVerdict(p.root, ftid(2)); err != nil || v.Verdict != grade.Satisfied {
+	if v, err := grade.ReadVerdict(p.data, ftid(2)); err != nil || v.Verdict != grade.Satisfied {
 		t.Errorf("live verdict = %+v, %v", v, err)
 	}
 }
@@ -123,7 +123,7 @@ func TestRoundsNotRewritten(t *testing.T) {
 	p.step(t)
 	p.answer(t, 1, satisfied)
 	p.step(t) // collects 01's verdict; 02 and 03 still grading
-	path := grade.RoundVerdictPath(p.root, ftid(1), 1)
+	path := grade.RoundVerdictPath(p.data, ftid(1), 1)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

@@ -28,15 +28,15 @@ type Request struct {
 // FailedFrom), runs req.Edit, writes the spec atomically and appends one event
 // to the log, with the job's serial as the event's ticket. It returns the job as written and
 // the logged event.
-func Transition(root string, req Request) (*Job, events.Event, error) {
-	unlock, err := ticket.Lock(root)
+func Transition(data string, req Request) (*Job, events.Event, error) {
+	unlock, err := ticket.Lock(data)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
 	defer unlock()
 
 	id := FormatSerial(req.Serial)
-	f, err := Find(root, req.Serial)
+	f, err := Find(data, req.Serial)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
@@ -50,7 +50,7 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 		return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 	}
 	if from == ticket.Failed && req.To == ticket.Merging {
-		if err := failedAtReview(root, req.Serial); err != nil {
+		if err := failedAtReview(data, req.Serial); err != nil {
 			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
@@ -63,7 +63,7 @@ func Transition(root string, req Request) (*Job, events.Event, error) {
 			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
-	return write(root, f, from, req.To, req.Actor, req.Detail)
+	return write(data, f, from, req.To, req.Actor, req.Detail)
 }
 
 // FailedFrom is the status job serial's last move into failed came from in evs (its raw string:
@@ -81,8 +81,8 @@ func FailedFrom(evs []events.Event, serial int) ticket.Status {
 
 // failedAtReview refuses failed → merging for a job that didn't fail at review: only a review
 // failure can be waived.
-func failedAtReview(root string, serial int) error {
-	evs, err := events.Read(root)
+func failedAtReview(data string, serial int) error {
+	evs, err := events.Read(data)
 	if err != nil {
 		return err
 	}
@@ -99,15 +99,15 @@ func failedAtReview(root string, serial int) error {
 // Update edits a job under root without moving it: under the ticket lock it re-reads the
 // job, checks it is still in status from, runs edit, writes the spec and appends one event
 // (From and To both from) to the log.
-func Update(root string, serial int, from ticket.Status, actor ticket.Actor, detail string, edit func(*Job) error) (*Job, events.Event, error) {
-	unlock, err := ticket.Lock(root)
+func Update(data string, serial int, from ticket.Status, actor ticket.Actor, detail string, edit func(*Job) error) (*Job, events.Event, error) {
+	unlock, err := ticket.Lock(data)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
 	defer unlock()
 
 	id := FormatSerial(serial)
-	f, err := Find(root, serial)
+	f, err := Find(data, serial)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
@@ -119,10 +119,10 @@ func Update(root string, serial int, from ticket.Status, actor ticket.Actor, det
 			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
-	return write(root, f, from, from, actor, detail)
+	return write(data, f, from, from, actor, detail)
 }
 
-func write(root string, f *Job, from, to ticket.Status, actor ticket.Actor, detail string) (*Job, events.Event, error) {
+func write(data string, f *Job, from, to ticket.Status, actor ticket.Actor, detail string) (*Job, events.Event, error) {
 	if err := WriteFile(f); err != nil {
 		return nil, events.Event{}, err
 	}
@@ -130,7 +130,7 @@ func write(root string, f *Job, from, to ticket.Status, actor ticket.Actor, deta
 		TS: time.Now().UTC(), Ticket: f.ID(), From: string(from), To: string(to),
 		Actor: string(actor), Detail: detail,
 	}
-	if err := events.Append(root, ev); err != nil {
+	if err := events.Append(data, ev); err != nil {
 		return f, ev, fmt.Errorf("job %s written but event not logged: %w", f.ID(), err)
 	}
 	return f, ev, nil

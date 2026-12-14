@@ -138,6 +138,9 @@ func (e *BlockedError) Error() string {
 
 func (d *Dispatcher) root() string { return d.Config.Root }
 
+// data is the project's data directory: its jobs and rotor's state.
+func (d *Dispatcher) data() string { return d.Config.Data }
+
 // HookEnv is the environment the project's setup and teardown commands run with in plan's
 // worktree, root being the main checkout.
 func HookEnv(root string, plan Plan) map[string]string {
@@ -228,7 +231,7 @@ func (d *Dispatcher) space(ctx context.Context, res *Result) (string, error) {
 		res.Headless = "no app"
 		return "", nil
 	}
-	st, err := app.LoadState(d.root())
+	st, err := app.LoadState(d.data())
 	if err != nil {
 		return "", err
 	}

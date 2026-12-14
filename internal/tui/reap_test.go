@@ -52,10 +52,11 @@ func reapBoard(t *testing.T, opts Options, status string, exited bool) (b *actio
 	}
 	stream := b.core.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
 	drain(t, b.Model, stream)
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md",
 		"---\nstatus: "+status+"\nworker: "+term.Address+"\n---\n# The feature\n")
 	if !b.opts.ReadOnly {
 		cfg := config.Default(b.root)
+		cfg.Data = b.root
 		cfg.Project, cfg.WorktreeRoot = "rotor", t.TempDir()
 		b.opts.Config, b.opts.Dispatcher = cfg, NewDispatcher(cfg, b.core, b.app)
 	}

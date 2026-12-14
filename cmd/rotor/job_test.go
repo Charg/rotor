@@ -20,10 +20,10 @@ import (
 func jobProject(t *testing.T) string {
 	t.Helper()
 	repo, _ := project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md", "# rotor: spec\n\nbody\n")
-	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md", "# rotor: spec\n\nbody\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md",
 		"---\nstatus: ready\nblocked_by: [\"00001\"]\nbranch: \"rotor/00002\"\n---\n# Next thing\n")
-	testutil.WriteFile(t, repo, ".scratch/next-00002/issues/01-x.md", "---\ntitle: X\nstatus: done\n---\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/issues/01-x.md", "---\ntitle: X\nstatus: done\n---\n")
 	return repo
 }
 
@@ -118,7 +118,7 @@ func TestJobFail(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "job", "fail", "1"); err == nil {
 		t.Fatal("draft → failed accepted")
 	}
-	spec := filepath.Join(repo, ".scratch/rotor-00001/spec.md")
+	spec := filepath.Join(dataDir(t, repo), "jobs/rotor-00001/spec.md")
 	if data, _ := os.ReadFile(spec); string(data) != "# rotor: spec\n\nbody\n" {
 		t.Errorf("rejected move rewrote spec: %q", data)
 	}
@@ -128,7 +128,7 @@ func TestJobFail(t *testing.T) {
 	}
 	// A worker may not fail a job, not even its own.
 	t.Setenv(envJob, "00002")
-	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
 	if _, _, err := run(t, "-C", repo, "job", "fail", "2"); err == nil {
 		t.Fatal("worker fail accepted")
 	}
@@ -136,7 +136,7 @@ func TestJobFail(t *testing.T) {
 
 func TestJobReady(t *testing.T) {
 	repo := jobProject(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/03-draft.md", "---\ntitle: Draft\nstatus: draft\n---\nbody\n")
 	out, _, err := run(t, "-C", repo, "job", "ready", "1")
 	if err != nil || out != "00001: draft → ready (1 draft ticket readied)\n" {
 		t.Fatalf("ready = %q, %v", out, err)
@@ -150,7 +150,7 @@ func TestJobReady(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	data, _ := os.ReadFile(filepath.Join(repo, ".scratch/rotor-00001/spec.md"))
+	data, _ := os.ReadFile(filepath.Join(dataDir(t, repo), "jobs/rotor-00001/spec.md"))
 	if !strings.HasPrefix(string(data), "---\nstatus: ready\n---\n") || !strings.HasSuffix(string(data), "\n# rotor: spec\n\nbody\n") {
 		t.Errorf("spec = %q", data)
 	}
@@ -158,7 +158,7 @@ func TestJobReady(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "job", "ready", "2"); err == nil || !strings.Contains(err.Error(), "only a draft or failed job can be readied") {
 		t.Errorf("ready of a ready feature: %v", err)
 	}
-	testutil.WriteFile(t, repo, ".scratch/inbox-00003/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/inbox-00003/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	if _, _, err := run(t, "-C", repo, "job", "ready", "3"); err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Errorf("ready of the inbox: %v", err)
 	}
@@ -168,9 +168,9 @@ func TestJobReady(t *testing.T) {
 func TestJobShowPRStatus(t *testing.T) {
 	repo := jobProject(t)
 	const pr = "https://github.com/o/r/pull/33"
-	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md",
 		"---\nstatus: merging\npr: \""+pr+"\"\n---\n# Next thing\n")
-	if _, err := merge.SavePRSnapshot(repo, ticket.JobID(2), merge.PRSnapshot{
+	if _, err := merge.SavePRSnapshot(dataDir(t, repo), ticket.JobID(2), merge.PRSnapshot{
 		URL: pr, State: merge.StateOpen, Mergeable: "CONFLICTING", MergeState: "DIRTY",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestJobShowPRStatus(t *testing.T) {
 		t.Errorf("ticket show lacks %q:\n%s", want, out)
 	}
 	// Without a snapshot, the recorded PR alone.
-	if err := merge.RemovePRSnapshot(repo, ticket.JobID(2)); err != nil {
+	if err := merge.RemovePRSnapshot(dataDir(t, repo), ticket.JobID(2)); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err = run(t, "-C", repo, "job", "show", "2")
@@ -206,8 +206,8 @@ func TestJobShowPRStatus(t *testing.T) {
 func waiveProject(t *testing.T) string {
 	t.Helper()
 	repo := jobProject(t)
-	testutil.WriteFile(t, repo, ".scratch/next-00002/spec.md", "---\nstatus: review\nbranch: \"rotor/00002\"\n---\n# Next thing\n")
-	testutil.WriteFile(t, repo, ".rotor/reports/00002.json", `{"verdict": "changes_requested", "sha": "abc", "round": 1,
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md", "---\nstatus: review\nbranch: \"rotor/00002\"\n---\n# Next thing\n")
+	testutil.WriteFile(t, dataDir(t, repo), "state/reports/00002.json", `{"verdict": "changes_requested", "sha": "abc", "round": 1,
 "reviewers": [], "findings": [{"id": "B1", "severity": "blocking", "title": "Off by one", "evidence": "x"}]}`)
 	return repo
 }
@@ -225,7 +225,7 @@ func TestJobWaive(t *testing.T) {
 	if !strings.Contains(stderr, "review agents not stopped") {
 		t.Errorf("stderr = %q", stderr)
 	}
-	evs, err := events.Read(repo)
+	evs, err := events.Read(dataDir(t, repo))
 	if err != nil || len(evs) != 1 || evs[0].Detail != "waived: bounded by the caller" || evs[0].Actor != "human" {
 		t.Errorf("events = %+v, %v", evs, err)
 	}
@@ -241,9 +241,9 @@ func TestJobWaiveRefusesAgents(t *testing.T) {
 	for _, env := range []string{role.Env, envJob} {
 		t.Run(env, func(t *testing.T) {
 			repo := waiveProject(t)
-			spec := filepath.Join(repo, ".scratch/next-00002/spec.md")
+			spec := filepath.Join(dataDir(t, repo), "jobs/next-00002/spec.md")
 			before, _ := os.ReadFile(spec)
-			report, _ := os.ReadFile(filepath.Join(repo, ".rotor/reports/00002.json"))
+			report, _ := os.ReadFile(filepath.Join(dataDir(t, repo), "state/reports/00002.json"))
 			t.Setenv(env, map[string]string{role.Env: "mgmt", envJob: "00002"}[env])
 			_, _, err := run(t, "-C", repo, "job", "waive", "2", "--reason", "trust me")
 			if err == nil || !strings.Contains(err.Error(), "only a person may waive review") {
@@ -252,10 +252,10 @@ func TestJobWaiveRefusesAgents(t *testing.T) {
 			if after, _ := os.ReadFile(spec); string(after) != string(before) {
 				t.Errorf("spec changed: %q", after)
 			}
-			if after, _ := os.ReadFile(filepath.Join(repo, ".rotor/reports/00002.json")); string(after) != string(report) {
+			if after, _ := os.ReadFile(filepath.Join(dataDir(t, repo), "state/reports/00002.json")); string(after) != string(report) {
 				t.Errorf("report changed: %q", after)
 			}
-			if evs, _ := events.Read(repo); len(evs) != 0 {
+			if evs, _ := events.Read(dataDir(t, repo)); len(evs) != 0 {
 				t.Errorf("events = %+v", evs)
 			}
 		})

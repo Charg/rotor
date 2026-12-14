@@ -35,10 +35,10 @@ func TestMergeLocalFastForward(t *testing.T) {
 	if head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); head != tip || res.Commit != tip {
 		t.Fatalf("main at %s (result %s), want the branch tip %s", head, res.Commit, tip)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Done {
+	if s := status(t, cfg.Data).Status; s != ticket.Done {
 		t.Fatalf("status %s, want done", s)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00001" || ev.To != string(ticket.Done) || ev.Actor != string(ticket.Rotor) ||
+	if ev := lastEvent(t, cfg.Data); ev.Ticket != "00001" || ev.To != string(ticket.Done) || ev.Actor != string(ticket.Rotor) ||
 		!strings.Contains(ev.Detail, "fast-forwarded main") || ev != res.Event {
 		t.Fatalf("event %+v (result %+v)", ev, res.Event)
 	}
@@ -49,7 +49,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 
 func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 	cfg := project(t, config.MergeLocal, ticket.Merging)
-	testutil.WriteFile(t, cfg.Root, ".gitignore", ".scratch/\n.rotor/\nmore\n")
+	testutil.WriteFile(t, cfg.Root, ".gitignore", "jobs/\n.rotor/\nmore\n")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
 	_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)
@@ -62,7 +62,7 @@ func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
 		t.Fatal("main moved")
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 }
@@ -98,7 +98,7 @@ func TestMergeLocalDiverged(t *testing.T) {
 	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
 		t.Fatal("main moved without confirmation")
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 
@@ -115,8 +115,8 @@ func TestMergeLocalDiverged(t *testing.T) {
 		!strings.Contains(msg, "rotor job 00001") {
 		t.Fatalf("merge message %q", msg)
 	}
-	if !strings.Contains(res.String(), "merge commit") || status(t, cfg.Root).Status != ticket.Done {
-		t.Fatalf("result %q, status %s", res, status(t, cfg.Root).Status)
+	if !strings.Contains(res.String(), "merge commit") || status(t, cfg.Data).Status != ticket.Done {
+		t.Fatalf("result %q, status %s", res, status(t, cfg.Data).Status)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestMergeLocalConflictAborts(t *testing.T) {
 	if st := testutil.Git(t, cfg.Root, "status", "--porcelain", "--untracked-files=no"); st != "" {
 		t.Fatalf("main checkout left dirty: %q", st)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 }
@@ -153,7 +153,7 @@ func TestMergeLocalAlreadyMerged(t *testing.T) {
 	if _, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err != nil {
 		t.Fatal(err)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Done {
+	if s := status(t, cfg.Data).Status; s != ticket.Done {
 		t.Fatalf("status %s, want done", s)
 	}
 }

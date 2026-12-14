@@ -37,13 +37,13 @@ func Received(ctx context.Context, core hc.API, target, worker string) (bool, er
 // that an earlier start marked as sending and didn't clear: one its recorded worker received is
 // cleared, one it never received is unmarked so this start sends it.
 func (d *Dispatcher) settleCarryover(ctx context.Context, id ticket.ID, worker string) error {
-	root := d.root()
+	data := d.data()
 	for _, c := range []struct {
 		path  string
 		clear func(string, ticket.ID) error
 	}{
-		{ticket.FeedbackPath(root, id), ticket.ClearFeedback},
-		{ticket.AnswerPath(root, id), ticket.ClearAnswer},
+		{ticket.FeedbackPath(data, id), ticket.ClearFeedback},
+		{ticket.AnswerPath(data, id), ticket.ClearAnswer},
 	} {
 		target, err := ticket.SendingTo(c.path)
 		if err != nil {
@@ -57,7 +57,7 @@ func (d *Dispatcher) settleCarryover(ctx context.Context, id ticket.ID, worker s
 			return err
 		}
 		if got {
-			err = c.clear(root, id)
+			err = c.clear(data, id)
 		} else {
 			err = ticket.UnmarkSending(c.path)
 		}

@@ -30,14 +30,14 @@ func newTicketLogCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			if _, err := ticket.Find(root, id); err != nil {
+			if _, err := ticket.Find(data, id); err != nil {
 				return err
 			}
-			evs, err := events.Read(root)
+			evs, err := events.Read(data)
 			if err != nil {
 				return err
 			}
@@ -59,14 +59,14 @@ func newJobLogCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			if _, err := job.Find(root, serial); err != nil {
+			if _, err := job.Find(data, serial); err != nil {
 				return err
 			}
-			evs, err := events.Read(root)
+			evs, err := events.Read(data)
 			if err != nil {
 				return err
 			}
@@ -88,11 +88,11 @@ func newJobFocusCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			f, err := job.Find(root, serial)
+			f, err := job.Find(data, serial)
 			if err != nil {
 				return err
 			}

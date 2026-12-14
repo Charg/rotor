@@ -25,9 +25,9 @@ func jobAsking(t *testing.T, worker string, n int) string {
 	if worker != "" {
 		w = "worker: " + worker + "\n"
 	}
-	testutil.WriteFile(t, root, ".scratch/five-00005/spec.md", "---\nstatus: in-progress\n"+w+"---\n# Five\n\nBody.\n")
-	testutil.WriteFile(t, root, ".scratch/five-00005/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n\nBody.\n")
-	testutil.WriteFile(t, root, ".scratch/five-00005/issues/02-b.md", "---\ntitle: B\nstatus: ready\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/five-00005/spec.md", "---\nstatus: in-progress\n"+w+"---\n# Five\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/five-00005/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/five-00005/issues/02-b.md", "---\ntitle: B\nstatus: ready\n---\n\nBody.\n")
 	if _, err := job.Ask(root, 5, n, "Which lock?"); err != nil {
 		t.Fatal(err)
 	}

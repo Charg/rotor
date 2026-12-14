@@ -23,10 +23,10 @@ func ReportPath(f *job.Job) (string, error) {
 	return job.ReportPath(f), nil
 }
 
-// Report finds job serial's report under root (`rotor job report`, the board's e key): the
+// Report finds job serial's report under data (`rotor job report`, the board's e key): the
 // path of a done spike's report.md. It refuses a job with no report, and a report not written.
-func Report(root string, serial int) (string, error) {
-	f, err := job.Find(root, serial)
+func Report(data string, serial int) (string, error) {
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return "", err
 	}

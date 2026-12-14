@@ -26,7 +26,7 @@ type Result struct {
 // reconciler runs it once per pass; only the board holding the board lock does, so the queue has
 // one writer.
 type Relay struct {
-	Root    string
+	Data    string
 	Project string
 	Core    hc.API
 	// Now is the clock for queue records (default time.Now).
@@ -59,15 +59,15 @@ func (r *Relay) now() time.Time {
 // the two, the escalation is sent again on restart: at least once, never lost; normal restarts
 // deliver exactly once.
 func (r *Relay) Run(ctx context.Context) []Result {
-	store, err := job.Load(r.Root)
+	store, err := job.Load(r.Data)
 	if err != nil {
 		return []Result{{Err: err}}
 	}
-	evs, err := events.Read(r.Root)
+	evs, err := events.Read(r.Data)
 	if err != nil {
 		return []Result{{Err: err}}
 	}
-	recs, err := Read(r.Root)
+	recs, err := Read(r.Data)
 	if err != nil {
 		return []Result{{Err: err}}
 	}
@@ -82,7 +82,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 			continue
 		}
 		rec := Record{TS: r.now(), Escalation: e, State: Queued}
-		if err := Append(r.Root, rec); err != nil {
+		if err := Append(r.Data, rec); err != nil {
 			return []Result{{Escalation: e, Err: err}}
 		}
 		recs = append(recs, rec)
@@ -125,7 +125,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 
 // end records how an escalation ended, in the queue and in the event log.
 func (r *Relay) end(res Result) error {
-	err := Append(r.Root, Record{TS: r.now(), Escalation: res.Escalation, State: res.State, Detail: res.Detail})
+	err := Append(r.Data, Record{TS: r.now(), Escalation: res.Escalation, State: res.State, Detail: res.Detail})
 	ev := events.Event{TS: r.now(), Actor: string(ticket.Rotor),
 		Detail: fmt.Sprintf("escalation %s %s: %s", res.Event, res.State, res.Detail)}
 	if res.Event == Failed || res.Event == Concern {
@@ -133,7 +133,7 @@ func (r *Relay) end(res Result) error {
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)
 	}
-	return errors.Join(err, events.Append(r.Root, ev))
+	return errors.Join(err, events.Append(r.Data, ev))
 }
 
 // mgmt returns the address of the project's live mgmt terminal, or "" if there is none.

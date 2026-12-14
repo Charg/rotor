@@ -44,7 +44,7 @@ func writeTicket(t *testing.T, root, file, title, status, blockedBy string) {
 	for _, v := range []string{title, status, blockedBy} {
 		content = strings.Replace(content, "\x00", v, 1)
 	}
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/issues/"+file, content)
+	testutil.WriteFile(t, root, "jobs/rotor-00001/issues/"+file, content)
 }
 
 // env is a project with job 00001 ready (ticket 01 done, 02 ready and blocked by 04, 04 ready
@@ -65,9 +65,10 @@ func newEnv(t *testing.T) *env {
 	writeTicket(t, root, "01-base.md", "Base", "done", "")
 	writeTicket(t, root, "02-wire-up.md", "Wire up", "ready", `"04"`)
 	writeTicket(t, root, "04-dispatch-reap.md", "Dispatch and reap", "ready", `"01"`)
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\n---\n# rotor-00001 - The feature\n")
+	testutil.WriteFile(t, root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\n---\n# rotor-00001 - The feature\n")
 
 	cfg := config.Default(root)
+	cfg.Data = root
 	cfg.Project = "proj"
 	cfg.Verify = []string{"just lint", "just test"}
 	cfg.Worker.Command = []string{"claude", "--model", "haiku"}
@@ -78,7 +79,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.space = created.Space
-	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+e.space+`"}`)
+	testutil.WriteFile(t, root, "state/app.json", `{"space_id": "`+e.space+`"}`)
 	// Terminals the app starts run in the core, as in herdr.
 	e.app.NewTerminal = func(folder string, _ []string) string {
 		term, err := e.core.Run(context.Background(), hc.RunParams{Cwd: folder})
@@ -217,7 +218,7 @@ func TestDispatchLaunch(t *testing.T) {
 		t.Errorf("record = %+v, %v; result %+v", rec, err, res)
 	}
 
-	settingsPath := filepath.Join(plan.Worktree, dispatch.SettingsFile)
+	settingsPath := dispatch.SettingsPath(e.d.Config.Data, plan.ID)
 	b, err := os.ReadFile(settingsPath)
 	if err != nil {
 		t.Fatal(err)
@@ -271,8 +272,8 @@ func TestDispatchHeadless(t *testing.T) {
 	for name, setup := range map[string]func(*env){
 		"no app":            func(e *env) { e.d.App = nil },
 		"app unavailable":   func(e *env) { e.app.SetUnavailable(true) },
-		"no space recorded": func(e *env) { e.must(os.Remove(filepath.Join(e.root, ".rotor/app.json"))) },
-		"space not in app":  func(e *env) { testutil.WriteFile(t, e.root, ".rotor/app.json", `{"space_id":"gone"}`) },
+		"no space recorded": func(e *env) { e.must(os.Remove(filepath.Join(e.root, "state/app.json"))) },
+		"space not in app":  func(e *env) { testutil.WriteFile(t, e.root, "state/app.json", `{"space_id":"gone"}`) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

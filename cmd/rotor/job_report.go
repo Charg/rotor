@@ -20,11 +20,11 @@ func newJobReportCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
-			path, err := action.Report(root, serial)
+			path, err := action.Report(data, serial)
 			if err != nil {
 				return err
 			}

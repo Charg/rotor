@@ -15,14 +15,14 @@ func reviewRoundProject(t *testing.T, reason string) (repo, wt string) {
 	t.Helper()
 	repo, wt = workProject(t)
 	for _, f := range []string{"01-a", "02-b"} {
-		testutil.WriteFile(t, repo, ".scratch/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
 	}
-	testutil.WriteFile(t, repo, ".rotor/results/00001.md", "result\n")
+	testutil.WriteFile(t, dataDir(t, repo), "state/results/00001.md", "result\n")
 	for _, e := range []events.Event{
 		{Ticket: "00001", From: "grading", To: "merging", Actor: "rotor"},
 		{Ticket: "00001", From: "merging", To: "in-progress", Actor: "rotor", Detail: "PR round 1/3: PR https://github.com/o/r/pull/7 has changes requested"},
 	} {
-		if err := events.Append(repo, e); err != nil {
+		if err := events.Append(dataDir(t, repo), e); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -32,7 +32,7 @@ func reviewRoundProject(t *testing.T, reason string) (repo, wt string) {
 			"points": [{"key": "T1", "thread": true, "author": "carol"}, {"key": "R1", "author": "carol"}],
 			"message": "rotor: PR https://github.com/o/r/pull/7 has changes requested. ### a.go:3 (key T1)"}}`
 	}
-	testutil.WriteFile(t, repo, ".rotor/merge/00001-00.json", rec)
+	testutil.WriteFile(t, dataDir(t, repo), "state/merge/00001-00.json", rec)
 	t.Setenv(envJob, "00001")
 	return repo, wt
 }
@@ -45,14 +45,14 @@ func TestJobSubmitAfterReviewRound(t *testing.T) {
 		{"a point missing", `[{"key": "T1", "verdict": "fixed", "reply": "Fixed in abc1234."}]`, "no reply to review point R1"},
 	} {
 		if tc.replies != "" {
-			testutil.WriteFile(t, repo, ".rotor/replies/00001.json", tc.replies)
+			testutil.WriteFile(t, dataDir(t, repo), "state/replies/00001.json", tc.replies)
 		}
 		if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
 	}
 	// Every point declined and no new commit: fine.
-	testutil.WriteFile(t, repo, ".rotor/replies/00001.json", `[
+	testutil.WriteFile(t, dataDir(t, repo), "state/replies/00001.json", `[
 		{"key": "T1", "verdict": "declined", "reply": "The name matches the flag's other uses."},
 		{"key": "R1", "verdict": "declined", "reply": "Out of scope for this change."}]`)
 	out, _, err := run(t, "-C", wt, "job", "submit")
@@ -81,7 +81,7 @@ func TestJobSubmitAfterLaterMergingStay(t *testing.T) {
 		{Ticket: "00001", From: "grading", To: "merging", Actor: "rotor"},
 		{Ticket: "00001", From: "merging", To: "in-progress", Actor: "rotor", Detail: "checks failed"},
 	} {
-		if err := events.Append(repo, e); err != nil {
+		if err := events.Append(dataDir(t, repo), e); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,7 +99,7 @@ func TestJobSubmitRedispatchedAfterReviewRound(t *testing.T) {
 		{Ticket: "00001", From: "failed", To: "ready", Actor: "human"},
 		{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"},
 	} {
-		if err := events.Append(repo, e); err != nil {
+		if err := events.Append(dataDir(t, repo), e); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -107,7 +107,7 @@ func TestJobSubmitRedispatchedAfterReviewRound(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "The review round's message follows.") || !strings.Contains(err.Error(), "(key T1)") {
 		t.Fatalf("submit err = %v, want the review message", err)
 	}
-	testutil.WriteFile(t, repo, ".rotor/replies/00001.json", `[
+	testutil.WriteFile(t, dataDir(t, repo), "state/replies/00001.json", `[
 		{"key": "T1", "verdict": "fixed", "reply": "Fixed in abc1234."},
 		{"key": "R1", "verdict": "declined", "reply": "Out of scope."}]`)
 	if _, _, err := run(t, "-C", wt, "job", "submit"); err != nil {

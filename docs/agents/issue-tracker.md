@@ -1,9 +1,15 @@
 # Issue tracker: Local Markdown (rotor format)
 
-Issues and specs live in `.scratch/` (gitignored) in the main checkout.
+Issues and specs live outside the repository, in the jobs directory of the project's data
+directory: `$XDG_DATA_HOME/rotor/projects/<project>/jobs/` (else
+`~/.local/share/rotor/projects/<project>/jobs/`, on macOS too). `rotor init` sets `$ROTOR_JOBS` to
+it in the mgmt and planner terminals; rotor's state lives beside it in `state/`. `<project>` is
+`rotor.toml`'s `project`, or `$ROTOR_PROJECT` when set (a second clone of the same project needs
+its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor/` move them with
+`rotor migrate`.
 
-- One job per directory: `.scratch/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
-- Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d .scratch/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
+- One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
+- Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
   `kind`, `touches`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.

@@ -13,7 +13,7 @@ import (
 func TestPauseResumeWhileBoardHoldsLock(t *testing.T) {
 	repo, wt := readyProject(t)
 	t.Setenv("USER", "chris")
-	release, held, err := lock.Try(repo)
+	release, held, err := lock.Try(dataDir(t, repo))
 	if err != nil || !held {
 		t.Fatalf("take lock: held=%v err=%v", held, err)
 	}
@@ -23,7 +23,7 @@ func TestPauseResumeWhileBoardHoldsLock(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out, "paused by chris at ") {
 		t.Fatalf("pause: %q, %v", out, err)
 	}
-	s, ok, err := pause.Read(repo)
+	s, ok, err := pause.Read(dataDir(t, repo))
 	if err != nil || !ok || s.By != "chris" || s.At.IsZero() {
 		t.Errorf("flag = %+v, %v, %v", s, ok, err)
 	}
@@ -35,14 +35,14 @@ func TestPauseResumeWhileBoardHoldsLock(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out, "resumed") {
 		t.Fatalf("resume: %q, %v", out, err)
 	}
-	if _, ok, _ := pause.Read(repo); ok {
+	if _, ok, _ := pause.Read(dataDir(t, repo)); ok {
 		t.Error("still paused")
 	}
 	if out, _, _ := run(t, "-C", wt, "resume"); !strings.HasPrefix(out, "not paused") {
 		t.Errorf("second resume: %q", out)
 	}
 
-	evs, _ := events.Read(repo)
+	evs, _ := events.Read(dataDir(t, repo))
 	var details []string
 	for _, e := range evs {
 		details = append(details, e.Actor+": "+e.Detail)
