@@ -22,12 +22,15 @@ func newInitCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up this repository for rotor",
-		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing.\n\n" +
+		Long: "Set up this repository for rotor. Safe to run again: it only adds what is missing and brings\n" +
+			"rotor's skills up to date.\n\n" +
 			"Writes a commented rotor.toml if there is none, with verify set to the justfile's lint and\n" +
 			"test recipes (through `nix develop -c` when just isn't on PATH but flake.nix is there), or\n" +
 			"left unset with a warning; with a rotor.toml, warns when its verify commands won't run.\n" +
-			"Adds .claude/settings.local.json to .gitignore, installs the rotor-mgmt\n" +
-			"and rotor-planner skills under .claude/skills/ unless the project has them, installs a Claude\n" +
+			"Adds .claude/settings.local.json and the skills to .gitignore, writes the rotor-mgmt and\n" +
+			"rotor-planner skills under .claude/skills/ when they are missing or differ from this rotor's\n" +
+			"(rotor owns them: put project rules in AGENTS.md; a symlinked skill is left alone, and one git\n" +
+			"still tracks gets the git rm --cached command to untrack it, which init never runs), installs a Claude\n" +
 			"Code SessionStart hook in .claude/settings.local.json that records the mgmt and planner sessions\n" +
 			"(rotor role session), lists the project's data directory\n" +
 			"($XDG_DATA_HOME/rotor/projects/<project>/, where its jobs and rotor's state live) in that file's\n" +
@@ -74,6 +77,7 @@ func newInitCmd(a *app) *cobra.Command {
 
 				LookPath: exec.LookPath,
 				Recipes:  doctor.JustRecipes,
+				Tracked:  doctor.GitFiles(a.git),
 
 				Transcript: cost.Find,
 				Fresh:      fresh,

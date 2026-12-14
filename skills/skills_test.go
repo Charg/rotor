@@ -39,6 +39,7 @@ func TestMgmtSkill(t *testing.T) {
 	for _, want := range []string{
 		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
 		"## `rotor: failed <NNNNN>`", "## `rotor: job-done <job>`", "## Comments", "AGENTS.md",
+		"rotor installs and updates this skill, so local edits are overwritten", "project-specific rules in the project's `AGENTS.md`",
 		"rotor job ls", "rotor job show", "rotor job log", "rotor job answer", "rotor job ready",
 		"rotor job fail", "rotor job merge", "rotor ticket ls", "rotor ticket show", "rotor doctor",
 		"Rotor-Ticket", "kind: inbox",
@@ -78,6 +79,7 @@ func TestPlannerSkill(t *testing.T) {
 	for _, want := range []string{
 		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
 		"mgmt writes concerns, the planner writes jobs", "rotor-mgmt",
+		"rotor installs and updates this skill, so local edits are overwritten", "project-specific rules in the project's `AGENTS.md`",
 		"## Shaping", "## Writing a feature", "## Sizing", "## touches", "## Editing", "## Concerns", "## Readying",
 		"`$ROTOR_JOBS/<slug>-<NNNNN>/`", "status: draft", "blocked_by", "touches", "type: fix", "breaking: true",
 		"issues/<NN>-<slug>.md", "**What to build:**", "**Acceptance criteria:**",

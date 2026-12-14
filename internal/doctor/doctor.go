@@ -133,11 +133,16 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 
 	if p.Path == "" {
 		add(d.repoChecks(ctx, cfg, true)...)
+		add(CheckSkills(ctx, cfg.Root, GitFiles(d.Git))...)
 		return rs
 	}
 	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command))
-	for _, r := range p.Repos {
+	for i, r := range p.Repos {
 		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false)...)
+		if i == 0 {
+			// init installs the skills in the primary repo only.
+			repo = append(repo, CheckSkills(ctx, r.Config.Root, GitFiles(d.Git))...)
+		}
 		for i := range repo {
 			repo[i].Repo = r.Name
 		}

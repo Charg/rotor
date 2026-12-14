@@ -117,6 +117,16 @@ which also reminds each session that it is mgmt or the planner and which skill t
 `rotor init --fresh` starts them anew, and a `[mgmt]`/`[planner]` `resume` command adapts it to
 another agent.
 
+The `rotor-mgmt` and `rotor-planner` skills in `.claude/skills/` are rotor's, like the rest of what
+it generates: init adds them to `.gitignore` and writes them whenever they differ from the running
+rotor's, and the same `SessionStart` hook refreshes them each time mgmt, the planner or a shaping
+session starts, so an upgrade reaches the agents with no manual step. Edits to them are
+overwritten: put your project's rules for mgmt and the planner in its `AGENTS.md`. A skill
+directory that is a symlink is left alone. A project that committed the skills before rotor
+generated them gets the command to untrack them (`git rm -r --cached .claude/skills/rotor-mgmt
+.claude/skills/rotor-planner`) to commit with the new `.gitignore` lines; rotor never stages or
+commits.
+
 A new `rotor.toml` gets `verify` from the justfile: `just lint` and `just test`, whichever recipes
 exist, prefixed with `nix develop -c` when `just` isn't on PATH but `flake.nix` is there. With
 neither recipe init leaves `verify` commented out and warns that workers and graders will skip

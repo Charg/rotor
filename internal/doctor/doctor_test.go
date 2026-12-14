@@ -721,9 +721,18 @@ func TestDoctorMultiRepo(t *testing.T) {
 		if r.Repo != "" && (r.Name == "mgmt command" || r.Name == "planner command") {
 			t.Errorf("%s checked per repo", r.Name)
 		}
+		if strings.HasPrefix(r.Name, "skill ") && r.Repo != "api" {
+			t.Errorf("%s checked in repo %q, want only the primary, api", r.Name, r.Repo)
+		}
+		if r.Name == "skill rotor-mgmt" && r.Level != doctor.Warn {
+			t.Errorf("missing mgmt skill = %+v, want a warning", r)
+		}
 	}
 	if repos["api"] == 0 || repos["web"] == 0 {
 		t.Fatalf("checks per repo %v, want api's and web's", repos)
+	}
+	if !strings.Contains(out.String(), "skill rotor-planner") {
+		t.Error("no skill checks")
 	}
 	if !warned {
 		t.Fatal("no warning for web's max_workers")

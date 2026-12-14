@@ -18,6 +18,8 @@ rotor never types into this terminal. Escalations (failed, stalled and finished 
 questions, new concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
 **mgmt writes concerns, the planner writes jobs.**
 
+rotor installs and updates this skill, so local edits are overwritten: put project-specific rules in the project's `AGENTS.md`.
+
 A shaping session (`rotor job shape <NNNNN>`, board key `B`) works one draft job only: the job its session start names. Shape that job with the human, write nothing for any other, and ready it only when they agree.
 
 ## The one rule

@@ -400,6 +400,15 @@ just test   # go test ./...
   (`role.HookOutput`) whose `additionalContext` (`role.Context`) names the role and its skill, even
   when recording fails. Change what a role session is told there; keep it a pointer to the skill,
   not a copy of it.
+- The installed skills (`.claude/skills/rotor-mgmt`, `rotor-planner` in the primary repo's main
+  checkout) are generated, gitignored (`setup.Ignored`) and always the running binary's version.
+  Only `skills.Install` writes them (a missing or differing one; a symlinked skill directory, or
+  any directory on the way, is `Linked` and left alone, so rotor's own repo keeps linking them to
+  `skills/`), called from init and from `rotor role session` for mgmt, planner and shaper
+  sessions (a failure goes to stderr, never stdout). `skills.Check` reads the same states without
+  writing; `doctor.CheckSkills` reports them for the primary repo only. A skill git still tracks gets `skills.UntrackCommand` printed (init) or reported;
+  rotor never stages or commits. Project rules for mgmt and the planner go in the project's
+  `AGENTS.md`, never in the installed copies.
 - When init starts mgmt or the planner (no live terminal), it resumes the role's recorded session
   with the role's `resume` command (`config.Agent.Resume`, `{session}` set to the id) if the
   session's transcript exists (`Init.Transcript`, real one `cost.Find`) and init doesn't run with
