@@ -194,6 +194,10 @@ type Model struct {
 	// g presses so a stale timeout doesn't cancel a later one.
 	goPending bool
 	goSeq     int
+
+	// shaping holds the jobs (by serial) whose B is still opening their shaping session, so a
+	// second B doesn't start a second one.
+	shaping map[int]bool
 }
 
 type screen struct {
@@ -291,6 +295,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(tick(), read)
 	case attachMsg:
 		return m, m.attach(msg.addr, msg.what)
+	case shapedMsg:
+		delete(m.shaping, msg.serial)
+		return m.Update(msg.msg)
 	case goTimeoutMsg:
 		if msg.seq == m.goSeq {
 			m.goPending = false

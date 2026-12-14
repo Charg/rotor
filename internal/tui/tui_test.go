@@ -84,7 +84,7 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 		t.Fatalf("command %s did not finish within %s", cmdName(cmd), settleTimeout)
 	}
 	switch msg := msg.(type) {
-	case screenMsg, NoticeMsg, attachMsg, reapMsg:
+	case screenMsg, NoticeMsg, attachMsg, reapMsg, shapedMsg:
 		_, next := m.Update(msg)
 		settle(t, m, next)
 	case tea.BatchMsg:

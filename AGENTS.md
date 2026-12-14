@@ -390,9 +390,10 @@ just test   # go test ./...
   the terminals labelled with it skips `Terminal.Shapes()` (the reconciler's `terminals`,
   redispatch, reap, the board's `jobWorker`). rotor never closes a live one's tab: the human
   does. Whether a job can be shaped is `action.Shapeable`, for the command and the board alike. On the
-  board `B` ("B brainstorm", only for a draft: `shapeable`) runs it with the job's repo config,
-  attaches as `f` does when headless, and works on a read-only board (`mutates`); the expanded
-  pane names a live shaping session (`(*Model).jobShaper`).
+  board `B` ("B brainstorm", offered when `action.Shapeable` is nil) runs it with the job's repo
+  config, refuses a second `B` on a job while one is still opening (`Model.shaping`, cleared by
+  `shapedMsg`), attaches as `f` does when headless, and works on a read-only board (`mutates`);
+  the expanded pane names a live shaping session (`(*Model).jobShaper`).
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.

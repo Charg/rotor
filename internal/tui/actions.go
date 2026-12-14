@@ -229,8 +229,13 @@ func (m *Model) focus(id ticket.ID, addr string) tea.Cmd {
 // shape opens or focuses draft job f's shaping session (B), as `rotor job shape` does, in f's
 // repo; with no app it attaches to it the way f does to a worker.
 func (m *Model) shape(f *job.Job) tea.Cmd {
-	if !shapeable(f) {
-		m.fail(fmt.Errorf("brainstorm: job %s is %s: only a %s job is shaped", f.ID(), f.Status, ticket.Draft))
+	if err := action.Shapeable(f); err != nil {
+		m.fail(fmt.Errorf("brainstorm: %w", err))
+		return nil
+	}
+	if m.shaping[f.Serial] {
+		// A second B before the first one's session shows would start a second session.
+		m.fail(fmt.Errorf("brainstorm: job %s's shaping session is already opening", f.ID()))
 		return nil
 	}
 	if m.opts.API == nil || m.core != coreUp {
@@ -243,23 +248,33 @@ func (m *Model) shape(f *job.Job) tea.Cmd {
 	}
 	s := action.Shape{Config: cfg, App: m.opts.App, Core: m.opts.API, Data: m.opts.Data, Transcript: cost.Find}
 	serial := f.Serial
+	if m.shaping == nil {
+		m.shaping = map[int]bool{}
+	}
+	m.shaping[serial] = true
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
 		defer cancel()
 		res, err := action.ShapeJob(ctx, s, serial)
+		done := shapedMsg{serial: serial}
 		switch {
 		case err != nil:
-			return NoticeMsg{Err: fmt.Errorf("brainstorm: %w", err)}
+			done.msg = NoticeMsg{Err: fmt.Errorf("brainstorm: %w", err)}
 		case res.Headless:
-			return attachMsg{addr: res.Terminal, what: "shaping session"}
+			done.msg = attachMsg{addr: res.Terminal, what: "shaping session"}
+		default:
+			done.msg = NoticeMsg{Text: res.String()}
 		}
-		return NoticeMsg{Text: res.String()}
+		return done
 	}
 }
 
-// shapeable reports whether job f can be shaped in a session of its own (B): a draft, not the
-// concern inbox.
-func shapeable(f *job.Job) bool { return f.Status == ticket.Draft && !job.IsInbox(f) }
+// shapedMsg ends B's work on job serial, which may open its shaping session again; msg is what
+// the board does next (a notice, or attaching to the session).
+type shapedMsg struct {
+	serial int
+	msg    tea.Msg
+}
 
 // attach suspends the board and runs `hc attach` on the terminal until the user detaches.
 func (m *Model) attach(addr, what string) tea.Cmd {
@@ -378,7 +393,7 @@ func (m *Model) actionHints() []string {
 		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
-		add(shapeable(f), "B brainstorm")
+		add(action.Shapeable(f) == nil, "B brainstorm")
 		add(true, "l log")
 		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")

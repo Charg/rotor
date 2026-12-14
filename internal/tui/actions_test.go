@@ -413,6 +413,9 @@ func TestActionJobShape(t *testing.T) {
 
 	// Again while it runs: no second session.
 	n := len(b.core.CallsTo("terminal.run"))
+	if len(b.shaping) != 0 {
+		t.Errorf("B still marked as opening %v after its result", b.shaping)
+	}
 	b.keys(t, "B")
 	if got := len(b.core.CallsTo("terminal.run")); got != n {
 		t.Errorf("second B started %d terminals", got-n)
@@ -420,6 +423,48 @@ func TestActionJobShape(t *testing.T) {
 	if !slices.Equal(attached, []string{shaper.Address, shaper.Address}) {
 		t.Errorf("attached %v", attached)
 	}
+
+	// A B already opening the session refuses another.
+	b.shaping = map[int]bool{1: true}
+	b.keys(t, "B")
+	b.wantNotice(t, "already opening", true)
+	if got := len(b.core.CallsTo("terminal.run")); got != n {
+		t.Errorf("B while one is opening started %d terminals", got-n)
+	}
+	b.shaping = nil
+
+	// A finished shaping session is no longer named.
+	if err := b.core.Finish(shaper.Address, 0); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, b.Model, b.stream)
+	if s := b.screen(); strings.Contains(s, "Shaping  ") {
+		t.Errorf("expanded pane names a finished shaping session:\n%s", s)
+	}
+
+	// The concern inbox, though a draft, is never shaped.
+	testutil.WriteFile(t, b.root, "jobs/inbox-00002/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Concerns\n")
+	b.reload(t)
+	inbox := b.files.Jobs[2]
+	if inbox == nil {
+		t.Fatal("no inbox job")
+	}
+	b.sel = ticket.JobID(2)
+	if f := b.selectedJob(); f != nil {
+		if hints := b.actionHints(); slices.Contains(hints, "B brainstorm") {
+			t.Errorf("inbox hints %v offer B", hints)
+		}
+		b.keys(t, "B")
+		b.wantNotice(t, "concern inbox", true)
+	}
+	if cmd := b.shape(inbox); cmd != nil {
+		t.Error("B on the inbox started its action")
+	}
+	b.wantNotice(t, "concern inbox", true)
+	if got := len(b.core.CallsTo("terminal.run")); got != n {
+		t.Errorf("B on the inbox started %d terminals", got-n)
+	}
+	b.pickJob(t, 1)
 
 	// Not a draft: an error, nothing started, no hint.
 	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\n---\n# The feature\n")
