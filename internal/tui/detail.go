@@ -386,6 +386,9 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 		if f.Branch != "" {
 			add(label("Branch")+f.Branch, nil)
 		}
+		if t, ok := m.jobShaper(f); ok {
+			add(label("Shaping")+t.Address+stDim.Render(" · live, B shows it"), nil)
+		}
 		if len(f.MergesAfter) > 0 {
 			add(stBold.Render("Merges after"), nil)
 			for _, l := range m.mergesAfterLines(f) {

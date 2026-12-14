@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
@@ -113,6 +114,8 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			addr = term.Address
 		}
 		return m.focus(id, addr)
+	case "B":
+		return m.shape(f)
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
@@ -160,14 +163,17 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "l", "x", "R", "W", "m", "o", "D", "e":
+	case "r", "a", "f", "B", "l", "x", "R", "W", "m", "o", "D", "e":
 		return true
 	}
 	return false
 }
 
-// mutates reports whether an action key changes a job: a read-only board refuses those.
-func mutates(key string) bool { return key != "f" && key != "l" && key != "o" && key != "e" }
+// mutates reports whether an action key changes a job: a read-only board refuses those. B opens
+// a session and changes no job, so a read-only board allows it.
+func mutates(key string) bool {
+	return key != "f" && key != "B" && key != "l" && key != "o" && key != "e"
+}
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
 
@@ -219,6 +225,41 @@ func (m *Model) focus(id ticket.ID, addr string) tea.Cmd {
 		return NoticeMsg{Text: "focused worker " + addr + " in the app"}
 	}
 }
+
+// shape opens or focuses draft job f's shaping session (B), as `rotor job shape` does, in f's
+// repo; with no app it attaches to it the way f does to a worker.
+func (m *Model) shape(f *job.Job) tea.Cmd {
+	if !shapeable(f) {
+		m.fail(fmt.Errorf("brainstorm: job %s is %s: only a %s job is shaped", f.ID(), f.Status, ticket.Draft))
+		return nil
+	}
+	if m.opts.API == nil || m.core != coreUp {
+		m.fail(fmt.Errorf("brainstorm: no core"))
+		return nil
+	}
+	cfg := m.repoConfig(f)
+	if cfg.Project == "" {
+		cfg.Project = m.opts.Project
+	}
+	s := action.Shape{Config: cfg, App: m.opts.App, Core: m.opts.API, Data: m.opts.Data, Transcript: cost.Find}
+	serial := f.Serial
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
+		defer cancel()
+		res, err := action.ShapeJob(ctx, s, serial)
+		switch {
+		case err != nil:
+			return NoticeMsg{Err: fmt.Errorf("brainstorm: %w", err)}
+		case res.Headless:
+			return attachMsg{addr: res.Terminal, what: "shaping session"}
+		}
+		return NoticeMsg{Text: res.String()}
+	}
+}
+
+// shapeable reports whether job f can be shaped in a session of its own (B): a draft, not the
+// concern inbox.
+func shapeable(f *job.Job) bool { return f.Status == ticket.Draft && !job.IsInbox(f) }
 
 // attach suspends the board and runs `hc attach` on the terminal until the user detaches.
 func (m *Model) attach(addr, what string) tea.Cmd {
@@ -337,6 +378,7 @@ func (m *Model) actionHints() []string {
 		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(hasWorker || f.Worker != "", "f focus")
+		add(shapeable(f), "B brainstorm")
 		add(true, "l log")
 		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")

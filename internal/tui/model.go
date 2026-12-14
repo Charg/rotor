@@ -764,8 +764,21 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
 	id := f.ID()
 	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Job() == id && !term.Judges()
+		return term.Job() == id && !term.Judges() && !term.Shapes()
 	}, f.Worker)
+}
+
+// jobShaper returns job f's live shaping session (rotor job shape, B), if it has one.
+func (m *Model) jobShaper(f *job.Job) (hc.Terminal, bool) {
+	id := f.ID()
+	var out hc.Terminal
+	found := false
+	for _, t := range m.mirror.Terminals {
+		if t.Shapes() && t.Job() == id && t.Live() && (!found || t.Address < out.Address) {
+			out, found = t, true
+		}
+	}
+	return out, found
 }
 
 // jobGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,

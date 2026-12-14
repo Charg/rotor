@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
@@ -27,6 +28,8 @@ type actionBoard struct {
 	core *hctest.Fake
 	app  *apptest.Fake
 	w    string
+	// stream is the core's events for the board; drain it after starting a terminal.
+	stream hc.Stream
 }
 
 func newActionBoard(t *testing.T, opts Options) *actionBoard {
@@ -53,8 +56,8 @@ func newActionBoard(t *testing.T, opts Options) *actionBoard {
 	}
 	opts.Now = func() time.Time { return now }
 	b.Model = New(opts)
-	stream := b.core.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
-	drain(t, b.Model, stream)
+	b.stream = b.core.Subscribe(ctx, hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
+	drain(t, b.Model, b.stream)
 	send(t, b.Model, tea.WindowSizeMsg{Width: 140, Height: 36})
 	b.reload(t)
 	return b
@@ -120,7 +123,7 @@ func TestActionReadyJob(t *testing.T) {
 	b := newActionBoard(t, Options{})
 	b.keys(t, "b")
 	b.pickJob(t, 1)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "B brainstorm", "l log"}) {
 		t.Errorf("hints %v", hints)
 	}
 	if card := b.jobCard(b.files.Jobs[1], 40); b.sel != ticket.JobID(1) || !strings.HasPrefix(card[0], onSurface(" ")[:8]) {
@@ -160,11 +163,16 @@ func TestActionReadyJobReadOnly(t *testing.T) {
 	b.keys(t, "b")
 	b.pickJob(t, 1)
 	// The hints are the same as on a writable board; using one is refused.
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "l log"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"r ready", "B brainstorm", "l log"}) {
 		t.Errorf("read-only hints %v", hints)
 	}
 	b.keys(t, "r")
 	b.wantNotice(t, "r: read-only board", true)
+	// B opens a session and changes no job: a read-only board allows it.
+	b.keys(t, "B")
+	if strings.Contains(b.notice, "read-only") {
+		t.Errorf("B refused on a read-only board: %s", b.notice)
+	}
 	if s := b.status(t, 1); s != ticket.Draft {
 		t.Errorf("00001/01 is %s on a read-only board", s)
 	}
@@ -365,6 +373,65 @@ func TestActionJobFocusAndLog(t *testing.T) {
 		t.Errorf("attached with the core down: %v", attached)
 	}
 	b.wantNotice(t, "no core to attach to", true)
+}
+
+// B opens a draft's shaping session through action.ShapeJob, focuses it while it runs, and
+// refuses a job that isn't a draft.
+func TestActionJobShape(t *testing.T) {
+	var attached []string
+	b := newActionBoard(t, Options{Config: config.Default("/src/rotor"), Attach: func(addr string) tea.Cmd {
+		attached = append(attached, addr)
+		return nil
+	}})
+	b.app.SetUnavailable(true) // headless: B attaches, as f does
+	b.pickJob(t, 1)
+	if hints := b.actionHints(); !slices.Contains(hints, "B brainstorm") {
+		t.Errorf("draft hints %v lack B brainstorm", hints)
+	}
+	b.keys(t, "B")
+	runs := b.core.CallsTo("terminal.run")
+	p := runs[len(runs)-1].(hc.RunParams)
+	if p.Labels[hc.LabelRole] != hc.RoleShaper || p.Labels[hc.LabelJob] != "00001" || p.Labels[hc.LabelProject] != "rotor" || p.Cwd != "/src/rotor" {
+		t.Fatalf("B ran %+v; want job 00001's shaping session", p)
+	}
+	shaper, err := b.core.Get(t.Context(), p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(attached, []string{shaper.Address}) {
+		t.Errorf("attached %v, want %s", attached, shaper.Address)
+	}
+	// The shaping session is no worker, and the expanded pane names it.
+	drain(t, b.Model, b.stream)
+	if _, ok := b.jobWorker(b.job(t)); ok {
+		t.Error("the shaping session counts as the job's worker")
+	}
+	b.showDetail, b.expanded = true, true
+	if s := b.screen(); !strings.Contains(s, "Shaping  "+shaper.Address) {
+		t.Errorf("expanded pane doesn't name the shaping session:\n%s", s)
+	}
+
+	// Again while it runs: no second session.
+	n := len(b.core.CallsTo("terminal.run"))
+	b.keys(t, "B")
+	if got := len(b.core.CallsTo("terminal.run")); got != n {
+		t.Errorf("second B started %d terminals", got-n)
+	}
+	if !slices.Equal(attached, []string{shaper.Address, shaper.Address}) {
+		t.Errorf("attached %v", attached)
+	}
+
+	// Not a draft: an error, nothing started, no hint.
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\n---\n# The feature\n")
+	b.reload(t)
+	b.keys(t, "B")
+	b.wantNotice(t, "brainstorm: job 00001 is ready", true)
+	if got := len(b.core.CallsTo("terminal.run")); got != n {
+		t.Errorf("B on a ready job started %d terminals", got-n)
+	}
+	if hints := b.actionHints(); slices.Contains(hints, "B brainstorm") {
+		t.Errorf("ready hints %v offer B", hints)
+	}
 }
 
 func TestActionJobFocusNoWorker(t *testing.T) {
