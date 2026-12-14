@@ -27,6 +27,9 @@ const (
 	// RoleReviewer is a code reviewer of a job in review; RoleJudge the judge of its findings.
 	RoleReviewer = "reviewer"
 	RoleJudge    = "judge"
+	// RoleShaper is a person's session shaping one draft job (rotor job shape), labelled with
+	// LabelJob. It works no job and judges none.
+	RoleShaper = "shaper"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a

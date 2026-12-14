@@ -130,3 +130,45 @@ func TestRoleSessionIgnored(t *testing.T) {
 		})
 	}
 }
+
+func TestRoleSessionShaper(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "shaper")
+	t.Setenv(role.ShapingEnv, "00063")
+	out, errOut, err := runStdin(t, hookInput("sh1", repo), "role", "session")
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+	}
+	checkRoleContext(t, out, "shaper", "rotor-planner")
+	for _, w := range []string{"draft job 00063", "rotor job show 00063"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("shaper context lacks %q: %s", w, out)
+		}
+	}
+	data := dataDir(t, repo)
+	if r, err := role.LoadShaper(data, "00063"); err != nil || r.Session != "sh1" {
+		t.Errorf("shaper record = %+v, %v; want sh1", r, err)
+	}
+	if _, err := os.Stat(role.ShaperPath(data, "00063")); err != nil {
+		t.Errorf("no %s: %v", role.ShaperPath(data, "00063"), err)
+	}
+	if _, err := os.Stat(filepath.Join(data, role.Dir)); !os.IsNotExist(err) {
+		t.Errorf("the shaper touched the roles' records (%s): %v", role.Dir, err)
+	}
+}
+
+func TestRoleSessionShaperNoJob(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "shaper")
+	t.Setenv(role.ShapingEnv, "")
+	out, errOut, err := runStdin(t, hookInput("sh1", repo), "role", "session")
+	if err != nil {
+		t.Errorf("role session: %v; want exit 0", err)
+	}
+	if out != "" || errOut == "" {
+		t.Errorf("role session = %q, %q; want no stdout and an error on stderr", out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir(t, repo), role.ShaperDir)); !os.IsNotExist(err) {
+		t.Errorf("wrote %s: %v", role.ShaperDir, err)
+	}
+}

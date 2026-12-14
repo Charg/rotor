@@ -591,33 +591,23 @@ func (in *Init) launch(role string, agent config.Agent) ([]string, string) {
 	if id == "" {
 		return fresh, ""
 	}
-	switch {
-	case in.Fresh:
+	if in.Fresh {
 		in.say("%s: not resuming session %s: --fresh", role, id)
 		return fresh, ""
-	case len(agent.Resume) == 0:
+	}
+	argv, err := dispatch.ResumeArgv(agent, id, in.Transcript)
+	switch {
+	case errors.Is(err, dispatch.ErrNoResume):
 		in.say("%s: not resuming session %s: %s.resume isn't set", role, id, role)
 		return fresh, ""
-	}
-	if _, err := in.transcript(id); errors.Is(err, cost.ErrNoTranscript) {
+	case errors.Is(err, cost.ErrNoTranscript):
 		in.say("%s: not resuming session %s: its transcript is gone", role, id)
 		return fresh, ""
-	} else if err != nil {
+	case err != nil:
 		in.say("%s: not resuming session %s: %v", role, id, err)
 		return fresh, ""
 	}
-	argv := slices.Clone(agent.Resume)
-	for i, a := range argv {
-		argv[i] = strings.ReplaceAll(a, config.SessionPlaceholder, id)
-	}
 	return argv, id
-}
-
-func (in *Init) transcript(id string) (string, error) {
-	if in.Transcript == nil {
-		return "", cost.ErrNoTranscript
-	}
-	return in.Transcript(id)
 }
 
 // roleTab returns the tab of the window's space init restarts role in: one named after the role

@@ -2,12 +2,39 @@ package dispatch
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/cost"
 )
+
+// ErrNoResume is ResumeArgv's error for an agent with no Resume command.
+var ErrNoResume = errors.New("no resume command")
+
+// ResumeArgv returns agent's Resume command resuming Claude Code session id (its
+// config.SessionPlaceholder replaced by id), once transcript (cost.Find, in tests a fake) has
+// found the session's transcript. It fails with ErrNoResume when agent has no Resume, and with
+// transcript's error (wrapping cost.ErrNoTranscript when the transcript is gone, or always when
+// transcript is nil) otherwise. A role that isn't resumed starts its Command (ExpandSession).
+func ResumeArgv(agent config.Agent, id string, transcript func(id string) (string, error)) ([]string, error) {
+	if len(agent.Resume) == 0 {
+		return nil, ErrNoResume
+	}
+	if transcript == nil {
+		return nil, cost.ErrNoTranscript
+	}
+	if _, err := transcript(id); err != nil {
+		return nil, err
+	}
+	argv := slices.Clone(agent.Resume)
+	for i, a := range argv {
+		argv[i] = strings.ReplaceAll(a, config.SessionPlaceholder, id)
+	}
+	return argv, nil
+}
 
 // ExpandSession returns a copy of argv with every config.SessionPlaceholder replaced by one fresh
 // random (v4) UUID, and that id; with no placeholder in argv it returns argv unchanged and "".

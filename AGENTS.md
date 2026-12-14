@@ -374,7 +374,19 @@ just test   # go test ./...
   (`dispatch.ExpandSession`). `resume` defaults to `config.DefaultResume` only while the role's
   `command` is the default `claude`: a non-claude agent without `resume` starts fresh, and the
   planner inherits mgmt's `resume` with its `command`. A live role terminal is never restarted.
-  Only mgmt and the planner take `resume`.
+  Only mgmt and the planner take `resume`. Resuming a recorded session goes through
+  `dispatch.ResumeArgv` (`ErrNoResume`, the transcript check), shared with shaping sessions.
+- A draft job's shaping session is `action.ShapeJob` (`rotor job shape <NNNNN>`, board key `B`),
+  for a `draft` only: the planner's agent (`Config.Planner`, its `command`, or its `resume` for
+  the recorded session when the transcript exists) in the job's repo's main checkout, in tab
+  `s-<NNNNN>` (`action.ShapeTab`), labelled `hc.RoleShaper` and `hc.LabelJob`. A live one is
+  focused, never started twice; its finished terminals are closed before a new start. Its env is
+  `ROTOR_ROLE=shaper` (`role.Shaper`), `ROTOR_SHAPING=<NNNNN>` (`role.ShapingEnv`),
+  `$ROTOR_JOBS` and `$ROTOR_PROJECT`; never `ROTOR_JOB` (a worker's) nor `ROTOR_ROLE=planner`
+  (it would take over the planner's record). `rotor role session` records its session per job in
+  `state/shapers/<NNNNN>.json` (`role.ShaperPath`, `role.LoadShaper`, `role.SaveShaper`) and
+  tells it the job and the rotor-planner skill (`role.Context(role, job)`). A shaper is not
+  `Terminal.Judges()`, and rotor never closes its tab: the human does.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.

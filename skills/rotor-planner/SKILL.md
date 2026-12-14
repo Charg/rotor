@@ -18,6 +18,8 @@ rotor never types into this terminal. Escalations (failed, stalled and finished 
 questions, new concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
 **mgmt writes concerns, the planner writes jobs.**
 
+A shaping session (`rotor job shape <NNNNN>`, board key `B`) works one draft job only: the job its session start names. Shape that job with the human, write nothing for any other, and ready it only when they agree.
+
 ## The one rule
 
 **Never change job or ticket state except through `rotor job` and `rotor ticket`
@@ -33,6 +35,7 @@ The commands you use:
 | `rotor job ls [--json]` | every job and its status |
 | `rotor job show <NNNNN>` | one job: frontmatter, body and tickets |
 | `rotor job ready <NNNNN>` | draft → ready, with its draft tickets, so rotor dispatches it |
+| `rotor job shape <NNNNN>` | open (or focus) a draft job's own shaping session, for the human |
 | `rotor ticket ls [--json]` | every ticket and its status (`--json`: its touches too) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
 | `rotor ticket ready <id>` | one draft ticket → ready |
