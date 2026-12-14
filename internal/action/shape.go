@@ -71,6 +71,18 @@ func (r ShapeResult) String() string {
 	return s
 }
 
+// Shapeable says why job f can't have a shaping session, or nil when it can: only a draft is
+// shaped, and never the concern inbox. The board offers B exactly when it is nil.
+func Shapeable(f *job.Job) error {
+	if job.IsInbox(f) {
+		return fmt.Errorf("job %s is the concern inbox: it is never shaped", f.ID())
+	}
+	if f.Status != ticket.Draft {
+		return fmt.Errorf("job %s is %s: only a %s job is shaped", f.ID(), f.Status, ticket.Draft)
+	}
+	return nil
+}
+
 // ShapeTab is the name of the tab a job's shaping session runs in.
 func ShapeTab(serial string) string { return "s-" + serial }
 
@@ -86,11 +98,8 @@ func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 		return ShapeResult{}, err
 	}
 	res := ShapeResult{Job: f.ID()}
-	if job.IsInbox(f) {
-		return res, fmt.Errorf("job %s is the concern inbox: it is never shaped", f.ID())
-	}
-	if f.Status != ticket.Draft {
-		return res, fmt.Errorf("job %s is %s: only a %s job is shaped", f.ID(), f.Status, ticket.Draft)
+	if err := Shapeable(f); err != nil {
+		return res, err
 	}
 	labels := map[string]string{hc.LabelProject: s.Config.Project, hc.LabelRole: hc.RoleShaper}
 	ts, err := hc.ListJob(ctx, s.Core, hc.ListParams{All: true, Labels: labels}, f.ID())

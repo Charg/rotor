@@ -17,7 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/testutil"
 )
 
-// shapeEnv is a project with draft job 00007 and ready job 00008, a fake core and a fake app with
+// shapeEnv is a project with draft job 00007, ready job 00008 and the concern inbox 00009, a fake core and a fake app with
 // the project's space open, whose transcripts are those in have.
 type shapeEnv struct {
 	data string
@@ -32,6 +32,7 @@ func newShapeEnv(t *testing.T) *shapeEnv {
 	data := t.TempDir()
 	testutil.WriteFile(t, data, "jobs/idea-00007/spec.md", "---\nstatus: draft\n---\n# An idea\n")
 	testutil.WriteFile(t, data, "jobs/go-00008/spec.md", "---\nstatus: ready\n---\n# Ready to go\n")
+	testutil.WriteFile(t, data, "jobs/inbox-00009/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Concerns\n")
 	e := &shapeEnv{data: data, core: hctest.New(), app: apptest.New()}
 	created, err := e.app.NewSpace(t.Context(), app.NewSpace{Name: "proj", Tab: "mgmt"})
 	if err != nil {
@@ -207,7 +208,10 @@ func TestShapeJobRefusesNonDraft(t *testing.T) {
 	if _, err := ShapeJob(t.Context(), e.s, 8); err == nil || !strings.Contains(err.Error(), "ready") {
 		t.Errorf("shaping a ready job: %v", err)
 	}
-	if _, err := ShapeJob(t.Context(), e.s, 9); err == nil {
+	if _, err := ShapeJob(t.Context(), e.s, 9); err == nil || !strings.Contains(err.Error(), "concern inbox") {
+		t.Errorf("shaping the concern inbox: %v", err)
+	}
+	if _, err := ShapeJob(t.Context(), e.s, 10); err == nil {
 		t.Error("shaping a missing job")
 	}
 	if n := len(e.core.CallsTo("terminal.run")); n != 0 {

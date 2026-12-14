@@ -388,7 +388,8 @@ just test   # go test ./...
   tells it the job and the rotor-planner skill (`role.Context(role, job)`). A shaper is neither
   `Terminal.Judges()` nor the job's worker: code that finds a job's worker or leftovers among
   the terminals labelled with it skips `Terminal.Shapes()` (the reconciler's `terminals`,
-  redispatch, the board's `jobWorker`). rotor never closes its tab: the human does. On the
+  redispatch, reap, the board's `jobWorker`). rotor never closes a live one's tab: the human
+  does. Whether a job can be shaped is `action.Shapeable`, for the command and the board alike. On the
   board `B` ("B brainstorm", only for a draft: `shapeable`) runs it with the job's repo config,
   attaches as `f` does when headless, and works on a read-only board (`mutates`); the expanded
   pane names a live shaping session (`(*Model).jobShaper`).
