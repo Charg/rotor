@@ -120,6 +120,15 @@ just test   # go test ./...
   worktrees and the repo's own files. A function that needs only state takes the data directory
   (`data`); one that needs both takes both. In this file `state/...` and `jobs/...` are relative
   to the data directory.
+- A project is `config.Project` (`config.LoadProject`): its repos (`[[repo]]` in
+  `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
+  the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
+  `stall_after`, `[mgmt]`, `[planner]`), which come from project.toml when there is one and
+  are copied into every repo's `Config`. Every other key is per repo, from that repo's own
+  `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
+  `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
+  (`""` the primary). Compare checkout paths with `config.SamePath` (symlink-safe). A project
+  with a project.toml never claims its data directory (`checkHome`).
 - Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
   checkout still holding a job directory (`<slug>-<NNNNN>/` with a file) in `.scratch/` or any
   file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other
