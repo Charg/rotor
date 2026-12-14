@@ -79,6 +79,8 @@ type Facts struct {
 	Previous string
 	// Problem is why the previous launch's output was unusable, for a retry.
 	Problem string
+	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
+	Repo string
 }
 
 // PreviousRound is the round the previous report is from.

@@ -129,6 +129,13 @@ just test   # go test ./...
   `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
   (`""` the primary). Compare checkout paths with `config.SamePath` (symlink-safe). A project
   with a project.toml never claims its data directory (`checkHome`).
+- Code that works one job takes the job's repo's config, never the primary's or whichever repo
+  the command ran in: `(*dispatch.Dispatcher).ForJob(f)` (dispatch, reap, grading, review and
+  review worktrees rebind to it once they have found the job), `cfg.ForRepo(f.Repo)` elsewhere,
+  `repoConfig` in `internal/reconcile`. Project-wide things (the data directory, the worker
+  pool, the event log, terminals' project label) stay per project; the reconciler lists every
+  repo's worktrees (`projectWorktrees`). Agent prompts name the job's repo in a project of
+  several repos (`dispatch.PromptRepo`, the templates' `.Repo`).
 - Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
   checkout still holding a job directory (`<slug>-<NNNNN>/` with a file) in `.scratch/` or any
   file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other

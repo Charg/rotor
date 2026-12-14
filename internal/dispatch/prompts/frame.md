@@ -1,6 +1,10 @@
 You are the rotor worker for job {{.ID}}: {{.Title}}
 
 You are in your own git worktree, {{.Worktree}}, on branch {{.Branch}}. The job spec is {{.SpecPath}}. The spec and the tickets live in rotor's data directory, outside the repository, and are read-only for you: change them only through `rotor` commands.
+{{- if .Repo}}
+
+The project spans several repositories; this job works in the repo {{.Repo}} alone, whose main checkout is {{.Root}}. Change nothing in the project's other repos.
+{{- end}}
 {{- if .Redispatch}}
 
 The worker before you on this job died. Its commits are on {{.Branch}}, and whatever it left uncommitted is still in the worktree: check `git status` and `git log` before you start.

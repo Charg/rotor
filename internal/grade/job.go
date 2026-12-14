@@ -39,6 +39,8 @@ type JobPromptData struct {
 	Commits []string
 	Verify  []string
 	Problem string
+	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
+	Repo string
 }
 
 // RenderJobPrompt renders the job grader prompt: the template file at override (relative to
@@ -83,6 +85,8 @@ type UnitPromptData struct {
 	Commits []string
 	Verify  []string
 	Problem string
+	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
+	Repo string
 }
 
 // UnitTicket is one ticket in a whole-unit grader's prompt.
@@ -141,6 +145,12 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The job is graded in its own repo: its checkout, verify, grader command and limits.
+	d, err := g.D.ForJob(f)
+	if err != nil {
+		return "", err
+	}
+	g = &Grader{D: d, Rotor: g.Rotor}
 	if f.Status != ticket.Grading {
 		return "", fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Grading)
 	}
@@ -464,7 +474,7 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 		Job: f.ID(), JobTitle: f.Title(), SpecPath: f.Path,
 		Branch: branch, Worktree: worktree, Base: base,
 		Result: job.ResultPath(data, f.Serial), Verdict: VerdictPath(data, t.ID),
-		Commits: commits, Verify: g.D.Config.Verify, Problem: rec.Problem,
+		Commits: commits, Verify: g.D.Config.Verify, Problem: rec.Problem, Repo: dispatch.PromptRepo(g.D.Config),
 	})
 	if err != nil {
 		return "", err
@@ -509,7 +519,7 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	pd := UnitPromptData{
 		ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: branch, Worktree: worktree, Base: base,
 		Result: job.ResultPath(data, f.Serial), Verdict: VerdictPath(data, id),
-		Commits: commits, Verify: g.D.Config.Verify, Problem: rec.Problem,
+		Commits: commits, Verify: g.D.Config.Verify, Problem: rec.Problem, Repo: dispatch.PromptRepo(g.D.Config),
 	}
 	for _, t := range f.Tickets {
 		pd.Tickets = append(pd.Tickets, UnitTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})

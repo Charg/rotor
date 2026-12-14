@@ -38,6 +38,8 @@ type ReapResult struct {
 	// failed (`teardown failed: "<command>": <error>`), else "", also when there were none. A
 	// failed teardown doesn't stop the reap or keep the worktree.
 	Teardown string
+	// Root is the main checkout of the job's repo, where it was reaped.
+	Root string
 }
 
 // Reap removes job serial's terminals (its worker, graders, reviewers and judge), their tabs, its
@@ -46,12 +48,15 @@ type ReapResult struct {
 // anything it writes the job's cost digest (writeDigest). Once the terminals are closed it runs
 // the project's teardown commands in the worktree, when it exists, before removing it.
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
-	root := d.root()
 	data := d.data()
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReapResult{}, err
 	}
+	if d, err = d.ForJob(f); err != nil {
+		return ReapResult{}, err
+	}
+	root := d.root()
 	plan := JobPlanFor(d.Config, f)
 	id := plan.ID
 	worker, worktree, branch := f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
@@ -59,7 +64,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
-	var res ReapResult
+	res := ReapResult{Root: root}
 	res.Digest = writeDigest(data, f)
 
 	rec, err := LoadRecord(data, id)

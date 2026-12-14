@@ -309,10 +309,7 @@ type unit struct {
 // jobUnit is job f as a unit, its worktree planned in its repo. A job whose repo the project
 // lacks (readying refuses one) is planned in cfg's.
 func jobUnit(cfg config.Config, f *job.Job) unit {
-	rc, err := cfg.ForRepo(f.Repo)
-	if err != nil {
-		rc = cfg
-	}
+	rc := repoConfig(cfg, f)
 	return unit{ticket.JobID(f.Serial), f.Status, f.Worker, f.Touches(),
 		[]string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, rc.Repo}
 }
