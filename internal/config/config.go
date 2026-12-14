@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Charg/rotor/internal/home"
 )
 
 // FileName is the config file at the root of the main checkout.
@@ -67,8 +70,11 @@ type Config struct {
 	// Reviewers.
 	ReviewerConfigs []ReviewerConfig `toml:"reviewer"`
 
-	// Root is the main checkout the config belongs to.
+	// Root is the main checkout the config belongs to: git, worktrees and the repo's own files.
 	Root string `toml:"-"`
+	// Data is the project's data directory (home.Project of DataName), outside the repository:
+	// its jobs under home.Jobs and rotor's state under home.State. "" when it can't be found.
+	Data string `toml:"-"`
 	// Path is the file the config was read from, or "" when defaults were used.
 	Path string `toml:"-"`
 }
@@ -105,7 +111,7 @@ var projectRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,22}$`)
 
 // Default returns the defaults for a project rooted at root.
 func Default(root string) Config {
-	return Config{
+	cfg := Config{
 		Project:          projectName(filepath.Base(root)),
 		MaxWorkers:       3,
 		MaxAttempts:      3,
@@ -122,6 +128,27 @@ func Default(root string) Config {
 		Review:           Review{Enabled: true, Isolate: true},
 		Root:             root,
 	}
+	cfg.Data, _ = home.Project(cfg.DataName())
+	return cfg
+}
+
+// DataName is the name the project's data directory is found by: $ROTOR_PROJECT when set, else
+// the project.
+func (c Config) DataName() string {
+	if name := os.Getenv(home.ProjectEnv); name != "" {
+		return name
+	}
+	return c.Project
+}
+
+// setData points Data at the project's data directory.
+func (c *Config) setData() error {
+	dir, err := home.Project(c.DataName())
+	if err != nil {
+		return err
+	}
+	c.Data = dir
+	return nil
 }
 
 // projectName derives a valid project name from a directory name.
@@ -152,7 +179,10 @@ func Load(root string) (Config, error) {
 	md, err := toml.DecodeFile(path, &cfg)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return cfg, cfg.validate()
+		if err := cfg.validate(); err != nil {
+			return cfg, err
+		}
+		return cfg, cfg.setData()
 	case err != nil:
 		if perr, ok := errors.AsType[toml.ParseError](err); ok {
 			return Config{}, fmt.Errorf("%s:%d:%d: %s", path, perr.Position.Line, perr.Position.Col, perr.Message)
@@ -189,6 +219,9 @@ func Load(root string) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := cfg.setData(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -196,6 +229,9 @@ func (c Config) validate() error {
 	var errs []error
 	if !projectRe.MatchString(c.Project) {
 		errs = append(errs, fmt.Errorf("project %q: must match %s", c.Project, projectRe))
+	}
+	if name := os.Getenv(home.ProjectEnv); name != "" && !projectRe.MatchString(name) {
+		errs = append(errs, fmt.Errorf("$%s %q: must match %s", home.ProjectEnv, name, projectRe))
 	}
 	if c.MaxWorkers < 1 {
 		errs = append(errs, fmt.Errorf("max_workers %d: must be at least 1", c.MaxWorkers))

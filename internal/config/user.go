@@ -4,11 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Charg/rotor/internal/home"
 )
 
 // User is the user's own rotor config, $XDG_CONFIG_HOME/rotor/config.toml (UserPath): personal
@@ -25,15 +26,11 @@ type User struct {
 // UserPath is the user config file: $XDG_CONFIG_HOME/rotor/config.toml, else
 // ~/.config/rotor/config.toml.
 func UserPath() (string, error) {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("user config: %w", err)
-		}
-		dir = filepath.Join(home, ".config")
+	dir, err := home.ConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("user config: %w", err)
 	}
-	return filepath.Join(dir, "rotor", "config.toml"), nil
+	return filepath.Join(dir, "config.toml"), nil
 }
 
 // LoadUser reads the user config file. A missing file is the zero User; a file that doesn't

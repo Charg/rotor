@@ -1,0 +1,111 @@
+// Package home resolves rotor's directories in the user's home, following the XDG base directory
+// spec on Linux and macOS alike: the user config directory and each project's data directory,
+// which holds its jobs (Jobs) and its runtime state (State) outside the repository. It imports no
+// rotor package.
+package home
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Subdirectories of a project's data directory.
+const (
+	// Jobs holds the project's jobs, one <slug>-<NNNNN>/ per job.
+	Jobs = "jobs"
+	// State holds rotor's runtime state: records, the event log, rounds, reports, costs, locks.
+	State = "state"
+)
+
+// CheckoutFile, in a project's data directory, names the main checkout the directory belongs to.
+const CheckoutFile = "checkout"
+
+// ProjectEnv overrides the project name a data directory is found by (Project), for a second
+// checkout whose rotor.toml names a project another checkout already claimed.
+const ProjectEnv = "ROTOR_PROJECT"
+
+// DataDir is rotor's data directory: $XDG_DATA_HOME/rotor, else ~/.local/share/rotor.
+func DataDir() (string, error) {
+	return xdg("XDG_DATA_HOME", ".local", "share")
+}
+
+// ConfigDir is rotor's config directory: $XDG_CONFIG_HOME/rotor, else ~/.config/rotor.
+func ConfigDir() (string, error) {
+	return xdg("XDG_CONFIG_HOME", ".config")
+}
+
+func xdg(env string, fallback ...string) (string, error) {
+	dir := os.Getenv(env)
+	if dir == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("%s unset: %w", env, err)
+		}
+		dir = filepath.Join(append([]string{h}, fallback...)...)
+	}
+	return filepath.Join(dir, "rotor"), nil
+}
+
+// Project is project name's data directory, <DataDir>/projects/<name>.
+func Project(name string) (string, error) {
+	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") {
+		return "", fmt.Errorf("project %q: not a valid directory name", name)
+	}
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "projects", name), nil
+}
+
+// Claim records checkout as the main checkout data directory dir belongs to (<dir>/checkout,
+// written once). It fails, naming both checkouts and ProjectEnv, when dir already belongs to a
+// different checkout. Paths are compared symlink-resolved.
+func Claim(dir, checkout string) error {
+	abs, err := filepath.Abs(checkout)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, CheckoutFile)
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(abs+"\n"), 0o644)
+	case err != nil:
+		return err
+	}
+	owner := strings.TrimSpace(string(b))
+	if same(owner, abs) {
+		return nil
+	}
+	return fmt.Errorf("%s belongs to the checkout %s, not %s: set $%s to another project name for this checkout",
+		dir, owner, abs, ProjectEnv)
+}
+
+// Owner returns the main checkout data directory dir belongs to, or "" when none has claimed it.
+func Owner(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, CheckoutFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(b)), err
+}
+
+func same(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	return err == nil && ra == rb
+}

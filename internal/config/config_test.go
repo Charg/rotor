@@ -208,3 +208,34 @@ func TestLoadResume(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadData(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("ROTOR_PROJECT", "")
+	root := t.TempDir()
+	testutil.WriteFile(t, root, config.FileName, "project = \"web\"\n")
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(data, "rotor", "projects", "web"); cfg.Data != want {
+		t.Errorf("Data = %s, want %s", cfg.Data, want)
+	}
+
+	t.Setenv("ROTOR_PROJECT", "web-two")
+	if cfg, err = config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(data, "rotor", "projects", "web-two"); cfg.Data != want || cfg.Project != "web" {
+		t.Errorf("Data = %s, project %s; want %s, web", cfg.Data, cfg.Project, want)
+	}
+	if d := config.Default(root).Data; d != filepath.Join(data, "rotor", "projects", "web-two") {
+		t.Errorf("Default's Data = %s", d)
+	}
+
+	t.Setenv("ROTOR_PROJECT", "../x")
+	if _, err := config.Load(root); err == nil || !strings.Contains(err.Error(), "ROTOR_PROJECT") {
+		t.Errorf("bad ROTOR_PROJECT: got %v", err)
+	}
+}
