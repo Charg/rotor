@@ -59,7 +59,7 @@ func TestMigrateCmd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{
-		"moved " + filepath.Join(repo, home.LegacyJobs) + " to " + filepath.Join(data, home.Jobs),
+		"moved " + filepath.Join(repo, home.LegacyJobs, "one-00001") + " to " + filepath.Join(data, home.Jobs, "one-00001"),
 		"moved " + filepath.Join(repo, home.LegacyState) + " to " + filepath.Join(data, home.State),
 	} {
 		if !strings.Contains(out, w) {
@@ -81,6 +81,16 @@ func TestMigrateCmd(t *testing.T) {
 	// After: commands read the moved job.
 	if out, _, err := run(t, "-C", repo, "job", "show", "1"); err != nil || !strings.Contains(out, "One") {
 		t.Errorf("job show after migrate = %q, %v", out, err)
+	}
+	// A note an agent leaves in .scratch/ afterwards isn't a job: commands still run, and migrate
+	// leaves it where it is.
+	testutil.WriteFile(t, repo, filepath.Join(home.LegacyJobs, "plan.md"), "a plan\n")
+	if _, _, err := run(t, "-C", repo, "ticket", "ls"); err != nil {
+		t.Errorf("ticket ls with a note in %s: %v", home.LegacyJobs, err)
+	}
+	out, _, err = run(t, "-C", repo, "migrate")
+	if err != nil || !strings.Contains(out, "nothing to move") || !strings.Contains(out, "left "+filepath.Join(repo, home.LegacyJobs)+" in place") {
+		t.Errorf("migrate with a note = %q, %v", out, err)
 	}
 }
 

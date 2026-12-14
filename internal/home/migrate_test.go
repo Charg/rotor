@@ -31,21 +31,23 @@ func TestCheckMigrated(t *testing.T) {
 	if err := CheckMigrated(root); err != nil {
 		t.Fatalf("no legacy dirs: %v", err)
 	}
-	// Empty directories hold nothing to move.
-	if err := os.MkdirAll(filepath.Join(root, LegacyJobs, "empty"), 0o755); err != nil {
+	// Empty job directories, and files in .scratch/ that aren't jobs, aren't rotor's to move.
+	if err := os.MkdirAll(filepath.Join(root, LegacyJobs, "empty-00002"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeFile(t, filepath.Join(root, LegacyJobs, "notes.md"), "a plan")
+	writeFile(t, filepath.Join(root, LegacyJobs, "plans", "x.md"), "another")
 	if err := CheckMigrated(root); err != nil {
-		t.Fatalf("empty .scratch: %v", err)
+		t.Fatalf("notes in .scratch: %v", err)
 	}
 	writeFile(t, filepath.Join(root, LegacyState, "events.jsonl"), "{}\n")
 	err := CheckMigrated(root)
-	if err == nil || !strings.Contains(err.Error(), "rotor migrate") || !strings.Contains(err.Error(), ".rotor/") ||
-		strings.Contains(err.Error(), ".scratch/") {
+	if err == nil || !strings.Contains(err.Error(), "rotor migrate") || !strings.Contains(err.Error(), LegacyState+"/") ||
+		strings.Contains(err.Error(), LegacyJobs+"/") {
 		t.Fatalf("err = %v", err)
 	}
 	writeFile(t, filepath.Join(root, LegacyJobs, "f-00001", "spec.md"), "spec")
-	if err := CheckMigrated(root); err == nil || !strings.Contains(err.Error(), ".scratch/ and .rotor/") {
+	if err := CheckMigrated(root); err == nil || !strings.Contains(err.Error(), "jobs in .scratch/ (f-00001) and rotor's state in .rotor/") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -63,7 +65,7 @@ func TestMigrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(moves) != 2 || moves[0].To != filepath.Join(data, Jobs) || moves[1].To != filepath.Join(data, State) {
+	if len(moves) != 2 || moves[0].To != filepath.Join(data, Jobs, "f-00001") || moves[1].To != filepath.Join(data, State) {
 		t.Errorf("moves = %+v", moves)
 	}
 	for path, want := range map[string]string{
@@ -90,6 +92,34 @@ func TestMigrate(t *testing.T) {
 	if moves, err := Migrate(root, data); err != nil || len(moves) != 0 {
 		t.Errorf("second Migrate = %+v, %v", moves, err)
 	}
+	// A note written in .scratch/ after migrating locks nothing out, and migrate leaves it.
+	writeFile(t, filepath.Join(root, LegacyJobs, "notes.md"), "a plan")
+	if err := CheckMigrated(root); err != nil {
+		t.Errorf("a note after migrate: %v", err)
+	}
+	if moves, err := Migrate(root, data); err != nil || len(moves) != 0 {
+		t.Errorf("Migrate with a note = %+v, %v", moves, err)
+	}
+	if got := readFile(t, filepath.Join(root, LegacyJobs, "notes.md")); got != "a plan" {
+		t.Errorf("note = %q", got)
+	}
+}
+
+// Files in .scratch/ that aren't jobs stay there, and aren't moved into jobs/.
+func TestMigrateLeavesNotes(t *testing.T) {
+	root, data := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(root, LegacyJobs, "f-00001", "spec.md"), "spec")
+	writeFile(t, filepath.Join(root, LegacyJobs, "notes.md"), "a plan")
+	moves, err := Migrate(root, data)
+	if err != nil || len(moves) != 1 {
+		t.Fatalf("Migrate = %+v, %v", moves, err)
+	}
+	if got := readFile(t, filepath.Join(root, LegacyJobs, "notes.md")); got != "a plan" {
+		t.Errorf("note = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(data, Jobs, "notes.md")); !os.IsNotExist(err) {
+		t.Errorf("the note moved into jobs/: %v", err)
+	}
 }
 
 func TestMigrateRefusesNonEmptyTarget(t *testing.T) {
@@ -98,7 +128,8 @@ func TestMigrateRefusesNonEmptyTarget(t *testing.T) {
 	writeFile(t, filepath.Join(root, LegacyState, "events.jsonl"), "events")
 	writeFile(t, filepath.Join(data, State, "app.json"), "{}")
 	_, err := Migrate(root, data)
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(data, State)) || !strings.Contains(err.Error(), "$"+ProjectEnv) {
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(data, State)) || !strings.Contains(err.Error(), "$"+ProjectEnv) ||
+		!strings.Contains(err.Error(), filepath.Join(root, LegacyState)) || !strings.Contains(err.Error(), "remove them") {
 		t.Fatalf("err = %v", err)
 	}
 	// Nothing changed: the legacy directories, the target and no claim.

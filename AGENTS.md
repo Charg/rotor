@@ -73,6 +73,11 @@ Ticket board and dispatcher for coding agents running in herdr. One Go binary: a
 TUI plus a CLI that runs a project's jobs through agents in herdr terminals and git worktrees.
 Design: `$ROTOR_JOBS/rotor-00001/spec.md`, and `$ROTOR_JOBS/feature-dispatch-00003/spec.md` for jobs.
 
+Jobs, their tickets and plans for them live in `$ROTOR_JOBS`, the `jobs/` of rotor's data
+directory, outside the repository: never in `.scratch/`. The template's `.scratch/` line under
+Toolchain covers only throwaway output, and rotor ignores anything there that isn't a
+`<slug>-<NNNNN>/` job directory.
+
 A job (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
 lifecycle (its playbook's rules, `job.RulesFor`): graded, then code reviewed (`review`, when its
 playbook is `Reviewed`), then merged. Its tickets are a checklist with status
@@ -116,8 +121,10 @@ just test   # go test ./...
   (`data`); one that needs both takes both. In this file `state/...` and `jobs/...` are relative
   to the data directory.
 - Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
-  checkout still holding `.scratch/` or `.rotor/` (`home.CheckMigrated`; `rotor migrate`,
-  `home.Migrate`, moves them) and claims the data directory for the checkout (`home.Claim`, its
+  checkout still holding a job directory (`<slug>-<NNNNN>/` with a file) in `.scratch/` or any
+  file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other
+  files in `.scratch/` aren't rotor's: they never make a checkout unmigrated and migrate leaves
+  them and claims the data directory for the checkout (`home.Claim`, its
   `checkout` file), failing for a second checkout of the same project. Only `rotor migrate` and
   `rotor doctor` load the config unchecked (`app.load`); doctor reports both conditions and
   claims nothing. The old directory names are `home.LegacyJobs` / `home.LegacyState`, never

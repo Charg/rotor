@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 )
@@ -19,74 +20,122 @@ const (
 	LegacyState = ".rotor"
 )
 
-// Move is one directory migration moves: From in the main checkout to To in the data directory.
+// legacyJobRe is a job directory's name, <slug>-<NNNNN> (ticket.ParseJobDir's pattern: this
+// package imports no rotor package).
+var legacyJobRe = regexp.MustCompile(`^.+-\d{5}$`)
+
+// Move is one directory migration moved: From in the main checkout to To in the data directory.
 type Move struct {
 	From, To string
 }
 
-// Moves are the directories migration moves from the main checkout root to the data directory
-// data: .scratch/ to jobs/ and .rotor/ to state/.
-func Moves(root, data string) []Move {
-	return []Move{
-		{filepath.Join(root, LegacyJobs), filepath.Join(data, Jobs)},
-		{filepath.Join(root, LegacyState), filepath.Join(data, State)},
+// legacyJobs returns the names of the job directories (<slug>-<NNNNN>/ holding a file) in the
+// main checkout root's .scratch/. Anything else there (plans, notes) isn't rotor's and stays.
+func legacyJobs(root string) ([]string, error) {
+	dir := filepath.Join(root, LegacyJobs)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	var jobs []string
+	for _, e := range entries {
+		if !e.IsDir() || !legacyJobRe.MatchString(e.Name()) {
+			continue
+		}
+		has, err := hasFiles(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			jobs = append(jobs, e.Name())
+		}
+	}
+	return jobs, nil
 }
 
-// UnmigratedError is the main checkout still holding the tracker or rotor's state.
+// UnmigratedError is the main checkout still holding rotor's jobs or state.
 type UnmigratedError struct {
 	Root string
-	// Dirs are the non-empty legacy directories, relative to Root (".scratch/", ".rotor/").
-	Dirs []string
+	// Jobs are the job directories in Root's .scratch/; State is whether .rotor/ holds a file.
+	Jobs  []string
+	State bool
 }
 
 func (e *UnmigratedError) Error() string {
+	var what []string
+	if len(e.Jobs) > 0 {
+		what = append(what, fmt.Sprintf("jobs in %s/ (%s)", LegacyJobs, names(e.Jobs)))
+	}
+	if e.State {
+		what = append(what, "rotor's state in "+LegacyState+"/")
+	}
 	return fmt.Sprintf("%s still holds %s: run `rotor migrate` to move them to rotor's data directory",
-		e.Root, strings.Join(e.Dirs, " and "))
+		e.Root, strings.Join(what, " and "))
 }
 
-// CheckMigrated returns an *UnmigratedError when the main checkout root still holds a non-empty
-// .scratch/ or .rotor/.
-func CheckMigrated(root string) error {
-	var dirs []string
-	for _, d := range []string{LegacyJobs, LegacyState} {
-		has, err := hasFiles(filepath.Join(root, d))
-		if err != nil {
-			return err
-		}
-		if has {
-			dirs = append(dirs, d+"/")
-		}
+// names lists up to three names, then how many more.
+func names(ns []string) string {
+	if len(ns) <= 3 {
+		return strings.Join(ns, ", ")
 	}
-	if len(dirs) == 0 {
+	return fmt.Sprintf("%s and %d more", strings.Join(ns[:3], ", "), len(ns)-3)
+}
+
+// CheckMigrated returns an *UnmigratedError when the main checkout root still holds a job
+// directory in .scratch/ or any file in .rotor/. Other files in .scratch/ don't count.
+func CheckMigrated(root string) error {
+	jobs, err := legacyJobs(root)
+	if err != nil {
+		return err
+	}
+	state, err := hasFiles(filepath.Join(root, LegacyState))
+	if err != nil {
+		return err
+	}
+	if len(jobs) == 0 && !state {
 		return nil
 	}
-	return &UnmigratedError{Root: root, Dirs: dirs}
+	return &UnmigratedError{Root: root, Jobs: jobs, State: state}
 }
 
-// Migrate moves the main checkout root's .scratch/ and .rotor/ to the data directory data's
-// jobs/ and state/ (a rename, or a copy then remove across filesystems), then claims data for
-// root. It refuses, moving nothing, when a target already holds a file and its legacy directory
-// has files to move. It returns the moves it made: a legacy directory that is missing or holds no
-// file isn't moved.
+// Migrate moves the job directories in the main checkout root's .scratch/ into the data
+// directory data's jobs/, and root's .rotor/ to its state/ (a rename, or a copy then remove
+// across filesystems), then claims data for root. Anything else in .scratch/ stays, and
+// .scratch/ goes only when the moves leave it empty. It refuses, moving nothing, when jobs/ or
+// state/ already holds a file while there is something to move into it, naming what is left in
+// the checkout. It returns the moves it made.
 func Migrate(root, data string) ([]Move, error) {
-	var todo []Move
-	for _, m := range Moves(root, data) {
-		if has, err := hasFiles(m.From); err != nil || !has {
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if has, err := hasFiles(m.To); err != nil {
+	jobs, err := legacyJobs(root)
+	if err != nil {
+		return nil, err
+	}
+	scratch, rotor := filepath.Join(root, LegacyJobs), filepath.Join(root, LegacyState)
+	state, err := hasFiles(rotor)
+	if err != nil {
+		return nil, err
+	}
+	if len(jobs) > 0 {
+		if err := emptyTarget(filepath.Join(data, Jobs), fmt.Sprintf("the jobs %s in %s", names(jobs), scratch)); err != nil {
 			return nil, err
-		} else if has {
-			return nil, fmt.Errorf("%s already holds files: move them away, or set $%s to another project name for this checkout", m.To, ProjectEnv)
 		}
-		todo = append(todo, m)
+	}
+	if state {
+		if err := emptyTarget(filepath.Join(data, State), rotor); err != nil {
+			return nil, err
+		}
 	}
 	if err := Claim(data, root); err != nil {
 		return nil, err
+	}
+	var todo []Move
+	for _, j := range jobs {
+		todo = append(todo, Move{filepath.Join(scratch, j), filepath.Join(data, Jobs, j)})
+	}
+	if state {
+		todo = append(todo, Move{rotor, filepath.Join(data, State)})
 	}
 	var done []Move
 	for _, m := range todo {
@@ -95,7 +144,22 @@ func Migrate(root, data string) ([]Move, error) {
 		}
 		done = append(done, m)
 	}
+	if len(jobs) > 0 {
+		_ = os.Remove(scratch) // only when empty: the rest isn't rotor's
+	}
 	return done, nil
+}
+
+// emptyTarget refuses when target already holds a file while left, in the main checkout, would
+// move into it.
+func emptyTarget(target, left string) error {
+	has, err := hasFiles(target)
+	if err != nil || !has {
+		return err
+	}
+	return fmt.Errorf("%s already holds files, so %s can't move there: if they were migrated already "+
+		"and are left over, remove them from the checkout; otherwise set $%s to another project name for this checkout",
+		target, left, ProjectEnv)
 }
 
 // move renames from to to, which holds no file (empty directories at most), copying then

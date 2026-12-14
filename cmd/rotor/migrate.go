@@ -20,10 +20,11 @@ func newMigrateCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "migrate",
 		Short: "Move the tracker and rotor's state out of the repository",
-		Long: "Move the main checkout's .scratch/ (the jobs and tickets) to jobs/ and .rotor/ (rotor's state)\n" +
-			"to state/ in the project's data directory, $XDG_DATA_HOME/rotor/projects/<project>/ (else\n" +
+		Long: "Move the job directories (<slug>-<NNNNN>/) in the main checkout's .scratch/ to jobs/ and .rotor/\n" +
+			"(rotor's state) to state/ in the project's data directory, $XDG_DATA_HOME/rotor/projects/<project>/ (else\n" +
 			"~/.local/share/rotor/projects/<project>/), and claim that directory for this checkout. Every\n" +
-			"other command but doctor refuses a checkout that still holds them.\n\n" +
+			"other command but doctor refuses a checkout that still holds them. Other files in .scratch/\n" +
+			"aren't rotor's: they stay, and don't make a checkout unmigrated.\n\n" +
 			"Refuses, changing nothing, while a board runs, while any job is in-progress, grading, in\n" +
 			"review or merging (its agents hold paths into .rotor/), or when the data directory's jobs/ or\n" +
 			"state/ already holds files. Prints what it moved.",
@@ -49,7 +50,11 @@ func newMigrateCmd(a *app) *cobra.Command {
 				return err
 			}
 			if len(moves) == 0 {
-				fmt.Fprintf(a.stdout, "nothing to move: %s holds no %s/ or %s/\n", cfg.Root, home.LegacyJobs, home.LegacyState)
+				fmt.Fprintf(a.stdout, "nothing to move: %s holds no jobs in %s/ and nothing in %s/\n", cfg.Root, home.LegacyJobs, home.LegacyState)
+			}
+			if _, err := os.Stat(filepath.Join(cfg.Root, home.LegacyJobs)); err == nil {
+				fmt.Fprintf(a.stdout, "left %s in place: what it holds isn't a job (plans and notes go in %s)\n",
+					filepath.Join(cfg.Root, home.LegacyJobs), filepath.Join(cfg.Data, home.Jobs))
 			}
 			fmt.Fprintf(a.stdout, "%s belongs to %s\n", cfg.Data, cfg.Root)
 			return nil
