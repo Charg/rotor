@@ -15,6 +15,8 @@ rotor: <event> <subject> - see <where to look>
 
 You have no loop. Handle the message, report to the human, and stop.
 
+rotor installs and updates this skill, so local edits are overwritten: put project-specific rules in the project's `AGENTS.md`.
+
 You handle escalations: a job that failed, is done, stalled in merging or waits on a worker's
 question, and a concern raised into the inbox. Job discussions with the human happen in the planner tab (skill
 `rotor-planner`): it shapes, writes and readies jobs. The boundary:

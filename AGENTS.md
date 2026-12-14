@@ -406,7 +406,7 @@ just test   # go test ./...
   any directory on the way, is `Linked` and left alone, so rotor's own repo keeps linking them to
   `skills/`), called from init and from `rotor role session` for mgmt, planner and shaper
   sessions (a failure goes to stderr, never stdout). `skills.Check` reads the same states without
-  writing. A skill git still tracks gets `skills.UntrackCommand` printed (init) or reported;
+  writing; `doctor.CheckSkills` reports them for the primary repo only. A skill git still tracks gets `skills.UntrackCommand` printed (init) or reported;
   rotor never stages or commits. Project rules for mgmt and the planner go in the project's
   `AGENTS.md`, never in the installed copies.
 - When init starts mgmt or the planner (no live terminal), it resumes the role's recorded session
