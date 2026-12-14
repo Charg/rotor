@@ -83,6 +83,10 @@ type subject struct {
 	Worker      string
 	Attempts    int
 	Job         *job.Job
+	// waiting are the jobs of its merges_after not done yet (WaitingOn): while there are any it
+	// doesn't merge, so its failing checks are neither rerun nor sent back, auto-merge stays off,
+	// a local accept is refused and it doesn't stall.
+	waiting []int
 	// snap is the PR snapshot this pass is filling in (poll), or nil.
 	snap *PRSnapshot
 	// cfg is the config of the job's repo (config.Config.ForRepo): its main checkout, remote and
@@ -115,6 +119,9 @@ func find(cfg config.Config, id ticket.ID) (subject, error) {
 		PR: f.PR, Worker: f.Worker, Attempts: f.Attempts, Job: f, cfg: rc}
 	if f.Status != ticket.Merging {
 		return s, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Merging)
+	}
+	if s.waiting, err = WaitingOn(cfg.Data, f); err != nil {
+		return s, err
 	}
 	return s, nil
 }
