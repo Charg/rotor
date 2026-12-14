@@ -5,6 +5,15 @@ You are in your own git worktree, {{.Worktree}}, on branch {{.Branch}}. The job 
 
 The project spans several repositories; this job works in the repo {{.Repo}} alone, whose main checkout is {{.Root}}. Change nothing in the project's other repos.
 {{- end}}
+{{- if .MergesAfter}}
+
+This job merges after other jobs (its spec's merges_after). They are worked beside it: rotor opens your PR as usual but doesn't merge it until each of these is done:
+{{- range .MergesAfter}}
+- {{.ID}} {{.Title}}{{if .Status}} ({{.Status}}){{end}}{{if .Repo}}, repo {{.Repo}}{{end}}{{if .Branch}}, branch {{.Branch}}{{end}}{{if .PR}}, PR {{.PR}}{{end}}
+{{- end}}
+
+Your work may depend on their changes, so your PR's checks may fail until they merge. That is expected: don't work around it (no copies, stubs or pins to their unmerged branches). While it waits rotor doesn't send failing checks back to you, and it reruns them once those jobs are done.
+{{- end}}
 {{- if .Redispatch}}
 
 The worker before you on this job died. Its commits are on {{.Branch}}, and whatever it left uncommitted is still in the worktree: check `git status` and `git log` before you start.

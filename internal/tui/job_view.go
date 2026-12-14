@@ -193,6 +193,15 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 		prefix := glyphBlocked + " blocked by "
 		return stWarn.Render(prefix + b), refs(ansi.StringWidth(prefix), ids)
 	}
+	if w := m.mergeWaiting(f); len(w) > 0 {
+		ids := make([]string, len(w))
+		tids := make([]ticket.ID, len(w))
+		for i, n := range w {
+			ids[i], tids[i] = job.FormatSerial(n), ticket.JobID(n)
+		}
+		prefix := glyphBlocked + " waiting on "
+		return stInfo.Render(prefix + strings.Join(ids, " ")), refs(ansi.StringWidth(prefix), tids)
+	}
 	term, hasWorker := m.jobWorker(f)
 	if f.Status == ticket.NeedsInput || hasWorker && term.LiveState().Phase == hc.PhaseBlocked {
 		return stWarn.Render(glyphInput + " needs input"), nil
@@ -292,6 +301,41 @@ func (m *Model) jobBlockers(f *job.Job) string {
 	return strings.Join(out, " ")
 }
 
+// mergeWaiting lists the jobs in a merging f's merges_after that aren't done (a missing one
+// counts), which hold it from merging (merge.WaitingOn); nil for a job not in merging.
+func (m *Model) mergeWaiting(f *job.Job) []int {
+	if f.Status != ticket.Merging {
+		return nil
+	}
+	var out []int
+	for _, n := range f.MergesAfter {
+		if d := m.files.Jobs[n]; d == nil || d.Status != ticket.Done {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// mergesAfterLines list f's merges_after, each job with its status and title: the expanded
+// pane's and the job view's.
+func (m *Model) mergesAfterLines(f *job.Job) []string {
+	var out []string
+	for _, n := range f.MergesAfter {
+		d := m.files.Jobs[n]
+		switch {
+		case d == nil:
+			out = append(out, stErrText.Render(job.FormatSerial(n)+" missing"))
+		case d.Status == ticket.Done:
+			out = append(out, stDim.Render(fmt.Sprintf("%s %s %s", d.ID(), d.Status, d.Title())))
+		case d.Status == ticket.Failed:
+			out = append(out, stErrText.Render(fmt.Sprintf("%s %s %s", d.ID(), d.Status, d.Title())))
+		default:
+			out = append(out, fmt.Sprintf("%s %s %s", d.ID(), d.Status, d.Title()))
+		}
+	}
+	return out
+}
+
 // jobFacts are the job view's facts about f: status, worker, branch, blockers, hold and PR.
 func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	sep := stDim.Render(" · ")
@@ -345,6 +389,13 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 			case bf.Status != ticket.Done:
 				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s %s %s", bf.ID(), bf.Status, bf.Title())))
 			}
+		}
+	}
+
+	if len(f.MergesAfter) > 0 {
+		facts = append(facts, stBold.Render("merges after"))
+		for _, l := range m.mergesAfterLines(f) {
+			facts = append(facts, "  "+l)
 		}
 	}
 

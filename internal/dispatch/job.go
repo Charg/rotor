@@ -69,6 +69,21 @@ type JobPromptData struct {
 	Redispatch bool
 	// Tickets are the tickets still to do, in blocked_by order; Done are the done ones.
 	Tickets, Done []PromptTicket
+	// MergesAfter are the jobs in the job's merges_after: its PR doesn't merge before they are
+	// done, and its checks may fail until then.
+	MergesAfter []PromptDependency
+}
+
+// PromptDependency is a job in a worker's job's merges_after, as its prompt names it.
+type PromptDependency struct {
+	ID     string // 00012
+	Title  string
+	Status string
+	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
+	Repo   string
+	Branch string
+	// PR is the job's open PR, "" when it has none.
+	PR string
 }
 
 // RenderJobPrompt renders the job worker prompt: the template file at override (relative to
@@ -305,6 +320,25 @@ func PromptRepo(cfg config.Config) string {
 	return ""
 }
 
+// promptDependency describes job serial for a worker whose job merges after it. A job that can't
+// be read is named by its serial alone.
+func (d *Dispatcher) promptDependency(serial int) PromptDependency {
+	dep := PromptDependency{ID: job.FormatSerial(serial), Title: "(not found)"}
+	f, err := job.Find(d.data(), serial)
+	if err != nil {
+		return dep
+	}
+	dep.Title, dep.Status, dep.PR = f.Title(), string(f.Status), f.PR
+	dep.Branch = f.Branch
+	if rc, err := d.Config.ForRepo(f.Repo); err == nil {
+		dep.Repo = PromptRepo(rc)
+		if dep.Branch == "" {
+			dep.Branch = JobPlanFor(rc, f).Branch
+		}
+	}
+	return dep
+}
+
 func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPromptData {
 	data := JobPromptData{
 		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
@@ -313,6 +347,9 @@ func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPr
 	}
 	for _, t := range f.Ordered() {
 		data.Tickets = append(data.Tickets, PromptTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+	}
+	for _, n := range f.MergesAfter {
+		data.MergesAfter = append(data.MergesAfter, d.promptDependency(n))
 	}
 	for _, t := range f.Tickets {
 		if t.Status == ticket.Done {

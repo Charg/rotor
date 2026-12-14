@@ -285,6 +285,7 @@ A project may span several repositories (its `project.toml` lists them; `rotor j
 
 - Ask which repo the work is in when the request doesn't say, and read that repo's code: the planner runs in the primary repo, and the others are listed in its additional directories.
 - Work that changes several repos is several jobs: split it into one job per repo, with `blocked_by` between them when one repo's change must land first (an API before its client).
+- Use `merges_after: ["<NNNNN>"]` rather than `blocked_by` when the downstream change can be written and reviewed before the upstream one merges, and only its CI may fail until then (live state that uses a Terraform module from another repo). Both jobs are worked at once; rotor opens the downstream PR but holds it from merging until the upstream job is done, without sending its failing checks back. Keep `blocked_by` for work that can't even be written until the other lands. A job never names the same job in both.
 - Touches are paths in the job's repo. Jobs in different repos never overlap, whatever their touches.
 
 ## touches

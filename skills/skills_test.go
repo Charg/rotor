@@ -99,6 +99,7 @@ func TestPlannerSkill(t *testing.T) {
 		// Projects of several repos.
 		"## Projects of several repos", "one repo per job", "`repo: <name>`", "split it into one job per repo",
 		"Jobs in different repos never overlap",
+		"Use `merges_after: [\"<NNNNN>\"]` rather than `blocked_by` when the downstream change can be written and reviewed before the upstream one merges",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)

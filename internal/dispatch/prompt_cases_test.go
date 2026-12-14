@@ -24,7 +24,14 @@ func promptCases() map[string]dispatch.JobPromptData {
 	allDone.Done, allDone.Tickets = allDone.Tickets, nil
 	noVerify := base()
 	noVerify.Verify = nil
-	return map[string]dispatch.JobPromptData{"todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify}
+	mergesAfter := base()
+	mergesAfter.Repo = "live"
+	mergesAfter.MergesAfter = []dispatch.PromptDependency{
+		{ID: "00012", Title: "Terraform module", Status: "merging", Repo: "modules", Branch: "rotor/00012-module", PR: "https://github.com/o/modules/pull/4"},
+		{ID: "00013", Title: "IAM roles", Status: "in-progress", Repo: "modules", Branch: "rotor/00013-iam"},
+	}
+	return map[string]dispatch.JobPromptData{"todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify,
+		"merges-after": mergesAfter}
 }
 
 // spikeCase is a spike's worker prompt: no tickets, and a prototypes path.

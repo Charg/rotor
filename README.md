@@ -88,6 +88,13 @@ without it, the primary). `rotor init` run in any repo starts the roles in the p
 gives mgmt and the planner access to the others. `rotor doctor` checks each repo under its name.
 Without a `project.toml` a project is the one checkout it runs in.
 
+A change that spans repos is one job per repo. When one repo's change must land before another's
+can even be written, the later job is `blocked_by` the earlier. When both can be written at once
+and only the later one's CI fails until the earlier merges (live state that uses a module from
+another repo), give it `merges_after: ["<NNNNN>"]` instead: both are worked and opened as PRs
+together, and rotor holds the later PR from merging, without sending its failing checks back,
+until the earlier job is done, then reruns its failed checks once.
+
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
 checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
 a fresh project space, it uses the current space and keeps that tab after its own; otherwise it

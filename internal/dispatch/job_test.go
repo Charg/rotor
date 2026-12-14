@@ -15,6 +15,27 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
+// A job with merges_after is dispatched at once, its prompt naming each job it merges after; a
+// job without it gets no such section.
+func TestDispatchJobMergesAfter(t *testing.T) {
+	e := newEnv(t)
+	testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md",
+		"---\nstatus: ready\nmerges_after: [\"00012\"]\n---\n# rotor-00001 - The feature\n")
+	testutil.WriteFile(t, e.root, "jobs/infra-00012/spec.md",
+		"---\nstatus: merging\nbranch: rotor/00012-infra\npr: \"https://github.com/o/r/pull/4\"\n---\n# Terraform module\n")
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	prompt := e.lastSend(t)
+	for _, want := range []string{"This job merges after other jobs",
+		"- 00012 Terraform module (merging), branch rotor/00012-infra, PR https://github.com/o/r/pull/4",
+		"your PR's checks may fail until they merge"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}
+
 func TestDispatchJob(t *testing.T) {
 	e := newEnv(t)
 	res, err := e.d.DispatchJob(t.Context(), 1)
@@ -94,6 +115,9 @@ func TestDispatchJob(t *testing.T) {
 	}
 	if strings.Contains(prompt, "died") {
 		t.Errorf("fresh dispatch prompt mentions a dead worker:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "merges after") {
+		t.Errorf("prompt of a job without merges_after mentions it:\n%s", prompt)
 	}
 
 	if f.Status != ticket.InProgress || f.Worker != res.Terminal || f.Branch != plan.Branch || f.Worktree != plan.Worktree {
