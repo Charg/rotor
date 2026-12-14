@@ -306,6 +306,13 @@ order the work or split a ticket so the overlapping part waits and the rest can 
 Too narrow is worse than too wide: a worker that must change a file outside touches does so anyway,
 and two jobs then collide on the same files.
 
+Some files most jobs only add to: a config struct gets a field, its schema a property, its docs
+table a row. A repo's `shared_touches` in `rotor.toml` lists them, and shared paths never hold a job.
+Declare them in touches as usual: rotor still checks a worker stays inside them, but ignores them
+when it decides whether two jobs overlap (a broader glob over a shared file still holds), and the
+rebase conflicts they cause are resolved at merge time. When several jobs would queue behind each
+other only on such a file, suggest the human add it to `shared_touches`.
+
 ## What workers can and can't do
 
 - A worker works in its own git worktree on its own branch. `$ROTOR_JOBS` is outside the repository
