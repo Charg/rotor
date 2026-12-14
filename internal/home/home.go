@@ -47,19 +47,23 @@ func PassEnv(env map[string]string) map[string]string {
 	return env
 }
 
-// DataDir is rotor's data directory: $XDG_DATA_HOME/rotor, else ~/.local/share/rotor.
+// DataDir is rotor's data directory: $XDG_DATA_HOME/rotor, else (unset or relative)
+// ~/.local/share/rotor.
 func DataDir() (string, error) {
 	return xdg("XDG_DATA_HOME", ".local", "share")
 }
 
-// ConfigDir is rotor's config directory: $XDG_CONFIG_HOME/rotor, else ~/.config/rotor.
+// ConfigDir is rotor's config directory: $XDG_CONFIG_HOME/rotor, else (unset or relative)
+// ~/.config/rotor.
 func ConfigDir() (string, error) {
 	return xdg("XDG_CONFIG_HOME", ".config")
 }
 
 func xdg(env string, fallback ...string) (string, error) {
 	dir := os.Getenv(env)
-	if dir == "" {
+	// The XDG spec says a relative path is invalid and to be ignored: it would follow each
+	// process's working directory (a worker's worktree).
+	if dir == "" || !filepath.IsAbs(dir) {
 		h, err := os.UserHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("%s unset: %w", env, err)

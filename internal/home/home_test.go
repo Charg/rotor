@@ -19,6 +19,11 @@ func TestDataDir(t *testing.T) {
 	if d, err := home.DataDir(); err != nil || d != "/home/u/.local/share/rotor" {
 		t.Errorf("default: got %s, %v", d, err)
 	}
+	// A relative value is ignored, as the XDG spec says.
+	t.Setenv("XDG_DATA_HOME", "rel/data")
+	if d, err := home.DataDir(); err != nil || d != "/home/u/.local/share/rotor" {
+		t.Errorf("relative XDG_DATA_HOME: got %s, %v", d, err)
+	}
 }
 
 func TestConfigDir(t *testing.T) {
@@ -30,6 +35,10 @@ func TestConfigDir(t *testing.T) {
 	t.Setenv("HOME", "/home/u")
 	if d, err := home.ConfigDir(); err != nil || d != "/home/u/.config/rotor" {
 		t.Errorf("default: got %s, %v", d, err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "rel/config")
+	if d, err := home.ConfigDir(); err != nil || d != "/home/u/.config/rotor" {
+		t.Errorf("relative XDG_CONFIG_HOME: got %s, %v", d, err)
 	}
 }
 
