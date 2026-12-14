@@ -4,9 +4,15 @@
 package touches
 
 import (
+	"errors"
+	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
+
+// globChars are the characters that make a touches entry a glob rather than a plain path.
+const globChars = `*?[\`
 
 // Overlap reports whether two touches globs can name the same path. Globs are slash-separated
 // paths relative to the repository; a segment may use *, ? and [classes] as in path.Match, and a
@@ -53,7 +59,7 @@ func segments(glob string) []string {
 			out = append(out, s)
 		}
 	}
-	if len(out) == 0 || !strings.ContainsAny(out[len(out)-1], `*?[\`) {
+	if len(out) == 0 || !strings.ContainsAny(out[len(out)-1], globChars) {
 		out = append(out, "**")
 	}
 	return out
@@ -188,6 +194,33 @@ func Match(glob, file string) bool {
 		return r
 	}
 	return m(0, 0)
+}
+
+// Covered reports whether the touches entry is covered by the shared globs: entry is a plain path
+// (no glob characters) that a shared glob matches (Match), or it is exactly one of the shared
+// globs. A broader entry (a glob over more than the shared paths) is not covered: it still claims
+// paths the shared globs don't.
+func Covered(entry string, shared []string) bool {
+	if slices.Contains(shared, entry) {
+		return true
+	}
+	if strings.ContainsAny(entry, globChars) {
+		return false
+	}
+	return slices.ContainsFunc(shared, func(g string) bool { return Match(g, entry) })
+}
+
+// Valid reports why glob is not a usable touches glob: empty, or a segment path.Match rejects.
+func Valid(glob string) error {
+	if strings.TrimSpace(glob) == "" {
+		return errors.New("empty glob")
+	}
+	for s := range strings.SplitSeq(glob, "/") {
+		if _, err := path.Match(s, ""); err != nil {
+			return fmt.Errorf("%q: %w", s, err)
+		}
+	}
+	return nil
 }
 
 // Outside returns the files no glob in touches covers (Match), in order.

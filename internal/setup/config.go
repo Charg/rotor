@@ -66,6 +66,12 @@ project = %q
 # (stopping containers it started). A failure is noted but never keeps the worktree.
 # teardown = ["just worktree-teardown"]
 
+# Touches globs of files many jobs change at once, each only by adding to them (a config struct,
+# its schema, its docs table), e.g. ["internal/config/config.go", "docs/config.md"]. Jobs still
+# list them in their touches, but rotor ignores an entry they cover when it decides whether two
+# jobs overlap, so jobs that share only these run together; conflicts are resolved at merge time.
+# shared_touches = []
+
 # Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
 # grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
 # the event log so its transcript can be found later. claude takes it as --session-id; other agent

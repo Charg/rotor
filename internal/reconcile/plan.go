@@ -304,6 +304,8 @@ type unit struct {
 	worktrees []string // where its worktree is, planned or recorded
 	// repo is the name of the project's repo the job works in: touches overlap only within one.
 	repo string
+	// shared is its repo's shared_touches: the overlap check ignores touches entries they cover.
+	shared []string
 }
 
 // jobUnit is job f as a unit, its worktree planned in its repo. A job whose repo the project
@@ -311,7 +313,7 @@ type unit struct {
 func jobUnit(cfg config.Config, f *job.Job) unit {
 	rc := repoConfig(cfg, f)
 	return unit{ticket.JobID(f.Serial), f.Status, f.Worker, f.Touches(),
-		[]string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, rc.Repo}
+		[]string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, rc.Repo, rc.SharedTouches}
 }
 
 // jobs returns the jobs rotor dispatches: those whose playbook is Dispatched.
@@ -361,15 +363,18 @@ func jobBlockersDone(f *job.Job, bySerial map[int]*job.Job) bool {
 
 // overlapping returns the active units in u's repo whose touches overlap u's, in order, and u's
 // globs that overlap any of them. No touches declares no paths and overlaps nothing; units in
-// different repos never overlap.
+// different repos never overlap. Entries a unit's repo's shared_touches cover (touches.Covered)
+// are left out on both sides, so paths never names one.
 func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
+	mine := u.claimed()
 	for _, a := range active {
 		if a.repo != u.repo {
 			continue
 		}
+		theirs := a.claimed()
 		hit := false
-		for _, g := range u.touches {
-			if slices.ContainsFunc(a.touches, func(h string) bool { return touches.Overlap(g, h) }) {
+		for _, g := range mine {
+			if slices.ContainsFunc(theirs, func(h string) bool { return touches.Overlap(g, h) }) {
 				hit = true
 				if !slices.Contains(paths, g) {
 					paths = append(paths, g)
@@ -385,6 +390,21 @@ func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
 		return slices.Index(u.touches, a) - slices.Index(u.touches, b)
 	})
 	return on, paths
+}
+
+// claimed returns u's touches that hold other jobs back: those its repo's shared_touches don't
+// cover.
+func (u unit) claimed() []string {
+	if len(u.shared) == 0 {
+		return u.touches
+	}
+	var out []string
+	for _, g := range u.touches {
+		if !touches.Covered(g, u.shared) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // terminals returns u's terminals: those labelled with its job (its worker and its tickets'

@@ -337,6 +337,13 @@ just test   # go test ./...
   The `rotor: failed` escalation of a job failed at review names the stage and the report
   (`Escalation.Stage`, `Report`: `rotor: failed <NNNNN> at review - see <data>/state/reports/<NNNNN>.json
   and ...`), and the mgmt skill has a section for that line.
+- A repo's `shared_touches` (`rotor.toml`, `Config.SharedTouches`) are paths many jobs add to at
+  once. Jobs still declare them in their touches (the outside-touches check and the planner see
+  them), but the overlap check (`overlapping` in `internal/reconcile/plan.go`, through
+  `unit.claimed`) leaves out every entry `touches.Covered` says the job's repo's shared globs
+  cover: a plain path one matches, or an entry equal to one. A broader glob over a shared path
+  still holds, and a `Wait`'s `Paths` never names a covered entry. Overlap is the only thing
+  shared touches change; conflicts on them go to the merge-time conflict send-back.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

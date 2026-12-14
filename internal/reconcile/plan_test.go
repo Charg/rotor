@@ -265,6 +265,49 @@ func TestPlan(t *testing.T) {
 			wait: []string{"00003 touches overlap 00001", "00004 touches overlap 00002"},
 		},
 		{
+			name: "jobs sharing only shared_touches entries both dispatch",
+			state: func(t *testing.T) State {
+				s := fstate(5,
+					ready(t, 1, "", `"internal/a/**", "repoconfig.go", "docs/repo-config.md"`),
+					ready(t, 2, "", `"internal/b/**", "repoconfig.go", "docs/*.md"`),
+				)
+				s.Config.SharedTouches = []string{"repoconfig.go", "docs/*.md"}
+				return s
+			},
+			want: []string{"dispatch 00001", "dispatch 00002"},
+		},
+		{
+			name: "a broader glob over a shared path still holds",
+			state: func(t *testing.T) State {
+				s := fstate(5,
+					ready(t, 1, "", `"internal/a/**", "internal/repoconfig/**"`),
+					ready(t, 2, "", `"internal/repoconfig/repoconfig.go", "internal/repoconfig/**"`),
+					ready(t, 3, "", `"internal/repoconfig/repoconfig.go"`),
+				)
+				s.Config.SharedTouches = []string{"internal/repoconfig/repoconfig.go"}
+				return s
+			},
+			want: []string{"dispatch 00001", "dispatch 00003"},
+			wait: []string{"00002 touches overlap 00001"},
+		},
+		{
+			name: "shared_touches apply only in their own repo",
+			state: func(t *testing.T) State {
+				c := cfg(5)
+				c.SharedTouches = []string{"repoconfig.go"}
+				web := config.Default("/web")
+				p := config.NewProject(c, config.Repo{Name: "api", Config: c}, config.Repo{Name: "web", Config: web})
+				return State{Config: p.Primary().Config, Now: now, Jobs: []*job.Job{
+					ready(t, 1, "", `"repoconfig.go"`),
+					ready(t, 2, "repo: api", `"repoconfig.go"`),
+					ready(t, 3, "repo: web", `"repoconfig.go"`),
+					ready(t, 4, "repo: web", `"repoconfig.go"`),
+				}}
+			},
+			want: []string{"dispatch 00001", "dispatch 00002", "dispatch 00003"},
+			wait: []string{"00004 touches overlap 00003"},
+		},
+		{
 			name: "max_workers counts workers in every repo",
 			state: func(t *testing.T) State {
 				return alive(twoRepos(2,
@@ -778,6 +821,19 @@ func TestDecideWaitKinds(t *testing.T) {
 					busy(t, 1, `"internal/tui/**"`),
 					ft(t, 2, ticket.Ready, "kind: chore\ntouches: [\"internal/tui/view.go\"]"),
 				), "w1")
+			},
+			want: Wait{ID: fid(2), Kind: WaitOverlap, On: []ticket.ID{fid(1)},
+				Paths: []string{"internal/tui/view.go"}, Reason: "touches overlap 00001"},
+		},
+		{
+			name: "an overlap's paths name no shared_touches entry",
+			state: func(t *testing.T) State {
+				s := alive(fstate(5,
+					busy(t, 1, `"internal/tui/**", "repoconfig.go"`),
+					ready(t, 2, `"repoconfig.go", "internal/tui/view.go", "docs/x.md"`),
+				), "w1")
+				s.Config.SharedTouches = []string{"repoconfig.go"}
+				return s
 			},
 			want: Wait{ID: fid(2), Kind: WaitOverlap, On: []ticket.ID{fid(1)},
 				Paths: []string{"internal/tui/view.go"}, Reason: "touches overlap 00001"},

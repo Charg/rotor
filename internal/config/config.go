@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Charg/rotor/internal/home"
+	"github.com/Charg/rotor/internal/touches"
 )
 
 // FileName is the config file at the root of the main checkout.
@@ -58,9 +59,13 @@ type Config struct {
 	// rotor removes it (reap, or dispatch's undo once setup has started). A failure never keeps
 	// the worktree.
 	Teardown []string `toml:"teardown"`
-	Worker   Agent    `toml:"worker"`
-	Grader   Agent    `toml:"grader"`
-	Mgmt     Agent    `toml:"mgmt"`
+	// SharedTouches are touches globs of paths many jobs may change at once (a config struct, its
+	// schema, its docs table). The overlap check ignores a job's touches entries they cover
+	// (touches.Covered), so jobs that share only those paths run together; jobs still declare them.
+	SharedTouches []string `toml:"shared_touches"`
+	Worker        Agent    `toml:"worker"`
+	Grader        Agent    `toml:"grader"`
+	Mgmt          Agent    `toml:"mgmt"`
 	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
@@ -305,6 +310,11 @@ func (c Config) validateRepo() error {
 	}
 	if c.WorktreeRoot == "" {
 		errs = append(errs, errors.New("worktree_root: must not be empty"))
+	}
+	for _, g := range c.SharedTouches {
+		if err := touches.Valid(g); err != nil {
+			errs = append(errs, fmt.Errorf("shared_touches %q: %w", g, err))
+		}
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"worker": c.Worker, "grader": c.Grader}, "worker", "grader")...)
 	return errors.Join(errs...)
