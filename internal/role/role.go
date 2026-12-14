@@ -1,5 +1,6 @@
 // Package role keeps the record of the Claude Code session each role (mgmt, the planner) runs:
-// <data>/state/roles/<role>.json. Claude Code's SessionStart hook writes it through `rotor role
+// <data>/state/roles/<role>.json, and of each draft job's shaping session (the shaper role, rotor
+// job shape): <data>/state/shapers/<NNNNN>.json. Claude Code's SessionStart hook writes it through `rotor role
 // session` whenever the session's id changes (startup, resume, /clear, compaction), so it names
 // the conversation the role's tab shows now. rotor init reads it to resume that conversation
 // when it restarts the role. It imports only internal/home.
@@ -18,11 +19,22 @@ import (
 )
 
 // Env names the role of the terminal an agent runs in. rotor init sets it on the mgmt and planner
-// terminals it starts; `rotor role session` records the session only when it is set to one of them.
+// terminals it starts, rotor job shape to Shaper on a shaping session's; `rotor role session`
+// records the session only when it is set to one of them.
 const Env = "ROTOR_ROLE"
 
-// Dir is where the records live, relative to the project's data directory.
+// Shaper is Env's value on a draft job's shaping session (hc.RoleShaper). ShapingEnv names the job.
+const Shaper = "shaper"
+
+// ShapingEnv is the serial (NNNNN) of the draft job a shaping session shapes.
+const ShapingEnv = "ROTOR_SHAPING"
+
+// Dir is where the roles' records live, relative to the project's data directory.
 const Dir = home.State + "/roles"
+
+// ShaperDir is where the shaping sessions' records live, one per job, relative to the project's
+// data directory.
+const ShaperDir = home.State + "/shapers"
 
 // Record is a role's live session.
 type Record struct {
@@ -32,9 +44,24 @@ type Record struct {
 // Path is role's record under the project's data directory data.
 func Path(data, role string) string { return filepath.Join(data, Dir, role+".json") }
 
+// ShaperPath is the record of job's shaping session (job being its NNNNN serial).
+func ShaperPath(data, job string) string { return filepath.Join(data, ShaperDir, job+".json") }
+
 // Load returns role's record. With no record it returns a zero Record and no error.
-func Load(data, role string) (Record, error) {
-	b, err := os.ReadFile(Path(data, role))
+func Load(data, role string) (Record, error) { return load(Path(data, role)) }
+
+// LoadShaper returns the record of job's shaping session, as Load.
+func LoadShaper(data, job string) (Record, error) { return load(ShaperPath(data, job)) }
+
+// Save writes role's record, only when its content changes: any write under state/ wakes the
+// reconciler. It reports whether it wrote.
+func Save(data, role string, r Record) (bool, error) { return save(Path(data, role), r) }
+
+// SaveShaper writes the record of job's shaping session, as Save.
+func SaveShaper(data, job string, r Record) (bool, error) { return save(ShaperPath(data, job), r) }
+
+func load(path string) (Record, error) {
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, nil
 	}
@@ -43,20 +70,17 @@ func Load(data, role string) (Record, error) {
 	}
 	var r Record
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", Path(data, role), err)
+		return Record{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return r, nil
 }
 
-// Save writes role's record, only when its content changes: any write under state/ wakes the
-// reconciler. It reports whether it wrote.
-func Save(data, role string, r Record) (bool, error) {
+func save(path string, r Record) (bool, error) {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return false, err
 	}
 	b = append(b, '\n')
-	path := Path(data, role)
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		return false, nil
 	}
@@ -76,9 +100,18 @@ func Save(data, role string, r Record) (bool, error) {
 // Context is what `rotor role session` tells role's Claude Code session it is, as the
 // SessionStart hook's additionalContext: a pointer to the role's skill, not a copy of it. The hook
 // runs on every session start (startup, resume, /clear, compaction), so the session keeps its role
-// through all of them. It is empty for any role but mgmt and the planner.
-func Context(role string) string {
+// through all of them. job is the serial a shaper shapes ($ROTOR_SHAPING); other roles ignore it.
+// It is empty for any role but mgmt, the planner and a shaper with a job.
+func Context(role, job string) string {
 	switch role {
+	case Shaper:
+		if job == "" {
+			return ""
+		}
+		return "This terminal is a rotor shaping session for draft job " + job + ", and works on that " +
+			"one job only. Read it with `rotor job show " + job + "`, and use the rotor-planner skill to " +
+			"brainstorm, spec and shape it with the human; the job lives in rotor's local tracker under " +
+			"$ROTOR_JOBS (outside the repository). Ready it only when the human agrees."
 	case "planner":
 		return "This terminal is the project's rotor planner. For any request to create, file, add or " +
 			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
@@ -102,8 +135,8 @@ type hookOutput struct {
 
 // HookOutput is the SessionStart hook output that gives role's session its Context, as one line
 // of JSON, or nil when role has none.
-func HookOutput(role string) []byte {
-	c := Context(role)
+func HookOutput(role, job string) []byte {
+	c := Context(role, job)
 	if c == "" {
 		return nil
 	}

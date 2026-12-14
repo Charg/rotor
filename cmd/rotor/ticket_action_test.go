@@ -131,3 +131,27 @@ func TestJobLogAndFocus(t *testing.T) {
 		t.Errorf("attached %v", attached)
 	}
 }
+
+func TestJobShape(t *testing.T) {
+	core := hctest.New()
+	withCore(t, core, nil) // no app: headless
+	repo := askingProject(t, "t9")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/idea-00002/spec.md", "---\nstatus: draft\n---\n# An idea\n")
+	out, _, err := run(t, "-C", repo, "job", "shape", "00002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "started a shaping session for job 00002") || !strings.Contains(out, "hc attach ") {
+		t.Errorf("out = %q", out)
+	}
+	runs := core.CallsTo("terminal.run")
+	if len(runs) != 1 {
+		t.Fatalf("%d terminals started, want 1", len(runs))
+	}
+	if p := runs[0].(hc.RunParams); p.Labels[hc.LabelRole] != hc.RoleShaper || p.Labels[hc.LabelJob] != "00002" || p.Cwd != repo {
+		t.Errorf("run %+v", p)
+	}
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00001"); err == nil || !strings.Contains(err.Error(), "needs-input") {
+		t.Errorf("shaping a job that isn't a draft: %v", err)
+	}
+}

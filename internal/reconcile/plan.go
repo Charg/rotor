@@ -388,11 +388,15 @@ func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
 }
 
 // terminals returns u's terminals: those labelled with its job (its worker and its tickets'
-// graders), plus the one at its recorded worker address.
+// graders), plus the one at its recorded worker address. A shaping session is never one of them:
+// it is a person's, not rotor's work on the job.
 func (s State) terminals(u unit) []hc.Terminal {
 	key := u.id.String()
 	var out []hc.Terminal
 	for _, term := range s.Terminals {
+		if term.Shapes() {
+			continue
+		}
 		if term.Job() == key || (u.worker != "" && term.Address == u.worker) {
 			out = append(out, term)
 		}

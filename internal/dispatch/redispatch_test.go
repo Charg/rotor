@@ -117,6 +117,22 @@ func TestRedispatchRefuses(t *testing.T) {
 			t.Errorf("live worker touched: %+v, %v", term, err)
 		}
 	})
+	t.Run("live shaping session is no worker", func(t *testing.T) {
+		e := newEnv(t)
+		deadWorker(t, e)
+		shaper, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+			hc.LabelProject: "proj", hc.LabelRole: hc.RoleShaper, hc.LabelJob: "00001",
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.d.RedispatchJob(t.Context(), 1, "x"); err != nil {
+			t.Fatalf("redispatch beside a shaping session: %v", err)
+		}
+		if term, err := e.core.Get(t.Context(), shaper.Address); err != nil || !term.Live() {
+			t.Errorf("shaping session touched: %+v, %v", term, err)
+		}
+	})
 	t.Run("failure keeps the worktree and the feature", func(t *testing.T) {
 		e := newEnv(t)
 		first := deadWorker(t, e)

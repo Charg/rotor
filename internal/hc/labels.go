@@ -27,6 +27,9 @@ const (
 	// RoleReviewer is a code reviewer of a job in review; RoleJudge the judge of its findings.
 	RoleReviewer = "reviewer"
 	RoleJudge    = "judge"
+	// RoleShaper is a person's session shaping one draft job (rotor job shape), labelled with
+	// LabelJob. It works no job and judges none.
+	RoleShaper = "shaper"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
@@ -38,6 +41,11 @@ func (t Terminal) Judges() bool {
 	}
 	return false
 }
+
+// Shapes reports whether the terminal is a person's shaping session of a draft job (RoleShaper).
+// It carries LabelJob but is neither the job's worker nor one of its judges: code that finds a
+// job's worker or leftovers among its terminals skips it.
+func (t Terminal) Shapes() bool { return t.Label(LabelRole) == RoleShaper }
 
 // Job returns the job serial the terminal is labelled with (LabelJob).
 func (t Terminal) Job() string { return t.Label(LabelJob) }

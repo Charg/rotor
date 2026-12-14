@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -105,6 +106,49 @@ func newJobFocusCmd(a *app) *cobra.Command {
 				return err
 			}
 			return runAttach(action.AttachCommand(f.Worker))
+		},
+	}
+}
+
+func newJobShapeCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "shape <NNNNN>",
+		Short: "Open a draft job's own shaping session (the planner's agent, told which job it shapes), or focus it",
+		Long: "Open a draft job's shaping session: the planner's agent in a tab of its own (s-<NNNNN>) in the\n" +
+			"job's repo's main checkout, told by its session start which job it shapes and to use the\n" +
+			"rotor-planner skill. A live one is focused; otherwise its recorded session is resumed with the\n" +
+			"planner's resume command when the transcript still exists, else the planner's command starts\n" +
+			"fresh. Only a draft job is shaped. With no app, it prints how to attach.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			cfg, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			f, err := job.Find(cfg.Data, serial)
+			if err != nil {
+				return err
+			}
+			repo, err := cfg.ForRepo(f.Repo)
+			if err != nil {
+				return err
+			}
+			core, err := newCore(cmd.Context())
+			if err != nil {
+				return err
+			}
+			res, err := action.ShapeJob(cmd.Context(), action.Shape{
+				Config: repo, App: newApp(), Core: core, Data: cfg.Data, Transcript: cost.Find,
+			}, serial)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res)
+			return nil
 		},
 	}
 }

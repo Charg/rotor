@@ -10,13 +10,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/role"
 )
 
 func newRoleCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "role",
-		Short:  "Commands the mgmt and planner sessions run",
+		Short:  "Commands the mgmt, planner and shaping sessions run",
 		Hidden: true,
 	}
 	cmd.AddCommand(newRoleSessionCmd(a))
@@ -36,7 +37,7 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 		Long: "Record the role's live Claude Code session: Claude Code's SessionStart hook, which rotor init\n" +
 			"installs in .claude/settings.local.json. It reads the hook's JSON from stdin and, when $" + role.Env + "\n" +
 			"is mgmt or planner, writes the session id to state/roles/<role>.json in the project's data\n" +
-			"directory and\n" +
+			"directory (for shaper, to state/shapers/<NNNNN>.json, $" + role.ShapingEnv + " naming the job) and\n" +
 			"prints the hook's JSON output, whose additionalContext tells the session its role and skill\n" +
 			"(stdout goes into the agent's context). It prints that even when recording fails. For any other\n" +
 			"role it does nothing and prints nothing. It always exits 0; errors go to stderr.",
@@ -45,7 +46,7 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 			if err := recordRoleSession(cmd, a); err != nil {
 				fmt.Fprintln(a.stderr, "rotor role session:", err)
 			}
-			if out := role.HookOutput(os.Getenv(role.Env)); out != nil {
+			if out := role.HookOutput(os.Getenv(role.Env), shapingJob()); out != nil {
 				if _, err := a.stdout.Write(out); err != nil {
 					fmt.Fprintln(a.stderr, "rotor role session:", err)
 				}
@@ -55,10 +56,24 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 	}
 }
 
+// shapingJob is the job a shaping session shapes, $ROTOR_SHAPING as NNNNN, or "" when it isn't a
+// job serial.
+func shapingJob() string {
+	n, err := job.ParseSerial(os.Getenv(role.ShapingEnv))
+	if err != nil {
+		return ""
+	}
+	return job.FormatSerial(n)
+}
+
 func recordRoleSession(cmd *cobra.Command, a *app) error {
 	r := os.Getenv(role.Env)
-	if r != hc.RoleMgmt && r != hc.RolePlanner {
+	if r != hc.RoleMgmt && r != hc.RolePlanner && r != hc.RoleShaper {
 		return nil
+	}
+	shaping := shapingJob()
+	if r == hc.RoleShaper && shaping == "" {
+		return fmt.Errorf("$%s is %q, not a job serial", role.ShapingEnv, os.Getenv(role.ShapingEnv))
 	}
 	b, err := io.ReadAll(cmd.InOrStdin())
 	if err != nil {
@@ -82,6 +97,11 @@ func recordRoleSession(cmd *cobra.Command, a *app) error {
 	if err != nil {
 		return err
 	}
-	_, err = role.Save(cfg.Data, r, role.Record{Session: in.SessionID})
+	rec := role.Record{Session: in.SessionID}
+	if r == hc.RoleShaper {
+		_, err = role.SaveShaper(cfg.Data, shaping, rec)
+		return err
+	}
+	_, err = role.Save(cfg.Data, r, rec)
 	return err
 }

@@ -912,6 +912,21 @@ func TestPlanReviewWorktreeLeftovers(t *testing.T) {
 	}
 }
 
+// A draft's shaping session, labelled with its job, is no leftover: readying the job dispatches it.
+func TestPlanShaperIsNoLeftover(t *testing.T) {
+	s := fstate(3, touching(t, 1, ticket.Ready, "", "a"))
+	shaper := jobGrader("t9", 1, 1, "idle")
+	delete(shaper.Labels, hc.LabelGrades)
+	shaper.Labels[hc.LabelRole] = hc.RoleShaper
+	s.Terminals = append(s.Terminals, shaper)
+	if left := s.leftovers(jobUnit(s.Config, s.Jobs[0])); len(left.Terminals) != 0 {
+		t.Errorf("leftovers = %+v, want no terminals", left)
+	}
+	if got := render(Plan(s)); !slices.Equal(got, []string{"dispatch 00001"}) {
+		t.Errorf("plan = %q, want the job dispatched", got)
+	}
+}
+
 // jobReviewer is a terminal labelled as reviewer name (hc.RoleJudge for review.Judge) of job
 // serial.
 func jobReviewer(addr string, serial int, name, phase string) hc.Terminal {

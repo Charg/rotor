@@ -92,7 +92,10 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	add(rec.Terminal, rec.Tab)
 	add(worker, "")
 	for _, term := range terms {
-		add(term.Address, term.Label(app.LabelTab))
+		// A shaping session is a person's: they close it, never reap.
+		if !term.Shapes() {
+			add(term.Address, term.Label(app.LabelTab))
+		}
 	}
 
 	var errs []error

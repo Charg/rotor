@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -228,5 +230,26 @@ func TestReapSkipsTeardown(t *testing.T) {
 				t.Errorf("teardown ran (%v)", err)
 			}
 		})
+	}
+}
+
+// A job's live shaping session is a person's: reap leaves it running.
+func TestReapLeavesShaper(t *testing.T) {
+	e := newEnv(t)
+	shaper, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleShaper, hc.LabelJob: "00001",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(res.Terminals, shaper.Address) {
+		t.Errorf("reap closed the shaping session: %+v", res)
+	}
+	if term, err := e.core.Get(t.Context(), shaper.Address); err != nil || !term.Live() {
+		t.Errorf("shaping session after reap: %+v, %v", term, err)
 	}
 }
