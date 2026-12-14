@@ -183,7 +183,7 @@ func projectDataDir(p *config.Project) Result {
 
 // repoChecks are the checks of one repo, cfg: git, gh and its merge policy, its agents' commands
 // (mgmt's and the planner's too when roles is set: a single-repo project's), code review, verify,
-// setup and teardown.
+// setup, teardown and shared touches.
 func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool) []Result {
 	var rs []Result
 	add := func(r ...Result) { rs = append(rs, r...) }
@@ -223,6 +223,7 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool) 
 	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
 	add(CheckSetup(ctx, root, cfg.Setup, d.LookPath, d.Recipes))
 	add(CheckTeardown(ctx, root, cfg.Teardown, d.LookPath, d.Recipes))
+	add(CheckSharedTouches(ctx, root, cfg.SharedTouches, GitFiles(d.Git)))
 	return rs
 }
 

@@ -85,6 +85,25 @@ teardown = ["c"]
 	}
 }
 
+func TestLoadSharedTouches(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, config.FileName, "shared_touches = [\"internal/config/config.go\", \"docs/*.md\"]\n")
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"internal/config/config.go", "docs/*.md"}; !slices.Equal(cfg.SharedTouches, want) {
+		t.Fatalf("shared_touches = %q, want %q", cfg.SharedTouches, want)
+	}
+	testutil.WriteFile(t, root, config.FileName, "verify = [\"just test\"]\n")
+	if cfg, err = config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.SharedTouches) != 0 {
+		t.Fatalf("default shared_touches = %q, want none", cfg.SharedTouches)
+	}
+}
+
 func TestLoadPlanner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
@@ -157,6 +176,10 @@ func TestLoadErrors(t *testing.T) {
 		"worker resume": {
 			body: "[worker]\nresume = [\"claude\", \"--resume\", \"{session}\"]\n",
 			want: "worker.resume: only mgmt and the planner",
+		},
+		"bad shared_touches glob": {
+			body: "shared_touches = [\"docs/[x.md\"]\n",
+			want: `shared_touches "docs/[x.md"`,
 		},
 		"zero workers": {
 			body: "max_workers = 0\n",

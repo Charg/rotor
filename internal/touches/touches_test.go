@@ -87,3 +87,41 @@ func TestMatch(t *testing.T) {
 		t.Errorf("Outside = %v, want %v", got, want)
 	}
 }
+
+func TestCovered(t *testing.T) {
+	shared := []string{"internal/repoconfig/repoconfig.go", "docs/*.md", "schemas/**"}
+	tests := []struct {
+		entry string
+		want  bool
+	}{
+		{"internal/repoconfig/repoconfig.go", true}, // plain path matched
+		{"docs/repo-config.md", true},               // plain path matched by a shared glob
+		{"schemas/repo-config.json", true},
+		{"internal/repoconfig/other.go", false}, // plain path not matched
+		{"docs/sub/x.md", false},
+		{"docs/*.md", true}, // glob equal to a shared glob
+		{"schemas/**", true},
+		{"internal/repoconfig/**", false}, // glob broader than a shared path
+		{"internal/repoconfig", false},    // a directory claims more than the shared file
+		{"docs/*", false},                 // a different glob, even if similar
+	}
+	for _, tt := range tests {
+		if got := Covered(tt.entry, shared); got != tt.want {
+			t.Errorf("Covered(%q) = %v, want %v", tt.entry, got, tt.want)
+		}
+	}
+	if Covered("docs/x.md", nil) {
+		t.Error("no shared globs cover nothing")
+	}
+}
+
+func TestValid(t *testing.T) {
+	for glob, ok := range map[string]bool{
+		"docs/*.md": true, "schemas/**": true, "a/[abc].go": true, "a.go": true,
+		"": false, "  ": false, "a/[b.go": false, "a/[]x": false,
+	} {
+		if err := Valid(glob); (err == nil) != ok {
+			t.Errorf("Valid(%q) = %v, want ok %v", glob, err, ok)
+		}
+	}
+}
