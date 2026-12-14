@@ -46,14 +46,7 @@ func dataDir(t *testing.T, repo string) string {
 // TestOpenMultiRepoProject: a project.toml listing two checkouts is found from either, each
 // command getting its own checkout's repo config, and its data directory is never claimed.
 func TestOpenMultiRepoProject(t *testing.T) {
-	api, web := testutil.GitRepo(t), testutil.GitRepo(t)
-	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n")
-	projects, err := config.ProjectsDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName,
-		"[[repo]]\nname = \"api\"\npath = \""+api+"\"\n[[repo]]\nname = \"web\"\npath = \""+web+"\"\n")
+	api, web, _ := multiRepo(t)
 	for dir, want := range map[string]string{api: "api", web: "web"} {
 		a := &app{dir: dir, stdout: io.Discard, stderr: io.Discard}
 		cfg, err := a.open(t.Context())
@@ -67,4 +60,23 @@ func TestOpenMultiRepoProject(t *testing.T) {
 			t.Fatalf("data directory claimed by %q (%v)", owner, err)
 		}
 	}
+}
+
+// multiRepo creates project "shop" (a project.toml) of two repos, api (the primary) and web, each
+// a git repository, and returns both checkouts and the project's data directory.
+func multiRepo(t *testing.T) (api, web, data string) {
+	t.Helper()
+	api, web = testutil.GitRepo(t), testutil.GitRepo(t)
+	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n")
+	projects, err := config.ProjectsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName,
+		"[[repo]]\nname = \"api\"\npath = \""+api+"\"\n[[repo]]\nname = \"web\"\npath = \""+web+"\"\n")
+	p, err := config.LoadProject(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api, web, p.Data
 }

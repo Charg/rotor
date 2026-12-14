@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,14 +37,15 @@ func (r ReadyJobResult) String() string {
 // ReadyJob moves a draft or failed job to ready together with every draft ticket in it,
 // in one update under the ticket lock (`rotor job ready`, board key r on a job row). Done
 // and already ready tickets are left alone. The concern inbox is never readied. Each readied
-// ticket and the job get an event in the log.
-func ReadyJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+// ticket and the job get an event in the log. repos are the project's repos' names
+// (config.Project.Names): a job whose repo field names none of them is refused.
+func ReadyJob(data string, repos []string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	// Check here for a clear refusal; Transition checks the move again under the lock.
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
 	}
-	if err := readiable(f, actor); err != nil {
+	if err := readiable(f, repos, actor); err != nil {
 		return ReadyJobResult{}, err
 	}
 	var res ReadyJobResult
@@ -82,12 +84,16 @@ func ReadyJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 
 // readiable refuses a job ReadyJob must not move, saying why.
 // The actor is checked by Transition, under the lock.
-func readiable(f *job.Job, actor ticket.Actor) error {
+func readiable(f *job.Job, repos []string, actor ticket.Actor) error {
 	if err := job.Check(f.Kind, f.Status, ticket.Ready, actor); errors.Is(err, job.ErrNeverMoves) {
 		return fmt.Errorf("job %s %w", f.ID(), err)
 	}
 	if f.Status != ticket.Draft && f.Status != ticket.Failed {
 		return fmt.Errorf("job %s is %s: only a draft or failed job can be readied", f.ID(), f.Status)
+	}
+	if f.Repo != "" && !slices.Contains(repos, f.Repo) {
+		return fmt.Errorf("job %s names repo %q, which the project doesn't have (repos: %s): fix its repo field before readying",
+			f.ID(), f.Repo, strings.Join(repos, ", "))
 	}
 	p := f.Playbook()
 	if missing := job.MissingSections(f); len(missing) > 0 {
@@ -161,7 +167,7 @@ func FailJob(data string, actor ticket.Actor, serial int, reason string) (events
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft
 // tickets with it as ReadyJob does (board key R on a job card). It refuses a job that
 // isn't failed: a draft one is readied, not retried.
-func RetryJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+func RetryJob(data string, repos []string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
@@ -169,7 +175,7 @@ func RetryJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 	if f.Status != ticket.Failed {
 		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
-	return ReadyJob(data, actor, serial)
+	return ReadyJob(data, repos, actor, serial)
 }
 
 // WaivedDetail starts the detail of a waive's transition to merging: "waived: <reason>".

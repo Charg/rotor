@@ -136,6 +136,28 @@ func (c Config) ForRepo(name string) (Config, error) {
 // MultiRepo reports whether the config's project has more than one repo.
 func (c Config) MultiRepo() bool { return c.project != nil && c.project.Multi() }
 
+// NewProject assembles a project from repos (the first the primary), its name, data directory
+// and whole-project settings taken from whole and copied into every repo's Config, each repo's
+// Repo set to its name. It is how LoadProject links a project; tests build one with it.
+func NewProject(whole Config, repos ...Repo) *Project {
+	p := &Project{
+		Name:       whole.Project,
+		Data:       whole.Data,
+		Path:       whole.Path,
+		MaxWorkers: whole.MaxWorkers,
+		StallAfter: whole.StallAfter,
+		Mgmt:       whole.Mgmt,
+		Planner:    whole.Planner,
+	}
+	for _, r := range repos {
+		c := r.Config
+		c.Project, c.MaxWorkers, c.StallAfter, c.Mgmt, c.Planner = p.Name, p.MaxWorkers, p.StallAfter, p.Mgmt, p.Planner
+		c.Data, c.Repo, c.project = p.Data, r.Name, p
+		p.Repos = append(p.Repos, Repo{Name: r.Name, Config: c})
+	}
+	return p
+}
+
 // single is the project of one repo, cfg, without a project.toml.
 func single(cfg Config) *Project {
 	p := &Project{
@@ -292,15 +314,7 @@ func readProject(path string) (*Project, error) {
 	}
 	roleResume(md, &f.Mgmt, &f.Planner)
 	name := filepath.Base(filepath.Dir(path))
-	p := &Project{
-		Name:       name,
-		Path:       path,
-		MaxWorkers: f.MaxWorkers,
-		StallAfter: f.StallAfter,
-		Mgmt:       f.Mgmt,
-		Planner:    f.Planner,
-	}
-	whole := Config{Project: name, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter, Mgmt: f.Mgmt, Planner: f.Planner}
+	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter, Mgmt: f.Mgmt, Planner: f.Planner}
 	var errs []error
 	if err := whole.validateProject(); err != nil {
 		errs = append(errs, err)
@@ -326,7 +340,9 @@ func readProject(path string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.Data = data
+	whole.Data = data
+	var repos []Repo
+	var ignored []Ignored
 	for _, r := range f.Repo {
 		root := repoPath(path, r.Path)
 		if st, err := os.Stat(root); err != nil || !st.IsDir() {
@@ -338,16 +354,16 @@ func readProject(path string) (*Project, error) {
 		}
 		for _, key := range ProjectKeys {
 			if md.IsDefined(key) {
-				p.ignored = append(p.ignored, Ignored{Repo: r.Name, Key: key, Path: cfg.Path})
+				ignored = append(ignored, Ignored{Repo: r.Name, Key: key, Path: cfg.Path})
 			}
 		}
-		cfg.Project, cfg.MaxWorkers, cfg.StallAfter, cfg.Mgmt, cfg.Planner = name, p.MaxWorkers, p.StallAfter, p.Mgmt, p.Planner
-		cfg.Data, cfg.Repo, cfg.project = data, r.Name, p
 		if err := cfg.validateRepo(); err != nil {
 			return nil, fmt.Errorf("%s: %w", or(cfg.Path, root), err)
 		}
-		p.Repos = append(p.Repos, Repo{Name: r.Name, Config: cfg})
+		repos = append(repos, Repo{Name: r.Name, Config: cfg})
 	}
+	p := NewProject(whole, repos...)
+	p.ignored = ignored
 	return p, nil
 }
 

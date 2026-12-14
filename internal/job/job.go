@@ -63,6 +63,9 @@ type Job struct {
 	// SpecTouches are the touches globs in the spec's frontmatter. Only a job with no tickets
 	// may set them (readying refuses both); Touches is what the job declares.
 	SpecTouches []string
+	// Repo names the project's repo the job works in (config.Config.ForRepo); "" is the primary
+	// repo. Readying refuses a name the project has no repo of.
+	Repo string
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -88,6 +91,7 @@ type fields struct {
 	Type      string   `yaml:"type"`
 	Breaking  bool     `yaml:"breaking"`
 	Touches   []string `yaml:"touches"`
+	Repo      string   `yaml:"repo"`
 }
 
 // ID returns the job's serial as five digits.
@@ -168,7 +172,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	}
 	f.fm, f.Body = fm, body
 	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
-	f.Type, f.Breaking, f.SpecTouches = v.Type, v.Breaking, v.Touches
+	f.Type, f.Breaking, f.SpecTouches, f.Repo = v.Type, v.Breaking, v.Touches, v.Repo
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.
@@ -238,6 +242,9 @@ func (f *Job) SetPR(s string) { f.PR = s; f.setString("pr", s) }
 
 // SetKind sets the kind field.
 func (f *Job) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
+
+// SetRepo sets the repo field.
+func (f *Job) SetRepo(s string) { f.Repo = s; f.setString("repo", s) }
 
 // SetType sets the type field.
 func (f *Job) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }

@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/home"
@@ -33,18 +34,32 @@ func newJobCmd(a *app) *cobra.Command {
 
 // jobs loads the main checkout's jobs, warning about any that failed to load.
 func (a *app) jobs(ctx context.Context) (*job.Store, error) {
-	data, err := a.data(ctx)
+	_, store, err := a.projectJobs(ctx)
+	return store, err
+}
+
+// projectJobs loads the project and its jobs, warning about any that failed to load.
+func (a *app) projectJobs(ctx context.Context) (*config.Project, *job.Store, error) {
+	cfg, err := a.open(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	store, err := job.Load(data)
+	store, err := job.Load(cfg.Data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, p := range store.Problems {
 		fmt.Fprintln(a.stderr, "warning:", p.Error())
 	}
-	return store, nil
+	return cfg.ProjectOf(), store, nil
+}
+
+// repoOf is the name of the repo job f works in: its repo field, else the project's primary.
+func repoOf(p *config.Project, f *job.Job) string {
+	if f.Repo != "" {
+		return f.Repo
+	}
+	return p.Primary().Name
 }
 
 // jobJSON is the stable machine-readable form of a job.
@@ -62,10 +77,12 @@ type jobJSON struct {
 	Worktree  string        `json:"worktree"`
 	PR        string        `json:"pr"`
 	Path      string        `json:"path"`
-	Tickets   []ticketJSON  `json:"tickets"`
+	// Repo is the repo the job works in, its repo field or else the project's primary.
+	Repo    string       `json:"repo"`
+	Tickets []ticketJSON `json:"tickets"`
 }
 
-func jobToJSON(f *job.Job) jobJSON {
+func jobToJSON(p *config.Project, f *job.Job) jobJSON {
 	tickets := make([]ticketJSON, len(f.Tickets))
 	for i, t := range f.Tickets {
 		tickets[i] = toJSON(t)
@@ -73,7 +90,7 @@ func jobToJSON(f *job.Job) jobJSON {
 	return jobJSON{
 		ID: f.ID(), Slug: f.Slug, Title: f.Title(), Status: f.Status, Derived: f.Derived, Kind: f.Kind,
 		BlockedBy: blockers(f), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
-		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Tickets: tickets,
+		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Repo: repoOf(p, f), Tickets: tickets,
 	}
 }
 
@@ -98,14 +115,14 @@ func newJobLsCmd(a *app) *cobra.Command {
 		Short: "List jobs",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			store, err := a.jobs(cmd.Context())
+			p, store, err := a.projectJobs(cmd.Context())
 			if err != nil {
 				return err
 			}
 			if asJSON {
 				out := make([]jobJSON, len(store.Jobs))
 				for i, f := range store.Jobs {
-					out[i] = jobToJSON(f)
+					out[i] = jobToJSON(p, f)
 				}
 				return a.printJSON(out)
 			}
@@ -114,9 +131,20 @@ func newJobLsCmd(a *app) *cobra.Command {
 				return nil
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tSTATUS\tTICKETS\tSLUG\tBLOCKED BY")
+			// A project with more than one repo shows each job's.
+			repo := func(f *job.Job) string {
+				if !p.Multi() {
+					return ""
+				}
+				return repoOf(p, f) + "\t"
+			}
+			head := "ID\tSTATUS\tTICKETS\tSLUG\tBLOCKED BY"
+			if p.Multi() {
+				head = "ID\tSTATUS\tREPO\tTICKETS\tSLUG\tBLOCKED BY"
+			}
+			fmt.Fprintln(w, head)
 			for _, f := range store.Jobs {
-				fmt.Fprintf(w, "%s\t%s\t%d/%d done\t%s\t%s\n", f.ID(), statusText(f),
+				fmt.Fprintf(w, "%s\t%s\t%s%d/%d done\t%s\t%s\n", f.ID(), statusText(f), repo(f),
 					f.DoneTickets(), len(f.Tickets), f.Slug, strings.Join(blockers(f), ","))
 			}
 			return w.Flush()
@@ -160,7 +188,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			store, err := a.jobs(cmd.Context())
+			p, store, err := a.projectJobs(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -169,13 +197,16 @@ func newJobShowCmd(a *app) *cobra.Command {
 				return fmt.Errorf("no job %s", job.FormatSerial(serial))
 			}
 			if asJSON {
-				return a.printJSON(jobToJSON(f))
+				return a.printJSON(jobToJSON(p, f))
 			}
 			w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintf(w, "job:\t%s %s\n", f.ID(), f.Slug)
 			fmt.Fprintf(w, "title:\t%s\n", f.Title())
 			fmt.Fprintf(w, "status:\t%s\n", statusText(f))
 			fmt.Fprintf(w, "spec:\t%s\n", f.Path)
+			if p.Multi() {
+				fmt.Fprintf(w, "repo:\t%s\n", repoOf(p, f))
+			}
 			for _, kv := range [][2]string{
 				{"blocked by", strings.Join(blockers(f), ",")},
 				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Data, f.Serial, f.PR)},
@@ -221,11 +252,11 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := a.data(cmd.Context())
+			cfg, err := a.open(cmd.Context())
 			if err != nil {
 				return err
 			}
-			res, err := action.ReadyJob(data, actor, serial)
+			res, err := action.ReadyJob(cfg.Data, cfg.ProjectOf().Names(), actor, serial)
 			if err != nil {
 				return err
 			}
