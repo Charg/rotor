@@ -645,6 +645,7 @@ func TestDoctorGHFailureNamesHost(t *testing.T) {
 // An unmigrated main checkout and a data directory another checkout claimed are failures with
 // their fix; doctor itself claims nothing.
 func TestDoctorDataDir(t *testing.T) {
+	elsewhere := t.TempDir() // another clone, which exists
 	for _, tc := range []struct {
 		name  string
 		setup setup
@@ -654,8 +655,8 @@ func TestDoctorDataDir(t *testing.T) {
 		{"migrated", setup{remote: true, gh: ghOK}, doctor.Pass, []string{"rotor/projects/"}},
 		{"unmigrated", setup{remote: true, gh: ghOK, unmigrated: true}, doctor.Fail,
 			[]string{home.LegacyJobs + "/", "rotor migrate"}},
-		{"claimed", setup{remote: true, gh: ghOK, claimedBy: "/elsewhere/clone"}, doctor.Fail,
-			[]string{"/elsewhere/clone", "$ROTOR_PROJECT"}},
+		{"claimed", setup{remote: true, gh: ghOK, claimedBy: elsewhere}, doctor.Fail,
+			[]string{elsewhere, "$ROTOR_PROJECT"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rs := run(t, tc.setup)

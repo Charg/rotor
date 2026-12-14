@@ -147,10 +147,11 @@ func TestMigrateRefusesNonEmptyTarget(t *testing.T) {
 func TestMigrateRefusesClaimedData(t *testing.T) {
 	root, data := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(root, LegacyState, "events.jsonl"), "events")
-	if err := Claim(data, "/other/clone"); err != nil {
+	other := t.TempDir()
+	if err := Claim(data, other); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Migrate(root, data); err == nil || !strings.Contains(err.Error(), "/other/clone") {
+	if _, err := Migrate(root, data); err == nil || !strings.Contains(err.Error(), other) {
 		t.Fatalf("err = %v", err)
 	}
 	if got := readFile(t, filepath.Join(root, LegacyState, "events.jsonl")); got != "events" {
@@ -190,10 +191,11 @@ func TestCheck(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, CheckoutFile)); !os.IsNotExist(err) {
 		t.Errorf("Check wrote the claim: %v", err)
 	}
-	if err := Claim(data, "/other"); err != nil {
+	other := t.TempDir()
+	if err := Claim(data, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := Check(data, root); err == nil || !strings.Contains(err.Error(), "/other") || !strings.Contains(err.Error(), root) {
+	if err := Check(data, root); err == nil || !strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), root) {
 		t.Errorf("err = %v", err)
 	}
 }

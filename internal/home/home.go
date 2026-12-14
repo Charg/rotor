@@ -83,13 +83,14 @@ func Project(name string) (string, error) {
 
 // Claim records checkout as the main checkout data directory dir belongs to (<dir>/checkout,
 // written once). It fails, naming both checkouts and ProjectEnv, when dir already belongs to a
-// different checkout. Paths are compared symlink-resolved.
+// different checkout that still exists; a checkout that was moved or renamed (its recorded path
+// is gone) is taken over. Paths are compared symlink-resolved.
 func Claim(dir, checkout string) error {
 	abs, err := filepath.Abs(checkout)
 	if err != nil {
 		return err
 	}
-	owner, err := Owner(dir)
+	owner, err := liveOwner(dir)
 	if err != nil {
 		return err
 	}
@@ -109,11 +110,24 @@ func Check(dir, checkout string) error {
 	if err != nil {
 		return err
 	}
-	owner, err := Owner(dir)
+	owner, err := liveOwner(dir)
 	if err != nil || owner == "" {
 		return err
 	}
 	return conflict(dir, owner, abs)
+}
+
+// liveOwner is Owner, but "" when the recorded checkout no longer exists: it was moved or
+// renamed, and the next checkout to claim dir takes it over.
+func liveOwner(dir string) (string, error) {
+	owner, err := Owner(dir)
+	if err != nil || owner == "" {
+		return owner, err
+	}
+	if _, err := os.Stat(owner); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return owner, nil
 }
 
 func conflict(dir, owner, checkout string) error {

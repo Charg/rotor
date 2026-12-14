@@ -125,7 +125,8 @@ just test   # go test ./...
   file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other
   files in `.scratch/` aren't rotor's: they never make a checkout unmigrated and migrate leaves
   them and claims the data directory for the checkout (`home.Claim`, its
-  `checkout` file), failing for a second checkout of the same project. Only `rotor migrate` and
+  `checkout` file), failing for a second checkout of the same project; a checkout whose recorded
+  path is gone (moved, renamed) is taken over. Only `rotor migrate` and
   `rotor doctor` load the config unchecked (`app.load`); doctor reports both conditions and
   claims nothing. The old directory names are `home.LegacyJobs` / `home.LegacyState`, never
   string literals.

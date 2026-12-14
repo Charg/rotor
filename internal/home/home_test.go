@@ -84,4 +84,22 @@ func TestClaim(t *testing.T) {
 	if owner, _ := home.Owner(dir); owner != checkout {
 		t.Errorf("a refused claim changed the owner to %q", owner)
 	}
+
+	// The claiming checkout moved: the one claiming now takes over.
+	moved := filepath.Join(base, "web-moved")
+	if err := os.Rename(checkout, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := home.Check(dir, moved); err != nil {
+		t.Errorf("Check after a move: %v", err)
+	}
+	if err := home.Claim(dir, moved); err != nil {
+		t.Fatalf("claim after a move: %v", err)
+	}
+	if owner, err := home.Owner(dir); err != nil || owner != moved {
+		t.Errorf("owner after a move = %q, %v; want %s", owner, err, moved)
+	}
+	if err := home.Claim(dir, other); err == nil {
+		t.Error("another checkout after a move: want an error")
+	}
 }
