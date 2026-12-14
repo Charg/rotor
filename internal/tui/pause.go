@@ -17,13 +17,13 @@ func (m *Model) togglePause() tea.Cmd {
 		m.fail(fmt.Errorf("p: read-only board (another board or rotor command holds %s)", lock.Board))
 		return nil
 	}
-	root, now := m.opts.Root, m.opts.Now()
+	data, now := m.opts.Data, m.opts.Now()
 	do, what := action.Pause, "pause"
 	if m.files.Paused != nil {
 		do, what = action.Resume, "resume"
 	}
 	return m.run(what, func(context.Context) (string, error) {
-		return do(root, action.Pauser(), now)
+		return do(data, action.Pauser(), now)
 	})
 }
 

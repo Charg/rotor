@@ -65,7 +65,7 @@ func (p *fproject) unitAnswer(t *testing.T, verdict string) {
 	if len(gs) != 1 || !gs[0].Live() {
 		t.Fatalf("graders = %+v, want one live", gs)
 	}
-	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", verdict)
+	testutil.WriteFile(t, p.root, "state/verdicts/00002.json", verdict)
 	if err := p.core.SetStatus(gs[0].Address, idle); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestUnitResumeAfterFeedbackSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, ".rotor/graders/00002.json", fmt.Sprintf(`{"round": %d, "terminal": "", "sent": true}`, round))
+	testutil.WriteFile(t, p.root, "state/graders/00002.json", fmt.Sprintf(`{"round": %d, "terminal": "", "sent": true}`, round))
 	p.step(t)
 	if got := p.statuses(t); got != "in-progress" {
 		t.Errorf("statuses = %s", got)
@@ -288,7 +288,7 @@ func TestVerifyGrade(t *testing.T) {
 			if !slices.Equal(rp.Argv, want) || rp.Cwd != "/wt/00002" {
 				t.Errorf("grader runs %q in %s, want %q in /wt/00002", rp.Argv, rp.Cwd, want)
 			}
-			if rp.Env[grade.EnvVerdict] != filepath.Join(p.root, ".rotor/verdicts/00002.json") {
+			if rp.Env[grade.EnvVerdict] != filepath.Join(p.root, "state/verdicts/00002.json") {
 				t.Errorf("env = %v", rp.Env)
 			}
 			if n := len(p.core.CallsTo("terminal.send")); n != 0 {
@@ -299,7 +299,7 @@ func TestVerifyGrade(t *testing.T) {
 			if detail, err := g.Grade(t.Context(), fid); err != nil || detail != "" || p.job(t).Status != ticket.Grading {
 				t.Fatalf("step while running: %q, %v, %s", detail, err, p.job(t).Status)
 			}
-			testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", tc.verdict)
+			testutil.WriteFile(t, p.root, "state/verdicts/00002.json", tc.verdict)
 			if err := p.core.Finish(gs[0].Address, 0); err != nil {
 				t.Fatal(err)
 			}

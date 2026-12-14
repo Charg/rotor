@@ -82,7 +82,7 @@ func TestBuildAndWrite(t *testing.T) {
 		t.Fatalf("Write = %v, %v", wrote, err)
 	}
 	path := cost.DigestPath(root, 7)
-	if path != filepath.Join(root, ".rotor/costs/00007.json") {
+	if path != filepath.Join(root, "state/costs/00007.json") {
 		t.Errorf("DigestPath = %s", path)
 	}
 	old := time.Now().Add(-time.Hour)

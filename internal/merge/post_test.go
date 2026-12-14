@@ -41,7 +41,7 @@ func replyRound(t *testing.T, posted string, extra ...string) (config.Config, *f
 		"points": [{"key": "R1", "author": "carol"}, {"key": "R2", "author": "dave"},
 			{"key": "T1", "thread": true, "author": "carol"}, {"key": "T2", "thread": true, "author": "carol"}],
 		"rerequest": ["carol"], "posted": [`+posted+`]}}`)
-	testutil.WriteFile(t, cfg.Root, ".rotor/replies/00001.json", `[
+	testutil.WriteFile(t, cfg.Root, "state/replies/00001.json", `[
 		{"key": "T1", "verdict": "fixed", "reply": "Renamed it in abc1234."},
 		{"key": "T2", "verdict": "declined", "reply": "The other callers use this name too."},
 		{"key": "R1", "verdict": "declined", "reply": "Out of scope here."},

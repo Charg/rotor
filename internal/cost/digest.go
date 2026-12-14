@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/home"
 )
 
 // Roles of the sessions a digest lists.
@@ -26,12 +27,12 @@ const (
 // SubjectUnit is the subject of a whole-unit grader: it judged the job, not one ticket.
 const SubjectUnit = "unit"
 
-// Dir is where the digests live, relative to the main checkout.
-const Dir = ".rotor/costs"
+// Dir is where the digests live, relative to the project's data directory.
+const Dir = home.State + "/costs"
 
-// DigestPath is job serial's digest, <root>/.rotor/costs/<NNNNN>.json.
-func DigestPath(root string, serial int) string {
-	return filepath.Join(root, Dir, fmt.Sprintf("%05d.json", serial))
+// DigestPath is job serial's digest, <data>/state/costs/<NNNNN>.json.
+func DigestPath(data string, serial int) string {
+	return filepath.Join(data, Dir, fmt.Sprintf("%05d.json", serial))
 }
 
 // Ref is an agent session the event log records for a job.
@@ -208,21 +209,21 @@ func Build(j Job, refs []Ref, find func(id string) (string, error)) Digest {
 
 // Write writes d to DigestPath under root unless the file already holds the same content, and
 // reports whether it wrote.
-func Write(root string, d Digest) (bool, error) {
-	data, err := json.MarshalIndent(d, "", "  ")
+func Write(data string, d Digest) (bool, error) {
+	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return false, err
 	}
-	data = append(data, '\n')
-	path := DigestPath(root, d.Serial)
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+	b = append(b, '\n')
+	path := DigestPath(data, d.Serial)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return false, err
 	}
 	return true, os.Rename(tmp, path)

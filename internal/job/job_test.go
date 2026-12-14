@@ -136,13 +136,13 @@ func TestParseSerial(t *testing.T) {
 func root(t *testing.T) string {
 	t.Helper()
 	r := t.TempDir()
-	testutil.WriteFile(t, r, ".scratch/alpha-00001/spec.md", body)
-	testutil.WriteFile(t, r, ".scratch/alpha-00001/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n")
-	testutil.WriteFile(t, r, ".scratch/alpha-00001/issues/02-b.md", "---\ntitle: B\nstatus: done\n---\n")
-	testutil.WriteFile(t, r, ".scratch/beta-00002/spec.md", "---\nstatus: draft\nblocked_by: [\"00001\"]\n---\n# Beta\n")
-	testutil.WriteFile(t, r, ".scratch/beta-00002/issues/01-c.md", "---\ntitle: C\nstatus: draft\n---\n")
-	testutil.WriteFile(t, r, ".scratch/broken-00003/spec.md", "---\nstatus: bogus\n---\n")
-	testutil.Mkdir(t, r, ".scratch", "notafeature")
+	testutil.WriteFile(t, r, "jobs/alpha-00001/spec.md", body)
+	testutil.WriteFile(t, r, "jobs/alpha-00001/issues/01-a.md", "---\ntitle: A\nstatus: done\n---\n")
+	testutil.WriteFile(t, r, "jobs/alpha-00001/issues/02-b.md", "---\ntitle: B\nstatus: done\n---\n")
+	testutil.WriteFile(t, r, "jobs/beta-00002/spec.md", "---\nstatus: draft\nblocked_by: [\"00001\"]\n---\n# Beta\n")
+	testutil.WriteFile(t, r, "jobs/beta-00002/issues/01-c.md", "---\ntitle: C\nstatus: draft\n---\n")
+	testutil.WriteFile(t, r, "jobs/broken-00003/spec.md", "---\nstatus: bogus\n---\n")
+	testutil.Mkdir(t, r, "jobs", "notafeature")
 	return r
 }
 
@@ -180,12 +180,12 @@ func TestLoadFinishedLegacyJobs(t *testing.T) {
 		return "---\ntitle: T\nstatus: " + status + "\nblocked_by: []\nattempts: 1\nworker: \"\"\nbranch: \"\"\n" +
 			"worktree: \"\"\npr: \"https://example.invalid/pull/1\"\n---\n\nbody\n"
 	}
-	testutil.WriteFile(t, r, ".scratch/rotor-00001/spec.md", "# rotor: spec\n")
-	testutil.WriteFile(t, r, ".scratch/rotor-00001/issues/01-a.md", legacy("done"))
-	testutil.WriteFile(t, r, ".scratch/rotor-00001/issues/02-b.md", legacy("done"))
-	testutil.WriteFile(t, r, ".scratch/hardening-00002/spec.md", "# hardening\n")
-	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/01-a.md", legacy("done"))
-	testutil.WriteFile(t, r, ".scratch/hardening-00002/issues/02-b.md", legacy("failed"))
+	testutil.WriteFile(t, r, "jobs/rotor-00001/spec.md", "# rotor: spec\n")
+	testutil.WriteFile(t, r, "jobs/rotor-00001/issues/01-a.md", legacy("done"))
+	testutil.WriteFile(t, r, "jobs/rotor-00001/issues/02-b.md", legacy("done"))
+	testutil.WriteFile(t, r, "jobs/hardening-00002/spec.md", "# hardening\n")
+	testutil.WriteFile(t, r, "jobs/hardening-00002/issues/01-a.md", legacy("done"))
+	testutil.WriteFile(t, r, "jobs/hardening-00002/issues/02-b.md", legacy("failed"))
 
 	s, err := job.Load(r)
 	if err != nil {
@@ -216,7 +216,7 @@ func TestLoadNoScratch(t *testing.T) {
 func TestTransitionDerivedWritesFrontmatterAndEvent(t *testing.T) {
 	r := root(t)
 	// beta's sibling: a derived draft job.
-	testutil.WriteFile(t, r, ".scratch/gamma-00004/spec.md", body)
+	testutil.WriteFile(t, r, "jobs/gamma-00004/spec.md", body)
 	f, ev, err := job.Transition(r, job.Request{Serial: 4, To: ticket.Ready, Actor: ticket.Human, Detail: "go"})
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestTransitionDerivedWritesFrontmatterAndEvent(t *testing.T) {
 	if f.Status != ticket.Ready || ev.Ticket != "00004" || ev.From != "draft" || ev.To != "ready" || ev.Actor != "human" || ev.Detail != "go" {
 		t.Errorf("f=%s ev=%+v", f.Status, ev)
 	}
-	data, err := os.ReadFile(filepath.Join(r, ".scratch/gamma-00004/spec.md"))
+	data, err := os.ReadFile(filepath.Join(r, "jobs/gamma-00004/spec.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestTransitionRejects(t *testing.T) {
 	if evs, _ := events.Read(r); len(evs) != 0 {
 		t.Errorf("rejected moves logged: %+v", evs)
 	}
-	data, _ := os.ReadFile(filepath.Join(r, ".scratch/beta-00002/spec.md"))
+	data, _ := os.ReadFile(filepath.Join(r, "jobs/beta-00002/spec.md"))
 	if !strings.HasPrefix(string(data), "---\nstatus: draft\n") {
 		t.Errorf("spec changed: %q", data)
 	}
@@ -270,7 +270,7 @@ func TestTransitionFollowsRules(t *testing.T) {
 	for _, from := range ticket.Statuses {
 		for _, to := range ticket.Statuses {
 			for _, actor := range actors {
-				testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
+				testutil.WriteFile(t, r, "jobs/f-00001/spec.md", "---\nstatus: "+string(from)+"\nattempts: 2\n---\nbody\n")
 				f, _, err := job.Transition(r, job.Request{Serial: 1, To: to, Actor: actor})
 				want := job.Check("", from, to, actor) == nil
 				if from == ticket.Failed && to == ticket.Merging {
@@ -313,7 +313,7 @@ func TestTransitionFailedToMerging(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := t.TempDir()
-			testutil.WriteFile(t, r, ".scratch/f-00001/spec.md", "---\nstatus: failed\n---\nbody\n")
+			testutil.WriteFile(t, r, "jobs/f-00001/spec.md", "---\nstatus: failed\n---\nbody\n")
 			for _, e := range tc.log {
 				if err := events.Append(r, e); err != nil {
 					t.Fatal(err)
@@ -442,7 +442,7 @@ func TestCommitTitleChore(t *testing.T) {
 
 func TestLoadRejectsInvalidType(t *testing.T) {
 	r := t.TempDir()
-	testutil.WriteFile(t, r, ".scratch/demo-00001/spec.md", "---\nstatus: draft\ntype: feature\n---\n# Demo\n")
+	testutil.WriteFile(t, r, "jobs/demo-00001/spec.md", "---\nstatus: draft\ntype: feature\n---\n# Demo\n")
 	s, err := job.Load(r)
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +483,7 @@ func TestTypeAndBreakingSetters(t *testing.T) {
 // A spec in review is in the code review stage: it loads as review and moves on to merging.
 func TestReviewLoads(t *testing.T) {
 	r := t.TempDir()
-	testutil.WriteFile(t, r, ".scratch/x-00001/spec.md", "---\nstatus: review\n---\n# X\n")
+	testutil.WriteFile(t, r, "jobs/x-00001/spec.md", "---\nstatus: review\n---\n# X\n")
 	f, err := job.Find(r, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -498,7 +498,7 @@ func TestReviewLoads(t *testing.T) {
 	if f.Status != ticket.Merging || ev.From != "review" || ev.To != "merging" {
 		t.Errorf("f=%s ev=%+v", f.Status, ev)
 	}
-	data, err := os.ReadFile(filepath.Join(r, ".scratch/x-00001/spec.md"))
+	data, err := os.ReadFile(filepath.Join(r, "jobs/x-00001/spec.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

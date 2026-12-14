@@ -1072,8 +1072,8 @@ func indent(text string, n int) []string {
 }
 
 func (m *Model) rel(path string) string {
-	if m.opts.Root != "" {
-		if r, err := filepath.Rel(m.opts.Root, path); err == nil {
+	if m.opts.Data != "" {
+		if r, err := filepath.Rel(m.opts.Data, path); err == nil {
 			return r
 		}
 	}

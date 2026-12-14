@@ -37,7 +37,7 @@ func caller() (ticket.Actor, error) {
 
 // act runs a human action on ticket id as the caller, refusing a job's worker that targets
 // another job's ticket, and prints the transition it made.
-func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor ticket.Actor) (events.Event, error)) error {
+func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(data string, actor ticket.Actor) (events.Event, error)) error {
 	actor, err := caller()
 	if err != nil {
 		return err
@@ -47,11 +47,11 @@ func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(root string, actor t
 	} else if serial != 0 && serial != id.Job {
 		return fmt.Errorf("worker for job %s may not act on ticket %s", job.FormatSerial(serial), id)
 	}
-	root, err := a.root(cmd.Context())
+	data, err := a.data(cmd.Context())
 	if err != nil {
 		return err
 	}
-	ev, err := do(root, actor)
+	ev, err := do(data, actor)
 	if err != nil {
 		return err
 	}
@@ -71,8 +71,8 @@ func newTicketReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.act(cmd, id, func(root string, actor ticket.Actor) (events.Event, error) {
-				return action.Ready(root, actor, id)
+			return a.act(cmd, id, func(data string, actor ticket.Actor) (events.Event, error) {
+				return action.Ready(data, actor, id)
 			})
 		},
 	}
@@ -98,11 +98,11 @@ unless the job is in progress and a commit on the job's branch carries the trail
 			if err != nil {
 				return err
 			}
-			root, err := a.root(cmd.Context())
+			root, data, err := a.dirs(cmd.Context())
 			if err != nil {
 				return err
 			}
-			ev, err := job.TicketDone(cmd.Context(), a.git, root, serial, n)
+			ev, err := job.TicketDone(cmd.Context(), a.git, root, data, serial, n)
 			if err != nil {
 				return err
 			}

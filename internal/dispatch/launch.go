@@ -34,6 +34,7 @@ type launch struct {
 // the prompt. It fills in res, names the step it is on
 // in *step, and pushes onto u what undoes each step done.
 func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo, step *string) error {
+	data := d.data()
 	root, plan := d.root(), res.Plan
 
 	*step = "worktree"
@@ -72,7 +73,7 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	}
 
 	*step = "settings"
-	settings, err := writeSettings(plan.Worktree, l.settings)
+	settings, err := writeSettings(SettingsPath(d.data(), plan.ID), l.settings)
 	if err != nil {
 		return err
 	}
@@ -109,10 +110,10 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	})
 
 	*step = "record"
-	if err := saveRecord(root, plan.ID, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID, Session: session}); err != nil {
+	if err := saveRecord(data, plan.ID, Record{Terminal: term.Address, Space: res.Space, Tab: res.TabID, Session: session}); err != nil {
 		return err
 	}
-	u.push(func(context.Context) error { return removeRecord(root, plan.ID) })
+	u.push(func(context.Context) error { return removeRecord(data, plan.ID) })
 
 	*step = "boot"
 	if err := d.boot(ctx, term.Address); err != nil {
@@ -147,6 +148,7 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 		return d.Base, nil
 	}
 	root := d.root()
+	data := d.data()
 	if exists, err := d.Git.BranchExists(ctx, root, plan.Branch); err != nil || exists {
 		return "HEAD", err
 	}
@@ -169,7 +171,7 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	return "HEAD", events.Append(root, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor),
+	return "HEAD", events.Append(data, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor),
 		Detail: "warning: " + err.Error() + "; cut " + plan.Branch + " from HEAD"})
 }
 
@@ -178,6 +180,7 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 // is still cut from the remote ref.
 func (d *Dispatcher) fastForward(ctx context.Context, plan Plan, remote, def string) error {
 	root := d.root()
+	data := d.data()
 	res, err := d.Git.FastForward(ctx, root, remote, def)
 	detail := res.String()
 	if err != nil {
@@ -189,5 +192,5 @@ func (d *Dispatcher) fastForward(ctx context.Context, plan Plan, remote, def str
 	if detail == "" {
 		return nil
 	}
-	return events.Append(root, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor), Detail: detail})
+	return events.Append(data, events.Event{Ticket: plan.ID.String(), Actor: string(ticket.Rotor), Detail: detail})
 }

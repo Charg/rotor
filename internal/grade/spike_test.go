@@ -29,7 +29,7 @@ func newSpikeProject(t *testing.T, maxAttempts int) *fproject {
 	if err := os.RemoveAll(filepath.Join(filepath.Dir(spec), "issues")); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, ".rotor/results/00002.md", "# Report\n\n## Can we?\n\nYes: main.go:1.\n")
+	testutil.WriteFile(t, p.root, "state/results/00002.md", "# Report\n\n## Can we?\n\nYes: main.go:1.\n")
 	if f := p.job(t); f.Status != ticket.Grading || f.Playbook().Kind != job.KindSpike {
 		t.Fatalf("spike is %s, kind %s", f.Status, f.Playbook().Kind)
 	}
@@ -40,7 +40,7 @@ func TestSpikeGrade(t *testing.T) {
 	t.Run("satisfied", func(t *testing.T) {
 		p := newSpikeProject(t, 3)
 		report := job.ReportPath(p.job(t))
-		testutil.WriteFile(t, p.root, ".scratch/feat-00002/report.md", "an earlier report\n")
+		testutil.WriteFile(t, p.root, "jobs/feat-00002/report.md", "an earlier report\n")
 		p.step(t)
 		gs := p.unitGraders(t)
 		if len(gs) != 1 {

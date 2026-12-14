@@ -17,9 +17,9 @@ import (
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Loop is a background task that runs alongside the board and feeds it messages through send
@@ -62,20 +62,24 @@ func WatchCore(api hc.API, project string) Loop {
 // FileDebounce is how long the watcher lets changes settle before reloading.
 const FileDebounce = 100 * time.Millisecond
 
-// WatchFiles sends a FilesMsg at once and again after every change to the ticket files under
-// root/.scratch, the event log, the escalation queue, the pause flag, the verdicts, the reconciler's
-// decision or the PR snapshots in root/.rotor.
-func WatchFiles(root string) Loop {
+// WatchFiles sends a FilesMsg at once and again after every change to the job files under
+// data/jobs, the event log, the escalation queue, the pause flag, the verdicts, the reconciler's
+// decision or the PR snapshots in data/state.
+func WatchFiles(data string) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
 		w, err := fsnotify.NewWatcher()
 		if err != nil {
 			send(NoticeMsg{Err: fmt.Errorf("watch files: %w (changes won't show until restart)", err)})
 		} else {
 			defer func() { _ = w.Close() }()
-			watchDirs(w, root)
+			// A new project has no jobs/ or state/ yet: make them, so what appears in them is seen.
+			for _, d := range []string{home.Jobs, home.State} {
+				_ = os.MkdirAll(filepath.Join(data, d), 0o755)
+			}
+			watchDirs(w, data)
 		}
 		load := func() {
-			f, err := LoadFiles(root)
+			f, err := LoadFiles(data)
 			send(FilesMsg{Files: f, Err: err})
 		}
 		load()
@@ -95,9 +99,9 @@ func WatchFiles(root string) Loop {
 					return
 				}
 				if ev.Has(fsnotify.Create) {
-					watchDirs(w, root)
+					watchDirs(w, data)
 				}
-				if relevant(root, ev.Name) {
+				if relevant(data, ev.Name) {
 					timer.Reset(FileDebounce)
 				}
 			case err, ok := <-w.Errors:
@@ -105,7 +109,7 @@ func WatchFiles(root string) Loop {
 					return
 				}
 				send(NoticeMsg{Err: fmt.Errorf("watch files: %w", err)})
-				watchDirs(w, root)
+				watchDirs(w, data)
 				timer.Reset(FileDebounce)
 			case <-timer.C:
 				load()
@@ -114,20 +118,20 @@ func WatchFiles(root string) Loop {
 	}
 }
 
-// watchDirs adds every directory the board reads to w: the root (to see .scratch and .rotor
-// appear), .scratch, each job and its issues, .rotor, its verdicts, the reconciler's record and
+// watchDirs adds every directory the board reads to w: the data directory (to see jobs/ and
+// state/ appear), jobs/, each job and its issues, state/, its verdicts, the reconciler's record and
 // the PR snapshots.
 // Adding is idempotent, so it runs again whenever something is created.
-func watchDirs(w *fsnotify.Watcher, root string) {
+func watchDirs(w *fsnotify.Watcher, data string) {
 	dirs := []string{
-		root,
-		filepath.Join(root, ticket.ScratchDir),
-		filepath.Join(root, ticket.RotorDir),
-		filepath.Join(root, VerdictDir),
-		filepath.Join(root, reconcile.RecordDir),
-		filepath.Join(root, PRDir),
+		data,
+		filepath.Join(data, home.Jobs),
+		filepath.Join(data, home.State),
+		filepath.Join(data, VerdictDir),
+		filepath.Join(data, reconcile.RecordDir),
+		filepath.Join(data, PRDir),
 	}
-	jobs, _ := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*"))
+	jobs, _ := filepath.Glob(filepath.Join(data, home.Jobs, "*"))
 	for _, f := range jobs {
 		dirs = append(dirs, f, filepath.Join(f, "issues"))
 	}
@@ -139,16 +143,16 @@ func watchDirs(w *fsnotify.Watcher, root string) {
 }
 
 // relevant reports whether a change at name can change what the board shows.
-func relevant(root, name string) bool {
-	rel, err := filepath.Rel(root, name)
+func relevant(data, name string) bool {
+	rel, err := filepath.Rel(data, name)
 	if err != nil {
 		return false
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	switch parts[0] {
-	case ticket.ScratchDir:
+	case home.Jobs:
 		return true
-	case ticket.RotorDir:
+	case home.State:
 		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||
 			rel == filepath.FromSlash(pause.File) || parts[1] == path.Base(VerdictDir) ||
 			parts[1] == path.Base(reconcile.RecordDir) || parts[1] == path.Base(PRDir)

@@ -60,6 +60,7 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	t.Helper()
 	root := testutil.GitRepo(t)
 	cfg := config.Default(root)
+	cfg.Data = root
 	cfg.Project = "proj"
 	cfg.Grader.Command = []string{"grader-agent", "--session-id", config.SessionPlaceholder}
 	cfg.Review.Judge.Command = []string{"judge-agent", "--session-id", config.SessionPlaceholder}
@@ -78,7 +79,7 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+created.Space+`"}`)
+	testutil.WriteFile(t, root, "state/app.json", `{"space_id": "`+created.Space+`"}`)
 	p.app.NewTerminal = func(folder string, _ []string) string {
 		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
 		if err != nil {
@@ -134,9 +135,9 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	p.sha = testutil.Git(t, root, "rev-parse", "HEAD")
 	testutil.Git(t, root, "checkout", "-q", "main")
 
-	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", fmt.Sprintf(
+	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", fmt.Sprintf(
 		"---\nstatus: in-progress\nattempts: 1\nworker: %s\nbranch: %s\nworktree: /wt/00002\n---\n# Feature two\n", w.Address, branch))
-	testutil.WriteFile(t, root, ".scratch/feat-00002/issues/01-t1.md",
+	testutil.WriteFile(t, root, "jobs/feat-00002/issues/01-t1.md",
 		"---\ntitle: T1\nstatus: done\n---\n\n# 01\n\n## Acceptance criteria\n- [ ] it works\n")
 	p.toReview(t)
 	return p
@@ -238,7 +239,7 @@ func (p *rproject) answer(t *testing.T, name, data string) {
 		t.Fatalf("no live %s: %v", name, p.names(t))
 	}
 	if data != "" {
-		testutil.WriteFile(t, p.root, ".rotor/findings/00002-"+name+".json", data)
+		testutil.WriteFile(t, p.root, "state/findings/00002-"+name+".json", data)
 	}
 	if err := p.core.SetStatus(term.Address, idle); err != nil {
 		t.Fatal(err)
@@ -296,7 +297,7 @@ func TestStageApproved(t *testing.T) {
 			t.Errorf("%s's worktree is at %s, want %s", name, head, p.sha)
 		}
 		sent := p.core.Sent(term.Address)
-		if len(sent) != 1 || !strings.Contains(sent[0], p.sha) || !strings.Contains(sent[0], ".rotor/findings/00002-"+name+".json") {
+		if len(sent) != 1 || !strings.Contains(sent[0], p.sha) || !strings.Contains(sent[0], "state/findings/00002-"+name+".json") {
 			t.Errorf("%s's prompt = %q", name, sent)
 		}
 		rec, err := review.LoadRecord(p.root, serial, name)
@@ -655,16 +656,16 @@ func TestStageRestartTakesNoDuplicateActions(t *testing.T) {
 // Paused, a review step that would start an agent waits; one that only collects does not.
 func TestStagePausedWaits(t *testing.T) {
 	p := newProject(t, "correctness", "security")
-	testutil.WriteFile(t, p.root, ".rotor/paused", "")
+	testutil.WriteFile(t, p.root, "state/paused", "")
 	pass := p.board().Pass(t.Context())
 	if len(pass.Done) != 0 || len(p.runs()) != 0 {
 		t.Fatalf("paused board did %q", done(pass))
 	}
-	if err := os.Remove(filepath.Join(p.root, ".rotor/paused")); err != nil {
+	if err := os.Remove(filepath.Join(p.root, "state/paused")); err != nil {
 		t.Fatal(err)
 	}
 	p.board().Pass(t.Context())
-	testutil.WriteFile(t, p.root, ".rotor/paused", "")
+	testutil.WriteFile(t, p.root, "state/paused", "")
 	p.answer(t, "correctness", noFindings)
 	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"review 00002"}) {
 		t.Fatalf("paused board did %q, want correctness collected", got)
@@ -697,12 +698,12 @@ func TestStageResumeAfterFindingsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep.Round, rep.SHA = 1, p.sha
-	testutil.WriteFile(t, p.root, ".rotor/reports/00002.json", mustJSON(t, rep))
+	testutil.WriteFile(t, p.root, "state/reports/00002.json", mustJSON(t, rep))
 	judge := p.agents(t)[review.Judge]
 	if err := p.core.Finish(judge.Address, 0); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, ".rotor/reviewers/00002-judge.json",
+	testutil.WriteFile(t, p.root, "state/reviewers/00002-judge.json",
 		fmt.Sprintf(`{"round": 1, "sha": %q, "state": "done", "sent": true}`, p.sha))
 	p.step(t)
 	if got := p.status(t); got != ticket.InProgress {

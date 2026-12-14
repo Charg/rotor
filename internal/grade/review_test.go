@@ -39,7 +39,7 @@ func TestSatisfiedMovesToReview(t *testing.T) {
 				project: newChoreProject,
 				satisfy: func(t *testing.T, p *fproject) {
 					gs := p.unitGraders(t)
-					testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", verifyPassed)
+					testutil.WriteFile(t, p.root, "state/verdicts/00002.json", verifyPassed)
 					if err := p.core.Finish(gs[0].Address, 0); err != nil {
 						t.Fatal(err)
 					}

@@ -116,7 +116,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}
 
 	if windowOpen {
-		add(space(root, layout))
+		add(space(cfg.Data, layout))
 	}
 	if core != nil {
 		add(planner(ctx, core, cfg))
@@ -284,9 +284,9 @@ func planner(ctx context.Context, core Core, cfg config.Config) Result {
 }
 
 // space checks the project's space recorded by init is still open.
-func space(root string, l app.Layout) Result {
+func space(data string, l app.Layout) Result {
 	r := Result{Name: "project space", Level: Warn, Fix: "run `rotor init`"}
-	st, err := app.LoadState(root)
+	st, err := app.LoadState(data)
 	switch {
 	case err != nil:
 		r.Detail = err.Error()

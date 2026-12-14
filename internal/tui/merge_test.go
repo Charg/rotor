@@ -35,8 +35,9 @@ func mergeBoard(t *testing.T, diverged bool) *actionBoard {
 	if diverged {
 		testutil.Git(t, b.root, "commit", "-q", "--allow-empty", "-m", "elsewhere")
 	}
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: merging\n---\n# The feature\n")
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: merging\n---\n# The feature\n")
 	cfg := config.Default(b.root)
+	cfg.Data = b.root
 	cfg.MergePolicy = config.MergeLocal
 	b.opts.Config = cfg
 	b.reload(t)

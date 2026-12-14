@@ -153,14 +153,14 @@ func TestLegacyStatuses(t *testing.T) {
 func TestCheckLegacy(t *testing.T) {
 	root := t.TempDir()
 	tkt := func(status string) string { return "---\ntitle: T\nstatus: " + status + "\n---\n" }
-	testutil.WriteFile(t, root, ".scratch/a-00001/issues/01-x.md", tkt("done"))
-	testutil.WriteFile(t, root, ".scratch/a-00001/issues/02-y.md", tkt("ready"))
-	testutil.WriteFile(t, root, ".scratch/a-00001/issues/03-z.md", tkt("failed"))
+	testutil.WriteFile(t, root, "jobs/a-00001/issues/01-x.md", tkt("done"))
+	testutil.WriteFile(t, root, "jobs/a-00001/issues/02-y.md", tkt("ready"))
+	testutil.WriteFile(t, root, "jobs/a-00001/issues/03-z.md", tkt("failed"))
 	if err := ticket.CheckLegacyAt(root); err != nil {
 		t.Fatalf("CheckLegacyAt = %v, want nil", err)
 	}
-	testutil.WriteFile(t, root, ".scratch/a-00001/issues/04-w.md", tkt("in-progress"))
-	testutil.WriteFile(t, root, ".scratch/b-00002/issues/01-v.md", tkt("review"))
+	testutil.WriteFile(t, root, "jobs/a-00001/issues/04-w.md", tkt("in-progress"))
+	testutil.WriteFile(t, root, "jobs/b-00002/issues/01-v.md", tkt("review"))
 	err := ticket.CheckLegacyAt(root)
 	var le *ticket.LegacyError
 	if !errors.As(err, &le) || len(le.Tickets) != 2 {
@@ -210,13 +210,13 @@ func TestParseID(t *testing.T) {
 func TestLoadStore(t *testing.T) {
 	root := t.TempDir()
 	tkt := func(status string) string { return "---\ntitle: T\nstatus: " + status + "\n---\nbody\n" }
-	testutil.WriteFile(t, root, ".scratch/beta-00002/issues/01-first.md", tkt("ready"))
-	testutil.WriteFile(t, root, ".scratch/alpha-00001/issues/02-second.md", tkt("draft"))
-	testutil.WriteFile(t, root, ".scratch/alpha-00001/issues/01-first.md", tkt("done"))
-	testutil.WriteFile(t, root, ".scratch/alpha-00001/issues/03-broken.md", "no frontmatter\n")
-	testutil.WriteFile(t, root, ".scratch/alpha-00001/spec.md", "spec\n")
-	testutil.WriteFile(t, root, ".scratch/alpha-00001/issues/notes.txt", "ignored\n")
-	testutil.WriteFile(t, root, ".scratch/legacy/issues/01-x.md", tkt("ready")) // no serial: ignored
+	testutil.WriteFile(t, root, "jobs/beta-00002/issues/01-first.md", tkt("ready"))
+	testutil.WriteFile(t, root, "jobs/alpha-00001/issues/02-second.md", tkt("draft"))
+	testutil.WriteFile(t, root, "jobs/alpha-00001/issues/01-first.md", tkt("done"))
+	testutil.WriteFile(t, root, "jobs/alpha-00001/issues/03-broken.md", "no frontmatter\n")
+	testutil.WriteFile(t, root, "jobs/alpha-00001/spec.md", "spec\n")
+	testutil.WriteFile(t, root, "jobs/alpha-00001/issues/notes.txt", "ignored\n")
+	testutil.WriteFile(t, root, "jobs/legacy/issues/01-x.md", tkt("ready")) // no serial: ignored
 
 	s, err := ticket.Load(root)
 	if err != nil {
@@ -246,7 +246,7 @@ func TestLoadNoScratch(t *testing.T) {
 
 func TestWriteFile(t *testing.T) {
 	root := t.TempDir()
-	path := testutil.WriteFile(t, root, ".scratch/a-00001/issues/04-dispatch-reap.md", sample)
+	path := testutil.WriteFile(t, root, "jobs/a-00001/issues/04-dispatch-reap.md", sample)
 	s, err := ticket.Load(root)
 	if err != nil {
 		t.Fatal(err)

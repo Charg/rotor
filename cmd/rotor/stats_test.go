@@ -32,7 +32,7 @@ func statsProject(t *testing.T) string {
 			All: cost.Amount{Tokens: cost.Tokens{Input: 50, CacheWrite1h: 2000, Output: 500}, Dollars: cost.Dollars{Total: 4}},
 		}},
 	} {
-		if _, err := cost.Write(repo, d); err != nil {
+		if _, err := cost.Write(dataDir(t, repo), d); err != nil {
 			t.Fatal(err)
 		}
 	}

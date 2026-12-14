@@ -61,7 +61,7 @@ func TestWaive(t *testing.T) {
 	if err != nil || !ok || rep.Waived == nil || !rep.Waived.At.Equal(at) || rep.Findings == nil || rep.Verdict != "" {
 		t.Fatalf("report = %+v, %v, %v", rep, ok, err)
 	}
-	testutil.WriteFile(t, root, ".rotor/reports/00005.json", `{"verdict": "changes_requested", "sha": "abc", "round": 2, "reviewers": [], "findings": [{"id": "B1", "severity": "blocking", "title": "T", "evidence": "e"}]}`)
+	testutil.WriteFile(t, root, "state/reports/00005.json", `{"verdict": "changes_requested", "sha": "abc", "round": 2, "reviewers": [], "findings": [{"id": "B1", "severity": "blocking", "title": "T", "evidence": "e"}]}`)
 	if err := review.Waive(root, 5, "why", at); err != nil {
 		t.Fatal(err)
 	}

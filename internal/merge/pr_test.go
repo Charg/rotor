@@ -29,7 +29,7 @@ func watcher(cfg config.Config, gh *fakeGH) *merge.Watcher {
 func TestWatchReviewOpensPR(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
-	testutil.WriteFile(t, cfg.Root, ".rotor/results/00001.md", "## Summary\nDid the thing.\n")
+	testutil.WriteFile(t, cfg.Root, "state/results/00001.md", "## Summary\nDid the thing.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd:     {out: "[]"},
 		"pr create": {out: "Creating pull request\n" + prURL + "\n"},

@@ -14,10 +14,10 @@ import (
 func reportProject(t *testing.T) (repo, report string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/why-00009/spec.md", "---\nstatus: done\nkind: spike\n---\n# Why\n")
-	testutil.WriteFile(t, repo, ".scratch/why-00009/report.md", "# Why\n\nBecause.\n")
-	testutil.WriteFile(t, repo, ".scratch/four-00004/spec.md", "---\nstatus: done\n---\n# Four\n")
-	return repo, filepath.Join(repo, ".scratch/why-00009/report.md")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/why-00009/spec.md", "---\nstatus: done\nkind: spike\n---\n# Why\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/why-00009/report.md", "# Why\n\nBecause.\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/four-00004/spec.md", "---\nstatus: done\n---\n# Four\n")
+	return repo, filepath.Join(dataDir(t, repo), "jobs/why-00009/report.md")
 }
 
 func TestJobReport(t *testing.T) {

@@ -20,7 +20,7 @@ func newStatsCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "stats [<NNNNN>...]",
 		Short: "Sum the cost digests reap writes, per job and per kind",
-		Long: "Print one row per job with a cost digest (.rotor/costs/<NNNNN>.json, written at reap):\n" +
+		Long: "Print one row per job with a cost digest (state/costs/<NNNNN>.json in the project's data directory, written at reap):\n" +
 			"dollars by role and tokens by type, then a total and a per-kind summary. With serials,\n" +
 			"only those jobs; a job without a digest is skipped and listed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -32,19 +32,19 @@ func newStatsCmd(a *app) *cobra.Command {
 				}
 				serials = append(serials, n)
 			}
-			root, err := a.root(cmd.Context())
+			data, err := a.data(cmd.Context())
 			if err != nil {
 				return err
 			}
 			if len(serials) == 0 {
-				if serials, err = cost.Serials(root); err != nil {
+				if serials, err = cost.Serials(data); err != nil {
 					return err
 				}
 			}
 			var ds []cost.Digest
 			var skipped []int
 			for _, n := range serials {
-				d, err := cost.Load(root, n)
+				d, err := cost.Load(data, n)
 				if errors.Is(err, os.ErrNotExist) {
 					skipped = append(skipped, n)
 					continue

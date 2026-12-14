@@ -6,32 +6,33 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
 // Store is the set of jobs under one main checkout, with their tickets.
 type Store struct {
-	Root string
+	Data string
 	Jobs []*Job // sorted by serial
 	// Tickets is the ticket store the jobs' tickets come from.
 	Tickets  *ticket.Store
 	Problems []ticket.Problem
 }
 
-// Load reads every job directory under root/.scratch/ and its tickets. A missing spec.md loads
+// Load reads every job directory under data/jobs/ and its tickets. A missing spec.md loads
 // as an empty derived spec. Specs that fail to parse are reported in Problems rather than failing
 // the load; ticket problems are reported there too.
-func Load(root string) (*Store, error) {
-	tickets, err := ticket.Load(root)
+func Load(data string) (*Store, error) {
+	tickets, err := ticket.Load(data)
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Root: root, Tickets: tickets, Problems: slices.Clone(tickets.Problems)}
+	s := &Store{Data: data, Tickets: tickets, Problems: slices.Clone(tickets.Problems)}
 	byJob := map[int][]*ticket.Ticket{}
 	for _, t := range tickets.Tickets {
 		byJob[t.ID.Job] = append(byJob[t.ID.Job], t)
 	}
-	dirs, err := os.ReadDir(filepath.Join(root, ticket.ScratchDir))
+	dirs, err := os.ReadDir(filepath.Join(data, home.Jobs))
 	if os.IsNotExist(err) {
 		return s, nil
 	}
@@ -43,9 +44,9 @@ func Load(root string) (*Store, error) {
 		if !d.IsDir() || !ok {
 			continue
 		}
-		f, err := read(filepath.Join(root, ticket.ScratchDir, d.Name()), slug, serial, byJob[serial])
+		f, err := read(filepath.Join(data, home.Jobs, d.Name()), slug, serial, byJob[serial])
 		if err != nil {
-			s.Problems = append(s.Problems, ticket.Problem{Path: filepath.Join(root, ticket.ScratchDir, d.Name(), SpecFile), Err: err})
+			s.Problems = append(s.Problems, ticket.Problem{Path: filepath.Join(data, home.Jobs, d.Name(), SpecFile), Err: err})
 			continue
 		}
 		s.Jobs = append(s.Jobs, f)
@@ -81,8 +82,8 @@ func read(dir, slug string, serial int, tickets []*ticket.Ticket) (*Job, error) 
 }
 
 // Find reads the single job with serial under root, and its tickets, straight from disk.
-func Find(root string, serial int) (*Job, error) {
-	matches, err := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*-"+FormatSerial(serial)))
+func Find(data string, serial int) (*Job, error) {
+	matches, err := filepath.Glob(filepath.Join(data, home.Jobs, "*-"+FormatSerial(serial)))
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +104,7 @@ func Find(root string, serial int) (*Job, error) {
 	default:
 		return nil, fmt.Errorf("duplicate job serial %s: %v", FormatSerial(serial), found)
 	}
-	tickets, err := ticket.Load(root)
+	tickets, err := ticket.Load(data)
 	if err != nil {
 		return nil, err
 	}

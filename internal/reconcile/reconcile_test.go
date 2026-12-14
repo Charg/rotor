@@ -33,14 +33,14 @@ func id(serial int) ticket.ID { return ticket.JobID(serial) }
 // writeJob writes job serial's spec in status with optional extra frontmatter lines.
 func writeJob(t *testing.T, root string, serial int, status ticket.Status, extra ...string) {
 	t.Helper()
-	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/spec.md", serial, serial),
+	testutil.WriteFile(t, root, fmt.Sprintf("jobs/f%d-%05d/spec.md", serial, serial),
 		fmt.Sprintf("---\nstatus: %s\n%s\n---\n\n# F%d\n", status, strings.Join(extra, "\n"), serial))
 }
 
 // writeTicket writes ticket n of job serial in status with optional extra frontmatter lines.
 func writeTicket(t *testing.T, root string, serial, n int, status ticket.Status, extra ...string) {
 	t.Helper()
-	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/f%d-%05d/issues/%02d-t%d.md", serial, serial, n, n),
+	testutil.WriteFile(t, root, fmt.Sprintf("jobs/f%d-%05d/issues/%02d-t%d.md", serial, serial, n, n),
 		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n%s\n---\n\n# T%d\n", n, status, strings.Join(extra, "\n"), n))
 }
 
@@ -124,6 +124,7 @@ func (w worktrees) Unmerged(context.Context, string, string) (int, error) { retu
 
 func newConfig(root string, maxWorkers int) config.Config {
 	cfg := config.Default(root)
+	cfg.Data = root
 	cfg.Project, cfg.MaxWorkers = "proj", maxWorkers
 	cfg.Worker.Command = []string{"claude"}
 	return cfg
@@ -250,7 +251,7 @@ func newProject(t *testing.T, maxWorkers int) *project {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+created.Space+`"}`)
+	testutil.WriteFile(t, root, "state/app.json", `{"space_id": "`+created.Space+`"}`)
 	p.app.NewTerminal = func(folder string, _ []string) string {
 		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
 		if err != nil {

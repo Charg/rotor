@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -21,14 +22,14 @@ type Record struct {
 	Session string `json:"session,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/workers/<NNNNN>.json for a job, given as its ticket.JobID.
-func RecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "workers", fmt.Sprintf("%05d.json", id.Job))
+// RecordPath is <data>/state/workers/<NNNNN>.json for a job, given as its ticket.JobID.
+func RecordPath(data string, id ticket.ID) string {
+	return filepath.Join(data, home.State, "workers", fmt.Sprintf("%05d.json", id.Job))
 }
 
 // LoadRecord reads id's worker record; a missing one is the zero Record.
-func LoadRecord(root string, id ticket.ID) (Record, error) {
-	b, err := os.ReadFile(RecordPath(root, id))
+func LoadRecord(data string, id ticket.ID) (Record, error) {
+	b, err := os.ReadFile(RecordPath(data, id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, nil
 	}
@@ -37,13 +38,13 @@ func LoadRecord(root string, id ticket.ID) (Record, error) {
 	}
 	var r Record
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", RecordPath(root, id), err)
+		return Record{}, fmt.Errorf("%s: %w", RecordPath(data, id), err)
 	}
 	return r, nil
 }
 
-func saveRecord(root string, id ticket.ID, r Record) error {
-	path := RecordPath(root, id)
+func saveRecord(data string, id ticket.ID, r Record) error {
+	path := RecordPath(data, id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -58,8 +59,8 @@ func saveRecord(root string, id ticket.ID, r Record) error {
 	return os.Rename(tmp, path)
 }
 
-func removeRecord(root string, id ticket.ID) error {
-	if err := os.Remove(RecordPath(root, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func removeRecord(data string, id ticket.ID) error {
+	if err := os.Remove(RecordPath(data, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

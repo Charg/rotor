@@ -97,12 +97,12 @@ type reviewsReply struct {
 // whether it acted: reviews on older heads, already sent or with nothing to answer leave the PR to
 // the checks.
 func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, head string) (bool, error) {
-	root := w.Config.Root
-	rec, err := loadRecord[MergeRecord](MergeRecordPath(root, t.ID))
+	data := w.data()
+	rec, err := loadRecord[MergeRecord](MergeRecordPath(data, t.ID))
 	if err != nil {
 		return false, err
 	}
-	round, err := mergingRound(root, t.ID)
+	round, err := mergingRound(data, t.ID)
 	if err != nil {
 		return false, err
 	}
@@ -139,7 +139,7 @@ func (w *Watcher) unsentReviews(ctx context.Context, t subject, target Target, h
 	return true, w.prBounce(ctx, t, target, reasonReview, reviewStatus(changes), reviewWhat(t.PR, changes), mark, func(n, limit int) string {
 		return grade.JobReviewFeedback(grade.PRReview{
 			URL: t.PR, Reviews: notes, Comments: comments, ChangesRequested: changes,
-			Replies: RepliesPath(root, t.ID.Job), Verify: w.Config.Verify, Round: n, Limit: limit,
+			Replies: RepliesPath(data, t.ID.Job), Verify: w.Config.Verify, Round: n, Limit: limit,
 		})
 	})
 }

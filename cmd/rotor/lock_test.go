@@ -19,13 +19,13 @@ import (
 func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
 	repo, wt := gradingProject(t)
 	core := fakeCore(t)
-	release, held, err := lock.Try(repo)
+	release, held, err := lock.Try(dataDir(t, repo))
 	if err != nil || !held {
 		t.Fatalf("take lock: held=%v err=%v", held, err)
 	}
 	defer release()
 
-	dir := filepath.Join(repo, ".scratch/rotor-00001")
+	dir := filepath.Join(dataDir(t, repo), "jobs/rotor-00001")
 	before := snapshot(t, dir)
 	worktrees := testutil.Git(t, repo, "worktree", "list")
 
@@ -49,7 +49,7 @@ func TestCommandsRefuseWhileBoardHoldsLock(t *testing.T) {
 	if got := testutil.Git(t, repo, "worktree", "list"); got != worktrees {
 		t.Errorf("worktrees = %s, want %s", got, worktrees)
 	}
-	if evs, err := events.Read(repo); err != nil || len(evs) != 0 {
+	if evs, err := events.Read(dataDir(t, repo)); err != nil || len(evs) != 0 {
 		t.Errorf("events = %+v, %v", evs, err)
 	}
 }
@@ -62,7 +62,7 @@ func TestCommandsHoldLockWhileRunning(t *testing.T) {
 	inner := newCore
 	var heldDuring []bool
 	newCore = func(ctx context.Context) (hc.API, error) {
-		release, held, err := lock.Try(repo)
+		release, held, err := lock.Try(dataDir(t, repo))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestCommandsHoldLockWhileRunning(t *testing.T) {
 	if len(heldDuring) != 2 || heldDuring[0] || heldDuring[1] {
 		t.Errorf("a board could take the lock while a command ran: %v", heldDuring)
 	}
-	release, held, err := lock.Try(repo)
+	release, held, err := lock.Try(dataDir(t, repo))
 	if err != nil || !held {
 		t.Fatalf("lock after commands: held=%v err=%v", held, err)
 	}

@@ -34,10 +34,10 @@ func (p *fproject) noRoundVerdict(t *testing.T, id ticket.ID, round int) {
 }
 
 func TestRoundVerdictPath(t *testing.T) {
-	if got, want := grade.RoundVerdictPath("/r", ftid(3), 2), "/r/.rotor/rounds/00002-03.r2.json"; got != want {
+	if got, want := grade.RoundVerdictPath("/r", ftid(3), 2), "/r/state/rounds/00002-03.r2.json"; got != want {
 		t.Errorf("ticket: %q, want %q", got, want)
 	}
-	if got, want := grade.RoundVerdictPath("/r", fid, 11), "/r/.rotor/rounds/00002.r11.json"; got != want {
+	if got, want := grade.RoundVerdictPath("/r", fid, 11), "/r/state/rounds/00002.r11.json"; got != want {
 		t.Errorf("job: %q, want %q", got, want)
 	}
 }

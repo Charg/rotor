@@ -1,6 +1,8 @@
 package ticket
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,21 +11,21 @@ import (
 	"strings"
 )
 
-// AnswerPath returns where an answer waits for its worker: <root>/.rotor/answers/<NNNNN>-<NN>.md.
+// AnswerPath returns where an answer waits for its worker: <data>/state/answers/<NNNNN>-<NN>.md.
 // An answer is saved there when it couldn't be relayed at once (the worker was busy or gone); the
 // reconciler delivers it later, or a redispatch hands it to the new worker.
-func AnswerPath(root string, id ID) string {
-	return filepath.Join(root, RotorDir, "answers", fmt.Sprintf("%05d-%02d.md", id.Job, id.Number))
+func AnswerPath(data string, id ID) string {
+	return filepath.Join(data, home.State, "answers", fmt.Sprintf("%05d-%02d.md", id.Job, id.Number))
 }
 
-// SaveAnswer adds text to id's waiting answer, after any answer already waiting. Hold Lock(root).
-func SaveAnswer(root string, id ID, text string) error {
-	prev, err := PendingAnswer(root, id)
+// SaveAnswer adds text to id's waiting answer, after any answer already waiting. Hold Lock(data).
+func SaveAnswer(data string, id ID, text string) error {
+	prev, err := PendingAnswer(data, id)
 	if err != nil {
 		return err
 	}
 	text = strings.TrimSpace(text)
-	path := AnswerPath(root, id)
+	path := AnswerPath(data, id)
 	if prev != "" {
 		text = prev + "\n\n" + text
 	} else if err := UnmarkSending(path); err != nil {
@@ -41,8 +43,8 @@ func SaveAnswer(root string, id ID, text string) error {
 }
 
 // PendingAnswer returns id's waiting answer, or "" when none is waiting.
-func PendingAnswer(root string, id ID) (string, error) {
-	b, err := os.ReadFile(AnswerPath(root, id))
+func PendingAnswer(data string, id ID) (string, error) {
+	b, err := os.ReadFile(AnswerPath(data, id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -52,14 +54,14 @@ func PendingAnswer(root string, id ID) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// ClearAnswer removes id's waiting answer, and its sending mark, if any. Hold Lock(root).
-func ClearAnswer(root string, id ID) error {
-	return clearCarried(AnswerPath(root, id))
+// ClearAnswer removes id's waiting answer, and its sending mark, if any. Hold Lock(data).
+func ClearAnswer(data string, id ID) error {
+	return clearCarried(AnswerPath(data, id))
 }
 
 // PendingAnswers lists the tickets with an answer waiting under root.
-func PendingAnswers(root string) ([]ID, error) {
-	matches, err := filepath.Glob(filepath.Join(root, RotorDir, "answers", "*.md"))
+func PendingAnswers(data string) ([]ID, error) {
+	matches, err := filepath.Glob(filepath.Join(data, home.State, "answers", "*.md"))
 	if err != nil {
 		return nil, err
 	}

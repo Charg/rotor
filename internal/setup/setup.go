@@ -24,13 +24,13 @@ import (
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
 	rolepkg "github.com/Charg/rotor/internal/role"
-	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/skills"
 )
 
-// Ignored are the .gitignore entries init adds: rotor's runtime state, the ticket tracker and the
-// local Claude Code settings that hold the SessionStart hook (SettingsPath).
-var Ignored = []string{ticket.RotorDir + "/", ticket.ScratchDir + "/", filepath.ToSlash(SettingsPath)}
+// Ignored are the .gitignore entries init adds: the local Claude Code settings that hold the
+// SessionStart hook (SettingsPath). rotor's jobs and state live outside the repository, in the
+// project's data directory (config.Config.Data).
+var Ignored = []string{filepath.ToSlash(SettingsPath)}
 
 // Init sets up one project. Core and App are required; an App that reports app.ErrUnavailable
 // makes init skip the space and tabs (headless).
@@ -57,6 +57,9 @@ type Init struct {
 	// Fresh starts mgmt and the planner with their command even when a session is recorded
 	// (rotor init --fresh). Live role terminals are left alone either way.
 	Fresh bool
+
+	// data is the project's data directory (config.Config.Data), set once Run loads the config.
+	data string
 }
 
 // Run performs every step in order and stops at the first error.
@@ -72,6 +75,7 @@ func (in *Init) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	in.data = cfg.Data
 	if !wrote {
 		in.checkVerify(ctx, cfg)
 	}
@@ -378,7 +382,7 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	if err != nil {
 		return window{}, err
 	}
-	st, err := app.LoadState(in.Root)
+	st, err := app.LoadState(in.data)
 	if err != nil {
 		return window{}, err
 	}
@@ -390,7 +394,7 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 		in.say("space %s: gone from the app", st.SpaceID)
 	}
 	if s, ok := in.current(layout); ok {
-		if err := app.SaveState(in.Root, app.State{SpaceID: s.ID}); err != nil {
+		if err := app.SaveState(in.data, app.State{SpaceID: s.ID}); err != nil {
 			return window{}, err
 		}
 		in.say("space %s: using the current space %s", s.Name, s.ID)
@@ -400,7 +404,7 @@ func (in *Init) space(ctx context.Context, cfg config.Config) (window, error) {
 	if err != nil {
 		return window{}, err
 	}
-	if err := app.SaveState(in.Root, app.State{SpaceID: cr.Space}); err != nil {
+	if err := app.SaveState(in.data, app.State{SpaceID: cr.Space}); err != nil {
 		return window{}, err
 	}
 	in.say("space %s: created %s", cfg.Project, cr.Space)
@@ -528,7 +532,7 @@ func (in *Init) launch(role string, agent config.Agent) ([]string, string) {
 	if role != hc.RoleMgmt && role != hc.RolePlanner {
 		return fresh, ""
 	}
-	rec, err := rolepkg.Load(in.Root, role)
+	rec, err := rolepkg.Load(in.data, role)
 	if err != nil {
 		in.say("%s: warning: can't read its session record, starting it fresh: %v", role, err)
 		return fresh, ""

@@ -224,12 +224,12 @@ func TestCheckByKind(t *testing.T) {
 func TestTransitionInboxRefused(t *testing.T) {
 	r := t.TempDir()
 	spec := "---\nstatus: draft\nkind: inbox\n---\n\n# Concern inbox\n"
-	testutil.WriteFile(t, r, ".scratch/inbox-00001/spec.md", spec)
+	testutil.WriteFile(t, r, "jobs/inbox-00001/spec.md", spec)
 	_, _, err := job.Transition(r, job.Request{Serial: 1, To: ticket.Ready, Actor: ticket.Human})
 	if err == nil || !strings.Contains(err.Error(), "concern inbox") {
 		t.Fatalf("err = %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(r, ".scratch/inbox-00001/spec.md"))
+	data, err := os.ReadFile(filepath.Join(r, "jobs/inbox-00001/spec.md"))
 	if err != nil || string(data) != spec {
 		t.Errorf("spec changed: %q, %v", data, err)
 	}

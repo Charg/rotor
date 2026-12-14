@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -42,35 +43,35 @@ type Record struct {
 	Unusable string `json:"unusable,omitempty"`
 }
 
-// RecordPath is <root>/.rotor/graders/<NNNNN>-<NN>.json for a job's ticket, <NNNNN>.json for the
+// RecordPath is <data>/state/graders/<NNNNN>-<NN>.json for a job's ticket, <NNNNN>.json for the
 // job itself (ticket.JobID).
-func RecordPath(root string, id ticket.ID) string {
+func RecordPath(data string, id ticket.ID) string {
 	name := fmt.Sprintf("%05d-%02d.json", id.Job, id.Number)
 	if id.IsJob() {
 		name = fmt.Sprintf("%05d.json", id.Job)
 	}
-	return filepath.Join(root, ticket.RotorDir, "graders", name)
+	return filepath.Join(data, home.State, "graders", name)
 }
 
 // GraderRecordPath is where the record of the grader judging id lives: RecordPath for a ticket, and
-// <root>/.rotor/graders/<NNNNN>-unit.json for a whole-unit grader judging the job itself
+// <data>/state/graders/<NNNNN>-unit.json for a whole-unit grader judging the job itself
 // (ticket.JobID), apart from the job's own record, which tracks the round's feedback.
-func GraderRecordPath(root string, id ticket.ID) string {
+func GraderRecordPath(data string, id ticket.ID) string {
 	if id.IsJob() {
-		return filepath.Join(root, ticket.RotorDir, "graders", fmt.Sprintf("%05d-unit.json", id.Job))
+		return filepath.Join(data, home.State, "graders", fmt.Sprintf("%05d-unit.json", id.Job))
 	}
-	return RecordPath(root, id)
+	return RecordPath(data, id)
 }
 
 // LoadRecord reads id's grading record; a missing one is the zero Record (round 0).
-func LoadRecord(root string, id ticket.ID) (Record, error) {
-	return loadRecordAt(RecordPath(root, id))
+func LoadRecord(data string, id ticket.ID) (Record, error) {
+	return loadRecordAt(RecordPath(data, id))
 }
 
 // LoadGraderRecord reads the record of the grader judging id (GraderRecordPath); a missing one is
 // the zero Record.
-func LoadGraderRecord(root string, id ticket.ID) (Record, error) {
-	return loadRecordAt(GraderRecordPath(root, id))
+func LoadGraderRecord(data string, id ticket.ID) (Record, error) {
+	return loadRecordAt(GraderRecordPath(data, id))
 }
 
 func loadRecordAt(path string) (Record, error) {
@@ -88,12 +89,12 @@ func loadRecordAt(path string) (Record, error) {
 	return r, nil
 }
 
-func saveRecord(root string, id ticket.ID, r Record) error {
-	return saveRecordAt(RecordPath(root, id), r)
+func saveRecord(data string, id ticket.ID, r Record) error {
+	return saveRecordAt(RecordPath(data, id), r)
 }
 
-func saveGraderRecord(root string, id ticket.ID, r Record) error {
-	return saveRecordAt(GraderRecordPath(root, id), r)
+func saveGraderRecord(data string, id ticket.ID, r Record) error {
+	return saveRecordAt(GraderRecordPath(data, id), r)
 }
 
 func saveRecordAt(path string, r Record) error {
@@ -111,9 +112,9 @@ func saveRecordAt(path string, r Record) error {
 	return os.Rename(tmp, path)
 }
 
-func removeRecord(root string, id ticket.ID) error { return removeAt(RecordPath(root, id)) }
+func removeRecord(data string, id ticket.ID) error { return removeAt(RecordPath(data, id)) }
 
-func removeGraderRecord(root string, id ticket.ID) error { return removeAt(GraderRecordPath(root, id)) }
+func removeGraderRecord(data string, id ticket.ID) error { return removeAt(GraderRecordPath(data, id)) }
 
 func removeAt(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {

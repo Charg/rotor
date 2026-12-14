@@ -49,7 +49,7 @@ func readEvents(t *testing.T, root string) []events.Event {
 
 func TestReady(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/rotor-00001/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/rotor-00001/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
 	draft := ticket.ID{Job: 1, Number: 1}
 	if ev, err := Ready(root, ticket.Human, draft); err != nil || ev.To != "ready" {
 		t.Fatalf("ready: %+v, %v", ev, err)

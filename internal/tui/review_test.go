@@ -34,7 +34,7 @@ func reviewBoard(t *testing.T) *actionBoard {
 	}
 	for serial, s := range specs {
 		slug, content, _ := strings.Cut(s, "---")
-		testutil.WriteFile(t, root, ".scratch/"+slug+"-"+job.FormatSerial(serial)+"/spec.md", "---"+content)
+		testutil.WriteFile(t, root, "jobs/"+slug+"-"+job.FormatSerial(serial)+"/spec.md", "---"+content)
 	}
 	ev := func(ago time.Duration, serial int, from, to, detail string) events.Event {
 		return events.Event{TS: now.Add(-ago), Ticket: job.FormatSerial(serial), From: from, To: to, Actor: "rotor", Detail: detail}
@@ -62,7 +62,7 @@ func reviewBoard(t *testing.T) *actionBoard {
 		if err != nil {
 			t.Fatal(err)
 		}
-		testutil.WriteFile(t, root, ".rotor/reviewers/"+job.FormatSerial(serial)+"-"+name+".json", string(data))
+		testutil.WriteFile(t, root, "state/reviewers/"+job.FormatSerial(serial)+"-"+name+".json", string(data))
 	}
 	record(11, "correctness", review.Record{Round: 1, SHA: "abc", State: review.Done})
 	record(11, "security", review.Record{Round: 1, SHA: "abc", State: review.GaveUp, Problem: "no findings written"})
@@ -78,7 +78,7 @@ func reviewBoard(t *testing.T) *actionBoard {
 		if err != nil {
 			t.Fatal(err)
 		}
-		testutil.WriteFile(t, root, ".rotor/reports/"+job.FormatSerial(serial)+".json", string(data))
+		testutil.WriteFile(t, root, "state/reports/"+job.FormatSerial(serial)+".json", string(data))
 	}
 	blocking := review.Finding{ID: "B1", Reviewer: "correctness", Severity: review.Blocking, Title: "Off by one in the pager", File: "pager.go", Line: 41, Evidence: "TestPager fails"}
 	report(13, review.Report{Verdict: review.ChangesRequested, SHA: "aaa", Round: 1, Findings: []review.Finding{blocking}})
@@ -162,7 +162,7 @@ func TestGoldenReviewExpanded(t *testing.T) {
 	golden(t, "review_expanded", out)
 	pane := strings.Join(paneLines(t, out, "─ 00014"), "\n")
 	for _, w := range []string{"Review   ✓ correctness reported", "✗ tests failed: invalid findings: not JSON",
-		"Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-existing", ".rotor/reports/00014.json",
+		"Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-existing", "state/reports/00014.json",
 		"Blocking", "B1 Off by one in the pager (correctness, pager.go:41)", "Advisory", "A1 Name the pager's state (design, pager.go)",
 		"Pre-existing", "P1 Token logged at debug (security)", "2 rejected"} {
 		if !strings.Contains(pane, w) {

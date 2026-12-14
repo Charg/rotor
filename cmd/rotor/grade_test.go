@@ -19,9 +19,9 @@ import (
 func gradingProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo, wt = project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/02-states.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/02-states.md",
 		"---\ntitle: State machine\nstatus: done\n---\n## Acceptance criteria\n- [ ] it works\n")
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md",
 		"---\nstatus: grading\nbranch: feature\nworktree: "+wt+"\n---\n# The feature\n")
 	return repo, wt
 }
@@ -44,7 +44,7 @@ func TestGradeCmd(t *testing.T) {
 		if err != nil {
 			panic(err)
 		}
-		testutil.WriteFile(t, repo, ".rotor/verdicts/"+strings.ReplaceAll(id.String(), "/", "-")+".json",
+		testutil.WriteFile(t, dataDir(t, repo), "state/verdicts/"+strings.ReplaceAll(id.String(), "/", "-")+".json",
 			`{"verdict":"satisfied","criteria":[{"text":"it works","met":true,"evidence":"ok"}]}`)
 		_ = core.SetStatus(addr, &hc.Status{State: hc.StatusWorking})
 		_ = core.SetStatus(addr, &hc.Status{State: hc.StatusIdle})
@@ -63,11 +63,11 @@ func TestGradeCmd(t *testing.T) {
 	if !strings.Contains(out, "00001: grader t1 for 00001/01; grader t2 for 00001/02\n") || !strings.Contains(out, "00001: grading → review\n") {
 		t.Errorf("output:\n%s", out)
 	}
-	f, err := job.Find(repo, 1)
+	f, err := job.Find(dataDir(t, repo), 1)
 	if err != nil || f.Status != ticket.Review {
 		t.Fatalf("feature = %+v, %v", f, err)
 	}
-	evs, _ := events.Read(repo)
+	evs, _ := events.Read(dataDir(t, repo))
 	if len(evs) != 2 || evs[0].Detail != "grade: grader t1 for 00001/01; grader t2 for 00001/02" || evs[1].Ticket != "00001" || evs[1].To != "review" {
 		t.Errorf("events = %+v", evs)
 	}

@@ -15,11 +15,11 @@ import (
 func workProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/one-00001/spec.md", "---\nstatus: in-progress\nbranch: \"feat\"\n---\n# One\n")
-	testutil.WriteFile(t, repo, ".scratch/one-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
-	testutil.WriteFile(t, repo, ".scratch/one-00001/issues/02-b.md", "---\ntitle: B\nstatus: ready\n---\n")
-	testutil.WriteFile(t, repo, ".scratch/two-00002/spec.md", "---\nstatus: in-progress\nbranch: \"two\"\n---\n# Two\n")
-	testutil.WriteFile(t, repo, ".scratch/two-00002/issues/01-c.md", "---\ntitle: C\nstatus: ready\n---\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/spec.md", "---\nstatus: in-progress\nbranch: \"feat\"\n---\n# One\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/issues/02-b.md", "---\ntitle: B\nstatus: ready\n---\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/two-00002/spec.md", "---\nstatus: in-progress\nbranch: \"two\"\n---\n# Two\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/two-00002/issues/01-c.md", "---\ntitle: C\nstatus: ready\n---\n")
 	wt = t.TempDir() + "/wt"
 	testutil.Git(t, repo, "worktree", "add", "-q", "-b", "feat", wt)
 	testutil.Git(t, repo, "branch", "two")
@@ -45,7 +45,7 @@ func TestTicketDoneCommand(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
 	}
-	if evs, _ := events.Read(repo); len(evs) != 0 {
+	if evs, _ := events.Read(dataDir(t, repo)); len(evs) != 0 {
 		t.Fatalf("refused commands logged %v", evs)
 	}
 
@@ -56,7 +56,7 @@ func TestTicketDoneCommand(t *testing.T) {
 	if strings.TrimSpace(out) != "00001/01: ready → done" {
 		t.Errorf("out = %q", out)
 	}
-	if !strings.Contains(readFile(t, repo, ".scratch/one-00001/issues/01-a.md"), "status: done") {
+	if !strings.Contains(readFile(t, dataDir(t, repo), "jobs/one-00001/issues/01-a.md"), "status: done") {
 		t.Error("ticket 01 not done")
 	}
 	if _, _, err := run(t, "-C", wt, "ticket", "done", "00001/01"); err == nil || !strings.Contains(err.Error(), "is done, not ready") {
@@ -81,12 +81,12 @@ func TestJobSubmitCommand(t *testing.T) {
 	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "write the result to") {
 		t.Errorf("submit without a result: err = %v", err)
 	}
-	testutil.WriteFile(t, repo, ".rotor/results/00001.md", "result\n")
+	testutil.WriteFile(t, dataDir(t, repo), "state/results/00001.md", "result\n")
 	if _, _, err := run(t, "-C", wt, "job", "submit"); err == nil || !strings.Contains(err.Error(), "01 is ready, 02 is ready") {
 		t.Errorf("submit with open tickets: err = %v", err)
 	}
 	for _, f := range []string{"01-a", "02-b"} {
-		testutil.WriteFile(t, repo, ".scratch/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/issues/"+f+".md", "---\nstatus: done\n---\n")
 	}
 	out, _, err := run(t, "-C", wt, "job", "submit", "00001")
 	if err != nil {

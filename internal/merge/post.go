@@ -51,23 +51,24 @@ func (w *Watcher) postNote(ctx context.Context, t subject) string {
 // of the replies are given up with a note, and review is still re-requested. A failure to
 // re-request review is a note in the detail.
 func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
+	data := w.data()
 	root := w.Config.Root
-	rec, pending, err := pendingReplies(root, t.ID)
+	rec, pending, err := pendingReplies(data, t.ID)
 	if err != nil || !pending || t.PR == "" {
 		return "", err
 	}
-	round, err := mergingRound(root, t.ID)
+	round, err := mergingRound(data, t.ID)
 	if err != nil || round <= rec.Replies.Round {
 		return "", err
 	}
-	path := MergeRecordPath(root, t.ID)
+	path := MergeRecordPath(data, t.ID)
 	rr := rec.Replies
 	now := w.now()
 	if now.Before(rr.NextTry) {
 		return "", nil
 	}
 	save := func() error { return saveRecord(path, rec) }
-	replies, err := loadReplies(root, t.ID.Job, *rr)
+	replies, err := loadReplies(data, t.ID.Job, *rr)
 	if err != nil {
 		// Nothing rotor can post, and waiting won't change it.
 		rr.Done = true
@@ -101,7 +102,7 @@ func (w *Watcher) postReplies(ctx context.Context, t subject) (string, error) {
 	if err := save(); err != nil {
 		return "", err
 	}
-	if err := os.Remove(RepliesPath(root, t.ID.Job)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(RepliesPath(data, t.ID.Job)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	return repliesDetail(t.PR, replies, rr.Posted, asked, notes), nil

@@ -26,13 +26,13 @@ func jobProject(t *testing.T, policy string, status ticket.Status, extra ...stri
 	t.Helper()
 	cfg := project(t, policy, ticket.Done)
 	repo := cfg.Root
-	testutil.WriteFile(t, repo, ".scratch/feat-00002/spec.md", "---\nstatus: "+string(status)+"\nbranch: "+fbranch+
+	testutil.WriteFile(t, repo, "jobs/feat-00002/spec.md", "---\nstatus: "+string(status)+"\nbranch: "+fbranch+
 		"\nattempts: 0\n"+strings.Join(extra, "\n")+"\n---\n# The feature\n")
 	commits := map[int]string{}
 	testutil.Git(t, repo, "branch", fbranch)
 	testutil.Git(t, repo, "checkout", "-q", fbranch)
 	for n, title := range []string{"One", "Two"} {
-		testutil.WriteFile(t, repo, ".scratch/feat-00002/issues/0"+string(rune('1'+n))+"-t.md",
+		testutil.WriteFile(t, repo, "jobs/feat-00002/issues/0"+string(rune('1'+n))+"-t.md",
 			"---\ntitle: "+title+"\nstatus: done\n---\n")
 		testutil.WriteFile(t, repo, "f"+title, title)
 		testutil.Git(t, repo, "add", "f"+title)
@@ -53,7 +53,7 @@ func jobOf(t *testing.T, root string) *job.Job {
 }
 
 func TestJobBody(t *testing.T) {
-	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
+	f, err := job.Parse(3, "x", "/r/jobs/x-00003", "/r/jobs/x-00003/spec.md",
 		[]byte("---\nstatus: merging\n---\n# Feature three\n"), []*ticket.Ticket{
 			mustTicket(t, 3, 1, "First"), mustTicket(t, 3, 2, "Second"), mustTicket(t, 3, 3, "Third"),
 		})
@@ -74,7 +74,7 @@ func TestJobBody(t *testing.T) {
 }
 
 func TestJobBodyReviewNotes(t *testing.T) {
-	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
+	f, err := job.Parse(3, "x", "/r/jobs/x-00003", "/r/jobs/x-00003/spec.md",
 		[]byte("---\nstatus: merging\n---\n# Feature three\n"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestJobBodyReviewNotes(t *testing.T) {
 
 // TestJobBodyWaived: a waived report's blocking findings are listed as waived, with the reason.
 func TestJobBodyWaived(t *testing.T) {
-	f, err := job.Parse(3, "x", "/r/.scratch/x-00003", "/r/.scratch/x-00003/spec.md",
+	f, err := job.Parse(3, "x", "/r/jobs/x-00003", "/r/jobs/x-00003/spec.md",
 		[]byte("---\nstatus: merging\n---\n# Feature three\n"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func mustTicket(t *testing.T, serial, n int, title string) *ticket.Ticket {
 func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 	cfg, commits := jobProject(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
-	testutil.WriteFile(t, cfg.Root, ".rotor/results/00002.md", "## Summary\nBuilt the feature.\n")
+	testutil.WriteFile(t, cfg.Root, "state/results/00002.md", "## Summary\nBuilt the feature.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
 		"pr list --head " + fbranch: {out: "[]"},
 		"pr create":                 {out: prURL + "\n"},

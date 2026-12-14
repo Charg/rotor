@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -45,7 +47,8 @@ type ReapResult struct {
 // the project's teardown commands in the worktree, when it exists, before removing it.
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
 	root := d.root()
-	f, err := job.Find(root, serial)
+	data := d.data()
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReapResult{}, err
 	}
@@ -57,9 +60,9 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	}
 
 	var res ReapResult
-	res.Digest = writeDigest(root, f)
+	res.Digest = writeDigest(data, f)
 
-	rec, err := LoadRecord(root, id)
+	rec, err := LoadRecord(data, id)
 	if err != nil {
 		return res, err
 	}
@@ -109,7 +112,10 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 		// Keep the worktree while something may still be running in it.
 		return res, err
 	}
-	if err := removeRecord(root, id); err != nil {
+	if err := removeRecord(data, id); err != nil {
+		return res, err
+	}
+	if err := os.Remove(SettingsPath(data, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
 	}
 
@@ -190,19 +196,19 @@ func terminalExists(ctx context.Context, core hc.API, addr string) (bool, error)
 	return err == nil, err
 }
 
-// writeDigest writes job f's cost digest, .rotor/costs/<NNNNN>.json (cost.Write, only when its
+// writeDigest writes job f's cost digest, state/costs/<NNNNN>.json (cost.Write, only when its
 // content changed), from the worker and grader sessions the event log records for it. A job
 // whose log records no session gets none. It returns a note for the reap's detail when it
 // failed, else "".
-func writeDigest(root string, f *job.Job) string {
-	evs, err := events.Read(root)
+func writeDigest(data string, f *job.Job) string {
+	evs, err := events.Read(data)
 	if err == nil {
 		refs := cost.Refs(evs, f.Serial)
 		if len(refs) == 0 {
 			return ""
 		}
 		d := cost.Build(cost.Job{Serial: f.Serial, Slug: f.Slug, Kind: f.Playbook().Kind, Tickets: len(f.Tickets)}, refs, cost.Find)
-		_, err = cost.Write(root, d)
+		_, err = cost.Write(data, d)
 	}
 	if err != nil {
 		return "cost digest failed: " + err.Error()

@@ -12,7 +12,7 @@ import (
 )
 
 func TestPath(t *testing.T) {
-	if got, want := role.Path("/r", "mgmt"), "/r/.rotor/roles/mgmt.json"; got != want {
+	if got, want := role.Path("/r", "mgmt"), "/r/state/roles/mgmt.json"; got != want {
 		t.Errorf("Path = %q, want %q", got, want)
 	}
 }

@@ -15,11 +15,12 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// Slug is the inbox job's slug: it lives in .scratch/inbox-<NNNNN>/.
+// Slug is the inbox job's slug: it lives in jobs/inbox-<NNNNN>/.
 const Slug = "inbox"
 
 // Max is the most concerns the inbox holds: ticket numbers run 01-99.
@@ -46,23 +47,23 @@ type Request struct {
 	Actor  ticket.Actor
 }
 
-// Raise writes req as a draft ticket in root's inbox, creating the inbox if there is none, and logs
+// Raise writes req as a draft ticket in the inbox under data, creating the inbox if there is none, and logs
 // its creation. It runs under the ticket lock, so concurrent raises get distinct numbers. It fails
 // when the inbox already holds Max concerns.
-func Raise(root string, req Request) (*ticket.Ticket, error) {
+func Raise(data string, req Request) (*ticket.Ticket, error) {
 	title := oneLine(req.Title)
 	if title == "" {
 		return nil, errors.New("empty concern title")
 	}
-	unlock, err := ticket.Lock(root)
+	unlock, err := ticket.Lock(data)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 
-	dir, serial, err := inboxDir(root)
+	dir, serial, err := inboxDir(data)
 	if errors.Is(err, ErrNoInbox) {
-		dir, serial, err = createInbox(root)
+		dir, serial, err = createInbox(data)
 	}
 	if err != nil {
 		return nil, err
@@ -88,17 +89,17 @@ func Raise(root string, req Request) (*ticket.Ticket, error) {
 	if b := strings.TrimSpace(req.Body); b != "" {
 		body += "\n" + b + "\n"
 	}
-	data, err := fm.Render([]byte(body))
+	b, err := fm.Render([]byte(body))
 	if err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(issues, 0o755); err != nil {
 		return nil, err
 	}
-	if err := ticket.WriteAtomic(path, data); err != nil {
+	if err := ticket.WriteAtomic(path, b); err != nil {
 		return nil, err
 	}
-	t, err := ticket.Find(root, id)
+	t, err := ticket.Find(data, id)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func Raise(root string, req Request) (*ticket.Ticket, error) {
 	if req.RaisedBy != "" {
 		detail += " by " + req.RaisedBy
 	}
-	if err := events.Append(root, events.Event{
+	if err := events.Append(data, events.Event{
 		TS: time.Now().UTC(), Ticket: id.String(), To: string(ticket.Draft), Actor: string(req.Actor), Detail: detail,
 	}); err != nil {
 		return t, fmt.Errorf("concern %s written but event not logged: %w", id, err)
@@ -116,16 +117,16 @@ func Raise(root string, req Request) (*ticket.Ticket, error) {
 
 // Resolve marks concern n of root's inbox done, recording note under ## Resolution. Only a person
 // (mgmt runs as one) resolves concerns.
-func Resolve(root string, actor ticket.Actor, n int, note string) (events.Event, error) {
+func Resolve(data string, actor ticket.Actor, n int, note string) (events.Event, error) {
 	note = strings.TrimSpace(note)
 	if note == "" {
 		return events.Event{}, errors.New("empty resolution note")
 	}
-	_, serial, err := inboxDir(root)
+	_, serial, err := inboxDir(data)
 	if err != nil {
 		return events.Event{}, err
 	}
-	_, ev, err := ticket.Transition(root, ticket.Request{
+	_, ev, err := ticket.Transition(data, ticket.Request{
 		ID: ticket.ID{Job: serial, Number: n}, From: ticket.Draft, To: ticket.Done, Actor: actor,
 		Detail: "concern resolved: " + oneLine(note),
 		Check:  Check,
@@ -175,12 +176,12 @@ func Open(inbox *job.Job) []*ticket.Ticket {
 
 // IsInbox reports whether job serial under root is the concern inbox. A job that doesn't
 // exist is not.
-func IsInbox(root string, serial int) (bool, error) {
-	dirs, err := filepath.Glob(filepath.Join(root, ticket.ScratchDir, "*-"+job.FormatSerial(serial)))
+func IsInbox(data string, serial int) (bool, error) {
+	dirs, err := filepath.Glob(filepath.Join(data, home.Jobs, "*-"+job.FormatSerial(serial)))
 	if err != nil || len(dirs) == 0 {
 		return false, err
 	}
-	f, err := job.Find(root, serial)
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return false, err
 	}
@@ -189,8 +190,8 @@ func IsInbox(root string, serial int) (bool, error) {
 
 // inboxDir finds the inbox's directory and serial under root: the one job whose spec says
 // kind: inbox. Call it under the ticket lock when the answer decides a write.
-func inboxDir(root string) (string, int, error) {
-	store, err := job.Load(root)
+func inboxDir(data string) (string, int, error) {
+	store, err := job.Load(data)
 	if err != nil {
 		return "", 0, err
 	}
@@ -210,12 +211,12 @@ func inboxDir(root string) (string, int, error) {
 }
 
 // createInbox makes the inbox job with the next serial under root.
-func createInbox(root string) (string, int, error) {
-	serial, err := nextSerial(root)
+func createInbox(data string) (string, int, error) {
+	serial, err := nextSerial(data)
 	if err != nil {
 		return "", 0, err
 	}
-	dir := filepath.Join(root, ticket.ScratchDir, Slug+"-"+job.FormatSerial(serial))
+	dir := filepath.Join(data, home.Jobs, Slug+"-"+job.FormatSerial(serial))
 	if err := os.MkdirAll(filepath.Join(dir, "issues"), 0o755); err != nil {
 		return "", 0, err
 	}
@@ -230,9 +231,9 @@ func createInbox(root string) (string, int, error) {
 	return dir, serial, nil
 }
 
-// nextSerial is one more than the highest job serial under root/.scratch, or 1.
-func nextSerial(root string) (int, error) {
-	entries, err := os.ReadDir(filepath.Join(root, ticket.ScratchDir))
+// nextSerial is one more than the highest job serial under data/jobs, or 1.
+func nextSerial(data string) (int, error) {
+	entries, err := os.ReadDir(filepath.Join(data, home.Jobs))
 	if err != nil && !os.IsNotExist(err) {
 		return 0, err
 	}

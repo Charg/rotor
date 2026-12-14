@@ -56,7 +56,7 @@ const ticketTmpl = "---\ntitle: T%d\nstatus: %s # state\n---\n\n# Ticket\n\nBody
 // writeTicket writes ticket 00001/<n> with status under root.
 func writeTicket(t *testing.T, root string, n int, status ticket.Status) string {
 	t.Helper()
-	return testutil.WriteFile(t, root, fmt.Sprintf(".scratch/rotor-00001/issues/%02d-t.md", n),
+	return testutil.WriteFile(t, root, fmt.Sprintf("jobs/rotor-00001/issues/%02d-t.md", n),
 		fmt.Sprintf(ticketTmpl, n, status))
 }
 

@@ -12,7 +12,7 @@ import (
 // concernFile reads the inbox's concern n (the inbox is job 00003 in workProject).
 func concernFile(t *testing.T, repo string, n int) *ticket.Ticket {
 	t.Helper()
-	c, err := ticket.Find(repo, ticket.ID{Job: 3, Number: n})
+	c, err := ticket.Find(dataDir(t, repo), ticket.ID{Job: 3, Number: n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestConcernRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
-			if dirs, _ := filepath.Glob(filepath.Join(repo, ".scratch", "inbox-*")); len(dirs) != 0 {
+			if dirs, _ := filepath.Glob(filepath.Join(dataDir(t, repo), "jobs", "inbox-*")); len(dirs) != 0 {
 				t.Errorf("inbox created: %v", dirs)
 			}
 		})

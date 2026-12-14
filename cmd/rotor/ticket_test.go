@@ -25,9 +25,9 @@ func run(t *testing.T, args ...string) (stdout, stderr string, err error) {
 func project(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/01-model.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/01-model.md",
 		"---\ntitle: Ticket model\nstatus: done\n---\nbody one\n")
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/02-states.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/02-states.md",
 		"---\ntitle: State machine\nstatus: ready\nblocked_by: [\"01\"]\ntouches: [\"internal/ticket/**\"]\n---\nbody two\n")
 	wt = filepath.Join(t.TempDir(), "wt")
 	testutil.Git(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
@@ -92,7 +92,7 @@ func TestTicketLsJSON(t *testing.T) {
 
 func TestTicketLsWarnsOnBrokenTicket(t *testing.T) {
 	repo, _ := project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-broken.md", "no frontmatter\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/03-broken.md", "no frontmatter\n")
 	out, stderr, err := run(t, "-C", repo, "ticket", "ls")
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestOutsideRepo(t *testing.T) {
 // rotor doctor refuses to run, naming them, while tickets are still in the per-ticket lifecycle.
 func TestDoctorRefusesLegacyTickets(t *testing.T) {
 	repo, _ := project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/03-working.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/03-working.md",
 		"---\ntitle: Working\nstatus: in-progress\nworker: t3\nattempts: 1\n---\nbody\n")
 	out, _, err := run(t, "-C", repo, "doctor")
 	if _, ok := errors.AsType[*ticket.LegacyError](err); !ok {

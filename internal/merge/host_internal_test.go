@@ -59,9 +59,9 @@ func TestPostRepliesUsesPRHost(t *testing.T) {
 	if err := saveRecord(MergeRecordPath(root, id), rec); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, root, ".rotor/replies/00001.json", `[{"key": "T1", "verdict": "fixed", "reply": "Done."}]`)
+	testutil.WriteFile(t, root, "state/replies/00001.json", `[{"key": "T1", "verdict": "fixed", "reply": "Done."}]`)
 	gh := &argsGH{out: "{}"}
-	w := &Watcher{Config: config.Config{Root: root}, GH: gh}
+	w := &Watcher{Config: config.Config{Root: root, Data: root}, GH: gh}
 	if _, err := w.postReplies(t.Context(), subject{ID: id, PR: "https://ghe.example.com/acme/widget/pull/7"}); err != nil {
 		t.Fatal(err)
 	}

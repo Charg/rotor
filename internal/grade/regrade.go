@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/touches"
@@ -29,14 +30,14 @@ type Kept struct {
 	Verdict Verdict `json:"verdict"`
 }
 
-// KeptPath is <root>/.rotor/graded/<NNNNN>-<NN>.json, ticket id's Kept.
-func KeptPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "graded", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+// KeptPath is <data>/state/graded/<NNNNN>-<NN>.json, ticket id's Kept.
+func KeptPath(data string, id ticket.ID) string {
+	return filepath.Join(data, home.State, "graded", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
 // LoadKept reads ticket id's Kept; ok is false when it has none.
-func LoadKept(root string, id ticket.ID) (k Kept, ok bool, err error) {
-	path := KeptPath(root, id)
+func LoadKept(data string, id ticket.ID) (k Kept, ok bool, err error) {
+	path := KeptPath(data, id)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Kept{}, false, nil
@@ -50,14 +51,14 @@ func LoadKept(root string, id ticket.ID) (k Kept, ok bool, err error) {
 	return k, true, nil
 }
 
-// saveKept writes ticket id's Kept, only when its content changes (a write under .rotor wakes the
+// saveKept writes ticket id's Kept, only when its content changes (a write under state/ wakes the
 // reconciler).
-func saveKept(root string, id ticket.ID, k Kept) error {
-	return writeJSON(KeptPath(root, id), k)
+func saveKept(data string, id ticket.ID, k Kept) error {
+	return writeJSON(KeptPath(data, id), k)
 }
 
 // writeJSON writes v to path as indented JSON, creating its directory, only when the content
-// changes (a write under .rotor wakes the reconciler).
+// changes (a write under state/ wakes the reconciler).
 func writeJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
@@ -80,17 +81,17 @@ func writeJSON(path string, v any) error {
 // recordVerdict keeps subject id's verdict v, given at head in round: it is saved at its
 // RoundVerdictPath for good and, for a ticket, remembered for the next round: a satisfied verdict
 // is saved as its Kept, any other clears it.
-func recordVerdict(root string, id ticket.ID, round int, head string, v Verdict) error {
-	if err := writeJSON(RoundVerdictPath(root, id, round), v); err != nil {
+func recordVerdict(data string, id ticket.ID, round int, head string, v Verdict) error {
+	if err := writeJSON(RoundVerdictPath(data, id, round), v); err != nil {
 		return fmt.Errorf("save round %d's verdict: %w", round, err)
 	}
 	if id.IsJob() {
 		return nil
 	}
 	if v.Verdict != Satisfied || head == "" {
-		return removeAt(KeptPath(root, id))
+		return removeAt(KeptPath(data, id))
 	}
-	return saveKept(root, id, Kept{Head: head, Round: round, Verdict: v})
+	return saveKept(data, id, Kept{Head: head, Round: round, Verdict: v})
 }
 
 // Regrade splits a resubmitted job's tickets into those to grade again and those that keep their

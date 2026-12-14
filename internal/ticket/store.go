@@ -1,6 +1,8 @@
 package ticket
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,9 +10,6 @@ import (
 	"slices"
 	"strconv"
 )
-
-// ScratchDir is the directory under the main checkout that holds jobs.
-const ScratchDir = ".scratch"
 
 var (
 	jobDirRe     = regexp.MustCompile(`^(.+)-(\d{5})$`)
@@ -27,16 +26,16 @@ func (p Problem) Error() string { return fmt.Sprintf("%s: %v", p.Path, p.Err) }
 
 // Store is the set of tickets under one main checkout.
 type Store struct {
-	Root     string
+	Data     string
 	Tickets  []*Ticket // sorted by ID
 	Problems []Problem
 }
 
-// Load reads every ticket under root/.scratch/<slug>-<NNNNN>/issues/. Files that fail to parse are
+// Load reads every ticket under data/jobs/<slug>-<NNNNN>/issues/. Files that fail to parse are
 // reported in Problems rather than failing the load.
-func Load(root string) (*Store, error) {
-	s := &Store{Root: root}
-	jobs, err := os.ReadDir(filepath.Join(root, ScratchDir))
+func Load(data string) (*Store, error) {
+	s := &Store{Data: data}
+	jobs, err := os.ReadDir(filepath.Join(data, home.Jobs))
 	if os.IsNotExist(err) {
 		return s, nil
 	}
@@ -49,7 +48,7 @@ func Load(root string) (*Store, error) {
 			continue
 		}
 		serial, _ := strconv.Atoi(fm[2])
-		issues := filepath.Join(root, ScratchDir, fd.Name(), "issues")
+		issues := filepath.Join(data, home.Jobs, fd.Name(), "issues")
 		files, err := os.ReadDir(issues)
 		if os.IsNotExist(err) {
 			continue

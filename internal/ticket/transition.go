@@ -93,14 +93,14 @@ type Request struct {
 // ticket lock it re-reads the ticket from disk, checks the move against Rules, applies the status,
 // runs req.Edit, writes the file atomically and appends one
 // event to the log. It returns the ticket as written and the logged event.
-func Transition(root string, req Request) (*Ticket, events.Event, error) {
-	unlock, err := Lock(root)
+func Transition(data string, req Request) (*Ticket, events.Event, error) {
+	unlock, err := Lock(data)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
 	defer unlock()
 
-	t, err := Find(root, req.ID)
+	t, err := Find(data, req.ID)
 	if err != nil {
 		return nil, events.Event{}, err
 	}
@@ -128,7 +128,7 @@ func Transition(root string, req Request) (*Ticket, events.Event, error) {
 		TS: time.Now().UTC(), Ticket: req.ID.String(), From: string(from), To: string(req.To),
 		Actor: string(req.Actor), Detail: req.Detail,
 	}
-	if err := events.Append(root, ev); err != nil {
+	if err := events.Append(data, ev); err != nil {
 		return t, ev, fmt.Errorf("ticket %s written but event not logged: %w", req.ID, err)
 	}
 	return t, ev, nil

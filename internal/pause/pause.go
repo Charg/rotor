@@ -1,4 +1,4 @@
-// Package pause is the flag that stops the reconciler starting agents: .rotor/paused, holding who
+// Package pause is the flag that stops the reconciler starting agents: state/paused, holding who
 // paused it and when. It is a plain file, not something under the board lock, so `rotor pause`
 // works while a board runs; the board's reconciler reads it every pass and its file watch picks a
 // change up.
@@ -13,14 +13,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Charg/rotor/internal/ticket"
+	"github.com/Charg/rotor/internal/home"
 )
 
-// File is the flag, relative to the main checkout.
-const File = ticket.RotorDir + "/paused"
+// File is the flag, relative to the project's data directory.
+const File = home.State + "/paused"
 
 // Path is the flag under root.
-func Path(root string) string { return filepath.Join(root, File) }
+func Path(data string) string { return filepath.Join(data, File) }
 
 // State is who paused rotor and when.
 type State struct {
@@ -33,8 +33,8 @@ func (s State) String() string {
 }
 
 // Read returns the flag; ok is false when rotor isn't paused.
-func Read(root string) (s State, ok bool, err error) {
-	b, err := os.ReadFile(Path(root))
+func Read(data string) (s State, ok bool, err error) {
+	b, err := os.ReadFile(Path(data))
 	if errors.Is(err, fs.ErrNotExist) {
 		return State{}, false, nil
 	}
@@ -49,12 +49,12 @@ func Read(root string) (s State, ok bool, err error) {
 }
 
 // Set raises the flag.
-func Set(root string, s State) error {
+func Set(data string, s State) error {
 	b, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	path := Path(root)
+	path := Path(data)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -66,8 +66,8 @@ func Set(root string, s State) error {
 }
 
 // Clear lowers the flag. One that isn't raised is fine.
-func Clear(root string) error {
-	if err := os.Remove(Path(root)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func Clear(data string) error {
+	if err := os.Remove(Path(data)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

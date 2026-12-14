@@ -47,7 +47,7 @@ func TestReadVerdict(t *testing.T) {
 	if _, err := grade.ReadVerdict(root, id); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing: err = %v", err)
 	}
-	path := testutil.WriteFile(t, root, ".rotor/verdicts/00001-09.json",
+	path := testutil.WriteFile(t, root, "state/verdicts/00001-09.json",
 		`{"verdict":"satisfied","criteria":[{"text":"a","met":true,"evidence":"tested"}]}`)
 	if path != grade.VerdictPath(root, id) {
 		t.Errorf("VerdictPath = %s, want %s", grade.VerdictPath(root, id), path)
@@ -56,7 +56,7 @@ func TestReadVerdict(t *testing.T) {
 	if err != nil || v.Verdict != grade.Satisfied || v.Criteria[0].Evidence != "tested" {
 		t.Fatalf("verdict = %+v, %v", v, err)
 	}
-	testutil.WriteFile(t, root, ".rotor/verdicts/00001-09.json", `{}`)
+	testutil.WriteFile(t, root, "state/verdicts/00001-09.json", `{}`)
 	if _, err := grade.ReadVerdict(root, id); err == nil || !strings.Contains(err.Error(), "00001-09.json") {
 		t.Errorf("invalid: err = %v", err)
 	}

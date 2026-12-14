@@ -4,7 +4,7 @@
 ▌spec                                                │done · 2h · try 0/3 · 0/0 tickets done
                                                      │worker: none
                                                      │
-                                                     │report /repo/.scratch/why-00009/report.md · e opens it
+                                                     │report /repo/jobs/why-00009/report.md · e opens it
                                                      │  # Why is the board slow?
                                                      │
                                                      │  ## Q1: where does the time go?

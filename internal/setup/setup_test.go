@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/setup"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/skills"
@@ -26,6 +27,7 @@ const board = "/opt/rotor/bin/rotor"
 
 type env struct {
 	root string
+	data string // the project's data directory
 	core *hctest.Fake
 	app  *apptest.Fake
 	out  bytes.Buffer
@@ -36,6 +38,12 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{root: testutil.Mkdir(t, t.TempDir(), "home"), core: hctest.New(), app: apptest.New()}
+	testutil.DataHome(t)
+	data, err := home.Project("home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.data = data
 	// The app shows a terminal labelled into one of its tabs there.
 	e.core.After("terminal.run", func(c hctest.Call) {
 		p := c.Params.(hc.RunParams)
@@ -134,7 +142,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
 	}
-	if got := files[".gitignore"]; got != ".rotor/\n.scratch/\n.claude/settings.local.json\n" {
+	if got := files[".gitignore"]; got != ".claude/settings.local.json\n" {
 		t.Fatalf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
@@ -143,7 +151,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if got := files[setup.PlannerSkillPath]; got != string(skills.Planner) {
 		t.Errorf("planner skill = %q", got)
 	}
-	st, err := app.LoadState(e.root)
+	st, err := app.LoadState(e.data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +247,7 @@ func TestInitHeadless(t *testing.T) {
 	if !strings.Contains(e.out.String(), "headless") {
 		t.Errorf("output does not say headless:\n%s", e.out.String())
 	}
-	if _, err := os.Stat(filepath.Join(e.root, app.StateFile)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(e.data, app.StateFile)); !os.IsNotExist(err) {
 		t.Errorf("headless init wrote %s: %v", app.StateFile, err)
 	}
 	for _, role := range []string{hc.RoleMgmt, hc.RoleBoard, hc.RolePlanner} {
@@ -261,7 +269,7 @@ func TestInitHeadless(t *testing.T) {
 func TestInitRecreatesClosedSpace(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
-	old, _ := app.LoadState(e.root)
+	old, _ := app.LoadState(e.data)
 	mgmt, brd := e.role(t, hc.RoleMgmt), e.role(t, hc.RoleBoard)
 	space, _ := e.app.Layout().Space(old.SpaceID)
 	for _, tb := range space.Tabs {
@@ -272,7 +280,7 @@ func TestInitRecreatesClosedSpace(t *testing.T) {
 
 	runs := len(e.core.CallsTo("terminal.run"))
 	e.init(t)
-	st, _ := app.LoadState(e.root)
+	st, _ := app.LoadState(e.data)
 	if st.SpaceID == "" || st.SpaceID == old.SpaceID {
 		t.Fatalf("space id = %q, want a new one (old %q)", st.SpaceID, old.SpaceID)
 	}
@@ -439,7 +447,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	if files[config.FileName] != toml {
 		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
 	}
-	if got := files[".gitignore"]; got != "bin\n/.rotor\n.scratch/\n.claude/settings.local.json\n" {
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n" {
 		t.Errorf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
@@ -501,11 +509,10 @@ func TestMissingIgnores(t *testing.T) {
 		in   string
 		want []string
 	}{
-		{"", []string{".rotor/", ".scratch/", ".claude/settings.local.json"}},
-		{".rotor/\n.scratch/\n.claude/settings.local.json\n", nil},
-		{"/.rotor\n  .scratch  \n/.claude/settings.local.json", nil},
-		{"rotor\n# .scratch/\n", []string{".rotor/", ".scratch/", ".claude/settings.local.json"}},
-		{".scratch\n.claude/settings.local.json", []string{".rotor/"}},
+		{"", []string{".claude/settings.local.json"}},
+		{".claude/settings.local.json\n", nil},
+		{"/.claude/settings.local.json", nil},
+		{"rotor\n# .claude/settings.local.json\n", []string{".claude/settings.local.json"}},
 		{".rotor/\n.scratch/\n", []string{".claude/settings.local.json"}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
@@ -645,7 +652,7 @@ func TestDefaultConfigSession(t *testing.T) {
 // tabNames returns the names of the project space's tabs, in order.
 func (e *env) tabNames(t *testing.T) []string {
 	t.Helper()
-	st, err := app.LoadState(e.root)
+	st, err := app.LoadState(e.data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,7 +670,7 @@ func (e *env) tabNames(t *testing.T) []string {
 // arrange puts the space's tabs in the order of names, through the fake app.
 func (e *env) arrange(t *testing.T, names ...string) {
 	t.Helper()
-	st, _ := app.LoadState(e.root)
+	st, _ := app.LoadState(e.data)
 	for i, name := range names {
 		s, _ := e.app.Layout().Space(st.SpaceID)
 		j := slices.IndexFunc(s.Tabs, func(tb app.Tab) bool { return tb.Name == name })
@@ -682,7 +689,7 @@ func (e *env) arrange(t *testing.T, names ...string) {
 // addForeignTab adds a tab that isn't rotor's to the project space.
 func (e *env) addForeignTab(t *testing.T, name string) {
 	t.Helper()
-	st, _ := app.LoadState(e.root)
+	st, _ := app.LoadState(e.data)
 	if _, err := e.app.NewTab(t.Context(), app.NewTab{Space: st.SpaceID, Name: name}); err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +866,7 @@ func TestInitAdoptsSingleTabSpace(t *testing.T) {
 			if n := e.count("space.new") - before; n != 0 {
 				t.Errorf("init made %d spaces, want it to use the current one", n)
 			}
-			st, _ := app.LoadState(e.root)
+			st, _ := app.LoadState(e.data)
 			if st.SpaceID != space {
 				t.Fatalf("app.json space = %q, want the current space %q", st.SpaceID, space)
 			}
@@ -908,7 +915,7 @@ func TestInitCreatesSpaceUnlessAdoptable(t *testing.T) {
 			if n := e.count("space.new") - before; n != 1 {
 				t.Errorf("init made %d spaces, want 1", n)
 			}
-			st, _ := app.LoadState(e.root)
+			st, _ := app.LoadState(e.data)
 			if st.SpaceID == "" || st.SpaceID == space {
 				t.Errorf("app.json space = %q, want a new one (not %q)", st.SpaceID, space)
 			}
@@ -923,14 +930,14 @@ func TestInitCreatesSpaceUnlessAdoptable(t *testing.T) {
 func TestInitPrefersRecordedSpace(t *testing.T) {
 	e := newEnv(t)
 	e.init(t)
-	st, _ := app.LoadState(e.root)
+	st, _ := app.LoadState(e.data)
 	space, self := e.openSpace(t, e.root, 1)
 	n := len(e.mutations())
 	e.initFrom(t, self)
 	if got := e.mutations()[n:]; len(got) > 0 {
 		t.Errorf("init made changes: %v", got)
 	}
-	if now, _ := app.LoadState(e.root); now.SpaceID != st.SpaceID {
+	if now, _ := app.LoadState(e.data); now.SpaceID != st.SpaceID {
 		t.Errorf("app.json space = %q, want the recorded %q", now.SpaceID, st.SpaceID)
 	}
 	if s, _ := e.app.Layout().Space(space); len(s.Tabs) != 1 {

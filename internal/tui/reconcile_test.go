@@ -81,12 +81,12 @@ func TestReadOnlyBoardShowsNoReconciler(t *testing.T) {
 // reconciler; a corrupt record is a warning, not a failure.
 func TestLoadFilesDecision(t *testing.T) {
 	root := t.TempDir()
-	writeTicket(t, root, ".scratch/rotor-00001/issues/01-one.md", "One", "ready")
+	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One", "ready")
 	f, err := LoadFiles(root)
 	if err != nil || f.Err != nil || f.Decision != nil {
 		t.Fatalf("no record: decision %+v, %v / %v", f.Decision, err, f.Err)
 	}
-	testutil.WriteFile(t, root, ".rotor/reconcile/last.json", `{
+	testutil.WriteFile(t, root, "state/reconcile/last.json", `{
   "at": "2026-01-02T15:00:00Z",
   "checked": "2026-01-02T15:01:00Z",
   "waiting": [{"id": "00002", "kind": "overlap", "on": ["00001"], "paths": ["internal/tui/**"],
@@ -103,7 +103,7 @@ func TestLoadFilesDecision(t *testing.T) {
 		t.Errorf("decision = %+v", f.Decision)
 	}
 
-	testutil.WriteFile(t, root, ".rotor/reconcile/last.json", "{oops")
+	testutil.WriteFile(t, root, "state/reconcile/last.json", "{oops")
 	f, err = LoadFiles(root)
 	if err != nil || f.Err == nil || f.Decision != nil || f.Store.Get(ticket.ID{Job: 1, Number: 1}) == nil {
 		t.Errorf("corrupt record: decision %+v, %v / %v", f.Decision, err, f.Err)

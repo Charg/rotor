@@ -22,14 +22,14 @@ var t0 = time.Date(2026, 3, 4, 10, 0, 0, 123456789, time.UTC)
 
 func writeTicket(t *testing.T, root, job string, n int, status ticket.Status) {
 	t.Helper()
-	testutil.WriteFile(t, root, fmt.Sprintf(".scratch/%s/issues/%02d-t%d.md", job, n, n),
+	testutil.WriteFile(t, root, fmt.Sprintf("jobs/%s/issues/%02d-t%d.md", job, n, n),
 		fmt.Sprintf("---\ntitle: T%d\nstatus: %s\n---\n\n# T%d\n", n, status, n))
 }
 
 // writeSpec writes the spec of job (a directory such as feat-00001) with status.
 func writeSpec(t *testing.T, root, job string, status ticket.Status) {
 	t.Helper()
-	testutil.WriteFile(t, root, ".scratch/"+job+"/spec.md", fmt.Sprintf("---\nstatus: %s\n---\n\n# %s\n", status, job))
+	testutil.WriteFile(t, root, "jobs/"+job+"/spec.md", fmt.Sprintf("---\nstatus: %s\n---\n\n# %s\n", status, job))
 }
 
 func logTransition(t *testing.T, root, id string, from, to ticket.Status, at time.Time) {
@@ -70,7 +70,7 @@ func TestDetect(t *testing.T) {
 	writeTicket(t, root, "docs-00002", 1, ticket.Done)
 	writeTicket(t, root, "docs-00002", 2, ticket.Done)
 	writeTicket(t, root, "misc-00003", 1, ticket.Done)
-	testutil.WriteFile(t, root, ".scratch/misc-00003/issues/02-broken.md", "no frontmatter")
+	testutil.WriteFile(t, root, "jobs/misc-00003/issues/02-broken.md", "no frontmatter")
 	writeSpec(t, root, "more-00004", ticket.InProgress)
 	writeTicket(t, root, "more-00004", 1, ticket.Ready)
 	logTransition(t, root, "00001", ticket.InProgress, ticket.Failed, t0)
@@ -108,7 +108,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	root := t.TempDir()
 	core := hctest.New()
-	return &env{root: root, core: core, relay: &escalate.Relay{Root: root, Project: "proj", Core: core}}
+	return &env{root: root, core: core, relay: &escalate.Relay{Data: root, Project: "proj", Core: core}}
 }
 
 // mgmt starts a mgmt terminal for the project in the given status.
@@ -279,7 +279,7 @@ func TestExactlyOnceAcrossRestarts(t *testing.T) {
 
 	// A new board: a fresh Relay on the same files, many passes.
 	for range 3 {
-		restarted := &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+		restarted := &escalate.Relay{Data: e.root, Project: "proj", Core: e.core}
 		if res := restarted.Run(t.Context()); len(res) != 0 {
 			t.Errorf("results after restart %+v", res)
 		}
@@ -305,7 +305,7 @@ func TestQueuedSurvivesRestart(t *testing.T) {
 	e.run(t)
 
 	e.status(t, addr, hc.StatusIdle)
-	restarted := &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+	restarted := &escalate.Relay{Data: e.root, Project: "proj", Core: e.core}
 	restarted.Run(t.Context())
 	restarted.Run(t.Context())
 	if got := e.core.Sent(addr); len(got) != 1 {
@@ -415,7 +415,7 @@ func TestJobDone(t *testing.T) {
 func TestJobDoneLine(t *testing.T) {
 	root := t.TempDir()
 	writeSpec(t, root, "feat-00001", ticket.Done)
-	testutil.WriteFile(t, root, ".scratch/why-00002/spec.md",
+	testutil.WriteFile(t, root, "jobs/why-00002/spec.md",
 		"---\nstatus: done\nkind: spike\n---\n\n# Why\n\n## Questions\n\n1. Why?\n")
 	logTransition(t, root, "00001", ticket.Merging, ticket.Done, t0)
 	logTransition(t, root, "00002", ticket.Grading, ticket.Done, t0.Add(time.Hour))
@@ -425,8 +425,8 @@ func TestJobDoneLine(t *testing.T) {
 		lines = append(lines, e.Line())
 	}
 	want := []string{
-		"rotor: job-done feat-00001 - see rotor ticket ls, .scratch/feat-00001/ and .rotor/results/",
-		"rotor: job-done why-00002 (spike) - see .scratch/why-00002/report.md",
+		"rotor: job-done feat-00001 - see rotor ticket ls, " + root + "/jobs/feat-00001/ and " + root + "/state/results/",
+		"rotor: job-done why-00002 (spike) - see " + root + "/jobs/why-00002/report.md",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("lines = %q, want %q", lines, want)
@@ -545,7 +545,7 @@ func TestConcernQueuedWhileBusyAndDeliveredOnce(t *testing.T) {
 	}
 	// Restarting and running again sends nothing new.
 	e.status(t, addr, hc.StatusIdle)
-	e.relay = &escalate.Relay{Root: e.root, Project: "proj", Core: e.core}
+	e.relay = &escalate.Relay{Data: e.root, Project: "proj", Core: e.core}
 	e.run(t)
 	if _, err := concern.Resolve(e.root, ticket.Human, 1, "went to 00009"); err != nil {
 		t.Fatal(err)
@@ -706,7 +706,7 @@ func TestDetectFailedAtReview(t *testing.T) {
 	if !slices.Equal(names(got), []string{"failed 00001"}) {
 		t.Fatalf("detected %v", names(got))
 	}
-	if l := got[0].Line(); l != "rotor: failed 00001 at review - see .rotor/reports/00001.json and rotor job show 00001" {
+	if l := got[0].Line(); l != "rotor: failed 00001 at review - see "+root+"/state/reports/00001.json and rotor job show 00001" {
 		t.Errorf("line %q", l)
 	}
 	logTransition(t, root, "00001", ticket.Failed, ticket.Ready, t0.Add(time.Minute))

@@ -40,14 +40,14 @@ func newActionBoard(t *testing.T, opts Options) *actionBoard {
 	_ = b.core.SetStatus(term.Address, &hc.Status{State: hc.StatusIdle})
 	b.w = term.Address
 	write := func(name, status string) {
-		testutil.WriteFile(t, b.root, ".scratch/rotor-00001/issues/"+name+".md",
+		testutil.WriteFile(t, b.root, "jobs/rotor-00001/issues/"+name+".md",
 			"---\ntitle: "+strings.ReplaceAll(name[3:], "-", " ")+"\nstatus: "+status+"\n---\n\n# "+name+"\n\nBody.\n")
 	}
 	write("01-draft-one", "draft")
 	write("02-ready-two", "ready")
 	write("03-done-three", "done")
 
-	opts.Project, opts.Root, opts.MaxAttempts, opts.API = "rotor", b.root, 3, b.core
+	opts.Project, opts.Data, opts.MaxAttempts, opts.API = "rotor", b.root, 3, b.core
 	if opts.App == nil {
 		opts.App = b.app
 	}
@@ -145,7 +145,7 @@ func TestActionReadyJob(t *testing.T) {
 	b.wantNotice(t, "ready: job 00001 is ready: only a draft or failed job can be readied", true)
 
 	// The inbox is never readied.
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: draft\nkind: inbox\n---\n# Inbox\n")
 	b.reload(t)
 	b.pickJob(t, 1)
 	if hints := b.actionHints(); slices.Contains(hints, "r ready") {
@@ -175,7 +175,7 @@ func TestActionReadyJobReadOnly(t *testing.T) {
 func askBoard(t *testing.T) *actionBoard {
 	t.Helper()
 	b := newActionBoard(t, Options{})
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md",
 		"---\nstatus: in-progress\nworker: "+b.w+"\n---\n# The feature\n")
 	if _, err := job.Ask(b.root, 1, 1, "Which lock should the board take?\nflock or a pid file?"); err != nil {
 		t.Fatal(err)
@@ -285,7 +285,7 @@ func jobBoard(t *testing.T, opts Options, status string) (*actionBoard, string) 
 	}
 	stream := b.core.Subscribe(t.Context(), hc.SubscribeParams{Labels: map[string]string{hc.LabelProject: "rotor"}})
 	drain(t, b.Model, stream)
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md",
 		"---\nstatus: "+status+"\nattempts: 2\nworker: "+term.Address+"\n---\n# The feature\n")
 	b.reload(t)
 	b.keys(t, "b", "d")
@@ -369,7 +369,7 @@ func TestActionJobFocusAndLog(t *testing.T) {
 
 func TestActionJobFocusNoWorker(t *testing.T) {
 	b := newActionBoard(t, Options{})
-	testutil.WriteFile(t, b.root, ".scratch/rotor-00001/spec.md", "---\nstatus: failed\n---\n# The feature\n")
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: failed\n---\n# The feature\n")
 	b.reload(t)
 	b.pickJob(t, 1)
 	b.keys(t, "f")

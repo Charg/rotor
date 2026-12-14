@@ -18,7 +18,7 @@ import (
 func Reap(ctx context.Context, d *dispatch.Dispatcher, serial int, force bool) (dispatch.ReapResult, string, error) {
 	res, err := d.Reap(ctx, serial, force)
 	if err == nil {
-		err = merge.RemovePRSnapshot(d.Config.Root, ticket.JobID(serial))
+		err = merge.RemovePRSnapshot(d.Config.Data, ticket.JobID(serial))
 	}
 	var removed []string
 	if len(res.Terminals) > 0 {

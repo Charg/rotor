@@ -84,7 +84,7 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.
 func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
-	evs, err := events.Read(w.Config.Root)
+	evs, err := events.Read(w.Config.Data)
 	if err != nil {
 		return "", err
 	}
@@ -129,6 +129,7 @@ const prViewFields = "state,headRefOid,baseRefName,mergeable,mergeStateStatus,re
 // the job, and returns the PR's URL. Every step is safe to repeat: until the PR is recorded, the next pass does
 // it again and adopts the PR it opened.
 func (w *Watcher) open(ctx context.Context, t subject, target Target) (string, error) {
+	data := w.data()
 	root := w.Config.Root
 	b := t.Branch
 	if _, err := w.Git.Run(ctx, root, "push", "--quiet", target.Remote, "refs/heads/"+b+":refs/heads/"+b); err != nil {
@@ -160,11 +161,11 @@ func (w *Watcher) open(ctx context.Context, t subject, target Target) (string, e
 	if target.Policy == config.MergeAuto && state == StateOpen {
 		detail += "; " + w.enableAuto(ctx, url, target.Base, t.CommitTitle)
 	}
-	if _, err := t.move(root, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
+	if _, err := t.move(data, ticket.Merging, "merge: "+detail, change{PR: &url}); err != nil {
 		return "", err
 	}
 	// A new or re-adopted PR replaces the snapshot of the one before (bounced, say).
-	_, err = SavePRSnapshot(root, t.ID, PRSnapshot{URL: url, State: state, Base: target.Base}, w.now())
+	_, err = SavePRSnapshot(data, t.ID, PRSnapshot{URL: url, State: state, Base: target.Base}, w.now())
 	return url, err
 }
 
@@ -239,13 +240,13 @@ func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, e
 		if err := w.saveSnapshot(t); err != nil {
 			return "", err
 		}
-		_, err := t.move(w.Config.Root, ticket.Done, "PR merged: "+t.PR, change{})
+		_, err := t.move(w.Config.Data, ticket.Done, "PR merged: "+t.PR, change{})
 		return "", err
 	case StateClosed:
 		if err := w.saveSnapshot(t); err != nil {
 			return "", err
 		}
-		_, err := t.move(w.Config.Root, ticket.Failed, "PR closed without merging: "+t.PR, change{})
+		_, err := t.move(w.Config.Data, ticket.Failed, "PR closed without merging: "+t.PR, change{})
 		return "", err
 	case StateOpen:
 		detail, err := w.watchOpen(ctx, t, target, p)
@@ -266,7 +267,7 @@ func (w *Watcher) snapshot(t subject, p pr) (PRSnapshot, error) {
 		MergeState: p.MergeStateStatus, ReviewDecision: p.ReviewDecision,
 		AutoMerge: len(p.AutoMergeRequest) > 0 && string(p.AutoMergeRequest) != "null",
 	}
-	old, ok, err := LoadPRSnapshot(w.Config.Root, t.ID)
+	old, ok, err := LoadPRSnapshot(w.Config.Data, t.ID)
 	if err != nil {
 		return s, err
 	}
@@ -278,12 +279,12 @@ func (w *Watcher) snapshot(t subject, p pr) (PRSnapshot, error) {
 
 // saveSnapshot saves t's snapshot, noting whether a rerun of its head's failed checks is in flight.
 func (w *Watcher) saveSnapshot(t subject) error {
-	rec, err := loadChecksRecord(w.Config.Root, t.ID)
+	rec, err := loadChecksRecord(w.Config.Data, t.ID)
 	if err != nil {
 		return err
 	}
 	t.snap.Rerun = rec.Rerun && rec.Head == t.snap.Head
-	_, err = SavePRSnapshot(w.Config.Root, t.ID, *t.snap, w.now())
+	_, err = SavePRSnapshot(w.Config.Data, t.ID, *t.snap, w.now())
 	return err
 }
 
@@ -299,8 +300,9 @@ func (w *Watcher) markBounced(t subject, why string) error {
 
 // body is t's PR body (JobBody).
 func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
+	data := w.data()
 	root := w.Config.Root
-	result, err := os.ReadFile(job.ResultPath(root, t.ID.Job))
+	result, err := os.ReadFile(job.ResultPath(data, t.ID.Job))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
@@ -312,7 +314,7 @@ func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
 		}
 		commits[tk.ID.Number] = shas
 	}
-	rep, ok, err := review.LoadReport(root, t.ID.Job)
+	rep, ok, err := review.LoadReport(data, t.ID.Job)
 	if err != nil {
 		return "", err
 	}

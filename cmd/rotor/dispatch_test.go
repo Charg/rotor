@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	herdrapp "github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -41,7 +44,7 @@ func fakeCore(t *testing.T) *hctest.Fake {
 func readyProject(t *testing.T) (repo, wt string) {
 	t.Helper()
 	repo, wt = project(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\n---\n# The feature\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md", "---\nstatus: ready\n---\n# The feature\n")
 	return repo, wt
 }
 
@@ -59,7 +62,7 @@ func TestDispatchAndReapCmd(t *testing.T) {
 	if !strings.Contains(out, "00001: ready → in-progress, worker t1") || !strings.Contains(out, "headless:") {
 		t.Errorf("dispatch output:\n%s", out)
 	}
-	f, err := job.Find(repo, 1)
+	f, err := job.Find(dataDir(t, repo), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,5 +85,16 @@ func TestDispatchAndReapCmd(t *testing.T) {
 	}
 	if _, err := os.Stat(f.Worktree); !os.IsNotExist(err) {
 		t.Errorf("worktree still there: %v", err)
+	}
+
+	// Jobs and state live in the data directory: dispatch to reap leaves none in the main checkout.
+	data := dataDir(t, repo)
+	if _, err := os.Stat(filepath.Join(data, events.File)); err != nil {
+		t.Errorf("no event log in the data directory: %v", err)
+	}
+	for _, name := range []string{".rotor", ".scratch", home.State, home.Jobs} {
+		if _, err := os.Stat(filepath.Join(repo, name)); !os.IsNotExist(err) {
+			t.Errorf("main checkout has %s: %v", name, err)
+		}
 	}
 }

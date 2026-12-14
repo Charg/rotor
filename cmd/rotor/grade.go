@@ -44,13 +44,13 @@ func newGradeCmd(a *app) *cobra.Command {
 				}
 				if detail != "" {
 					fmt.Fprintf(a.stdout, "%s: %s\n", id, detail)
-					if err := events.Append(d.Config.Root, events.Event{
+					if err := events.Append(d.Config.Data, events.Event{
 						Ticket: id.String(), Actor: string(ticket.Rotor), Detail: "grade: " + detail,
 					}); err != nil {
 						return err
 					}
 				}
-				f, err := job.Find(d.Config.Root, id.Job)
+				f, err := job.Find(d.Config.Data, id.Job)
 				if err != nil {
 					return err
 				}

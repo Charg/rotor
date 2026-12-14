@@ -13,8 +13,8 @@ func TestJobAskCommand(t *testing.T) {
 	for _, tc := range []struct {
 		name, flag, file, other string
 	}{
-		{"on the spec", "", ".scratch/one-00001/spec.md", ".scratch/one-00001/issues/02-b.md"},
-		{"on a ticket", "02", ".scratch/one-00001/issues/02-b.md", ".scratch/one-00001/spec.md"},
+		{"on the spec", "", "jobs/one-00001/spec.md", "jobs/one-00001/issues/02-b.md"},
+		{"on a ticket", "02", "jobs/one-00001/issues/02-b.md", "jobs/one-00001/spec.md"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, wt := workProject(t)
@@ -30,13 +30,13 @@ func TestJobAskCommand(t *testing.T) {
 			if strings.TrimSpace(out) != "00001: in-progress → needs-input" {
 				t.Errorf("out = %q", out)
 			}
-			if !strings.HasSuffix(readFile(t, repo, tc.file), "## Question\n\nWhich lock?\n") {
-				t.Errorf("%s:\n%s", tc.file, readFile(t, repo, tc.file))
+			if !strings.HasSuffix(readFile(t, dataDir(t, repo), tc.file), "## Question\n\nWhich lock?\n") {
+				t.Errorf("%s:\n%s", tc.file, readFile(t, dataDir(t, repo), tc.file))
 			}
-			if strings.Contains(readFile(t, repo, tc.other), "Question") {
+			if strings.Contains(readFile(t, dataDir(t, repo), tc.other), "Question") {
 				t.Errorf("question also in %s", tc.other)
 			}
-			if !strings.Contains(readFile(t, repo, ".scratch/one-00001/spec.md"), "status: needs-input") {
+			if !strings.Contains(readFile(t, dataDir(t, repo), "jobs/one-00001/spec.md"), "status: needs-input") {
 				t.Error("feature not needs-input")
 			}
 		})
@@ -71,7 +71,7 @@ func TestJobAnswerCommand(t *testing.T) {
 	}
 	_ = core.SetStatus(term.Address, &hc.Status{State: hc.StatusIdle})
 	withCore(t, core, nil)
-	testutil.WriteFile(t, repo, ".scratch/one-00001/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/one-00001/spec.md",
 		"---\nstatus: in-progress\nbranch: \"feat\"\nworker: "+term.Address+"\n---\n# One\n")
 
 	t.Setenv(envJob, "00001")
@@ -90,7 +90,7 @@ func TestJobAnswerCommand(t *testing.T) {
 	if out != "00001: needs-input → in-progress\n  answer relayed to worker "+term.Address+"\n" {
 		t.Errorf("out = %q", out)
 	}
-	if !strings.HasSuffix(readFile(t, repo, ".scratch/one-00001/issues/01-a.md"), "## Answer\n\nUse flock.\n") {
+	if !strings.HasSuffix(readFile(t, dataDir(t, repo), "jobs/one-00001/issues/01-a.md"), "## Answer\n\nUse flock.\n") {
 		t.Error("answer not in the ticket")
 	}
 	if sent := core.Sent(term.Address); len(sent) != 1 || !strings.Contains(sent[0], "Use flock.") {

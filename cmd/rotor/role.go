@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/role"
 )
@@ -35,7 +36,8 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 		Short: "Record the role's live Claude Code session and tell it its role (its SessionStart hook)",
 		Long: "Record the role's live Claude Code session: Claude Code's SessionStart hook, which rotor init\n" +
 			"installs in .claude/settings.local.json. It reads the hook's JSON from stdin and, when $" + role.Env + "\n" +
-			"is mgmt or planner, writes the session id to .rotor/roles/<role>.json in the main checkout and\n" +
+			"is mgmt or planner, writes the session id to state/roles/<role>.json in the project's data\n" +
+			"directory and\n" +
 			"prints the hook's JSON output, whose additionalContext tells the session its role and skill\n" +
 			"(stdout goes into the agent's context). It prints that even when recording fails. For any other\n" +
 			"role it does nothing and prints nothing. It always exits 0; errors go to stderr.",
@@ -78,6 +80,10 @@ func recordRoleSession(cmd *cobra.Command, a *app) error {
 	if err != nil {
 		return err
 	}
-	_, err = role.Save(root, r, role.Record{Session: in.SessionID})
+	cfg, err := config.Load(root)
+	if err != nil {
+		return err
+	}
+	_, err = role.Save(cfg.Data, r, role.Record{Session: in.SessionID})
 	return err
 }

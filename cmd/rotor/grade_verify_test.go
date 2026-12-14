@@ -38,12 +38,12 @@ func newChoreProject(t *testing.T, ticketless bool, verify []string, files ...st
 	trailer := "00007/01"
 	if ticketless {
 		trailer = "00007"
-		testutil.WriteFile(t, repo, ".scratch/deps-00007/spec.md",
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/deps-00007/spec.md",
 			"---\nstatus: grading\nkind: chore\nbranch: chore\ntouches: [\"internal/foo/**\"]\n---\n# deps-00007 - Bump things\n")
 	} else {
-		testutil.WriteFile(t, repo, ".scratch/deps-00007/spec.md",
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/deps-00007/spec.md",
 			"---\nstatus: grading\nkind: chore\nbranch: chore\n---\n# deps-00007 - Bump things\n")
-		testutil.WriteFile(t, repo, ".scratch/deps-00007/issues/01-bump.md",
+		testutil.WriteFile(t, dataDir(t, repo), "jobs/deps-00007/issues/01-bump.md",
 			"---\ntitle: Bump\nstatus: done\ntouches: [\"internal/foo/**\"]\n---\nbump\n")
 	}
 
@@ -64,7 +64,7 @@ func gradeVerify(t *testing.T, repo, wt string) grade.Verdict {
 	if _, _, err := run(t, "-C", wt, "grade", "verify", "--base", "origin/main", "00007"); err != nil {
 		t.Fatal(err)
 	}
-	v, err := grade.ReadVerdict(repo, ticket.JobID(7))
+	v, err := grade.ReadVerdict(dataDir(t, repo), ticket.JobID(7))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGradeVerifyVerdictEnv(t *testing.T) {
 	if v, err := grade.ParseVerdict(data); err != nil || v.Verdict != grade.Satisfied {
 		t.Errorf("verdict = %+v, %v", v, err)
 	}
-	if _, err := grade.ReadVerdict(repo, ticket.JobID(7)); err == nil {
+	if _, err := grade.ReadVerdict(dataDir(t, repo), ticket.JobID(7)); err == nil {
 		t.Error("verdict also written to the default path")
 	}
 }

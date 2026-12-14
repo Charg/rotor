@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -66,7 +67,7 @@ func (c prCheck) runID() string {
 
 // ChecksRecord is what rotor remembers about a merging job's PR checks, so a restart never
 // reruns a head commit's checks twice nor sends one round's bounce twice. It lives at
-// ChecksRecordPath in the main checkout.
+// ChecksRecordPath in the project's data directory.
 type ChecksRecord struct {
 	// Head is the PR head commit whose failed checks were rerun (or found not rerunnable).
 	Head string `json:"head"`
@@ -80,17 +81,17 @@ type ChecksRecord struct {
 	Sent  bool `json:"sent,omitempty"`
 }
 
-// ChecksRecordPath is <root>/.rotor/checks/<NNNNN>-<NN>.json.
-func ChecksRecordPath(root string, id ticket.ID) string {
-	return filepath.Join(root, ticket.RotorDir, "checks", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+// ChecksRecordPath is <data>/state/checks/<NNNNN>-<NN>.json.
+func ChecksRecordPath(data string, id ticket.ID) string {
+	return filepath.Join(data, home.State, "checks", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
 }
 
-func loadChecksRecord(root string, id ticket.ID) (ChecksRecord, error) {
-	return loadRecord[ChecksRecord](ChecksRecordPath(root, id))
+func loadChecksRecord(data string, id ticket.ID) (ChecksRecord, error) {
+	return loadRecord[ChecksRecord](ChecksRecordPath(data, id))
 }
 
-func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
-	return saveRecord(ChecksRecordPath(root, id), r)
+func saveChecksRecord(data string, id ticket.ID, r ChecksRecord) error {
+	return saveRecord(ChecksRecordPath(data, id), r)
 }
 
 // checkPR acts on the required checks of t's open PR at head:
@@ -101,7 +102,7 @@ func saveChecksRecord(root string, id ticket.ID, r ChecksRecord) error {
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
 //     once attempts run out.
 func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head string) (string, error) {
-	root := w.Config.Root
+	data := w.data()
 	checks, err := w.requiredChecks(ctx, t.PR)
 	if err != nil {
 		return "", err
@@ -109,7 +110,7 @@ func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head st
 	if t.snap != nil {
 		t.snap.Checks = countChecks(checks)
 	}
-	rec, err := loadChecksRecord(root, t.ID)
+	rec, err := loadChecksRecord(data, t.ID)
 	if err != nil {
 		return "", err
 	}
@@ -177,7 +178,7 @@ func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []pr
 			}
 		}
 	}
-	if err := saveChecksRecord(w.Config.Root, t.ID, rec); err != nil {
+	if err := saveChecksRecord(w.Config.Data, t.ID, rec); err != nil {
 		return "", err
 	}
 	if len(reran) == 0 {
@@ -195,18 +196,18 @@ func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []pr
 // or fails it once max_attempts is used up. The PR is forgotten so that the next review pushes the
 // fix and adopts the PR again by its head branch.
 func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed []prCheck) error {
-	root := w.Config.Root
+	data := w.data()
 	limit := w.Config.MaxAttempts
 	if t.Attempts >= limit {
-		_, err := t.move(root, ticket.Failed,
+		_, err := t.move(data, ticket.Failed,
 			fmt.Sprintf("PR checks failed (%s) after %d attempts (max_attempts %d): %s", labels(failed), t.Attempts, limit, t.PR), change{})
 		return err
 	}
-	round, err := mergingRound(root, t.ID)
+	round, err := mergingRound(data, t.ID)
 	if err != nil {
 		return err
 	}
-	rec, err := loadChecksRecord(root, t.ID)
+	rec, err := loadChecksRecord(data, t.ID)
 	if err != nil {
 		return err
 	}
@@ -219,13 +220,13 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 			return err
 		}
 		if !sent {
-			if err := ticket.SaveFeedback(root, t.ID, text); err != nil {
+			if err := ticket.SaveFeedback(data, t.ID, text); err != nil {
 				return err
 			}
 			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
 		}
 		rec.Round, rec.Sent = round, true
-		if err := saveChecksRecord(root, t.ID, rec); err != nil {
+		if err := saveChecksRecord(data, t.ID, rec); err != nil {
 			return err
 		}
 	}
@@ -233,7 +234,7 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 		return err
 	}
 	noPR := ""
-	_, err = t.move(root, ticket.InProgress, detail, change{PR: &noPR, Attempts: n})
+	_, err = t.move(data, ticket.InProgress, detail, change{PR: &noPR, Attempts: n})
 	return err
 }
 
@@ -273,8 +274,8 @@ func (w *Watcher) send(ctx context.Context, t subject, text string) (bool, error
 }
 
 // mergingRound counts id's moves into merging in the event log: one per stay in merging.
-func mergingRound(root string, id ticket.ID) (int, error) {
-	evs, err := events.Read(root)
+func mergingRound(data string, id ticket.ID) (int, error) {
+	evs, err := events.Read(data)
 	if err != nil {
 		return 0, err
 	}

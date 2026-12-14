@@ -20,11 +20,11 @@ func jobProject(t *testing.T, fm string) string {
 	if fm != "" {
 		spec = "---\n" + fm + "---\n" + spec
 	}
-	testutil.WriteFile(t, root, ".scratch/four-00004/spec.md", spec)
-	testutil.WriteFile(t, root, ".scratch/four-00004/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
-	testutil.WriteFile(t, root, ".scratch/four-00004/issues/02-ready.md", "---\ntitle: Ready\nstatus: ready\n---\n\nBody.\n")
-	testutil.WriteFile(t, root, ".scratch/four-00004/issues/03-done.md", "---\ntitle: Done\nstatus: done\n---\n\nBody.\n")
-	testutil.WriteFile(t, root, ".scratch/four-00004/issues/04-draft.md", "---\ntitle: Draft too\nstatus: draft\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/four-00004/spec.md", spec)
+	testutil.WriteFile(t, root, "jobs/four-00004/issues/01-draft.md", "---\ntitle: Draft\nstatus: draft\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/four-00004/issues/02-ready.md", "---\ntitle: Ready\nstatus: ready\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/four-00004/issues/03-done.md", "---\ntitle: Done\nstatus: done\n---\n\nBody.\n")
+	testutil.WriteFile(t, root, "jobs/four-00004/issues/04-draft.md", "---\ntitle: Draft too\nstatus: draft\n---\n\nBody.\n")
 	return root
 }
 
@@ -113,7 +113,7 @@ func TestReadyBug(t *testing.T) {
 	write := func(t *testing.T, spec string) string {
 		t.Helper()
 		root := t.TempDir()
-		testutil.WriteFile(t, root, ".scratch/crash-00006/spec.md", spec)
+		testutil.WriteFile(t, root, "jobs/crash-00006/spec.md", spec)
 		return root
 	}
 	t.Run("no reproduction", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestReadyTicketlessChore(t *testing.T) {
 	write := func(t *testing.T, fm string) string {
 		t.Helper()
 		root := t.TempDir()
-		testutil.WriteFile(t, root, ".scratch/deps-00007/spec.md", "---\nstatus: draft\nkind: chore\n"+fm+"---\n# Bump the Go modules\n")
+		testutil.WriteFile(t, root, "jobs/deps-00007/spec.md", "---\nstatus: draft\nkind: chore\n"+fm+"---\n# Bump the Go modules\n")
 		return root
 	}
 	t.Run("without touches", func(t *testing.T) {
@@ -192,9 +192,9 @@ func TestReadySpike(t *testing.T) {
 	write := func(t *testing.T, spec string, tickets bool) string {
 		t.Helper()
 		root := t.TempDir()
-		testutil.WriteFile(t, root, ".scratch/why-00008/spec.md", spec)
+		testutil.WriteFile(t, root, "jobs/why-00008/spec.md", spec)
 		if tickets {
-			testutil.WriteFile(t, root, ".scratch/why-00008/issues/01-a.md", "---\nstatus: draft\n---\n# 01 - A\n")
+			testutil.WriteFile(t, root, "jobs/why-00008/issues/01-a.md", "---\nstatus: draft\n---\n# 01 - A\n")
 		}
 		return root
 	}

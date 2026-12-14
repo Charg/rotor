@@ -6,18 +6,18 @@ The job's change has been graded against its tickets' acceptance criteria. Then 
 
 - Your worktree, detached at the commit under review, 1111111111111111111111111111111111111111: /wt/proj-00003-review-judge
 - The change is everything since the merge-base with main: `git diff 2222222222222222222222222222222222222222 1111111111111111111111111111111111111111` (and `git log 2222222222222222222222222222222222222222..1111111111111111111111111111111111111111`) in your worktree.
-- The spec: /repo/.scratch/cache-00003/spec.md
+- The spec: /repo/jobs/cache-00003/spec.md
 - Its tickets:
-  - 00003/01 Cache type: /repo/.scratch/cache-00003/issues/01-type.md
-  - 00003/02 Use it: /repo/.scratch/cache-00003/issues/02-use.md
+  - 00003/01 Cache type: /repo/jobs/cache-00003/issues/01-type.md
+  - 00003/02 Use it: /repo/jobs/cache-00003/issues/02-use.md
 - The project's agent instructions: /wt/proj-00003-review-judge/AGENTS.md
-- The previous round's report: /repo/.rotor/reviews/00003-judge.r1.json. The worker was sent back to fix its blocking findings.
+- The previous round's report: /repo/state/reviews/00003-judge.r1.json. The worker was sent back to fix its blocking findings.
 
 ## The reviewers' findings
 
-- correctness: /repo/.rotor/reviews/00003-correctness.r2.json
+- correctness: /repo/state/reviews/00003-correctness.r2.json
 - security: failed, no findings (no findings written).
-- performance (capped at advisory): /repo/.rotor/reviews/00003-performance.r2.json
+- performance (capped at advisory): /repo/state/reviews/00003-performance.r2.json
 
 ## What to do
 
@@ -32,7 +32,7 @@ You may run anything in your own worktree. Leave the job's own worktree, /wt/000
 
 ## The report
 
-The verdict is `changes_requested` exactly when a finding is `blocking`, else `approved`. Number the findings F1, F2, ... Write exactly one JSON object to /repo/.rotor/findings/00003-judge.json and stop:
+The verdict is `changes_requested` exactly when a finding is `blocking`, else `approved`. Number the findings F1, F2, ... Write exactly one JSON object to /repo/state/findings/00003-judge.json and stop:
 
 ```json
 {"verdict": "approved|changes_requested", "findings": [{"id": "F1", "reviewer": "correctness", "severity": "blocking|advisory|pre-existing|rejected", "title": "...", "file": "path/in/repo.go", "line": 42, "detail": "...", "evidence": "...", "fix": "optional", "resolves": "optional: F3 from round 1", "reason": "optional: why rejected or downgraded", "concern": "optional: the concern a pre-existing finding was filed as"}]}

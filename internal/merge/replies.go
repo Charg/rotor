@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -66,10 +67,10 @@ type Reply struct {
 	Reply string `json:"reply"`
 }
 
-// RepliesPath is <root>/.rotor/replies/<NNNNN>.json, where job serial's worker writes its replies
+// RepliesPath is <data>/state/replies/<NNNNN>.json, where job serial's worker writes its replies
 // to a review PR round's points.
-func RepliesPath(root string, serial int) string {
-	return filepath.Join(root, ticket.RotorDir, "replies", fmt.Sprintf("%05d.json", serial))
+func RepliesPath(data string, serial int) string {
+	return filepath.Join(data, home.State, "replies", fmt.Sprintf("%05d.json", serial))
 }
 
 // ParseReplies parses a replies file: a JSON list of replies, each with a known verdict, a reply
@@ -99,8 +100,8 @@ func ParseReplies(b []byte, points []string) ([]Reply, error) {
 
 // pendingReplies is job serial's review PR round whose replies aren't posted yet, if any, and its
 // record.
-func pendingReplies(root string, id ticket.ID) (MergeRecord, bool, error) {
-	rec, err := loadRecord[MergeRecord](MergeRecordPath(root, id))
+func pendingReplies(data string, id ticket.ID) (MergeRecord, bool, error) {
+	rec, err := loadRecord[MergeRecord](MergeRecordPath(data, id))
 	if err != nil {
 		return rec, false, err
 	}
@@ -109,8 +110,8 @@ func pendingReplies(root string, id ticket.ID) (MergeRecord, bool, error) {
 
 // loadReplies reads and parses job serial's replies file for round, and checks it answers every
 // point.
-func loadReplies(root string, serial int, round ReplyRound) ([]Reply, error) {
-	path := RepliesPath(root, serial)
+func loadReplies(data string, serial int, round ReplyRound) ([]Reply, error) {
+	path := RepliesPath(data, serial)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("write a reply to each review point to %s (see rotor's review message)", path)
@@ -137,13 +138,13 @@ func loadReplies(root string, serial int, round ReplyRound) ([]Reply, error) {
 // CheckReplies refuses job serial's submit while its last move out of merging was a review PR
 // round and its replies file is missing, unparseable or misses one of the round's points. It reads
 // only what rotor recorded at the bounce (MergeRecord.Replies), so it needs no network.
-func CheckReplies(root string, serial int) error {
+func CheckReplies(data string, serial int) error {
 	id := ticket.JobID(serial)
-	rec, pending, err := pendingReplies(root, id)
+	rec, pending, err := pendingReplies(data, id)
 	if err != nil || !pending {
 		return err
 	}
-	round, err := mergingRound(root, id)
+	round, err := mergingRound(data, id)
 	if err != nil {
 		return err
 	}
@@ -151,7 +152,7 @@ func CheckReplies(root string, serial int) error {
 		// Back in merging since: the round is over.
 		return nil
 	}
-	if _, err := loadReplies(root, serial, *rec.Replies); err != nil {
+	if _, err := loadReplies(data, serial, *rec.Replies); err != nil {
 		msg := ""
 		if m := strings.TrimSpace(rec.Replies.Message); m != "" {
 			// A worker dispatched after the bounce never got the message: this is where it reads it.

@@ -1,11 +1,13 @@
 // Package role keeps the record of the Claude Code session each role (mgmt, the planner) runs:
-// .rotor/roles/<role>.json. Claude Code's SessionStart hook writes it through `rotor role
+// <data>/state/roles/<role>.json. Claude Code's SessionStart hook writes it through `rotor role
 // session` whenever the session's id changes (startup, resume, /clear, compaction), so it names
 // the conversation the role's tab shows now. rotor init reads it to resume that conversation
-// when it restarts the role. It imports no rotor package.
+// when it restarts the role. It imports only internal/home.
 package role
 
 import (
+	"github.com/Charg/rotor/internal/home"
+
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -19,20 +21,20 @@ import (
 // terminals it starts; `rotor role session` records the session only when it is set to one of them.
 const Env = "ROTOR_ROLE"
 
-// Dir is where the records live, relative to the main checkout.
-const Dir = ".rotor/roles"
+// Dir is where the records live, relative to the project's data directory.
+const Dir = home.State + "/roles"
 
 // Record is a role's live session.
 type Record struct {
 	Session string `json:"session"`
 }
 
-// Path is role's record under the main checkout root.
-func Path(root, role string) string { return filepath.Join(root, Dir, role+".json") }
+// Path is role's record under the project's data directory data.
+func Path(data, role string) string { return filepath.Join(data, Dir, role+".json") }
 
 // Load returns role's record. With no record it returns a zero Record and no error.
-func Load(root, role string) (Record, error) {
-	b, err := os.ReadFile(Path(root, role))
+func Load(data, role string) (Record, error) {
+	b, err := os.ReadFile(Path(data, role))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Record{}, nil
 	}
@@ -41,20 +43,20 @@ func Load(root, role string) (Record, error) {
 	}
 	var r Record
 	if err := json.Unmarshal(b, &r); err != nil {
-		return Record{}, fmt.Errorf("%s: %w", Path(root, role), err)
+		return Record{}, fmt.Errorf("%s: %w", Path(data, role), err)
 	}
 	return r, nil
 }
 
-// Save writes role's record, only when its content changes: any write under .rotor/ wakes the
+// Save writes role's record, only when its content changes: any write under state/ wakes the
 // reconciler. It reports whether it wrote.
-func Save(root, role string, r Record) (bool, error) {
+func Save(data, role string, r Record) (bool, error) {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return false, err
 	}
 	b = append(b, '\n')
-	path := Path(root, role)
+	path := Path(data, role)
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		return false, nil
 	}

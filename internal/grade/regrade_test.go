@@ -140,7 +140,7 @@ func TestKeptVerdicts(t *testing.T) {
 	head := testutil.Git(t, p.root, "rev-parse", "rotor/00002-feat")
 	p.step(t)
 	// 02 was satisfied in an earlier round.
-	testutil.WriteFile(t, p.root, ".rotor/graded/00002-02.json", `{"head":"`+head+`","round":1,"verdict":{}}`)
+	testutil.WriteFile(t, p.root, "state/graded/00002-02.json", `{"head":"`+head+`","round":1,"verdict":{}}`)
 	p.answer(t, 1, satisfied)
 	p.answer(t, 2, revise)
 	p.answer(t, 3, failedVerdict)

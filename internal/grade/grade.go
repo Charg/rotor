@@ -5,8 +5,8 @@
 //
 // Grading takes several reconciler passes, so Grade is one idempotent step. A step starts the
 // graders the round lacks, each in a temporary tab and recorded in
-// .rotor/graders/<NNNNN>-<NN>.json; once a grader has finished its turn, exited or gone, a later
-// step reads its .rotor/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
+// state/graders/<NNNNN>-<NN>.json; once a grader has finished its turn, exited or gone, a later
+// step reads its state/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
 // invalid verdict gets one more grader, then counts as failed. Once every ticket has a verdict, the
 // job moves: satisfied → merging, needs_revision → in-progress with the feedback sent to the
 // worker (bounded by max_attempts), failed → failed. A resubmission regrades only the tickets it
@@ -70,6 +70,9 @@ type Grader struct {
 
 func (g *Grader) root() string { return g.D.Config.Root }
 
+// data is the project's data directory: its jobs and rotor's state.
+func (g *Grader) data() string { return g.D.Config.Data }
+
 // Grade takes the next grading step for a grading job, given as its ticket.JobID (see
 // gradeJob), and describes it for the event log ("" when there was nothing to do yet, or the
 // step was a transition, which logs itself).
@@ -123,17 +126,18 @@ type launchSpec struct {
 // returns the grader's address.
 func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, error) {
 	root := g.root()
-	old, err := LoadGraderRecord(root, j.id)
+	data := g.data()
+	old, err := LoadGraderRecord(data, j.id)
 	if err != nil {
 		return "", err
 	}
 	if err := g.clear(ctx, j.id, old); err != nil {
 		return "", err
 	}
-	if err := os.Remove(VerdictPath(root, j.id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(VerdictPath(data, j.id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Join(root, VerdictDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(data, VerdictDir), 0o755); err != nil {
 		return "", err
 	}
 	space, _, err := g.D.Space(ctx)
@@ -153,7 +157,7 @@ func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, 
 		Argv: argv,
 		Cwd:  j.worktree,
 		Env: dispatch.AgentEnv(map[string]string{
-			EnvRoot: root, EnvVerdict: VerdictPath(root, j.id), EnvGrading: j.id.String(),
+			EnvRoot: root, EnvVerdict: VerdictPath(data, j.id), EnvGrading: j.id.String(),
 		}),
 		Labels: labels,
 	}, app.ShowTimeout(g.D.ShowTimeout), app.ShowPoll(g.D.Poll))
@@ -182,7 +186,7 @@ func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, 
 	if tab.ID == "" {
 		rec.Space = ""
 	}
-	if err := saveGraderRecord(root, j.id, rec); err != nil {
+	if err := saveGraderRecord(data, j.id, rec); err != nil {
 		return undo(err)
 	}
 	return term.Address, nil
@@ -236,8 +240,8 @@ func (g *Grader) base(ctx context.Context) (string, error) {
 
 // Round is the number of times job id (its ticket.JobID) has gone in-progress → grading:
 // which submission its graders judge.
-func Round(root string, id ticket.ID) (int, error) {
-	evs, err := events.Read(root)
+func Round(data string, id ticket.ID) (int, error) {
+	evs, err := events.Read(data)
 	if err != nil {
 		return 0, err
 	}
@@ -276,8 +280,8 @@ func Subjects(f *job.Job) []ticket.ID {
 // Graded reports whether subject id (Subjects) of a job in grading round has its verdict
 // collected: its grader finished and needs no more steps, it kept its verdict with no grader, or
 // it is a verify gate the round doesn't need.
-func Graded(root string, id ticket.ID, round int) (bool, error) {
-	rec, err := LoadGraderRecord(root, id)
+func Graded(data string, id ticket.ID, round int) (bool, error) {
+	rec, err := LoadGraderRecord(data, id)
 	return err == nil && rec.Done && rec.Round == round, err
 }
 

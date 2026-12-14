@@ -122,7 +122,7 @@ func run(t *testing.T, s setup) []doctor.Result {
 		testutil.Git(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	}
 	if s.appJSON != "" {
-		testutil.WriteFile(t, repo, ".rotor/app.json", s.appJSON)
+		testutil.WriteFile(t, repo, "state/app.json", s.appJSON)
 	}
 	if s.toml != "" {
 		testutil.WriteFile(t, repo, "rotor.toml", s.toml)
@@ -532,6 +532,7 @@ func TestDoctorPrintsIndependenceWarning(t *testing.T) {
 func TestCheckReview(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default(root)
+	cfg.Data = root
 	found := func(missing ...string) func(string) (string, error) {
 		return func(p string) (string, error) {
 			if slices.Contains(missing, p) {

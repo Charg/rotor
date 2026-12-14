@@ -45,8 +45,8 @@ func plural(n int) string {
 }
 
 // CheckLegacyAt loads the tickets under root and returns CheckLegacy's refusal, if any.
-func CheckLegacyAt(root string) error {
-	s, err := Load(root)
+func CheckLegacyAt(data string) error {
+	s, err := Load(data)
 	if err != nil {
 		return err
 	}

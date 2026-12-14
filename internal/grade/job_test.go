@@ -47,6 +47,7 @@ func newJobProject(t *testing.T, maxAttempts int) *fproject {
 	t.Helper()
 	root := testutil.GitRepo(t)
 	cfg := config.Default(root)
+	cfg.Data = root
 	cfg.Project, cfg.MaxAttempts = "proj", maxAttempts
 	cfg.Grader.Command = []string{"grader-agent", "--flag"}
 	cfg.Verify = []string{"just test"}
@@ -56,7 +57,7 @@ func newJobProject(t *testing.T, maxAttempts int) *fproject {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, root, ".rotor/app.json", `{"space_id": "`+created.Space+`"}`)
+	testutil.WriteFile(t, root, "state/app.json", `{"space_id": "`+created.Space+`"}`)
 	p.app.NewTerminal = func(folder string, _ []string) string {
 		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
 		if err != nil {
@@ -113,10 +114,10 @@ func newJobProject(t *testing.T, maxAttempts int) *fproject {
 	}
 	testutil.Git(t, root, "checkout", "-q", "main")
 
-	testutil.WriteFile(t, root, ".scratch/feat-00002/spec.md", fmt.Sprintf(
+	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", fmt.Sprintf(
 		"---\nstatus: in-progress\nattempts: 0\nworker: %s\nbranch: %s\nworktree: /wt/00002\n---\n# Feature two\n", w.Address, branch))
 	for n := 1; n <= 3; n++ {
-		testutil.WriteFile(t, root, fmt.Sprintf(".scratch/feat-00002/issues/%02d-t%d.md", n, n), fmt.Sprintf(
+		testutil.WriteFile(t, root, fmt.Sprintf("jobs/feat-00002/issues/%02d-t%d.md", n, n), fmt.Sprintf(
 			"---\ntitle: T%d\nstatus: done\n---\n\n# %02d\n\n## Acceptance criteria\n- [ ] it works\n", n, n))
 	}
 	p.submit(t)
@@ -218,7 +219,7 @@ func (p *fproject) gate(t *testing.T, verdict string) {
 	if !ok || !g.Live() {
 		t.Fatalf("no live verify gate: %+v", p.graders(t))
 	}
-	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002.json", verdict)
+	testutil.WriteFile(t, p.root, "state/verdicts/00002.json", verdict)
 	code := 0
 	if !strings.Contains(verdict, `"satisfied"`) {
 		code = 1
@@ -265,7 +266,7 @@ func (p *fproject) answer(t *testing.T, n int, verdict string) {
 		t.Fatalf("no live grader for %02d: %+v", n, p.graders(t))
 	}
 	if verdict != "" {
-		testutil.WriteFile(t, p.root, fmt.Sprintf(".rotor/verdicts/00002-%02d.json", n), verdict)
+		testutil.WriteFile(t, p.root, fmt.Sprintf("state/verdicts/00002-%02d.json", n), verdict)
 	}
 	if err := p.core.SetStatus(g.Address, idle); err != nil {
 		t.Fatal(err)
@@ -293,7 +294,7 @@ func (p *fproject) tabs() []string {
 
 func TestJobSatisfied(t *testing.T) {
 	p := newJobProject(t, 3)
-	testutil.WriteFile(t, p.root, ".rotor/verdicts/00002-01.json", revise) // stale, from nowhere
+	testutil.WriteFile(t, p.root, "state/verdicts/00002-01.json", revise) // stale, from nowhere
 
 	detail := p.step(t)
 	gs := p.graders(t)
@@ -600,7 +601,7 @@ func TestJobResumeAfterFeedbackSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, ".rotor/graders/00002.json", fmt.Sprintf(`{"round": %d, "terminal": "", "sent": true}`, round))
+	testutil.WriteFile(t, p.root, "state/graders/00002.json", fmt.Sprintf(`{"round": %d, "terminal": "", "sent": true}`, round))
 	if _, _, err := ticket.Transition(p.root, ticket.Request{
 		ID: ftid(1), From: ticket.Done, To: ticket.Ready, Actor: ticket.Rotor,
 	}); err != nil {

@@ -37,9 +37,9 @@ func (r ReadyJobResult) String() string {
 // in one update under the ticket lock (`rotor job ready`, board key r on a job row). Done
 // and already ready tickets are left alone. The concern inbox is never readied. Each readied
 // ticket and the job get an event in the log.
-func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+func ReadyJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	// Check here for a clear refusal; Transition checks the move again under the lock.
-	f, err := job.Find(root, serial)
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
 	}
@@ -47,7 +47,7 @@ func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 		return ReadyJobResult{}, err
 	}
 	var res ReadyJobResult
-	_, ev, err := job.Transition(root, job.Request{
+	_, ev, err := job.Transition(data, job.Request{
 		Serial: serial, To: ticket.Ready, Actor: actor,
 		Edit: func(f *job.Job) error {
 			var drafts []*ticket.Ticket
@@ -66,7 +66,7 @@ func ReadyJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, erro
 					return err
 				}
 				res.Tickets = append(res.Tickets, t.ID)
-				if err := events.Append(root, events.Event{
+				if err := events.Append(data, events.Event{
 					TS: time.Now().UTC(), Ticket: t.ID.String(), From: string(ticket.Draft),
 					To: string(ticket.Ready), Actor: string(actor), Detail: "readied with job " + f.ID(),
 				}); err != nil {
@@ -122,12 +122,12 @@ func readiable(f *job.Job, actor ticket.Actor) error {
 // Answer does for a ticket: at once if the worker is idle, else saved under ticket.AnswerPath for
 // the job's ticket.JobID, for DeliverAnswers or a redispatch. Only the transition can fail
 // AnswerJob; what happened to the relay is in the result.
-func AnswerJob(ctx context.Context, root string, core hc.API, actor ticket.Actor, serial int, text string) (AnswerResult, error) {
+func AnswerJob(ctx context.Context, data string, core hc.API, actor ticket.Actor, serial int, text string) (AnswerResult, error) {
 	text, err := AnswerText(text)
 	if err != nil {
 		return AnswerResult{}, err
 	}
-	f, ev, err := job.Transition(root, job.Request{
+	f, ev, err := job.Transition(data, job.Request{
 		Serial: serial, From: ticket.NeedsInput, To: ticket.InProgress, Actor: actor, Detail: text,
 		Edit: func(f *job.Job) error {
 			_, err := job.RecordAnswer(f, text)
@@ -137,7 +137,7 @@ func AnswerJob(ctx context.Context, root string, core hc.API, actor ticket.Actor
 	if err != nil {
 		return AnswerResult{}, err
 	}
-	return relayAnswer(ctx, root, core, actor, jobRecipient(f), text, ev)
+	return relayAnswer(ctx, data, core, actor, jobRecipient(f), text, ev)
 }
 
 // JobRelayMessage is what job serial's worker is sent when its question is answered.
@@ -153,23 +153,23 @@ func jobRecipient(f *job.Job) recipient {
 
 // FailJob moves a job to failed (`rotor job fail`, board key x on a job card),
 // recording reason in the event log.
-func FailJob(root string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
-	_, ev, err := job.Transition(root, job.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})
+func FailJob(data string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
+	_, ev, err := job.Transition(data, job.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})
 	return ev, err
 }
 
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft
 // tickets with it as ReadyJob does (board key R on a job card). It refuses a job that
 // isn't failed: a draft one is readied, not retried.
-func RetryJob(root string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
-	f, err := job.Find(root, serial)
+func RetryJob(data string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
 	}
 	if f.Status != ticket.Failed {
 		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
-	return ReadyJob(root, actor, serial)
+	return ReadyJob(data, actor, serial)
 }
 
 // WaivedDetail starts the detail of a waive's transition to merging: "waived: <reason>".
@@ -226,12 +226,12 @@ func PersonOnly(getenv func(string) string, what string) error {
 // findings the PR body then lists as waived. Then stop, if not nil, removes what review left of
 // the job, on app.Rollback: the job has moved by then, so a failure there is a note in the result,
 // not an error. A job in any other status, or failed anywhere but review, is refused.
-func WaiveJob(ctx context.Context, root string, actor ticket.Actor, serial int, reason string, stop ReviewStopper) (WaiveResult, error) {
+func WaiveJob(ctx context.Context, data string, actor ticket.Actor, serial int, reason string, stop ReviewStopper) (WaiveResult, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return WaiveResult{}, errors.New("give a reason for waiving review: it goes in the event log and the PR body")
 	}
-	f, err := job.Find(root, serial)
+	f, err := job.Find(data, serial)
 	if err != nil {
 		return WaiveResult{}, err
 	}
@@ -240,13 +240,13 @@ func WaiveJob(ctx context.Context, root string, actor ticket.Actor, serial int, 
 			f.ID(), f.Status, ticket.Review, ticket.Review)
 	}
 	var res WaiveResult
-	moved, ev, err := job.Transition(root, job.Request{
+	moved, ev, err := job.Transition(data, job.Request{
 		Serial: serial, From: f.Status, To: ticket.Merging, Actor: actor, Detail: WaivedDetail + reason,
 		Edit: func(f *job.Job) error {
-			if err := review.Waive(root, f.Serial, reason, time.Now()); err != nil {
+			if err := review.Waive(data, f.Serial, reason, time.Now()); err != nil {
 				return fmt.Errorf("record the waiver: %w", err)
 			}
-			rep, _, err := review.LoadReport(root, f.Serial)
+			rep, _, err := review.LoadReport(data, f.Serial)
 			res.Waived = len(rep.With(review.Blocking))
 			return err
 		},

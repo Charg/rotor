@@ -36,7 +36,7 @@ func TestDispatchJob(t *testing.T) {
 	if err != nil || rec.Terminal != res.Terminal || rec.Tab != res.TabID {
 		t.Errorf("record = %+v, %v", rec, err)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, ".rotor/workers/00001.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(e.root, "state/workers/00001.json")); err != nil {
 		t.Errorf("feature record: %v", err)
 	}
 
@@ -46,7 +46,7 @@ func TestDispatchJob(t *testing.T) {
 		t.Errorf("labels = %v", run.Labels)
 	}
 	for k, want := range map[string]string{
-		"ROTOR_JOB": "00001", "ROTOR_ROOT": e.root, "ROTOR_RESULT": filepath.Join(e.root, ".rotor/results/00001.md"),
+		"ROTOR_JOB": "00001", "ROTOR_ROOT": e.root, "ROTOR_RESULT": filepath.Join(e.root, "state/results/00001.md"),
 		"CLAUDECODE": "",
 	} {
 		if got, ok := run.Env[k]; !ok || got != want {
@@ -57,7 +57,7 @@ func TestDispatchJob(t *testing.T) {
 		t.Errorf("a feature worker got ROTOR_TICKET: %v", run.Env)
 	}
 
-	b, err := os.ReadFile(filepath.Join(plan.Worktree, dispatch.SettingsFile))
+	b, err := os.ReadFile(dispatch.SettingsPath(e.d.Config.Data, plan.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestDispatchJob(t *testing.T) {
 	for _, want := range []string{
 		"job 00001: rotor-00001 - The feature", f.Path, plan.Branch, plan.Worktree,
 		"Rotor-Ticket: 00001/<NN>", "rotor ticket done <NN>", "rotor job submit", "subagents must not write", `rotor concern "<title>"`, "--ticket <NN>",
-		"`just lint`", filepath.Join(e.root, ".rotor/results/00001.md"),
+		"`just lint`", filepath.Join(e.root, "state/results/00001.md"),
 		"- 00001/01 Base",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -185,14 +185,14 @@ func TestDispatchJobRefuses(t *testing.T) {
 		want  string
 	}{
 		{"not ready", func(t *testing.T, e *env) {
-			testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md", "---\nstatus: draft\n---\n# x\n")
+			testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: draft\n---\n# x\n")
 		}, "is draft, not ready"},
 		{"inbox", func(t *testing.T, e *env) {
-			testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\nkind: inbox\n---\n# x\n")
+			testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\nkind: inbox\n---\n# x\n")
 		}, "concern inbox"},
 		{"blocked", func(t *testing.T, e *env) {
-			testutil.WriteFile(t, e.root, ".scratch/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# x\n")
-			testutil.WriteFile(t, e.root, ".scratch/other-00002/spec.md", "---\nstatus: merging\n---\n# y\n")
+			testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# x\n")
+			testutil.WriteFile(t, e.root, "jobs/other-00002/spec.md", "---\nstatus: merging\n---\n# y\n")
 		}, "00002 is merging"},
 		{"leftover worktree", func(t *testing.T, e *env) {
 			testutil.Mkdir(t, filepath.Dir(e.root), "proj-wt", "00001")

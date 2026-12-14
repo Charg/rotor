@@ -49,7 +49,7 @@ func TestMergeLocalFastForward(t *testing.T) {
 
 func TestMergeLocalRefusesDirtyCheckout(t *testing.T) {
 	cfg := project(t, config.MergeLocal, ticket.Merging)
-	testutil.WriteFile(t, cfg.Root, ".gitignore", ".scratch/\n.rotor/\nmore\n")
+	testutil.WriteFile(t, cfg.Root, ".gitignore", "jobs/\n.rotor/\nmore\n")
 	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
 
 	_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, true)

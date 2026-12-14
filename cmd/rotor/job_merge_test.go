@@ -19,8 +19,8 @@ func mergeProject(t *testing.T) string {
 		t.Setenv(k, v)
 	}
 	repo := testutil.GitRepo(t)
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/issues/01-model.md", "---\ntitle: Ticket model\nstatus: done\n---\nbody\n")
-	testutil.WriteFile(t, repo, ".scratch/rotor-00001/spec.md",
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/issues/01-model.md", "---\ntitle: Ticket model\nstatus: done\n---\nbody\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md",
 		"---\nstatus: merging\nbranch: rotor/00001-rotor\n---\n# The feature\n")
 	testutil.Git(t, repo, "checkout", "-q", "-b", "rotor/00001-rotor")
 	testutil.Git(t, repo, "commit", "-q", "--allow-empty", "-m", "work")

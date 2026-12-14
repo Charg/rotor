@@ -87,11 +87,11 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // a failed job, W waives review for one in or failed at review (prompting for the reason), m accepts a merging job locally, o opens its PR in the browser, D reaps
 // what its workers left behind and e opens a done spike's report or the review report.
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
-	root, serial, id := m.opts.Root, f.Serial, ticket.JobID(f.Serial)
+	data, serial, id := m.opts.Data, f.Serial, ticket.JobID(f.Serial)
 	switch key {
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
-			res, err := action.ReadyJob(root, ticket.Human, serial)
+			res, err := action.ReadyJob(data, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -121,7 +121,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return nil
 		}
 		m.ask(fmt.Sprintf("fail job %s (%s)?", f.ID(), f.Status), m.run("fail", func(context.Context) (string, error) {
-			return transitionText(action.FailJob(root, ticket.Human, serial, FailReason))
+			return transitionText(action.FailJob(data, ticket.Human, serial, FailReason))
 		}))
 	case "R":
 		if f.Status != ticket.Failed {
@@ -129,7 +129,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return nil
 		}
 		m.ask(fmt.Sprintf("retry job %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
-			res, err := action.RetryJob(root, ticket.Human, serial)
+			res, err := action.RetryJob(data, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -272,13 +272,13 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.mode = modeBoard
 			m.answer.Blur()
-			root, id := m.opts.Root, m.target
+			data, id := m.opts.Data, m.target
 			var stop action.ReviewStopper
 			if d := m.opts.Dispatcher; d != nil {
 				stop = &review.Stage{D: d}
 			}
 			return m, m.run("waive", func(ctx context.Context) (string, error) {
-				res, err := action.WaiveJob(ctx, root, ticket.Human, id.Job, reason, stop)
+				res, err := action.WaiveJob(ctx, data, ticket.Human, id.Job, reason, stop)
 				if err != nil {
 					return "", err
 				}
@@ -304,9 +304,9 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.mode = modeBoard
 			m.answer.Blur()
-			root, id, api := m.opts.Root, m.target, m.opts.API
+			data, id, api := m.opts.Data, m.target, m.opts.API
 			return m, m.run("answer", func(ctx context.Context) (string, error) {
-				res, err := action.AnswerJob(ctx, root, api, ticket.Human, id.Job, text)
+				res, err := action.AnswerJob(ctx, data, api, ticket.Human, id.Job, text)
 				if err != nil {
 					return "", err
 				}

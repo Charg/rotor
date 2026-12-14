@@ -36,17 +36,35 @@ func (a *app) root(ctx context.Context) (string, error) {
 	return a.git.MainRoot(ctx, a.dir)
 }
 
-// project loads the main checkout's config and tickets.
-func (a *app) project(ctx context.Context) (config.Config, *ticket.Store, error) {
+// open loads the config of the main checkout containing --dir. Its Root is the main checkout
+// (git, the repo's files) and its Data the project's data directory (jobs and rotor's state).
+func (a *app) open(ctx context.Context) (config.Config, error) {
 	root, err := a.root(ctx)
 	if err != nil {
-		return config.Config{}, nil, err
+		return config.Config{}, err
 	}
-	cfg, err := config.Load(root)
+	return config.Load(root)
+}
+
+// dirs returns the main checkout and the project's data directory.
+func (a *app) dirs(ctx context.Context) (root, data string, err error) {
+	cfg, err := a.open(ctx)
+	return cfg.Root, cfg.Data, err
+}
+
+// data returns the project's data directory: its jobs and rotor's state.
+func (a *app) data(ctx context.Context) (string, error) {
+	cfg, err := a.open(ctx)
+	return cfg.Data, err
+}
+
+// project loads the main checkout's config and tickets.
+func (a *app) project(ctx context.Context) (config.Config, *ticket.Store, error) {
+	cfg, err := a.open(ctx)
 	if err != nil {
 		return config.Config{}, nil, err
 	}
-	store, err := ticket.Load(root)
+	store, err := ticket.Load(cfg.Data)
 	if err != nil {
 		return config.Config{}, nil, err
 	}
@@ -66,11 +84,7 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		Args:          cobra.NoArgs,
 		Version:       Version(),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			root, err := a.root(cmd.Context())
-			if err != nil {
-				return err
-			}
-			cfg, err := config.Load(root)
+			cfg, err := a.open(cmd.Context())
 			if err != nil {
 				return err
 			}

@@ -94,11 +94,11 @@ func TestAskRejects(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := workRepo(t, tc.status)
-			before := read(t, root+"/.scratch/demo-00003/spec.md")
+			before := read(t, root+"/jobs/demo-00003/spec.md")
 			if _, err := job.Ask(root, 3, tc.n, tc.q); err == nil || err.Error() != tc.want {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
-			if read(t, root+"/.scratch/demo-00003/spec.md") != before {
+			if read(t, root+"/jobs/demo-00003/spec.md") != before {
 				t.Error("a refused ask changed the spec")
 			}
 		})
@@ -107,7 +107,7 @@ func TestAskRejects(t *testing.T) {
 
 func TestQuestionSkipsAnsweredAndFenced(t *testing.T) {
 	root := t.TempDir()
-	testutil.WriteFile(t, root, ".scratch/demo-00003/spec.md",
+	testutil.WriteFile(t, root, "jobs/demo-00003/spec.md",
 		"---\nstatus: needs-input\n---\n# Demo\n\n## Question\n\nOld?\n\n## Answer\n\nYes.\n\n## Question\n\nNew?\n\n```md\n## Not a heading\n```\n")
 	f, err := job.Find(root, 3)
 	if err != nil {

@@ -149,7 +149,7 @@ func TestChangesRequestedSentOnce(t *testing.T) {
 	p.checks(list(check("test", "pass", firstFail)))
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
 	p.watch(t)
-	testutil.WriteFile(t, p.cfg.Root, ".rotor/replies/00001.json", `[{"key": "R1", "verdict": "declined", "reply": "No."}]`)
+	testutil.WriteFile(t, p.cfg.Root, "state/replies/00001.json", `[{"key": "R1", "verdict": "declined", "reply": "No."}]`)
 	p.gh.replies[commentCmd] = ghReply{}
 	p.gh.replies[addReviewCmd] = ghReply{}
 	resubmit(t, p.cfg.Root)

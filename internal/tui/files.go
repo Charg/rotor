@@ -68,8 +68,8 @@ type Files struct {
 
 // LoadFiles reads the board's files under the main checkout root. Only a failure to list the
 // tickets is an error; a bad event log or verdict lands in Files.Err.
-func LoadFiles(root string) (Files, error) {
-	jobs, err := job.Load(root)
+func LoadFiles(data string) (Files, error) {
+	jobs, err := job.Load(data)
 	if err != nil {
 		return Files{}, err
 	}
@@ -84,7 +84,7 @@ func LoadFiles(root string) (Files, error) {
 			}
 			f.Reports[ft.Serial] = r
 		}
-		switch r, ok, err := readReview(root, ft); {
+		switch r, ok, err := readReview(data, ft); {
 		case err != nil:
 			errs = append(errs, err)
 		case ok:
@@ -101,7 +101,7 @@ func LoadFiles(root string) (Files, error) {
 		}
 		// A whole-unit grader's verdict, under the job's ticket.JobID.
 		id := ticket.JobID(ft.Serial)
-		switch v, err := readVerdict(root, id); {
+		switch v, err := readVerdict(data, id); {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			errs = append(errs, err)
@@ -113,27 +113,27 @@ func LoadFiles(root string) (Files, error) {
 	for _, p := range jobs.Problems[len(store.Problems):] {
 		errs = append(errs, p)
 	}
-	f.Events, err = events.Read(root)
+	f.Events, err = events.Read(data)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if f.Escalations, err = escalate.ReadPending(root); err != nil {
+	if f.Escalations, err = escalate.ReadPending(data); err != nil {
 		errs = append(errs, err)
 	}
-	if s, ok, err := pause.Read(root); ok {
+	if s, ok, err := pause.Read(data); ok {
 		f.Paused = &s
 	} else if err != nil {
 		errs = append(errs, err)
 	}
-	if f.Decision, err = reconcile.LoadRecord(root); err != nil {
+	if f.Decision, err = reconcile.LoadRecord(data); err != nil {
 		errs = append(errs, err)
 	}
-	f.PRs = merge.LoadPRSnapshots(root)
+	f.PRs = merge.LoadPRSnapshots(data)
 	for _, t := range store.Tickets {
 		if info, err := os.Stat(t.Path); err == nil {
 			f.Since[t.ID] = info.ModTime()
 		}
-		v, err := readVerdict(root, t.ID)
+		v, err := readVerdict(data, t.ID)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
@@ -188,14 +188,14 @@ func readReport(f *job.Job) (Report, bool) {
 	return Report{Path: path, Preview: lines[:min(len(lines), ReportPreview)]}, true
 }
 
-func readVerdict(root string, id ticket.ID) (Verdict, error) {
-	path := grade.VerdictPath(root, id)
-	data, err := os.ReadFile(path)
+func readVerdict(data string, id ticket.ID) (Verdict, error) {
+	path := grade.VerdictPath(data, id)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return Verdict{}, err
 	}
 	var v Verdict
-	if err := json.Unmarshal(data, &v); err != nil {
+	if err := json.Unmarshal(b, &v); err != nil {
 		return Verdict{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return v, nil
