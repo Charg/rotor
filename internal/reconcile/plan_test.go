@@ -879,6 +879,118 @@ func TestDecideWaitKinds(t *testing.T) {
 	}
 }
 
+func TestDecideDiffHolds(t *testing.T) {
+	active := func(t *testing.T, status ticket.Status) *job.Job {
+		return ft(t, 1, status, `worker: "w1"`, ftk(t, 1, 1, ticket.Done, `touches: ["internal/actions/**", "internal/worker/**", "shared.go"]`))
+	}
+	ready := func(t *testing.T, touches string) *job.Job {
+		return ft(t, 2, ticket.Ready, "", ftk(t, 2, 1, ticket.Ready, "touches: ["+touches+"]"))
+	}
+	diffed := func(files ...string) GitFacts { return GitFacts{Changed: files, Head: "abc", Diffed: true} }
+	type diffCase struct {
+		name    string
+		status  ticket.Status
+		on      bool // diff_holds
+		git     GitFacts
+		touches string
+		// wantPaths, when set, are the Wait's paths; else the job dispatches with reason.
+		wantPaths []string
+		reason    string
+	}
+	tests := []diffCase{
+		{name: "off: a merging job holds by declared touches", status: ticket.Merging, git: diffed("internal/actions/a.go"),
+			touches: `"internal/worker/w.go"`, wantPaths: []string{"internal/worker/w.go"}},
+		{name: "on: a diff that misses the touches releases", status: ticket.Merging, on: true, git: diffed("internal/actions/a.go"),
+			touches: `"internal/worker/w.go"`, reason: "released past 00001: its diff misses our touches"},
+		{name: "on: an empty diff releases", status: ticket.Merging, on: true, git: diffed(),
+			touches: `"internal/worker/**"`, reason: "released past 00001: its diff misses our touches"},
+		{name: "on: a diff that reaches the touches holds", status: ticket.Merging, on: true,
+			git: diffed("internal/actions/a.go", "internal/worker/w.go"), touches: `"docs/**", "internal/worker/*.go", "internal/actions/b.go"`,
+			wantPaths: []string{"internal/worker/*.go"}},
+		{name: "on: a deleted file holds", status: ticket.Merging, on: true, git: diffed("internal/worker/gone.go"),
+			touches: `"internal/worker/gone.go"`, wantPaths: []string{"internal/worker/gone.go"}},
+		{name: "on: a diff git couldn't give holds by declared touches", status: ticket.Merging, on: true,
+			git: GitFacts{Err: "boom"}, touches: `"internal/worker/w.go"`, wantPaths: []string{"internal/worker/w.go"}},
+		{name: "on: a changed shared path holds nothing", status: ticket.Merging, on: true, git: diffed("shared.go"),
+			touches: `"shared.go", "internal/worker/w.go"`, reason: "released past 00001: its diff misses our touches"},
+		{name: "on: no declared overlap is no release", status: ticket.Merging, on: true, git: diffed("internal/actions/a.go"),
+			touches: `"docs/**"`},
+	}
+	for _, st := range []ticket.Status{ticket.InProgress, ticket.Grading, ticket.Review} {
+		tests = append(tests, diffCase{name: "on: a job in " + string(st) + " holds by declared touches", status: st, on: true, git: diffed("internal/actions/a.go"),
+			touches: `"internal/worker/w.go"`, wantPaths: []string{"internal/worker/w.go"}})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := alive(fstate(5, active(t, tt.status), ready(t, tt.touches)), "w1")
+			s.Config.DiffHolds = tt.on
+			s.Config.SharedTouches = []string{"shared.go"}
+			s.Git = map[ticket.ID]GitFacts{fid(1): tt.git}
+			d := Decide(s)
+			var dispatched *Action
+			for i, a := range d.Actions {
+				if a.ID == fid(2) && a.Kind == Dispatch {
+					dispatched = &d.Actions[i]
+				}
+			}
+			if tt.wantPaths != nil {
+				if dispatched != nil || len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitOverlap ||
+					!slices.Equal(d.Waiting[0].On, []ticket.ID{fid(1)}) || !slices.Equal(d.Waiting[0].Paths, tt.wantPaths) {
+					t.Fatalf("actions %v, waiting %+v; want 00002 held on 00001 by %q", d.Actions, d.Waiting, tt.wantPaths)
+				}
+				return
+			}
+			if dispatched == nil || dispatched.Reason != tt.reason {
+				t.Fatalf("actions %v, waiting %+v; want dispatch 00002 (%s)", d.Actions, d.Waiting, tt.reason)
+			}
+		})
+	}
+}
+
+func TestDecideCollisions(t *testing.T) {
+	merging := ft(t, 1, ticket.Merging, "", ftk(t, 1, 1, ticket.Done, `touches: ["internal/actions/**", "shared.go"]`))
+	released := ft(t, 2, ticket.InProgress, `worker: "w2"`, ftk(t, 2, 1, ticket.Ready, `touches: ["internal/actions/x/**", "shared.go"]`))
+	apart := ft(t, 3, ticket.Grading, "", ftk(t, 3, 1, ticket.Done, `touches: ["docs/**"]`))
+	head := "0123456789abcdef0123"
+	state := func(on bool, files ...string) State {
+		s := alive(fstate(5, merging, released, apart), "w2")
+		s.Config.DiffHolds = on
+		s.Config.SharedTouches = []string{"shared.go"}
+		s.Git = map[ticket.ID]GitFacts{fid(1): {Changed: files, Head: head, Diffed: true}}
+		return s
+	}
+	collisions := func(s State) []Action {
+		var out []Action
+		for _, a := range Decide(s).Actions {
+			if a.Kind == Collision {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	want := "00001's diff now reaches 00002's touches: internal/actions/x/a.go (head 0123456789ab)"
+	s := state(true, "internal/actions/b.go", "internal/actions/x/a.go", "shared.go", "docs/y.md")
+	got := collisions(s)
+	if len(got) != 1 || got[0].ID != fid(1) || got[0].Reason != want {
+		t.Fatalf("collisions %v, want one: %s", got, want)
+	}
+	if c := collisions(state(false, "internal/actions/x/a.go")); len(c) != 0 {
+		t.Fatalf("diff_holds off: collisions %v", c)
+	}
+	if c := collisions(state(true, "internal/actions/b.go", "shared.go")); len(c) != 0 {
+		t.Fatalf("diff missing the released job's touches: collisions %v", c)
+	}
+	// Once logged at this head, never again; a new head logs it again.
+	s.Collided = Collided([]events.Event{{Ticket: "00001", Actor: string(ticket.Rotor), Detail: want}})
+	if c := collisions(s); len(c) != 0 {
+		t.Fatalf("logged collision planned again: %v", c)
+	}
+	s.Git[fid(1)] = GitFacts{Changed: []string{"internal/actions/x/a.go"}, Head: "fedcba9876543210", Diffed: true}
+	if c := collisions(s); len(c) != 1 {
+		t.Fatalf("new head: collisions %v, want one", c)
+	}
+}
+
 // The pass's own record doesn't trigger another pass.
 func TestRelevant(t *testing.T) {
 	for p, want := range map[string]bool{

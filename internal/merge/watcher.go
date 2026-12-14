@@ -23,6 +23,7 @@ import (
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -92,6 +93,32 @@ type subject struct {
 	// cfg is the config of the job's repo (config.Config.ForRepo): its main checkout, remote and
 	// host, merge_policy and limits. Everything merging does acts on that repo.
 	cfg config.Config
+}
+
+// releasedNote names the active jobs of t's repo whose declared touches overlap t's (job.Overlap,
+// its shared_touches left out): only a diff_holds release lets one start while t merges. It is ""
+// when there are none, or when the jobs can't be read.
+func (w *Watcher) releasedNote(t subject) string {
+	if t.Job == nil {
+		return ""
+	}
+	store, err := job.Load(w.data())
+	if err != nil {
+		return ""
+	}
+	var out []grade.ReleasedJob
+	for _, o := range store.Jobs {
+		if o.Serial == t.ID.Job || !o.Playbook().Dispatched || !dispatch.Active(o.Status) {
+			continue
+		}
+		if rc, err := t.cfg.ForRepo(o.Repo); err != nil || rc.Repo != t.cfg.Repo {
+			continue
+		}
+		if len(job.Overlap(t.Job.Touches(), o.Touches(), t.cfg.SharedTouches)) > 0 {
+			out = append(out, grade.ReleasedJob{ID: o.ID(), Title: o.Title(), Touches: o.Touches()})
+		}
+	}
+	return grade.ReleasedNote(out)
 }
 
 // mergeCmd is the command that accepts the subject locally.

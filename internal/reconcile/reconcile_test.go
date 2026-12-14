@@ -122,6 +122,18 @@ func (w worktrees) Dirty(context.Context, string) (bool, error) { return false, 
 
 func (w worktrees) Unmerged(context.Context, string, string) (int, error) { return 0, nil }
 
+// The fake repository has no remote, and git can't diff its (missing) branches.
+func (w worktrees) Remote(context.Context, string) (string, error) { return "", nil }
+func (w worktrees) DefaultBranch(context.Context, string, string) (string, error) {
+	return "main", nil
+}
+func (w worktrees) Rev(context.Context, string, string) (string, error) {
+	return "", errors.New("no such branch")
+}
+func (w worktrees) DiffFiles(context.Context, string, string, string) ([]string, error) {
+	return nil, errors.New("no such branch")
+}
+
 func newConfig(root string, maxWorkers int) config.Config {
 	cfg := config.Default(root)
 	cfg.Data = root
@@ -210,6 +222,18 @@ func (w repoWorktrees) Worktrees(_ context.Context, root string) ([]string, erro
 func (w repoWorktrees) BranchExists(context.Context, string, string) (bool, error) { return false, nil }
 func (w repoWorktrees) Dirty(context.Context, string) (bool, error)                { return false, nil }
 func (w repoWorktrees) Unmerged(context.Context, string, string) (int, error)      { return 0, nil }
+func (w repoWorktrees) Remote(ctx context.Context, root string) (string, error) {
+	return worktrees(nil).Remote(ctx, root)
+}
+func (w repoWorktrees) DefaultBranch(ctx context.Context, root, remote string) (string, error) {
+	return worktrees(nil).DefaultBranch(ctx, root, remote)
+}
+func (w repoWorktrees) Rev(ctx context.Context, root, ref string) (string, error) {
+	return worktrees(nil).Rev(ctx, root, ref)
+}
+func (w repoWorktrees) DiffFiles(ctx context.Context, root, base, branch string) ([]string, error) {
+	return worktrees(nil).DiffFiles(ctx, root, base, branch)
+}
 
 // TestObserveEveryRepo: a pass lists the worktrees of every repo of the project, so a ready job's
 // leftover worktree in its own repo is found (and, being clean with no commits, reaped) rather
@@ -774,6 +798,121 @@ func TestLiveReapRemovesPRSnapshot(t *testing.T) {
 	}
 	if _, ok, err := merge.LoadPRSnapshot(p.root, id(1)); ok || err != nil {
 		t.Fatalf("snapshot left after reap: ok %v, %v", ok, err)
+	}
+}
+
+// Observe diffs a merging job's branch against origin's default branch, deletions included, only
+// when its repo has diff_holds on; a pass then dispatches a ready job its diff misses and logs the
+// release.
+func TestObserveDiffHolds(t *testing.T) {
+	root := testutil.GitRepo(t)
+	testutil.WriteFile(t, root, "keep.txt", "keep\n")
+	testutil.Git(t, root, "add", "keep.txt")
+	testutil.Git(t, root, "commit", "-q", "-m", "keep")
+	withOrigin(t, root)
+	for _, b := range []string{"rotor/00001-a", "rotor/00002-b"} {
+		testutil.Git(t, root, "checkout", "-q", "-b", b, "main")
+		testutil.WriteFile(t, root, "a.go", b+"\n")
+		testutil.Git(t, root, "rm", "-q", "keep.txt")
+		testutil.Git(t, root, "add", "a.go")
+		testutil.Git(t, root, "commit", "-q", "-m", "work")
+	}
+	testutil.Git(t, root, "checkout", "-q", "main")
+	head := testutil.Git(t, root, "rev-parse", "rotor/00001-a")
+	writeJob(t, root, 1, ticket.Merging, "branch: rotor/00001-a")
+	writeTicket(t, root, 1, 1, ticket.Done, `touches: ["a.go", "keep.txt", "docs/**"]`)
+	writeJob(t, root, 2, ticket.Grading, "branch: rotor/00002-b")
+	writeTicket(t, root, 2, 1, ticket.Done, `touches: ["a.go"]`)
+	writeJob(t, root, 3, ticket.Ready)
+	writeTicket(t, root, 3, 1, ticket.Ready, `touches: ["docs/x.md"]`)
+
+	cfg := newConfig(root, 3)
+	fx := &fakeEffects{}
+	r := &reconcile.Reconciler{Config: cfg, Core: hctest.New(), Effects: fx, Git: gitx.Git{}}
+	s, err := r.Observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Git[id(1)]; g.Diffed || g.Changed != nil {
+		t.Fatalf("diff_holds off: job 1's facts %+v, want no diff", g)
+	}
+
+	cfg.DiffHolds = true
+	r.Config = cfg
+	if s, err = r.Observe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Git[id(1)]; !g.Diffed || g.Head != head || !slices.Equal(g.Changed, []string{"a.go", "keep.txt"}) {
+		t.Fatalf("job 1's facts %+v, want a.go and keep.txt at %s", g, head)
+	}
+	if g := s.Git[id(2)]; g.Diffed {
+		t.Fatalf("a grading job was diffed: %+v", g)
+	}
+
+	r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00003"}) {
+		t.Fatalf("calls %q, want dispatch 00003", got)
+	}
+	evs, err := events.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(evs, func(e events.Event) bool {
+		return e.Ticket == "00003" && e.Detail == "dispatch: released past 00001: its diff misses our touches"
+	}) {
+		t.Fatalf("no release logged: %+v", evs)
+	}
+}
+
+// A merging job's diff reaching a released job's touches is logged once per head, across passes
+// and a restart.
+func TestCollisionLoggedOnce(t *testing.T) {
+	root := testutil.GitRepo(t)
+	withOrigin(t, root)
+	testutil.Git(t, root, "checkout", "-q", "-b", "rotor/00001-a", "main")
+	commit := func(name string) {
+		testutil.WriteFile(t, root, name, name+"\n")
+		testutil.Git(t, root, "add", name)
+		testutil.Git(t, root, "commit", "-q", "-m", name)
+	}
+	commit("docs/x.md")
+	testutil.Git(t, root, "checkout", "-q", "main")
+	writeJob(t, root, 1, ticket.Merging, "branch: rotor/00001-a")
+	writeTicket(t, root, 1, 1, ticket.Done, `touches: ["docs/**"]`)
+	writeJob(t, root, 2, ticket.Grading)
+	writeTicket(t, root, 2, 1, ticket.Done, `touches: ["docs/x.md"]`)
+	cfg := newConfig(root, 3)
+	cfg.DiffHolds = true
+	board := func() *reconcile.Reconciler {
+		return &reconcile.Reconciler{Config: cfg, Core: hctest.New(), Effects: &fakeEffects{}, Git: gitx.Git{}}
+	}
+	logged := func() int {
+		evs, err := events.Read(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range evs {
+			if e.Ticket == "00001" && strings.HasPrefix(e.Detail, "00001's diff now reaches 00002's touches: docs/x.md (head ") {
+				n++
+			}
+		}
+		return n
+	}
+	r := board()
+	r.Pass(t.Context())
+	r.Pass(t.Context())
+	board().Pass(t.Context())
+	if n := logged(); n != 1 {
+		t.Fatalf("collision logged %d times, want once", n)
+	}
+	testutil.Git(t, root, "checkout", "-q", "rotor/00001-a")
+	commit("docs/z.md")
+	testutil.Git(t, root, "checkout", "-q", "main")
+	board().Pass(t.Context())
+	board().Pass(t.Context())
+	if n := logged(); n != 2 {
+		t.Fatalf("collision logged %d times after a new head, want twice", n)
 	}
 }
 

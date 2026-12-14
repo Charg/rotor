@@ -2,6 +2,7 @@ package merge_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,74 @@ func TestConflictBouncesToWorker(t *testing.T) {
 	}
 	if p.count("run rerun") != 0 {
 		t.Fatal("touched checks")
+	}
+}
+
+// Every send-back from merging names the active jobs whose declared touches overlap the job's
+// (a diff_holds release let them start) and their touches; with none the message is unchanged.
+func TestBounceNamesReleasedJobs(t *testing.T) {
+	const note = "rotor started these jobs, whose touches overlap yours"
+	bounces := map[string]func(t *testing.T, p *checksProject){
+		"conflict": func(t *testing.T, p *checksProject) {
+			conflictOnMain(t, p.cfg.Root)
+			p.view(head, "CONFLICTING", "DIRTY", "")
+			p.noChecks()
+		},
+		"review": func(t *testing.T, p *checksProject) {
+			p.view(head, "MERGEABLE", "BLOCKED", "CHANGES_REQUESTED")
+			p.checks(list(check("test", "pass", firstFail)))
+			p.reviews(t, []cannedReview{{"R1", "carol", "Please rename the flag.", head}}, nil)
+		},
+		"checks": func(t *testing.T, p *checksProject) {
+			p.checks(list(check("test", "fail", firstFail)))
+			p.watch(t)
+			p.checks(list(check("test", "fail", laterFail)))
+		},
+	}
+	for name, setup := range bounces {
+		for _, released := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s released %v", name, released), func(t *testing.T) {
+				p := newChecksProject(t, 1)
+				data := p.cfg.Data
+				p.cfg.SharedTouches = []string{"config.go"}
+				testutil.WriteFile(t, data, "jobs/feat-00001/issues/01-t1.md",
+					"---\ntitle: T1\nstatus: done\ntouches: [\"internal/actions/**\", \"config.go\"]\n---\n\n# 01\n")
+				other := func(serial int, status ticket.Status, touches string) {
+					dir := fmt.Sprintf("jobs/other%d-%05d/", serial, serial)
+					testutil.WriteFile(t, data, dir+"spec.md", fmt.Sprintf("---\nstatus: %s\n---\n# Other %d\n", status, serial))
+					testutil.WriteFile(t, data, dir+"issues/01-t1.md", "---\ntitle: T1\nstatus: ready\ntouches: ["+touches+"]\n---\n\n# 01\n")
+				}
+				other(2, ticket.Done, `"internal/actions/a.go"`)
+				other(3, ticket.InProgress, `"docs/**", "config.go"`)
+				if released {
+					other(4, ticket.InProgress, `"internal/actions/x/**", "cmd/y.go"`)
+				}
+				setup(t, p)
+				p.watch(t)
+
+				sent := p.core.Sent(p.worker)
+				if len(sent) != 1 {
+					t.Fatalf("worker sent %d messages", len(sent))
+				}
+				msg := sent[0]
+				if !released {
+					if strings.Contains(msg, note) {
+						t.Fatalf("message names released jobs when there are none:\n%s", msg)
+					}
+					return
+				}
+				for _, want := range []string{note, "- 00004 Other 4: `internal/actions/x/**`, `cmd/y.go`", "rotor concern"} {
+					if !strings.Contains(msg, want) {
+						t.Errorf("message lacks %q:\n%s", want, msg)
+					}
+				}
+				for _, gone := range []string{"00002", "00003"} {
+					if strings.Contains(msg, gone) {
+						t.Errorf("message names %s, which isn't active or doesn't overlap:\n%s", gone, msg)
+					}
+				}
+			})
+		}
 	}
 }
 

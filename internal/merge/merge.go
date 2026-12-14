@@ -210,7 +210,7 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 	}
 	detail := fmt.Sprintf("%s%d/%d: %s", prRoundPrefix, n, limit, what)
 	if rec.Round != round || rec.Reason != reason || !rec.Sent {
-		msg := text(n, limit) + w.syncNote(ctx, t, target)
+		msg := text(n, limit) + w.syncNote(ctx, t, target) + w.releasedNote(t)
 		sent, err := w.send(ctx, t, msg)
 		if err != nil {
 			return err

@@ -353,6 +353,11 @@ func (g Git) FastForward(ctx context.Context, dir, remote, branch string) (FastF
 	return r, nil
 }
 
+// Rev returns the commit ref points at.
+func (g Git) Rev(ctx context.Context, dir, ref string) (string, error) {
+	return g.Run(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+}
+
 // resolve returns the commit ref points at, and whether it exists.
 func (g Git) resolve(ctx context.Context, dir, ref string) (string, bool) {
 	sha, err := g.Run(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
@@ -418,7 +423,20 @@ func FirstLine(s string) string {
 // base...branch`), in git's order. Deleted files and submodules are left out, and a renamed file is
 // listed under its new name.
 func (g Git) ChangedFiles(ctx context.Context, dir, base, branch string) ([]string, error) {
-	out, err := g.raw(ctx, dir, "diff", "--raw", "-z", "--no-renames", "--diff-filter=d", base+"..."+branch, "--")
+	return g.diffFiles(ctx, dir, base, branch, "--diff-filter=d")
+}
+
+// DiffFiles is ChangedFiles with deleted files too: every file branch adds, changes or deletes
+// since it forked from base (`git diff base...branch`), in git's order. Submodules are left out,
+// and a renamed file is listed under both names (its old one deleted, its new one added).
+func (g Git) DiffFiles(ctx context.Context, dir, base, branch string) ([]string, error) {
+	return g.diffFiles(ctx, dir, base, branch)
+}
+
+// diffFiles lists the files of `git diff base...branch`, with extra arguments (a --diff-filter).
+func (g Git) diffFiles(ctx context.Context, dir, base, branch string, extra ...string) ([]string, error) {
+	args := append([]string{"diff", "--raw", "-z", "--no-renames"}, extra...)
+	out, err := g.raw(ctx, dir, append(args, base+"..."+branch, "--")...)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +445,7 @@ func (g Git) ChangedFiles(ctx context.Context, dir, base, branch string) ([]stri
 	var files []string
 	for i := 0; i+1 < len(fields); i += 2 {
 		meta := strings.Fields(fields[i])
-		if len(meta) < 2 || meta[1] == "160000" {
+		if len(meta) < 2 || meta[0] == ":160000" || meta[1] == "160000" {
 			continue
 		}
 		files = append(files, fields[i+1])

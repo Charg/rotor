@@ -252,6 +252,20 @@ func TestChangedFilesAndReadFile(t *testing.T) {
 	if got, err := g.ChangedFiles(ctx, repo, "main", "main"); err != nil || len(got) != 0 {
 		t.Fatalf("ChangedFiles of an unchanged branch = %q, %v", got, err)
 	}
+	got, err = g.DiffFiles(ctx, repo, "main", "spike")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"README.md", "gone.txt", "new name.txt", "old name.txt", "proto/x/a b.py"}; !slices.Equal(got, want) {
+		t.Fatalf("DiffFiles = %q, want %q", got, want)
+	}
+	spike, err := g.Rev(ctx, repo, "spike")
+	if err != nil || spike != testutil.Git(t, repo, "rev-parse", "spike") {
+		t.Fatalf("Rev = %q, %v", spike, err)
+	}
+	if _, err := g.Rev(ctx, repo, "refs/heads/nope"); err == nil {
+		t.Fatal("Rev of a missing branch: want error")
+	}
 	data, err := g.ReadFile(ctx, repo, "spike", "proto/x/a b.py")
 	if err != nil || string(data) != "print(1)\n" {
 		t.Fatalf("ReadFile = %q, %v", data, err)

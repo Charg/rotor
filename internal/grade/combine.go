@@ -92,6 +92,34 @@ Main moved under the job; conflicting files: %s.
 		VerifyList(c.Verify), c.Base)
 }
 
+// ReleasedJob is an active job whose declared touches overlap a merging job's: a diff_holds
+// release let it start while that job's PR waited (job.Overlap).
+type ReleasedJob struct {
+	ID, Title string
+	Touches   []string
+}
+
+// ReleasedNote is what a job sent back from merging is told about the jobs released past it: each
+// one and its touches, and to keep out of them or raise a concern. It is "" when there are none,
+// so the send-back's message is unchanged.
+func ReleasedNote(jobs []ReleasedJob) string {
+	if len(jobs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\nWhile your PR waited, rotor started these jobs, whose touches overlap yours, because your " +
+		"branch's diff missed them. Keep this round's changes out of their paths; if the fix needs one, " +
+		"don't make it: run `rotor concern \"<title>\" --touches <glob>` for it and say so in $ROTOR_RESULT.\n")
+	for _, j := range jobs {
+		g := make([]string, len(j.Touches))
+		for i, t := range j.Touches {
+			g[i] = "`" + t + "`"
+		}
+		fmt.Fprintf(&b, "\n- %s %s: %s", j.ID, j.Title, strings.Join(g, ", "))
+	}
+	return b.String()
+}
+
 // PRReview is what a job's worker is told when reviewers request changes on its PR or comment on
 // it.
 type PRReview struct {

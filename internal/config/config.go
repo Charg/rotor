@@ -63,9 +63,14 @@ type Config struct {
 	// schema, its docs table). The overlap check ignores a job's touches entries they cover
 	// (touches.Covered), so jobs that share only those paths run together; jobs still declare them.
 	SharedTouches []string `toml:"shared_touches"`
-	Worker        Agent    `toml:"worker"`
-	Grader        Agent    `toml:"grader"`
-	Mgmt          Agent    `toml:"mgmt"`
+	// DiffHolds: a job in merging holds a ready job back only when its branch's real diff (files
+	// added, changed or deleted since it forked from <remote>/<default>) reaches the ready job's
+	// touches, not by its declared touches. Jobs in any other active status hold by declared
+	// touches either way.
+	DiffHolds bool  `toml:"diff_holds"`
+	Worker    Agent `toml:"worker"`
+	Grader    Agent `toml:"grader"`
+	Mgmt      Agent `toml:"mgmt"`
 	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,

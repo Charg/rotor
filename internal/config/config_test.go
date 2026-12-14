@@ -104,6 +104,25 @@ func TestLoadSharedTouches(t *testing.T) {
 	}
 }
 
+func TestLoadDiffHolds(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, config.FileName, "verify = [\"just test\"]\n")
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DiffHolds {
+		t.Fatal("default diff_holds = true, want false")
+	}
+	testutil.WriteFile(t, root, config.FileName, "diff_holds = true\n")
+	if cfg, err = config.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.DiffHolds {
+		t.Fatal("diff_holds = false, want true")
+	}
+}
+
 func TestLoadPlanner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
