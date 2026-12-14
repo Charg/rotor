@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/Charg/rotor/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* **draft-session:** Shape a draft job in its own planner session ([#108](https://github.com/Charg/rotor/issues/108)) ([1a20c69](https://github.com/Charg/rotor/commit/1a20c6988043a4aacc46cb8b539141bcee8e295c))
+* **merges-after:** Work dependent jobs together, merge them in order ([#105](https://github.com/Charg/rotor/issues/105)) ([5f13edf](https://github.com/Charg/rotor/commit/5f13edfb978db52cad48dc05cde36c0d6239f7a2))
+* **multi-repo:** Projects that span several repositories ([#104](https://github.com/Charg/rotor/issues/104)) ([e75e540](https://github.com/Charg/rotor/commit/e75e54059fd5a1ade6168c62a0cd860e608b5ddd))
+* **pr-review-replies:** Triage and answer PR reviews while merging ([#102](https://github.com/Charg/rotor/issues/102)) ([40aa92d](https://github.com/Charg/rotor/commit/40aa92d090838d10197c46063aaca08c6e4c3f55))
+* **state-home:** Keep rotor's tracker and state outside the repository ([#103](https://github.com/Charg/rotor/issues/103)) ([9f3fb4f](https://github.com/Charg/rotor/commit/9f3fb4f36fb6bbba96bcfa276d4d1de2b5c3b0c0))
+
+
+### Bug Fixes
+
+* **deps:** update module go.yaml.in/yaml/v3 to v3.0.6 ([#106](https://github.com/Charg/rotor/issues/106)) ([d249de9](https://github.com/Charg/rotor/commit/d249de96b8381f1700904b929c232c855bfa9348))
+* **deps:** update module go.yaml.in/yaml/v3 to v4 ([#13](https://github.com/Charg/rotor/issues/13)) ([9fb49bb](https://github.com/Charg/rotor/commit/9fb49bbbfcc14cc1c6ad1b0ea71adf29eeed7fa7))
+* **gh-host:** rotor assumes github.com, so doctor and `gh api` fail on GitHub Enterprise Server ([#100](https://github.com/Charg/rotor/issues/100)) ([b253eb0](https://github.com/Charg/rotor/commit/b253eb0823d55ea7a5614e0b5ab89f6bef5872bb))
+
 ## [0.3.0](https://github.com/Charg/rotor/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 
