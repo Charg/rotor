@@ -947,6 +947,50 @@ func TestDecideDiffHolds(t *testing.T) {
 	}
 }
 
+func TestDecideCollisions(t *testing.T) {
+	merging := ft(t, 1, ticket.Merging, "", ftk(t, 1, 1, ticket.Done, `touches: ["internal/actions/**", "shared.go"]`))
+	released := ft(t, 2, ticket.InProgress, `worker: "w2"`, ftk(t, 2, 1, ticket.Ready, `touches: ["internal/actions/x/**", "shared.go"]`))
+	apart := ft(t, 3, ticket.Grading, "", ftk(t, 3, 1, ticket.Done, `touches: ["docs/**"]`))
+	head := "0123456789abcdef0123"
+	state := func(on bool, files ...string) State {
+		s := alive(fstate(5, merging, released, apart), "w2")
+		s.Config.DiffHolds = on
+		s.Config.SharedTouches = []string{"shared.go"}
+		s.Git = map[ticket.ID]GitFacts{fid(1): {Changed: files, Head: head, Diffed: true}}
+		return s
+	}
+	collisions := func(s State) []Action {
+		var out []Action
+		for _, a := range Decide(s).Actions {
+			if a.Kind == Collision {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	want := "00001's diff now reaches 00002's touches: internal/actions/x/a.go (head 0123456789ab)"
+	s := state(true, "internal/actions/b.go", "internal/actions/x/a.go", "shared.go", "docs/y.md")
+	got := collisions(s)
+	if len(got) != 1 || got[0].ID != fid(1) || got[0].Reason != want {
+		t.Fatalf("collisions %v, want one: %s", got, want)
+	}
+	if c := collisions(state(false, "internal/actions/x/a.go")); len(c) != 0 {
+		t.Fatalf("diff_holds off: collisions %v", c)
+	}
+	if c := collisions(state(true, "internal/actions/b.go", "shared.go")); len(c) != 0 {
+		t.Fatalf("diff missing the released job's touches: collisions %v", c)
+	}
+	// Once logged at this head, never again; a new head logs it again.
+	s.Collided = Collided([]events.Event{{Ticket: "00001", Actor: string(ticket.Rotor), Detail: want}})
+	if c := collisions(s); len(c) != 0 {
+		t.Fatalf("logged collision planned again: %v", c)
+	}
+	s.Git[fid(1)] = GitFacts{Changed: []string{"internal/actions/x/a.go"}, Head: "fedcba9876543210", Diffed: true}
+	if c := collisions(s); len(c) != 1 {
+		t.Fatalf("new head: collisions %v, want one", c)
+	}
+}
+
 // The pass's own record doesn't trigger another pass.
 func TestRelevant(t *testing.T) {
 	for p, want := range map[string]bool{

@@ -10,6 +10,7 @@ package reconcile
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -53,6 +54,9 @@ const (
 	Fail Kind = "fail"
 	// Dispatch starts a worker on a ready job.
 	Dispatch Kind = "dispatch"
+	// Collision logs, once per pair and head, that a merging job's diff now reaches the touches
+	// of an active job released past it (CollisionDetail). Its ID is the merging job's.
+	Collision Kind = "collision"
 )
 
 // Action is one thing a pass will do to one job.
@@ -153,6 +157,9 @@ type State struct {
 	// ReviewStarted are the jobs in review whose round has started every agent it needs so far
 	// (each reviewer, and the judge once they are all done), so a review step starts none.
 	ReviewStarted map[ticket.ID]bool
+	// Collided are the collisions the event log already has (Collided), by merging job, released
+	// job and head.
+	Collided map[string]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
 	// Backoff holds jobs whose last action failed until the given time.
@@ -208,6 +215,9 @@ func Decide(s State) Decision {
 			}
 		}
 	}
+	// 2b. Log when a merging job's diff reaches the touches of an active job released past it,
+	// once per pair and head. It changes no job, so neither pause nor backoff holds it.
+	d.Actions = append(d.Actions, s.collisions()...)
 	// 3. Take the next grading step for submitted jobs unless every ticket's grader is busy or
 	// done with this round.
 	if s.Grading {
@@ -254,13 +264,7 @@ func Decide(s State) Decision {
 	}
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
 	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
-	var active []unit
-	for _, u := range s.units() {
-		if dispatch.Active(u.status) {
-			u.changed, u.diffed = s.diff(u)
-			active = append(active, u)
-		}
-	}
+	active := s.active()
 	for _, u := range s.candidates() {
 		// What can't hold work is reaped, and the job dispatched on a later pass; the rest
 		// waits for a person.
@@ -334,6 +338,19 @@ func (s State) diff(u unit) ([]string, bool) {
 		return nil, false
 	}
 	return g.Changed, true
+}
+
+// active returns the active units (dispatch.Active), each with its diff when it holds by one
+// (State.diff).
+func (s State) active() []unit {
+	var out []unit
+	for _, u := range s.units() {
+		if dispatch.Active(u.status) {
+			u.changed, u.diffed = s.diff(u)
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // releasedDetail is a dispatch's detail when it went ahead past merging jobs whose declared
@@ -411,7 +428,7 @@ func overlapping(u unit, active []unit) (on []ticket.ID, paths []string, release
 		hits := func(g string) bool {
 			return slices.ContainsFunc(a.claimed(), func(h string) bool { return touches.Overlap(g, h) })
 		}
-		declared := slices.ContainsFunc(mine, hits)
+		declared := len(job.Overlap(u.touches, a.touches, u.shared)) > 0
 		if a.diffed {
 			files := a.claimedFiles()
 			hits = func(g string) bool {
@@ -455,18 +472,7 @@ func (u unit) claimedFiles() []string {
 
 // claimed returns u's touches that hold other jobs back: those its repo's shared_touches don't
 // cover.
-func (u unit) claimed() []string {
-	if len(u.shared) == 0 {
-		return u.touches
-	}
-	var out []string
-	for _, g := range u.touches {
-		if !touches.Covered(g, u.shared) {
-			out = append(out, g)
-		}
-	}
-	return out
-}
+func (u unit) claimed() []string { return job.Claimed(u.touches, u.shared) }
 
 // terminals returns u's terminals: those labelled with its job (its worker and its tickets'
 // graders), plus the one at its recorded worker address. A shaping session is never one of them:
@@ -495,6 +501,72 @@ func (s State) worktree(u unit) string {
 		}
 	}
 	return ""
+}
+
+// collisions are the Collision actions s calls for: for each merging unit that holds by its diff
+// (State.diff), each other active unit of its repo whose declared touches overlap its own (one a
+// diff_holds release let start) and whose claimed touches a file of the diff now matches, unless
+// the event log already has it at this head (State.Collided).
+func (s State) collisions() []Action {
+	active := s.active()
+	var out []Action
+	for _, m := range active {
+		if !m.diffed {
+			continue
+		}
+		head := s.Git[m.id].Head
+		for _, a := range active {
+			if a.id == m.id || a.repo != m.repo || len(job.Overlap(m.touches, a.touches, m.shared)) == 0 {
+				continue
+			}
+			var files []string
+			for _, f := range m.claimedFiles() {
+				if slices.ContainsFunc(a.claimed(), func(g string) bool { return touches.Match(g, f) }) {
+					files = append(files, f)
+				}
+			}
+			if len(files) == 0 || s.Collided[collisionKey(m.id, a.id, shortHead(head))] {
+				continue
+			}
+			out = append(out, Action{Kind: Collision, ID: m.id, Reason: CollisionDetail(m.id, a.id, head, files)})
+		}
+	}
+	return out
+}
+
+// CollisionDetail is the event detail of a Collision: "<NNNNN>'s diff now reaches <MMMMM>'s
+// touches: <files> (head <sha>)", m the merging job and a the job released past it.
+func CollisionDetail(m, a ticket.ID, head string, files []string) string {
+	return fmt.Sprintf("%s's diff now reaches %s's touches: %s (head %s)", m, a, strings.Join(files, ", "), shortHead(head))
+}
+
+var collisionPattern = regexp.MustCompile(`^(\d+)'s diff now reaches (\d+)'s touches: .* \(head ([0-9a-f]+)\)$`)
+
+// Collided finds the collisions the event log already has (CollisionDetail), by pair and head, so
+// a pass or a restart never logs one twice.
+func Collided(evs []events.Event) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range evs {
+		if e.Actor != string(ticket.Rotor) {
+			continue
+		}
+		if m := collisionPattern.FindStringSubmatch(e.Detail); m != nil {
+			out[m[1]+" "+m[2]+" "+m[3]] = true
+		}
+	}
+	return out
+}
+
+func collisionKey(m, a ticket.ID, head string) string {
+	return m.String() + " " + a.String() + " " + head
+}
+
+// shortHead is head cut to 12 characters, as a collision names it.
+func shortHead(head string) string {
+	if len(head) > 12 {
+		return head[:12]
+	}
+	return head
 }
 
 // GitFacts are what git says about a job's branch and worktree. Observe gathers them, so

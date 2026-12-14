@@ -864,6 +864,58 @@ func TestObserveDiffHolds(t *testing.T) {
 	}
 }
 
+// A merging job's diff reaching a released job's touches is logged once per head, across passes
+// and a restart.
+func TestCollisionLoggedOnce(t *testing.T) {
+	root := testutil.GitRepo(t)
+	withOrigin(t, root)
+	testutil.Git(t, root, "checkout", "-q", "-b", "rotor/00001-a", "main")
+	commit := func(name string) {
+		testutil.WriteFile(t, root, name, name+"\n")
+		testutil.Git(t, root, "add", name)
+		testutil.Git(t, root, "commit", "-q", "-m", name)
+	}
+	commit("docs/x.md")
+	testutil.Git(t, root, "checkout", "-q", "main")
+	writeJob(t, root, 1, ticket.Merging, "branch: rotor/00001-a")
+	writeTicket(t, root, 1, 1, ticket.Done, `touches: ["docs/**"]`)
+	writeJob(t, root, 2, ticket.Grading)
+	writeTicket(t, root, 2, 1, ticket.Done, `touches: ["docs/x.md"]`)
+	cfg := newConfig(root, 3)
+	cfg.DiffHolds = true
+	board := func() *reconcile.Reconciler {
+		return &reconcile.Reconciler{Config: cfg, Core: hctest.New(), Effects: &fakeEffects{}, Git: gitx.Git{}}
+	}
+	logged := func() int {
+		evs, err := events.Read(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range evs {
+			if e.Ticket == "00001" && strings.HasPrefix(e.Detail, "00001's diff now reaches 00002's touches: docs/x.md (head ") {
+				n++
+			}
+		}
+		return n
+	}
+	r := board()
+	r.Pass(t.Context())
+	r.Pass(t.Context())
+	board().Pass(t.Context())
+	if n := logged(); n != 1 {
+		t.Fatalf("collision logged %d times, want once", n)
+	}
+	testutil.Git(t, root, "checkout", "-q", "rotor/00001-a")
+	commit("docs/z.md")
+	testutil.Git(t, root, "checkout", "-q", "main")
+	board().Pass(t.Context())
+	board().Pass(t.Context())
+	if n := logged(); n != 2 {
+		t.Fatalf("collision logged %d times after a new head, want twice", n)
+	}
+}
+
 // withOrigin gives repo a bare origin with origin/HEAD set, and pushes a commit to origin's main
 // from another clone, as a merged PR does. It returns origin's new tip.
 func withOrigin(t *testing.T, repo string) string {

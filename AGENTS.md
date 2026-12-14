@@ -356,6 +356,20 @@ just test   # go test ./...
   `released past <NNNNN>[, ...]: its diff misses our touches`, which the executor logs as
   `dispatch: <reason>`. Nothing stops or re-holds a released job: a later collision is the
   merge-time conflict send-back's.
+- Two jobs of one repo overlap by declared touches through `job.Overlap` (`job.Claimed` drops
+  what `shared_touches` cover), shared by `internal/reconcile` and `internal/merge`. Every
+  send-back from merging (conflict and PR review through `prBounce`, failing checks through
+  `bounce`) appends `(*merge.Watcher).releasedNote`: the active jobs of the job's repo whose
+  declared touches overlap its own (only a `diff_holds` release lets one start), each with its
+  touches (`grade.ReleasedNote`), and to keep out of them or raise a `rotor concern`. With none
+  the message is unchanged.
+- When a merging job's diff (`GitFacts.Changed`, diff_holds on) reaches the claimed touches of
+  another active job of its repo whose declared touches overlap its own, the plan (`collisions`,
+  pure) emits a `Collision` action on the merging job and the executor logs its reason,
+  `<NNNNN>'s diff now reaches <MMMMM>'s touches: <files> (head <sha12>)`
+  (`reconcile.CollisionDetail`), as an event and nothing else: no record, no backoff. It is logged
+  once per pair and head: `Observe` reads the logged ones back (`reconcile.Collided`,
+  `State.Collided`), so neither the next pass nor a restart repeats it.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through

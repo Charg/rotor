@@ -216,7 +216,7 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 	n := t.Attempts + 1
 	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
-		text := grade.JobChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target)
+		text := grade.JobChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target) + w.releasedNote(t)
 		sent, err := w.send(ctx, t, text)
 		if err != nil {
 			return err

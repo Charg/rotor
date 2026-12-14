@@ -304,6 +304,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
+	s.Collided = Collided(evs)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -616,6 +617,9 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		if detail, err = r.Merger.WatchMerge(ctx, a.ID); detail != "" {
 			detail = "merge: " + detail
 		}
+	case Collision:
+		// It acts on no job: a failure to log it neither backs the job off nor clears its backoff.
+		return events.Append(r.Config.Data, events.Event{Ticket: a.ID.String(), Actor: string(ticket.Rotor), Detail: a.Reason})
 	default:
 		err = fmt.Errorf("unknown action %q", a.Kind)
 	}
