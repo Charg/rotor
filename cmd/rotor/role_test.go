@@ -89,7 +89,7 @@ func TestRoleSessionPlannerContext(t *testing.T) {
 		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
 	}
 	checkRoleContext(t, out, "planner", "rotor-planner")
-	for _, w := range []string{"ticket", "issue", "bug", ".scratch/", "not in GitHub issues"} {
+	for _, w := range []string{"ticket", "issue", "bug", "$ROTOR_JOBS", "not in GitHub issues"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("planner context lacks %q: %s", w, out)
 		}

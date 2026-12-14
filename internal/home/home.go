@@ -24,9 +24,28 @@ const (
 // CheckoutFile, in a project's data directory, names the main checkout the directory belongs to.
 const CheckoutFile = "checkout"
 
+// JobsEnv names the project's jobs directory (<data>/jobs) in the mgmt and planner terminals, so
+// their skills find the tracker without knowing the data directory's layout.
+const JobsEnv = "ROTOR_JOBS"
+
 // ProjectEnv overrides the project name a data directory is found by (Project), for a second
 // checkout whose rotor.toml names a project another checkout already claimed.
 const ProjectEnv = "ROTOR_PROJECT"
+
+// PassEnv adds $ProjectEnv to env when this process has it set, so an agent rotor starts resolves
+// the same data directory: the core starts terminals with its own environment, not rotor's. It
+// returns env, made when nil and there is something to add.
+func PassEnv(env map[string]string) map[string]string {
+	v := os.Getenv(ProjectEnv)
+	if v == "" {
+		return env
+	}
+	if env == nil {
+		env = map[string]string{}
+	}
+	env[ProjectEnv] = v
+	return env
+}
 
 // DataDir is rotor's data directory: $XDG_DATA_HOME/rotor, else ~/.local/share/rotor.
 func DataDir() (string, error) {

@@ -30,9 +30,12 @@ func newInitCmd(a *app) *cobra.Command {
 			"Adds .claude/settings.local.json to .gitignore, installs the rotor-mgmt\n" +
 			"and rotor-planner skills under .claude/skills/ unless the project has them, installs a Claude\n" +
 			"Code SessionStart hook in .claude/settings.local.json that records the mgmt and planner sessions\n" +
-			"(rotor role session), finds the project's herdr space, and makes sure the mgmt, planner and board\n" +
-			"terminals run in their own tabs, first in the space in that order. Without the herdr app it\n" +
-			"skips the space and tabs.\n\n" +
+			"(rotor role session), lists the project's data directory\n" +
+			"($XDG_DATA_HOME/rotor/projects/<project>/, where its jobs and rotor's state live) in that file's\n" +
+			"permissions.additionalDirectories, finds the project's herdr space, and makes sure the mgmt,\n" +
+			"planner and board terminals run in their own tabs, first in the space in that order. mgmt and the\n" +
+			"planner get $ROTOR_JOBS, the data directory's jobs/; every terminal gets $ROTOR_PROJECT when it\n" +
+			"is set. Without the herdr app it skips the space and tabs.\n\n" +
 			"The space is the one recorded in the project's data directory (state/app.json). If that is\n" +
 			"gone, or none is recorded, and init runs in a space with a single tab whose folder is this\n" +
 			"checkout (or unset), it uses the\n" +

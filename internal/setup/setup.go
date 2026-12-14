@@ -23,6 +23,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	rolepkg "github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/skills"
 )
@@ -86,6 +87,9 @@ func (in *Init) Run(ctx context.Context) error {
 		return err
 	}
 	if err := in.hook(); err != nil {
+		return err
+	}
+	if err := in.access(); err != nil {
 		return err
 	}
 	ws, err := in.space(ctx, cfg)
@@ -493,9 +497,11 @@ func (in *Init) terminal(ctx context.Context, cfg config.Config, w window, role 
 	argv, session := in.launch(role, agent)
 	p := hc.RunParams{Argv: argv, Cwd: in.Root, Labels: labels, Name: cfg.Project + "-" + role}
 	if role == hc.RoleMgmt || role == hc.RolePlanner {
-		// Its SessionStart hook (`rotor role session`) records the session under this role.
-		p.Env = map[string]string{rolepkg.Env: role}
+		// Its SessionStart hook (`rotor role session`) records the session under this role, and
+		// its skill finds the jobs at $ROTOR_JOBS.
+		p.Env = map[string]string{rolepkg.Env: role, home.JobsEnv: filepath.Join(cfg.Data, home.Jobs)}
 	}
+	p.Env = home.PassEnv(p.Env)
 	if ok {
 		for _, pane := range tab.Terminals {
 			leftovers = append(leftovers, pane.Terminal)

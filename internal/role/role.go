@@ -83,7 +83,7 @@ func Context(role string) string {
 		return "This terminal is the project's rotor planner. For any request to create, file, add or " +
 			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
 			"concern inbox, use the rotor-planner skill. Tickets and jobs live in rotor's local tracker " +
-			"under .scratch/, not in GitHub issues."
+			"under $ROTOR_JOBS (outside the repository), not in GitHub issues."
 	case "mgmt":
 		return "This terminal is the project's rotor mgmt agent. For a line starting `rotor: ` or a " +
 			"request to look after rotor jobs, use the rotor-mgmt skill. Planning jobs happens in the " +
