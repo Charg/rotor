@@ -37,7 +37,7 @@ exist); `rotor --version` says which build you are running.
 
 ## How work is organised
 
-- A **job** (`.scratch/<slug>-<NNNNN>/spec.md`) is the unit of work. It moves through
+- A **job** (`jobs/<slug>-<NNNNN>/spec.md` in the project's data directory, below) is the unit of work. It moves through
   `draft → ready → in-progress ⇄ needs-input → grading → merging → done` (or `failed`). rotor gives a
   ready job one worktree, one branch and one worker agent.
 - Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
@@ -52,10 +52,20 @@ exist); `rotor --version` says which build you are running.
 
 ## Project layout
 
+rotor keeps a project's jobs and its own state outside the repository, in the project's data
+directory: `$XDG_DATA_HOME/rotor/projects/<project>/` (else `~/.local/share/rotor/projects/<project>/`,
+on macOS too), with the jobs and their tickets in `jobs/` and rotor's records, event log, results
+and reports in `state/`. `<project>` is `rotor.toml`'s `project`; the directory records the
+checkout that first used it, and rotor refuses a second clone with the same project name until
+you give it `$ROTOR_PROJECT` (another name). Checkouts used with an older rotor kept them in
+`.scratch/` and `.rotor/`: every command but `rotor doctor` refuses such a checkout until
+`rotor migrate` moves them (with no board running and no job in progress).
+
+
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
 checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
 a fresh project space, it uses the current space and keeps that tab after its own; otherwise it
-creates one, and records the space in `.rotor/app.json`:
+creates one, and records the space in the data directory's `state/app.json`:
 
 - **mgmt**: a Claude session (skill `rotor-mgmt`) that handles escalations: failed, stalled and
   finished jobs, workers' questions, and new concerns. rotor types escalations into it. It raises
@@ -119,7 +129,8 @@ rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
 rotor ticket ready <id>             # Mark one draft ticket ready
-rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (.rotor/costs/): dollars and tokens per job and kind (--json)
+rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (state/costs/): dollars and tokens per job and kind (--json)
+rotor migrate                       # Move an older checkout's .scratch/ and .rotor/ to the data directory
 ```
 
 Older rotor releases ran each ticket through its own lifecycle. Tickets left in `in-progress`,

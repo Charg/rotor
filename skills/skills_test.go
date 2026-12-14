@@ -10,6 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/skills"
 )
 
@@ -46,7 +47,7 @@ func TestMgmtSkill(t *testing.T) {
 		"## `rotor: needs-input <NNNNN>`", "Don't answer on your own", "rotor job answer",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes jobs",
-		"(spike) - see .scratch/<job>/report.md", "the report is ready", "concern inbox for the planner",
+		"(spike) - see $ROTOR_JOBS/<job>/report.md", "`$ROTOR_JOBS/../state/`", "the report is ready", "concern inbox for the planner",
 		// job-done: workers record their own conventions; mgmt adds recurring gotchas to a standing PR.
 		"in the job's own PR", "two or more jobs", "`docs/agents-md`", "its own worktree",
 		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
@@ -55,7 +56,7 @@ func TestMgmtSkill(t *testing.T) {
 		"stalled in merging", "accept a merging job", "The job is in merging",
 		// Code review: what it is, the report, and that only the person waives.
 		"### `rotor: failed <NNNNN> at review`", "**Code review** is the stage between grading and merging",
-		".rotor/reports/<NNNNN>.json", "`blocking` ones", "`rejected` ones", "max_review_rounds",
+		"`state/reports/<NNNNN>.json`", "`blocking` ones", "`rejected` ones", "max_review_rounds",
 		"write the human a short recommendation, or retry", "a waive, with your reasoning",
 		"**mgmt never runs `rotor job waive`; only the person does.**", "`rotor job waive <NNNNN> --reason \"<why>\"`",
 	} {
@@ -78,11 +79,11 @@ func TestPlannerSkill(t *testing.T) {
 		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
 		"mgmt writes concerns, the planner writes jobs", "rotor-mgmt",
 		"## Shaping", "## Writing a feature", "## Sizing", "## touches", "## Editing", "## Concerns", "## Readying",
-		".scratch/<slug>-<NNNNN>/", "status: draft", "blocked_by", "touches", "type: fix", "breaking: true",
+		"`$ROTOR_JOBS/<slug>-<NNNNN>/`", "status: draft", "blocked_by", "touches", "type: fix", "breaking: true",
 		"issues/<NN>-<slug>.md", "**What to build:**", "**Acceptance criteria:**",
 		"rotor job ls", "rotor job show", "rotor job ready", "rotor ticket ls", "rotor ticket show",
 		"rotor ticket ready", "rotor concern ls", "rotor concern resolve",
-		"`.scratch/` is gitignored", "cut from `<remote>/<default>`, fetched just before",
+		"`ls -d \"$ROTOR_JOBS\"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null", "`$ROTOR_JOBS` is outside the repository", "cut from `<remote>/<default>`, fetched just before",
 		"run `rotor job ready <NNNNN>` straight away", "the human said it is draft work",
 		"the planner never edits state fields",
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",
@@ -143,11 +144,23 @@ func TestMgmtSkillMatchesLines(t *testing.T) {
 	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<job>"},
 		{Event: escalate.Concern, Subject: "<id>"}, {Event: escalate.Stalled, Subject: "<NNNNN>"},
 		{Event: escalate.NeedsInput, Subject: "<NNNNN>"},
-		{Event: escalate.Failed, Subject: "<NNNNN>", Stage: "review", Report: ".rotor/reports/<NNNNN>.json"},
+		{Event: escalate.Failed, Subject: "<NNNNN>", Stage: "review", Report: "/data/state/reports/<NNNNN>.json"},
 	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")
 		if !bytes.Contains(skills.Mgmt, []byte("## `"+head+"`")) {
 			t.Errorf("SKILL.md has no section for %q", head)
+		}
+	}
+}
+
+// The skills find jobs at $ROTOR_JOBS and state beside it: neither names the directories rotor
+// kept in the main checkout before (rotor migrate moves them).
+func TestSkillsNameNoLegacyPaths(t *testing.T) {
+	for name, md := range map[string][]byte{skills.MgmtName: skills.Mgmt, skills.PlannerName: skills.Planner} {
+		for _, gone := range []string{home.LegacyJobs, home.LegacyState + "/"} {
+			if bytes.Contains(md, []byte(gone)) {
+				t.Errorf("%s names %s", name, gone)
+			}
 		}
 	}
 }

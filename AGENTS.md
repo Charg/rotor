@@ -71,7 +71,7 @@
 
 Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
 TUI plus a CLI that runs a project's jobs through agents in herdr terminals and git worktrees.
-Design: `.scratch/rotor-00001/spec.md`, and `.scratch/feature-dispatch-00003/spec.md` for jobs.
+Design: `$ROTOR_JOBS/rotor-00001/spec.md`, and `$ROTOR_JOBS/feature-dispatch-00003/spec.md` for jobs.
 
 A job (`spec.md`) is the unit of work: one worktree, branch, worker and PR, with the full
 lifecycle (its playbook's rules, `job.RulesFor`): graded, then code reviewed (`review`, when its
@@ -107,6 +107,26 @@ just test   # go test ./...
 
 ### Conventions
 
+- A project's jobs and rotor's state live outside the repository, in its data directory
+  (`Config.Data`, `home.Project`: `$XDG_DATA_HOME/rotor/projects/<project>/`, else
+  `~/.local/share/rotor/projects/<project>/`, `<project>` being `$ROTOR_PROJECT` or the config's
+  `project`): `jobs/` (`home.Jobs`) and `state/` (`home.State`). State and tracker paths are
+  built from `Config.Data`, never `Config.Root`; `Config.Root` is the main checkout, for git,
+  worktrees and the repo's own files. A function that needs only state takes the data directory
+  (`data`); one that needs both takes both. In this file `state/...` and `jobs/...` are relative
+  to the data directory.
+- Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
+  checkout still holding `.scratch/` or `.rotor/` (`home.CheckMigrated`; `rotor migrate`,
+  `home.Migrate`, moves them) and claims the data directory for the checkout (`home.Claim`, its
+  `checkout` file), failing for a second checkout of the same project. Only `rotor migrate` and
+  `rotor doctor` load the config unchecked (`app.load`); doctor reports both conditions and
+  claims nothing. The old directory names are `home.LegacyJobs` / `home.LegacyState`, never
+  string literals.
+- Every terminal rotor starts gets `$ROTOR_PROJECT` when rotor has it (`home.PassEnv`, through
+  `dispatch.AgentEnv` for agents): the core starts terminals with its own environment. mgmt and
+  the planner also get `$ROTOR_JOBS` (`home.JobsEnv`), and init lists the data directory in
+  `.claude/settings.local.json`'s `permissions.additionalDirectories` so they can work on the
+  jobs; skills name `$ROTOR_JOBS`, never a path.
 - Talk to herdr-core through `internal/hc` (its socket API), never by shelling out to `hc`: the
   CLI starts a core when none is running, rotor must not.
 - Every `gh api` call passes `--hostname`: `gh api` goes to github.com otherwise and, unlike
@@ -138,7 +158,7 @@ just test   # go test ./...
   through `grade.Subjects(f)`, so a new grading mode changes only `Subjects`. Ask the grading mode
   `WholeUnit()` / `Agent()` rather than comparing it to `GradeVerify` or `GradeWholeUnit`.
 - A resubmitted per-ticket job regrades only the tickets `grade.Regrade` picks: a ticket whose
-  last verdict was satisfied (`grade.Kept`, `.rotor/graded/<NNNNN>-<NN>.json`, saved with the
+  last verdict was satisfied (`grade.Kept`, `state/graded/<NNNNN>-<NN>.json`, saved with the
   HEAD it was graded at) keeps it when no commit since carries its trailer and no file the
   worker changed since (the branch's own commits, and only hand-resolved files of its merges)
   matches its touches or its own commits' files. When any ticket is kept, the round first runs
@@ -153,11 +173,11 @@ just test   # go test ./...
   (`grade.WorkerChanges`, the regrade's own helper; no own commit, even an empty one). Rotor
   writes the round's report with `kept` naming X and logs "approval kept from <X>"
   (`review.Stage`'s `keep`). A `changes_requested` report never carries over.
-- Every grading round's verdict is kept in `.rotor/rounds/` (`grade.RoundVerdictPath`:
+- Every grading round's verdict is kept in `state/rounds/` (`grade.RoundVerdictPath`:
   `<NNNNN>-<NN>.r<round>.json` for a ticket, `<NNNNN>.r<round>.json` for the job itself, a
   whole-unit grader or verify gate), written by `recordVerdict` when `stepGrader` collects it
   (an unusable round's file holds the synthesized `failed` verdict; a kept ticket gets none) and
-  only when its content changes. The live `.rotor/verdicts/` file is removed at the next launch;
+  only when its content changes. The live `state/verdicts/` file is removed at the next launch;
   the round files never are, reap included. Code that measures grader quality reads past
   verdicts there, never from agent transcripts.
 - `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
@@ -172,14 +192,14 @@ just test   # go test ./...
   `hc.LabelJob`. Find terminals by these labels, not by name: a job's through `Terminal.Job()` or
   `hc.ListJob`. Workers get `$ROTOR_JOB`, the job's serial, which is all the CLI reads to know
   it runs as a job's worker. A whole-unit grader's (or verify gate's) record is
-  `.rotor/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
+  `state/graders/<NNNNN>-unit.json` (`grade.GraderRecordPath`); `<NNNNN>.json` is the feedback
   record (`grade.LoadRecord`).
 - A worker or grader command may carry `{session}` (`config.SessionPlaceholder`): each launch
   replaces it with a fresh UUID through `dispatch.ExpandSession`, so launch code never passes
   `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
   record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
   Code that needs an agent's session reads it from the record or, after reap, the event log.
-- Reap writes a job's cost digest, `.rotor/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
+- Reap writes a job's cost digest, `state/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
   session the event log's start events record (`cost.Refs`: id, role (`worker`, `grader`,
   `reviewer`, `judge`), the ticket or `unit` a grader judged or the reviewer's name, round) with its transcript totals (`cost.Summarize`), or `missing` when Claude
@@ -231,7 +251,7 @@ just test   # go test ./...
   replies aren't all posted, no new review round starts. Off, rotor doesn't read reviews at all.
 - A review PR round asks the worker to triage each point (`fixed`, `declined` or `asked`,
   `grade.Verdict*`) and write one reply per point, keyed by the thread's or review's node ID, to
-  `.rotor/replies/<NNNNN>.json` (`merge.RepliesPath`, parsed only by `merge.ParseReplies`). The
+  `state/replies/<NNNNN>.json` (`merge.RepliesPath`, parsed only by `merge.ParseReplies`). The
   round's points are recorded at the bounce (`MergeRecord.Replies`), so `rotor job submit`
   checks the file with no network (`merge.CheckReplies`, called from `cmd/rotor` because
   `internal/job` can't import `internal/merge`) until the job is back in merging. The round keeps
@@ -250,14 +270,14 @@ just test   # go test ./...
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
   round is the job's n-th entry into review (`review.RoundOf`); every enabled reviewer starts at
   once, the judge only once each has reported or failed, and each agent's progress is its record,
-  `.rotor/reviewers/<NNNNN>-<name>.json` (`review.RecordPath`, `-judge` for the judge). Reviewers
+  `state/reviewers/<NNNNN>-<name>.json` (`review.RecordPath`, `-judge` for the judge). Reviewers
   carry `hc.RoleReviewer`, the judge `hc.RoleJudge`, both with `hc.LabelJob` and
   `hc.LabelReviewer` (the reviewer's name, or `judge`); their tabs are `r-<NNNNN>-<name>` and
   `j-<NNNNN>`. A terminal that judges a job's work rather than doing it is `Terminal.Judges()`
   (grader, reviewer, judge): use it, not a role comparison, wherever a worker is told apart. An
-  agent writes to `$ROTOR_FINDINGS` (`.rotor/findings/`, live, removed when the job leaves
+  agent writes to `$ROTOR_FINDINGS` (`state/findings/`, live, removed when the job leaves
   review); rotor keeps each reviewer's findings and the judge's report per round in
-  `.rotor/reviews/` (`review.RoundPath`) and the last report in `.rotor/reports/<NNNNN>.json`
+  `state/reviews/` (`review.RoundPath`) and the last report in `state/reports/<NNNNN>.json`
   (`review.ReportPath`, `review.LoadReport`), never removed, reap included. Unusable output gets
   one more agent, then the reviewer counts as failed (the judge still runs) or, for the judge,
   the job fails. Send-backs (review → in-progress) count against `max_review_rounds`
@@ -273,7 +293,7 @@ just test   # go test ./...
   when `$ROTOR_ROLE` or `$ROTOR_JOB` is set (`action.PersonOnly`, a guard, not security): mgmt
   may suggest a waive, never run one. It takes no board lock, so it works beside a running board.
   The `rotor: failed` escalation of a job failed at review names the stage and the report
-  (`Escalation.Stage`, `Report`: `rotor: failed <NNNNN> at review - see .rotor/reports/<NNNNN>.json
+  (`Escalation.Stage`, `Report`: `rotor: failed <NNNNN> at review - see <data>/state/reports/<NNNNN>.json
   and ...`), and the mgmt skill has a section for that line.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
@@ -293,7 +313,7 @@ just test   # go test ./...
   core has lost it (a core restart) or it exited: the role's command restarts in that tab
   rather than a new one, unless the tab shows the terminal running init. With no recorded space
   open, init adopts the single-tab space it runs in (`$HC_TERMINAL_ID`, `Init.Self`).
-- A role's live Claude Code session is its record, `.rotor/roles/<role>.json` (`internal/role`:
+- A role's live Claude Code session is its record, `state/roles/<role>.json` (`internal/role`:
   `role.Path`, `role.Load`, `role.Save`, which writes only on change). Only Claude Code's
   `SessionStart` hook writes it, through the hidden `rotor role session`, which init installs in
   the main checkout's `.claude/settings.local.json` (gitignored; `setup.SettingsPath`) and which
@@ -318,12 +338,12 @@ just test   # go test ./...
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
 - Type into an agent terminal only with `hc.SendWhenReady`. The core's `terminal.send` `if`
   accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
-  `busy` and `gone`: park the text under `.rotor/` (see `answers/`, `feedback/`) and hand it to
+  `busy` and `gone`: park the text under `state/` (see `answers/`, `feedback/`) and hand it to
   the next worker's first prompt.
 - Reconciler steps must be idempotent across restarts. Keep per-job progress in a record
-  under `.rotor/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
+  under `state/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.
-- Any write under `.rotor/` wakes the reconciler for another pass (`reconcile/run.go`,
+- Any write under the data directory's `jobs/` or `state/` wakes the reconciler for another pass (`reconcile/run.go`,
   `relevant`). A record written during a pass must be written only when its content changes, or
   the board loops; refresh a heartbeat field at most every `reconcile.DefaultResync`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
@@ -420,6 +440,10 @@ just test   # go test ./...
 
 - Tests that run the CLI unset `ROTOR_JOB`, `ROTOR_TICKET` and `ROTOR_GRADING`: workers run
   `just test` with them set.
+- Tests never touch the user's data directory: `testutil.GitRepo` points `$XDG_DATA_HOME` at a
+  temporary directory (`testutil.DataHome`, one per top-level test), `cmd/rotor`'s `TestMain`
+  sets one for the package, and a test that builds a `config.Config` by hand sets its `Data`.
+  In `cmd/rotor` tests, `dataDir(t, repo)` is the project's data directory.
 - `hctest.Fake.After(method, fn)` replaces that method's hook; it doesn't add one. The test
   helpers' default `terminal.run` hook adopts the terminal into the app's tab, so a test that sets
   its own (`env.onWorkerRun` in `internal/dispatch`, a `core.Finish` for "exits before shown")
