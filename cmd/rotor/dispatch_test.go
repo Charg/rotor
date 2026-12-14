@@ -92,7 +92,7 @@ func TestDispatchAndReapCmd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, events.File)); err != nil {
 		t.Errorf("no event log in the data directory: %v", err)
 	}
-	for _, name := range []string{".rotor", ".scratch", home.State, home.Jobs} {
+	for _, name := range []string{home.LegacyState, home.LegacyJobs, home.State, home.Jobs} {
 		if _, err := os.Stat(filepath.Join(repo, name)); !os.IsNotExist(err) {
 			t.Errorf("main checkout has %s: %v", name, err)
 		}

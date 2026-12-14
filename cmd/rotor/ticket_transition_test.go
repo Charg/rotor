@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/testutil"
 )
 
@@ -103,8 +104,10 @@ func TestTicketTransitionCommands(t *testing.T) {
 			if len(evs) != 1 {
 				t.Fatalf("events = %v", evs)
 			}
-			if _, err := os.Stat(filepath.Join(dataDir(t, wt), "state")); !os.IsNotExist(err) {
-				t.Errorf(".rotor created in the worktree: %v", err)
+			for _, d := range []string{home.LegacyState, home.State} {
+				if _, err := os.Stat(filepath.Join(wt, d)); !os.IsNotExist(err) {
+					t.Errorf("%s created in the worktree: %v", d, err)
+				}
 			}
 		})
 	}

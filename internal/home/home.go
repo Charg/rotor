@@ -70,23 +70,39 @@ func Claim(dir, checkout string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, CheckoutFile)
-	b, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	owner, err := Owner(dir)
+	if err != nil {
+		return err
+	}
+	if owner == "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(path, []byte(abs+"\n"), 0o644)
-	case err != nil:
+		return os.WriteFile(filepath.Join(dir, CheckoutFile), []byte(abs+"\n"), 0o644)
+	}
+	return conflict(dir, owner, abs)
+}
+
+// Check is Claim without the write: the error Claim would return when dir belongs to a checkout
+// other than checkout, else nil (dir unclaimed included).
+func Check(dir, checkout string) error {
+	abs, err := filepath.Abs(checkout)
+	if err != nil {
 		return err
 	}
-	owner := strings.TrimSpace(string(b))
-	if same(owner, abs) {
+	owner, err := Owner(dir)
+	if err != nil || owner == "" {
+		return err
+	}
+	return conflict(dir, owner, abs)
+}
+
+func conflict(dir, owner, checkout string) error {
+	if same(owner, checkout) {
 		return nil
 	}
 	return fmt.Errorf("%s belongs to the checkout %s, not %s: set $%s to another project name for this checkout",
-		dir, owner, abs, ProjectEnv)
+		dir, owner, checkout, ProjectEnv)
 }
 
 // Owner returns the main checkout data directory dir belongs to, or "" when none has claimed it.

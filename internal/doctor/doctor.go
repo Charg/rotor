@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 )
 
 // Level is a check's outcome.
@@ -115,6 +116,8 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(Result{Name: "config", Level: Pass, Detail: fmt.Sprintf("project %s, merge_policy %s", cfg.Project, cfg.MergePolicy)})
 	}
 
+	add(dataDir(cfg))
+
 	if windowOpen {
 		add(space(cfg.Data, layout))
 	}
@@ -161,6 +164,22 @@ func Failed(rs []Result) bool {
 		}
 	}
 	return false
+}
+
+// dataDir reports the project's data directory. A main checkout still holding .scratch/ or
+// .rotor/ fails, as does a data directory another checkout has claimed: every command but migrate
+// and doctor refuses them. Doctor claims nothing.
+func dataDir(cfg config.Config) Result {
+	const name = "data directory"
+	if err := home.CheckMigrated(cfg.Root); err != nil {
+		return Result{Name: name, Level: Fail, Detail: err.Error(),
+			Fix: "run `rotor migrate` (with no board running and no job in progress)"}
+	}
+	if err := home.Check(cfg.Data, cfg.Root); err != nil {
+		return Result{Name: name, Level: Fail, Detail: err.Error(),
+			Fix: "set $" + home.ProjectEnv + " (or project in " + config.FileName + ") to another project name for this checkout"}
+	}
+	return Result{Name: name, Level: Pass, Detail: cfg.Data}
 }
 
 // Print writes results as aligned lines, each problem followed by its fix.

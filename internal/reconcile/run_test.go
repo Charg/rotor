@@ -11,7 +11,6 @@ import (
 
 // A write under the data directory's state/ or jobs/ wakes the reconciler, even when the data
 // directory doesn't exist yet when it starts; one in the main checkout doesn't.
-// (The legacy .rotor and .scratch names below are what the main checkout must no longer hold.)
 func TestWatchFilesWakesOnDataDir(t *testing.T) {
 	checkout, data := t.TempDir(), filepath.Join(t.TempDir(), "proj")
 	woke := make(chan struct{}, 16)
@@ -60,8 +59,8 @@ func TestWatchFilesWakesOnDataDir(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 	drain()
-	write(checkout, filepath.Join(".rotor", "events.jsonl"))
-	write(checkout, filepath.Join(".scratch", "f-00001", "spec.md"))
+	write(checkout, filepath.Join(home.LegacyState, "events.jsonl"))
+	write(checkout, filepath.Join(home.LegacyJobs, "f-00001", "spec.md"))
 	select {
 	case <-woke:
 		t.Error("a write in the main checkout woke the reconciler")

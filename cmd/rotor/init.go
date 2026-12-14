@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	herdrapp "github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/hc"
@@ -46,6 +47,12 @@ func newInitCmd(a *app) *cobra.Command {
 			root, err := a.root(ctx)
 			if err != nil {
 				return err
+			}
+			// A rotor.toml that doesn't load is setup's to report.
+			if cfg, err := config.Load(root); err == nil {
+				if err := checkHome(cfg); err != nil {
+					return err
+				}
 			}
 			socket, err := hc.SocketPath()
 			if err != nil {

@@ -84,6 +84,11 @@ func recordRoleSession(cmd *cobra.Command, a *app) error {
 	if err != nil {
 		return err
 	}
+	// Recording in an unmigrated checkout would put state in the data directory rotor migrate
+	// moves .rotor/ into, and it refuses a target that holds files.
+	if err := checkHome(cfg); err != nil {
+		return err
+	}
 	_, err = role.Save(cfg.Data, r, role.Record{Session: in.SessionID})
 	return err
 }

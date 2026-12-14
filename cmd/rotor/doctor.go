@@ -25,8 +25,8 @@ func newDoctorCmd(a *app) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// Outside a repository there are no tickets: the git check reports that.
-			if data, err := a.data(cmd.Context()); err == nil {
-				err := ticket.CheckLegacyAt(data)
+			if cfg, err := a.load(cmd.Context()); err == nil {
+				err := ticket.CheckLegacyAt(cfg.Data)
 				if _, ok := errors.AsType[*ticket.LegacyError](err); ok {
 					return err
 				}

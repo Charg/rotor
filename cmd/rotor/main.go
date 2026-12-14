@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/tui"
 )
@@ -36,14 +37,39 @@ func (a *app) root(ctx context.Context) (string, error) {
 	return a.git.MainRoot(ctx, a.dir)
 }
 
-// open loads the config of the main checkout containing --dir. Its Root is the main checkout
-// (git, the repo's files) and its Data the project's data directory (jobs and rotor's state).
-func (a *app) open(ctx context.Context) (config.Config, error) {
+// load loads the config of the main checkout containing --dir, with no check of its data
+// directory: only rotor migrate, rotor doctor and rotor init use it; every other command opens
+// the project.
+func (a *app) load(ctx context.Context) (config.Config, error) {
 	root, err := a.root(ctx)
 	if err != nil {
 		return config.Config{}, err
 	}
 	return config.Load(root)
+}
+
+// open opens the project of the main checkout containing --dir: its config, whose Root is the
+// main checkout (git, the repo's files) and Data the project's data directory (jobs and rotor's
+// state). It refuses a checkout that still holds .scratch/ or .rotor/ and a data directory that
+// belongs to another checkout (checkHome).
+func (a *app) open(ctx context.Context) (config.Config, error) {
+	cfg, err := a.load(ctx)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if err := checkHome(cfg); err != nil {
+		return config.Config{}, err
+	}
+	return cfg, nil
+}
+
+// checkHome refuses a main checkout that still holds the tracker or rotor's state (run rotor
+// migrate) and claims the data directory for it, failing when another checkout has it.
+func checkHome(cfg config.Config) error {
+	if err := home.CheckMigrated(cfg.Root); err != nil {
+		return err
+	}
+	return home.Claim(cfg.Data, cfg.Root)
 }
 
 // dirs returns the main checkout and the project's data directory.
@@ -96,7 +122,7 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.SetErr(stderr)
 	cmd.PersistentFlags().StringVarP(&a.dir, "dir", "C", ".", "run as if started in this directory")
 	cmd.AddCommand(newTicketCmd(a), newJobCmd(a), newConcernCmd(a), newDebugCmd(a), newRoleCmd(a))
-	cmd.AddCommand(newInitCmd(a), newDoctorCmd(a), newStatsCmd(a))
+	cmd.AddCommand(newInitCmd(a), newDoctorCmd(a), newStatsCmd(a), newMigrateCmd(a))
 	cmd.AddCommand(newDispatchCmd(a), newReapCmd(a), newGradeCmd(a), newPauseCmd(a), newResumeCmd(a))
 	return cmd
 }

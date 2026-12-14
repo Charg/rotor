@@ -513,7 +513,7 @@ func TestMissingIgnores(t *testing.T) {
 		{".claude/settings.local.json\n", nil},
 		{"/.claude/settings.local.json", nil},
 		{"rotor\n# .claude/settings.local.json\n", []string{".claude/settings.local.json"}},
-		{".rotor/\n.scratch/\n", []string{".claude/settings.local.json"}},
+		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{".claude/settings.local.json"}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)
