@@ -39,7 +39,7 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker stri
 	add(rec.Terminal, rec.Tab)
 	add(worker, "")
 	for _, term := range terms {
-		if term.Label(hc.LabelRole) != hc.RoleGrader {
+		if term.Label(hc.LabelRole) != hc.RoleGrader && !term.Shapes() {
 			add(term.Address, term.Label(app.LabelTab))
 		}
 	}

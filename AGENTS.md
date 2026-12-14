@@ -385,8 +385,10 @@ just test   # go test ./...
   `$ROTOR_JOBS` and `$ROTOR_PROJECT`; never `ROTOR_JOB` (a worker's) nor `ROTOR_ROLE=planner`
   (it would take over the planner's record). `rotor role session` records its session per job in
   `state/shapers/<NNNNN>.json` (`role.ShaperPath`, `role.LoadShaper`, `role.SaveShaper`) and
-  tells it the job and the rotor-planner skill (`role.Context(role, job)`). A shaper is not
-  `Terminal.Judges()`, and rotor never closes its tab: the human does.
+  tells it the job and the rotor-planner skill (`role.Context(role, job)`). A shaper is neither
+  `Terminal.Judges()` nor the job's worker: code that finds a job's worker or leftovers among
+  the terminals labelled with it skips `Terminal.Shapes()` (the reconciler's `terminals`,
+  redispatch, the board's `jobWorker`). rotor never closes its tab: the human does.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
