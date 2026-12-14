@@ -1,5 +1,5 @@
 // Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, installs the mgmt and planner skills and the hook that records their sessions, and makes sure the project's herdr space and its mgmt,
+// out of git, installs (and updates) the mgmt and planner skills and the hook that records their sessions, and makes sure the project's herdr space and its mgmt,
 // planner and board terminals exist, with their tabs first in the space in that order.
 // Every step is idempotent: a second run changes nothing.
 package setup
@@ -30,9 +30,14 @@ import (
 )
 
 // Ignored are the .gitignore entries init adds: the local Claude Code settings that hold the
-// SessionStart hook (SettingsPath). rotor's jobs and state live outside the repository, in the
-// project's data directory (config.Config.Data).
-var Ignored = []string{filepath.ToSlash(SettingsPath)}
+// SessionStart hook (SettingsPath) and the skills rotor installs, which it generates
+// (skills.Install). rotor's jobs and state live outside the repository, in the project's data
+// directory (config.Config.Data).
+var Ignored = []string{
+	filepath.ToSlash(SettingsPath),
+	skills.Dir(skills.MgmtName) + "/",
+	skills.Dir(skills.PlannerName) + "/",
+}
 
 // Init sets up one project. Core and App are required; an App that reports app.ErrUnavailable
 // makes init skip the space and tabs (headless).
@@ -56,6 +61,9 @@ type Init struct {
 	// cost.ErrNoTranscript when it is gone; nil finds none. A role is resumed only when its
 	// recorded session's transcript exists.
 	Transcript func(id string) (string, error)
+	// Tracked lists the files git tracks in a checkout (doctor.GitFiles); nil skips the check
+	// that warns about installed skills git still tracks.
+	Tracked doctor.FileLister
 	// Fresh starts mgmt and the planner with their command even when a session is recorded
 	// (rotor init --fresh). Live role terminals are left alone either way.
 	Fresh bool
@@ -100,7 +108,7 @@ func (in *Init) Run(ctx context.Context) error {
 	if err := in.ignore(); err != nil {
 		return err
 	}
-	if err := in.skills(); err != nil {
+	if err := in.skills(ctx); err != nil {
 		return err
 	}
 	if err := in.hook(); err != nil {
@@ -317,47 +325,76 @@ func (in *Init) lookPath(p string) (string, error) {
 }
 
 // SkillPath and PlannerSkillPath are where init installs the mgmt and planner skills, relative to
-// the main checkout: project skills, which the Claude Code sessions in the mgmt and planner tabs
-// (started in the main checkout) load.
+// the main checkout (skills.Path).
 var (
-	SkillPath        = skillPath(skills.MgmtName)
-	PlannerSkillPath = skillPath(skills.PlannerName)
+	SkillPath        = filepath.FromSlash(skills.Path(skills.MgmtName))
+	PlannerSkillPath = filepath.FromSlash(skills.Path(skills.PlannerName))
 )
 
-func skillPath(name string) string { return filepath.Join(".claude", "skills", name, "SKILL.md") }
-
-// skills installs each skill the project lacks. One already present is left alone: it may be edited.
-func (in *Init) skills() error {
-	for _, s := range []struct {
-		path, what string
-		body       []byte
-	}{
-		{SkillPath, "how mgmt handles escalations", skills.Mgmt},
-		{PlannerSkillPath, "how the planner shapes and readies jobs", skills.Planner},
-	} {
-		if err := in.skill(s.path, s.what, s.body); err != nil {
-			return err
+// skills brings the installed skills up to date with this rotor (skills.Install: a missing or
+// outdated one is written, a symlinked one left alone) and says how to untrack those git still
+// tracks. Init never stages or commits.
+func (in *Init) skills(ctx context.Context) error {
+	cs, err := skills.Install(in.Root)
+	var managed []string
+	for _, c := range cs {
+		rel := skills.Path(c.Name)
+		switch c.State {
+		case skills.Written:
+			in.say("%s: written: %s", rel, aboutSkill(c.Name))
+		case skills.Updated:
+			in.say("%s: updated to this rotor's version (rotor owns it: put project rules in AGENTS.md)", rel)
+		case skills.Linked:
+			in.say("%s: a symlink, left alone", rel)
+		default:
+			in.say("%s: current", rel)
+		}
+		if c.State != skills.Linked {
+			managed = append(managed, c.Name)
 		}
 	}
+	if err != nil {
+		return err
+	}
+	in.untrack(ctx, managed)
 	return nil
 }
 
-func (in *Init) skill(rel, what string, body []byte) error {
-	path := filepath.Join(in.Root, rel)
-	if _, err := os.Stat(path); err == nil {
-		in.say("%s: present", rel)
-		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+// untrack warns about the skills of names git still tracks (a project from before rotor generated
+// them) and prints the command that untracks them. It runs nothing.
+func (in *Init) untrack(ctx context.Context, names []string) {
+	if in.Tracked == nil || len(names) == 0 {
+		return
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	files, err := in.Tracked(ctx, in.Root)
+	if err != nil {
+		in.say("skills: warning: can't list the files git tracks: %v", err)
+		return
 	}
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+	var tracked []string
+	for _, n := range names {
+		if skills.Tracked(files, n) {
+			tracked = append(tracked, n)
+		}
 	}
-	in.say("%s: written: %s", rel, what)
-	return nil
+	if len(tracked) == 0 {
+		return
+	}
+	dirs := make([]string, len(tracked))
+	for i, n := range tracked {
+		dirs[i] = skills.Dir(n)
+	}
+	in.say("skills: warning: git tracks %s, which rotor now generates and keeps current; untrack it with `%s` and commit that with .gitignore",
+		strings.Join(dirs, ", "), skills.UntrackCommand(tracked))
+}
+
+func aboutSkill(name string) string {
+	for _, s := range skills.All {
+		if s.Name == name {
+			return s.About
+		}
+	}
+	return name
 }
 
 // ignore appends the Ignored entries .gitignore lacks.

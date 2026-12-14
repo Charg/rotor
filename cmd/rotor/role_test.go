@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/skills"
 )
 
 // runStdin runs the CLI with stdin.
@@ -170,5 +171,78 @@ func TestRoleSessionShaperNoJob(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dataDir(t, repo), role.ShaperDir)); !os.IsNotExist(err) {
 		t.Errorf("wrote %s: %v", role.ShaperDir, err)
+	}
+}
+
+// Every mgmt, planner and shaping session start brings the installed skills up to date: an
+// outdated one is replaced, a current one isn't rewritten, a symlinked one is left alone.
+func TestRoleSessionRefreshesSkills(t *testing.T) {
+	for _, r := range []string{"mgmt", "planner", "shaper"} {
+		t.Run(r, func(t *testing.T) {
+			repo, wt := project(t)
+			t.Setenv(role.Env, r)
+			t.Setenv(role.ShapingEnv, "00063")
+			testutil.WriteFile(t, repo, skills.Path(skills.MgmtName), "rotor feature ls")
+			testutil.WriteFile(t, repo, "src/planner/SKILL.md", "source")
+			if err := os.Symlink("../../src/planner", filepath.Join(repo, skills.Dir(skills.PlannerName))); err != nil {
+				t.Fatal(err)
+			}
+			out, errOut, err := runStdin(t, hookInput("s1", wt), "role", "session")
+			if err != nil || errOut != "" {
+				t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+			}
+			skill := skills.PlannerName
+			if r == "mgmt" {
+				skill = skills.MgmtName
+			}
+			checkRoleContext(t, out, r, skill)
+			mgmt := filepath.Join(repo, skills.Path(skills.MgmtName))
+			if b, _ := os.ReadFile(mgmt); string(b) != string(skills.Mgmt) {
+				t.Errorf("mgmt skill = %q, want the embedded one", b)
+			}
+			if b, _ := os.ReadFile(filepath.Join(repo, "src/planner/SKILL.md")); string(b) != "source" {
+				t.Errorf("symlinked planner skill = %q, want it left alone", b)
+			}
+			old := time.Unix(1, 0)
+			if err := os.Chtimes(mgmt, old, old); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := runStdin(t, hookInput("s1", repo), "role", "session"); err != nil {
+				t.Fatal(err)
+			}
+			if st, _ := os.Stat(mgmt); !st.ModTime().Equal(old) {
+				t.Errorf("a current skill was rewritten")
+			}
+		})
+	}
+}
+
+// A skill that can't be written goes to stderr; the session is still recorded and told its role.
+func TestRoleSessionSkillsFail(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "mgmt")
+	testutil.WriteFile(t, repo, ".claude/skills", "a file, not a directory")
+	out, errOut, err := runStdin(t, hookInput("s1", repo), "role", "session")
+	if err != nil {
+		t.Fatalf("role session: %v; want exit 0", err)
+	}
+	checkRoleContext(t, out, "mgmt", "rotor-mgmt")
+	if !strings.Contains(errOut, "skills") {
+		t.Errorf("stderr = %q, want the skills error", errOut)
+	}
+	if r, err := role.Load(dataDir(t, repo), "mgmt"); err != nil || r.Session != "s1" {
+		t.Errorf("record = %+v, %v; want s1", r, err)
+	}
+}
+
+// Other roles install nothing.
+func TestRoleSessionWorkerNoSkills(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "worker")
+	if _, _, err := runStdin(t, hookInput("s1", repo), "role", "session"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".claude", "skills")); !os.IsNotExist(err) {
+		t.Errorf("a worker session installed skills: %v", err)
 	}
 }

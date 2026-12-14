@@ -9,9 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/role"
+	"github.com/Charg/rotor/skills"
 )
 
 func newRoleCmd(a *app) *cobra.Command {
@@ -39,7 +41,9 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 			"is mgmt or planner, writes the session id to state/roles/<role>.json in the project's data\n" +
 			"directory (for shaper, to state/shapers/<NNNNN>.json, $" + role.ShapingEnv + " naming the job) and\n" +
 			"prints the hook's JSON output, whose additionalContext tells the session its role and skill\n" +
-			"(stdout goes into the agent's context). It prints that even when recording fails. For any other\n" +
+			"(stdout goes into the agent's context). It prints that even when recording fails. For those\n" +
+			"roles it also brings the skills installed in the main checkout up to date with this rotor, as\n" +
+			"rotor init does. For any other\n" +
 			"role it does nothing and prints nothing. It always exits 0; errors go to stderr.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -100,8 +104,22 @@ func recordRoleSession(cmd *cobra.Command, a *app) error {
 	rec := role.Record{Session: in.SessionID}
 	if r == hc.RoleShaper {
 		_, err = role.SaveShaper(cfg.Data, shaping, rec)
+	} else {
+		_, err = role.Save(cfg.Data, r, rec)
+	}
+	return errors.Join(err, refreshSkills(cfg))
+}
+
+// refreshSkills brings the skills installed in the project's primary repo, where init installs
+// them, up to date with this rotor (skills.Install), so an upgrade reaches mgmt, the planner and
+// shaping sessions at their next start. It prints nothing: stdout goes into the agent's context.
+func refreshSkills(cfg config.Config) error {
+	prim, err := cfg.ForRepo("")
+	if err != nil {
 		return err
 	}
-	_, err = role.Save(cfg.Data, r, rec)
-	return err
+	if _, err := skills.Install(prim.Root); err != nil {
+		return fmt.Errorf("refresh skills: %w", err)
+	}
+	return nil
 }

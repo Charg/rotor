@@ -11,10 +11,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/doctor"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/home"
@@ -94,7 +97,7 @@ func (e *env) files(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	err := filepath.WalkDir(e.root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
 			return err
 		}
 		b, err := os.ReadFile(path)
@@ -142,7 +145,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
 	}
-	if got := files[".gitignore"]; got != ".claude/settings.local.json\n" {
+	if got := files[".gitignore"]; got != ".claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
 		t.Fatalf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
@@ -440,21 +443,13 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	toml := "project = \"other\"\nmerge_policy = \"local\"\n"
 	testutil.WriteFile(t, e.root, config.FileName, toml)
 	testutil.WriteFile(t, e.root, ".gitignore", "bin\n/.rotor")
-	testutil.WriteFile(t, e.root, setup.SkillPath, "my own mgmt skill")
-	testutil.WriteFile(t, e.root, setup.PlannerSkillPath, "my own planner skill")
 	e.init(t)
 	files := e.files(t)
 	if files[config.FileName] != toml {
 		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
 	}
-	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n" {
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
 		t.Errorf(".gitignore = %q", got)
-	}
-	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
-		t.Errorf("mgmt skill rewritten: %q", got)
-	}
-	if got := files[setup.PlannerSkillPath]; got != "my own planner skill" {
-		t.Errorf("planner skill rewritten: %q", got)
 	}
 	// The config's project names the terminals.
 	ts, _ := e.core.List(t.Context(), hc.ListParams{Labels: map[string]string{hc.LabelProject: "other"}})
@@ -489,31 +484,122 @@ func TestInitRunFailure(t *testing.T) {
 	}
 }
 
-// A project with only its own mgmt skill gets the planner skill and keeps its mgmt one.
-func TestInitAddsPlannerSkill(t *testing.T) {
+// Init owns the installed skills: it writes a missing one, replaces an outdated one, leaves a
+// current one unwritten and a symlinked one alone, and a second run changes nothing.
+func TestInitSkills(t *testing.T) {
 	e := newEnv(t)
 	e.app.SetUnavailable(true)
-	testutil.WriteFile(t, e.root, setup.SkillPath, "my own mgmt skill")
+	testutil.WriteFile(t, e.root, setup.SkillPath, "rotor feature ls")
+	testutil.WriteFile(t, e.root, "skills/rotor-planner/SKILL.md", "source")
+	if err := os.Symlink("../../skills/rotor-planner", filepath.Join(e.root, ".claude/skills/rotor-planner")); err != nil {
+		t.Fatal(err)
+	}
 	e.init(t)
 	files := e.files(t)
-	if got := files[setup.SkillPath]; got != "my own mgmt skill" {
-		t.Errorf("mgmt skill rewritten: %q", got)
+	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
+		t.Errorf("outdated mgmt skill = %q, want it replaced", got)
 	}
-	if got := files[setup.PlannerSkillPath]; got != string(skills.Planner) {
-		t.Errorf("planner skill = %q", got)
+	if got := files["skills/rotor-planner/SKILL.md"]; got != "source" {
+		t.Errorf("symlinked planner skill = %q, want it left alone", got)
+	}
+	for _, w := range []string{".claude/skills/rotor-mgmt/SKILL.md: updated", ".claude/skills/rotor-planner/SKILL.md: a symlink, left alone"} {
+		if !strings.Contains(e.out.String(), w) {
+			t.Errorf("init output lacks %q", w)
+		}
+	}
+
+	// A missing skill is written; a current one isn't rewritten.
+	if err := os.Remove(filepath.Join(e.root, ".claude/skills/rotor-planner")); err != nil {
+		t.Fatal(err)
+	}
+	mgmt := filepath.Join(e.root, setup.SkillPath)
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(mgmt, old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.out.Reset()
+	e.init(t)
+	if got := e.files(t)[setup.PlannerSkillPath]; got != string(skills.Planner) {
+		t.Errorf("missing planner skill = %q, want it written", got)
+	}
+	if st, _ := os.Stat(mgmt); !st.ModTime().Equal(old) {
+		t.Errorf("a current skill was rewritten")
+	}
+
+	// A second run changes nothing.
+	before := e.files(t)
+	planner := filepath.Join(e.root, setup.PlannerSkillPath)
+	if err := os.Chtimes(planner, old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.out.Reset()
+	e.init(t)
+	if after := e.files(t); !maps.Equal(before, after) {
+		t.Errorf("second init changed files")
+	}
+	for _, p := range []string{mgmt, planner} {
+		if st, _ := os.Stat(p); !st.ModTime().Equal(old) {
+			t.Errorf("second init rewrote %s", p)
+		}
+	}
+	for _, w := range []string{".claude/skills/rotor-mgmt/SKILL.md: current", ".claude/skills/rotor-planner/SKILL.md: current"} {
+		if !strings.Contains(e.out.String(), w) {
+			t.Errorf("init output lacks %q", w)
+		}
+	}
+}
+
+// Skills a project committed before rotor generated them are replaced, and init prints the
+// command that untracks them without running it.
+func TestInitTrackedSkills(t *testing.T) {
+	e := newEnv(t)
+	e.app.SetUnavailable(true)
+	testutil.Git(t, e.root, "init", "-q")
+	testutil.WriteFile(t, e.root, setup.SkillPath, "rotor feature ls")
+	testutil.WriteFile(t, e.root, setup.PlannerSkillPath, string(skills.Planner))
+	testutil.Git(t, e.root, "add", ".claude")
+	in := &setup.Init{Root: e.root, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out,
+		Tracked: doctor.GitFiles(gitx.Git{})}
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatalf("init: %v\n%s", err, e.out.String())
+	}
+	want := "git rm -r --cached .claude/skills/rotor-mgmt .claude/skills/rotor-planner"
+	if !strings.Contains(e.out.String(), want) {
+		t.Errorf("init output lacks %q:\n%s", want, e.out.String())
+	}
+	if got := e.files(t)[setup.SkillPath]; got != string(skills.Mgmt) {
+		t.Errorf("tracked mgmt skill = %q, want it replaced", got)
+	}
+	// Still tracked: init staged nothing.
+	if got := testutil.Git(t, e.root, "ls-files", ".claude/skills"); !strings.Contains(got, "rotor-mgmt") || !strings.Contains(got, "rotor-planner") {
+		t.Errorf("tracked skills = %q, want both still tracked", got)
+	}
+	if got := testutil.Git(t, e.root, "diff", "--cached", "--name-status"); got != "A\t.claude/skills/rotor-mgmt/SKILL.md\nA\t.claude/skills/rotor-planner/SKILL.md" {
+		t.Errorf("index = %q, want only the test's own adds", got)
+	}
+
+	// Untracked, init says nothing about it.
+	testutil.Git(t, e.root, "rm", "-r", "-q", "-f", "--cached", ".claude/skills")
+	e.out.Reset()
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.out.String(), "git rm") {
+		t.Errorf("init warns about untracked skills:\n%s", e.out.String())
 	}
 }
 
 func TestMissingIgnores(t *testing.T) {
+	const settings, mgmt, planner = ".claude/settings.local.json", ".claude/skills/rotor-mgmt/", ".claude/skills/rotor-planner/"
 	for _, tc := range []struct {
 		in   string
 		want []string
 	}{
-		{"", []string{".claude/settings.local.json"}},
-		{".claude/settings.local.json\n", nil},
-		{"/.claude/settings.local.json", nil},
-		{"rotor\n# .claude/settings.local.json\n", []string{".claude/settings.local.json"}},
-		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{".claude/settings.local.json"}},
+		{"", []string{settings, mgmt, planner}},
+		{settings + "\n" + mgmt + "\n" + planner + "\n", nil},
+		{"/.claude/settings.local.json\n.claude/skills/rotor-mgmt\n/.claude/skills/rotor-planner/", nil},
+		{"rotor\n# .claude/settings.local.json\n" + mgmt, []string{settings, planner}},
+		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{settings, mgmt, planner}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)
