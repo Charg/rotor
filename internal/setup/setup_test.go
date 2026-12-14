@@ -1056,3 +1056,52 @@ func TestInitQuietOnWorkingVerify(t *testing.T) {
 		t.Errorf("output mentions verify for a working one:\n%s", out)
 	}
 }
+
+// TestInitMultiRepo: init run in a project's second repo writes that repo's rotor.toml without the
+// project key, starts the roles in the primary repo and gives them access to the other repo.
+func TestInitMultiRepo(t *testing.T) {
+	e := newEnv(t)
+	web := testutil.Mkdir(t, t.TempDir(), "web")
+	projects, err := config.ProjectsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, filepath.Join(projects, "home"), config.ProjectFileName,
+		"[[repo]]\nname = \"api\"\npath = \""+e.root+"\"\n[[repo]]\nname = \"web\"\npath = \""+web+"\"\n")
+	e.app.SetUnavailable(true)
+	in := &setup.Init{Root: web, Board: []string{board}, Core: e.core, App: e.app, Out: &e.out}
+	if err := in.Run(t.Context()); err != nil {
+		t.Fatalf("init: %v\n%s", err, e.out.String())
+	}
+	t.Log("\n" + e.out.String())
+	toml, err := os.ReadFile(filepath.Join(web, config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(e.out.String(), "ignored") {
+		t.Errorf("init's own rotor.toml warned of ignored keys:\n%s", e.out.String())
+	}
+	if regexp.MustCompile(`(?m)^project = `).Match(toml) {
+		t.Errorf("web's rotor.toml sets project:\n%s", toml)
+	}
+	if _, err := os.Stat(filepath.Join(e.root, config.FileName)); !os.IsNotExist(err) {
+		t.Errorf("init wrote the primary's rotor.toml: %v", err)
+	}
+	for _, role := range []string{hc.RoleMgmt, hc.RolePlanner, hc.RoleBoard} {
+		if term := e.role(t, role); !config.SamePath(term.Cwd, e.root) {
+			t.Errorf("%s runs in %s, want the primary repo %s", role, term.Cwd, e.root)
+		}
+	}
+	settings, err := os.ReadFile(filepath.Join(e.root, setup.SettingsPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{e.data, web} {
+		if !strings.Contains(string(settings), dir) {
+			t.Errorf("settings don't list %s:\n%s", dir, settings)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(web, setup.SettingsPath)); !os.IsNotExist(err) {
+		t.Errorf("init wrote web's settings: %v", err)
+	}
+}

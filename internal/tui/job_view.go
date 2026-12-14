@@ -72,8 +72,9 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 }
 
 // cardMeta is what a card's second line shows before its state, in room cells with the state
-// stateW wide after it, and the state's offset in the line. It is the ticket progress, age and
-// try; when the state wouldn't fit it drops the try, then the progress dots, then the age.
+// stateW wide after it, and the state's offset in the line. It is the job's repo (in a project of
+// several repos), ticket progress, age and try; when the state wouldn't fit it drops the try, then
+// the progress dots, then the age, then the progress, then the repo.
 func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 	id := ticket.JobID(f.Serial)
 	var dots, count, ago, try string
@@ -87,8 +88,9 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 	if f.Attempts > 0 {
 		try = fmt.Sprintf("try %d", f.Attempts)
 	}
+	repo := m.jobRepo(f)
 	var meta string
-	for _, parts := range [][]string{{dots, ago, try}, {dots, ago}, {count, ago}, {count}, nil} {
+	for _, parts := range [][]string{{repo, dots, ago, try}, {repo, dots, ago}, {repo, count, ago}, {repo, count}, {repo}, nil} {
 		var keep []string
 		for _, p := range parts {
 			if p != "" {
@@ -299,8 +301,8 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 		head = append(head, age(m.now.Sub(since)))
 	}
 	attempts := fmt.Sprintf("try %d", f.Attempts)
-	if m.opts.MaxAttempts > 0 {
-		attempts += fmt.Sprintf("/%d", m.opts.MaxAttempts)
+	if limit := m.maxAttempts(f); limit > 0 {
+		attempts += fmt.Sprintf("/%d", limit)
 	}
 	head = append(head, attempts, stJob.Render(fmt.Sprintf("%d/%d tickets done", f.DoneTickets(), len(f.Tickets))))
 	facts = []string{strings.Join(head, sep)}
@@ -321,6 +323,9 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	facts = append(facts, worker)
 
 	var refs []string
+	if r := m.jobRepo(f); r != "" {
+		refs = append(refs, "repo "+r)
+	}
 	if f.Branch != "" {
 		refs = append(refs, "branch "+f.Branch)
 	}

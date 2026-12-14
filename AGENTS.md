@@ -120,6 +120,29 @@ just test   # go test ./...
   worktrees and the repo's own files. A function that needs only state takes the data directory
   (`data`); one that needs both takes both. In this file `state/...` and `jobs/...` are relative
   to the data directory.
+- A project is `config.Project` (`config.LoadProject`): its repos (`[[repo]]` in
+  `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
+  the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
+  `stall_after`, `[mgmt]`, `[planner]`), which come from project.toml when there is one and
+  are copied into every repo's `Config`. Every other key is per repo, from that repo's own
+  `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
+  `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
+  (`""` the primary). Compare checkout paths with `config.SamePath` (symlink-safe). A project
+  with a project.toml never claims its data directory (`checkHome`).
+- Code that works one job takes the job's repo's config, never the primary's or whichever repo
+  the command ran in: `(*dispatch.Dispatcher).ForJob(f)` (dispatch, reap, grading, review and
+  review worktrees rebind to it once they have found the job; merging's `subject` carries the
+  job's repo config, which `WatchMerge` and the local merge work with, so pushes, PRs, `gh`
+  calls and `RepoHost` go to that repo), `cfg.ForRepo(f.Repo)` elsewhere,
+  `repoConfig` in `internal/reconcile`. Project-wide things (the data directory, the worker
+  pool, the event log, terminals' project label) stay per project; the reconciler lists every
+  repo's worktrees (`projectWorktrees`). Agent prompts name the job's repo in a project of
+  several repos (`dispatch.PromptRepo`, the templates' `.Repo`).
+- In a project of several repos, doctor checks each repo under a heading (`Result.Repo`) and warns
+  for each `Project.Ignored()`; init starts the roles in the primary repo whichever repo it runs
+  in, lists the other repos in `additionalDirectories` and writes a repo's `rotor.toml` without
+  `project`. The board names a job's repo on its card and takes per-job limits (`max_attempts`,
+  `max_review_rounds`, reviewers) from the job's repo (`(*Model).repoConfig`).
 - Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
   checkout still holding a job directory (`<slug>-<NNNNN>/` with a file) in `.scratch/` or any
   file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other

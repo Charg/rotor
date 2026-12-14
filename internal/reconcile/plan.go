@@ -302,11 +302,16 @@ type unit struct {
 	worker    string
 	touches   []string
 	worktrees []string // where its worktree is, planned or recorded
+	// repo is the name of the project's repo the job works in: touches overlap only within one.
+	repo string
 }
 
+// jobUnit is job f as a unit, its worktree planned in its repo. A job whose repo the project
+// lacks (readying refuses one) is planned in cfg's.
 func jobUnit(cfg config.Config, f *job.Job) unit {
+	rc := repoConfig(cfg, f)
 	return unit{ticket.JobID(f.Serial), f.Status, f.Worker, f.Touches(),
-		[]string{dispatch.JobPlanFor(cfg, f).Worktree, f.Worktree}}
+		[]string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, rc.Repo}
 }
 
 // jobs returns the jobs rotor dispatches: those whose playbook is Dispatched.
@@ -354,10 +359,14 @@ func jobBlockersDone(f *job.Job, bySerial map[int]*job.Job) bool {
 	return true
 }
 
-// overlapping returns the active units whose touches overlap u's, in order, and u's globs that
-// overlap any of them. No touches declares no paths and overlaps nothing.
+// overlapping returns the active units in u's repo whose touches overlap u's, in order, and u's
+// globs that overlap any of them. No touches declares no paths and overlaps nothing; units in
+// different repos never overlap.
 func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
 	for _, a := range active {
+		if a.repo != u.repo {
+			continue
+		}
 		hit := false
 		for _, g := range u.touches {
 			if slices.ContainsFunc(a.touches, func(h string) bool { return touches.Overlap(g, h) }) {

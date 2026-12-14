@@ -41,6 +41,10 @@ func newGradeVerifyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The job's repo's verify commands and main checkout, whichever repo --dir is in.
+			if cfg, err = cfg.ForRepo(f.Repo); err != nil {
+				return err
+			}
 			dir, err := a.git.Run(ctx, a.dir, "rev-parse", "--show-toplevel")
 			if err != nil {
 				return err

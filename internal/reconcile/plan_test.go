@@ -59,6 +59,14 @@ func touching(t *testing.T, serial int, status ticket.Status, frontmatter, touch
 	return ft(t, serial, status, frontmatter, ftk(t, serial, 1, ticket.Done, "touches: ["+touches+"]"))
 }
 
+// twoRepos is a State with jobs fs in project "proj" of repos "api" (primary) and "web".
+func twoRepos(maxWorkers int, fs ...*job.Job) State {
+	c := cfg(maxWorkers)
+	web := config.Default("/web")
+	p := config.NewProject(c, config.Repo{Name: "api", Config: c}, config.Repo{Name: "web", Config: web})
+	return State{Config: p.Primary().Config, Jobs: fs, Now: now}
+}
+
 // fstate is a State with jobs fs.
 func fstate(maxWorkers int, fs ...*job.Job) State {
 	return State{Config: cfg(maxWorkers), Jobs: fs, Now: now}
@@ -242,6 +250,31 @@ func TestPlan(t *testing.T) {
 				), "w1")
 			},
 			want: []string{"dispatch 00002"},
+		},
+		{
+			name: "touches overlap only within a repo",
+			state: func(t *testing.T) State {
+				return twoRepos(5,
+					ready(t, 1, "", `"internal/**"`),
+					ready(t, 2, "repo: web", `"internal/**"`),
+					ready(t, 3, "repo: api", `"internal/tui/**"`),
+					ready(t, 4, "repo: web", `"internal/x.go"`),
+				)
+			},
+			want: []string{"dispatch 00001", "dispatch 00002"},
+			wait: []string{"00003 touches overlap 00001", "00004 touches overlap 00002"},
+		},
+		{
+			name: "max_workers counts workers in every repo",
+			state: func(t *testing.T) State {
+				return alive(twoRepos(2,
+					touching(t, 1, ticket.InProgress, "worker: \"w1\"\nrepo: web", ""),
+					ready(t, 2, "", `"a"`),
+					ready(t, 3, "repo: web", `"b"`),
+				), "w1")
+			},
+			want: []string{"dispatch 00002"},
+			wait: []string{"00003 max_workers (2) reached"},
 		},
 		{
 			name: "a done feature's touches don't block",

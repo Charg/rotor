@@ -77,6 +77,12 @@ type Config struct {
 	Data string `toml:"-"`
 	// Path is the file the config was read from, or "" when defaults were used.
 	Path string `toml:"-"`
+	// Repo is the repository's name in its project: its [[repo]] name in project.toml, or, for a
+	// project without one, the checkout's directory name. Read a job's repo with ForRepo.
+	Repo string `toml:"-"`
+
+	// project is the project the repo belongs to (LoadProject), nil for a config loaded alone.
+	project *Project
 }
 
 // SessionPlaceholder, in a worker's or grader's command, is replaced by the agent's session id: a
@@ -172,52 +178,18 @@ func projectName(base string) string {
 	return name
 }
 
-// Load reads root/rotor.toml over the defaults. A missing file yields the defaults.
+// Load reads root/rotor.toml over the defaults. A missing file yields the defaults. It loads the
+// one repo alone: LoadProject finds the project the repo belongs to.
 func Load(root string) (Config, error) {
-	cfg := Default(root)
-	path := filepath.Join(root, FileName)
-	md, err := toml.DecodeFile(path, &cfg)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := cfg.validate(); err != nil {
-			return cfg, err
-		}
-		return cfg, cfg.setData()
-	case err != nil:
-		if perr, ok := errors.AsType[toml.ParseError](err); ok {
-			return Config{}, fmt.Errorf("%s:%d:%d: %s", path, perr.Position.Line, perr.Position.Col, perr.Message)
-		}
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
-	cfg.Path = path
-	// A role's own command has no default resume: it may not be claude.
-	if md.IsDefined("mgmt", "command") && !md.IsDefined("mgmt", "resume") {
-		cfg.Mgmt.Resume = nil
-	}
-	switch {
-	case !md.IsDefined("planner", "command"):
-		cfg.Planner.Command = cfg.Mgmt.Command
-		if !md.IsDefined("planner", "resume") {
-			cfg.Planner.Resume = cfg.Mgmt.Resume
-		}
-	case !md.IsDefined("planner", "resume"):
-		cfg.Planner.Resume = nil
-	}
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
-		}
-		msg := fmt.Sprintf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
-		if slices.ContainsFunc(keys, func(k string) bool {
-			return strings.HasSuffix(k, ".kind") || strings.HasSuffix(k, ".args") || k == "mgmt.agent"
-		}) {
-			msg += ` (agents now take command = ["program", "arg", ...]; mgmt is found by its label)`
-		}
-		return Config{}, errors.New(msg)
+	cfg, _, err := decode(root)
+	if err != nil {
+		return Config{}, err
 	}
 	if err := cfg.validate(); err != nil {
-		return Config{}, fmt.Errorf("%s: %w", path, err)
+		if cfg.Path == "" {
+			return cfg, err
+		}
+		return Config{}, fmt.Errorf("%s: %w", cfg.Path, err)
 	}
 	if err := cfg.setData(); err != nil {
 		return Config{}, err
@@ -225,7 +197,79 @@ func Load(root string) (Config, error) {
 	return cfg, nil
 }
 
+// decode reads root/rotor.toml over the defaults, unvalidated, and returns its metadata (empty
+// when there is no file).
+func decode(root string) (Config, toml.MetaData, error) {
+	cfg := Default(root)
+	cfg.Repo = projectName(filepath.Base(root))
+	path := filepath.Join(root, FileName)
+	md, err := toml.DecodeFile(path, &cfg)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return cfg, toml.MetaData{}, nil
+	case err != nil:
+		return Config{}, md, fileError(path, err)
+	}
+	cfg.Path = path
+	roleResume(md, &cfg.Mgmt, &cfg.Planner)
+	if err := undecoded(path, md); err != nil {
+		return Config{}, md, err
+	}
+	return cfg, md, nil
+}
+
+// fileError names path in a decode error, with the line and column of a syntax error.
+func fileError(path string, err error) error {
+	if perr, ok := errors.AsType[toml.ParseError](err); ok {
+		return fmt.Errorf("%s:%d:%d: %s", path, perr.Position.Line, perr.Position.Col, perr.Message)
+	}
+	return fmt.Errorf("%s: %w", path, err)
+}
+
+// roleResume applies mgmt's and the planner's command and resume defaults: a role's own command
+// has no default resume (it may not be claude), and the planner follows mgmt unless it has its
+// own command.
+func roleResume(md toml.MetaData, mgmt, planner *Agent) {
+	if md.IsDefined("mgmt", "command") && !md.IsDefined("mgmt", "resume") {
+		mgmt.Resume = nil
+	}
+	switch {
+	case !md.IsDefined("planner", "command"):
+		planner.Command = mgmt.Command
+		if !md.IsDefined("planner", "resume") {
+			planner.Resume = mgmt.Resume
+		}
+	case !md.IsDefined("planner", "resume"):
+		planner.Resume = nil
+	}
+}
+
+// undecoded refuses keys rotor doesn't know.
+func undecoded(path string, md toml.MetaData) error {
+	undecoded := md.Undecoded()
+	if len(undecoded) == 0 {
+		return nil
+	}
+	keys := make([]string, len(undecoded))
+	for i, k := range undecoded {
+		keys[i] = k.String()
+	}
+	msg := fmt.Sprintf("%s: unknown keys: %s", path, strings.Join(keys, ", "))
+	if slices.ContainsFunc(keys, func(k string) bool {
+		return strings.HasSuffix(k, ".kind") || strings.HasSuffix(k, ".args") || k == "mgmt.agent"
+	}) {
+		msg += ` (agents now take command = ["program", "arg", ...]; mgmt is found by its label)`
+	}
+	return errors.New(msg)
+}
+
 func (c Config) validate() error {
+	return errors.Join(c.validateRepo(), c.validateProject())
+}
+
+// validateProject checks the whole-project settings (ProjectKeys): in a project with a
+// project.toml they come from it.
+func (c Config) validateProject() error {
 	var errs []error
 	if !projectRe.MatchString(c.Project) {
 		errs = append(errs, fmt.Errorf("project %q: must match %s", c.Project, projectRe))
@@ -236,6 +280,16 @@ func (c Config) validate() error {
 	if c.MaxWorkers < 1 {
 		errs = append(errs, fmt.Errorf("max_workers %d: must be at least 1", c.MaxWorkers))
 	}
+	if c.StallAfter <= 0 {
+		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
+	}
+	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
+	return errors.Join(errs...)
+}
+
+// validateRepo checks the per-repo settings: everything but ProjectKeys.
+func (c Config) validateRepo() error {
+	var errs []error
 	if c.MaxAttempts < 1 {
 		errs = append(errs, fmt.Errorf("max_attempts %d: must be at least 1", c.MaxAttempts))
 	}
@@ -246,33 +300,35 @@ func (c Config) validate() error {
 		errs = append(errs, fmt.Errorf("max_review_rounds %d: must be at least 1", c.MaxReviewRounds))
 	}
 	errs = append(errs, c.validateReview()...)
-	if c.StallAfter <= 0 {
-		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
-	}
 	if !slices.Contains([]string{MergeAuto, MergePR, MergeLocal}, c.MergePolicy) {
 		errs = append(errs, fmt.Errorf("merge_policy %q: must be auto, pr or local", c.MergePolicy))
 	}
 	if c.WorktreeRoot == "" {
 		errs = append(errs, errors.New("worktree_root: must not be empty"))
 	}
-	for _, a := range []struct {
-		name string
-		Agent
-	}{{"worker", c.Worker}, {"grader", c.Grader}, {"mgmt", c.Mgmt}, {"planner", c.Planner}} {
+	errs = append(errs, validateAgents(map[string]Agent{"worker": c.Worker, "grader": c.Grader}, "worker", "grader")...)
+	return errors.Join(errs...)
+}
+
+// validateAgents checks the agents named in order.
+func validateAgents(agents map[string]Agent, order ...string) []error {
+	var errs []error
+	for _, name := range order {
+		a := agents[name]
 		if len(a.Command) == 0 || a.Command[0] == "" {
-			errs = append(errs, fmt.Errorf("%s.command: must name a program", a.name))
+			errs = append(errs, fmt.Errorf("%s.command: must name a program", name))
 		}
 		switch {
 		case len(a.Resume) == 0:
-		case a.name == "worker" || a.name == "grader":
-			errs = append(errs, fmt.Errorf("%s.resume: only mgmt and the planner resume a session", a.name))
+		case name == "worker" || name == "grader":
+			errs = append(errs, fmt.Errorf("%s.resume: only mgmt and the planner resume a session", name))
 		case a.Resume[0] == "":
-			errs = append(errs, fmt.Errorf("%s.resume: must name a program", a.name))
+			errs = append(errs, fmt.Errorf("%s.resume: must name a program", name))
 		case !slices.ContainsFunc(a.Resume, func(s string) bool { return strings.Contains(s, SessionPlaceholder) }):
-			errs = append(errs, fmt.Errorf("%s.resume: must contain %s, the session to resume", a.name, SessionPlaceholder))
+			errs = append(errs, fmt.Errorf("%s.resume: must contain %s, the session to resume", name, SessionPlaceholder))
 		}
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 func (c Config) expand(s string) string {

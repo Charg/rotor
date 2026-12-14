@@ -37,15 +37,25 @@ func (a *app) root(ctx context.Context) (string, error) {
 	return a.git.MainRoot(ctx, a.dir)
 }
 
-// load loads the config of the main checkout containing --dir, with no check of its data
-// directory: only rotor migrate and rotor doctor use it. Every other command opens the project
-// (open), except init, which runs checkHome itself before setup, as setup may write rotor.toml.
+// load loads the project of the main checkout containing --dir (config.LoadProject) and returns
+// that checkout's repo config, or the primary repo's when the project ($ROTOR_PROJECT) doesn't
+// list the checkout. The project is the config's ProjectOf; code working a job takes its repo's
+// config (ForRepo). It doesn't check the data directory: only rotor migrate and rotor doctor use
+// it. Every other command opens the project (open), except init, which runs checkHome itself
+// before setup, as setup may write rotor.toml.
 func (a *app) load(ctx context.Context) (config.Config, error) {
 	root, err := a.root(ctx)
 	if err != nil {
 		return config.Config{}, err
 	}
-	return config.Load(root)
+	p, err := config.LoadProject(root)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if r, ok := p.Checkout(root); ok {
+		return r.Config, nil
+	}
+	return p.Primary().Config, nil
 }
 
 // open opens the project of the main checkout containing --dir: its config, whose Root is the
@@ -64,10 +74,14 @@ func (a *app) open(ctx context.Context) (config.Config, error) {
 }
 
 // checkHome refuses a main checkout that still holds the tracker or rotor's state (run rotor
-// migrate) and claims the data directory for it, failing when another checkout has it.
+// migrate) and claims the data directory for it, failing when another checkout has it. A project
+// with a project.toml is identified by the repos it lists, so its data directory is never claimed.
 func checkHome(cfg config.Config) error {
 	if err := home.CheckMigrated(cfg.Root); err != nil {
 		return err
+	}
+	if cfg.ProjectOf().Path != "" {
+		return nil
 	}
 	return home.Claim(cfg.Data, cfg.Root)
 }

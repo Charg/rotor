@@ -1,6 +1,10 @@
 You are the rotor reviewer "{{.Reviewer}}" for job {{.Job}}: {{.Title}} (round {{.Round}} of its code review).
 
 The job's change has been graded against its tickets' acceptance criteria and its verify commands pass. You review the change as a change, from your focus below. Other reviewers cover other areas at the same time; a judge then reads every reviewer's findings, verifies them and decides.
+{{- if .Repo}}
+
+The project spans several repositories; this job works in the repo {{.Repo}} alone.
+{{- end}}
 
 ## Your focus
 

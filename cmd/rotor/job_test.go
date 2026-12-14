@@ -51,6 +51,46 @@ func TestJobLs(t *testing.T) {
 	}
 }
 
+// TestJobLsMultiRepo: a project of several repos shows each job's repo, the primary for a job
+// without one, in ls, show and the JSON.
+func TestJobLsMultiRepo(t *testing.T) {
+	api, web, data := multiRepo(t)
+	testutil.WriteFile(t, data, "jobs/one-00001/spec.md", "---\nstatus: draft\n---\n# One\n")
+	testutil.WriteFile(t, data, "jobs/two-00002/spec.md", "---\nstatus: draft\nrepo: web\n---\n# Two\n")
+	out, _, err := run(t, "-C", web, "job", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"ID STATUS REPO TICKETS SLUG BLOCKED BY",
+		"00001 draft api 0/0 done one",
+		"00002 draft web 0/0 done two",
+	}
+	if got := fields(out); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows = %q, want %q", got, want)
+	}
+	if out, _, err = run(t, "-C", api, "job", "show", "00002"); err != nil || !strings.Contains(out, "repo:") || !strings.Contains(strings.Join(fields(out), "\n"), "repo: web") {
+		t.Errorf("show = %q, %v", out, err)
+	}
+	if out, _, err = run(t, "-C", api, "job", "show", "00001", "--json"); err != nil || !strings.Contains(out, `"repo": "api"`) {
+		t.Errorf("show --json = %q, %v", out, err)
+	}
+	// A single-repo project shows no repo.
+	repo := jobProject(t)
+	if out, _, err = run(t, "-C", repo, "job", "show", "00002"); err != nil || strings.Contains(out, "repo:") {
+		t.Errorf("single-repo show = %q, %v", out, err)
+	}
+}
+
+// TestJobReadyUnknownRepo: rotor job ready refuses a job whose repo the project lacks.
+func TestJobReadyUnknownRepo(t *testing.T) {
+	api, _, data := multiRepo(t)
+	testutil.WriteFile(t, data, "jobs/one-00001/spec.md", "---\nstatus: draft\nrepo: mobile\n---\n# One\n")
+	if _, _, err := run(t, "-C", api, "job", "ready", "00001"); err == nil || !strings.Contains(err.Error(), "repos: api, web") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // rotor feature, the job command's name before the rename, is gone: rotor job is the only spelling.
 func TestFeatureCommandGone(t *testing.T) {
 	repo := jobProject(t)

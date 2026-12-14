@@ -62,6 +62,32 @@ you give it `$ROTOR_PROJECT` (another name). Checkouts used with an older rotor 
 `rotor migrate` moves them (with no board running and no job in progress).
 
 
+### Projects of several repositories
+
+A project can span several repositories (an API and its web client, say). List them in
+`$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml` (else `~/.config/rotor/...`), the first
+being the primary:
+
+```toml
+max_workers = 4            # whole-project settings: project, max_workers, stall_after, [mgmt], [planner]
+
+[[repo]]
+name = "api"
+path = "~/code/api"        # absolute, ~, or relative to project.toml
+
+[[repo]]
+name = "web"
+path = "~/code/web"
+```
+
+Every other setting is per repo, from that repo's own `rotor.toml` (`merge_policy`, `verify`,
+`setup`, reviewers, ...); a whole-project key set in a `rotor.toml` is ignored, and `rotor doctor`
+warns about it. rotor finds the project from any of its repos (or `$ROTOR_PROJECT`), shares one
+data directory, worker pool and board, and runs each job in the repo its spec names (`repo: web`;
+without it, the primary). `rotor init` run in any repo starts the roles in the primary repo and
+gives mgmt and the planner access to the others. `rotor doctor` checks each repo under its name.
+Without a `project.toml` a project is the one checkout it runs in.
+
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
 checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
 a fresh project space, it uses the current space and keeps that tab after its own; otherwise it

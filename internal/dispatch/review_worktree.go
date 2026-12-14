@@ -73,6 +73,10 @@ func (d *Dispatcher) reviewPlan(f *job.Job, path string) Plan {
 // sha (a shared review worktree, isolate off), else replaced. A failed setup removes the new
 // worktree, teardown first, on app.Rollback's context, and reports the setup's error.
 func (d *Dispatcher) AddReviewWorktree(ctx context.Context, f *job.Job, path, sha string) error {
+	d, err := d.ForJob(f)
+	if err != nil {
+		return err
+	}
 	root := d.root()
 	paths, err := d.Git.Worktrees(ctx, root)
 	if err != nil {
@@ -111,6 +115,9 @@ func (d *Dispatcher) AddReviewWorktree(ctx context.Context, f *job.Job, path, sh
 // commands in it first. A failed teardown never keeps the worktree: it comes back as note
 // (teardownNote), and err is only a failure to remove it. A path git doesn't list is skipped.
 func (d *Dispatcher) RemoveReviewWorktree(ctx context.Context, f *job.Job, path string) (note string, err error) {
+	if d, err = d.ForJob(f); err != nil {
+		return "", err
+	}
 	root := d.root()
 	paths, err := d.Git.Worktrees(ctx, root)
 	if err != nil {

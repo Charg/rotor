@@ -64,6 +64,8 @@ type JobPromptData struct {
 	Prototypes string
 	Verify     []string
 	Project    string
+	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
+	Repo       string
 	Redispatch bool
 	// Tickets are the tickets still to do, in blocked_by order; Done are the done ones.
 	Tickets, Done []PromptTicket
@@ -143,12 +145,15 @@ func (d *Dispatcher) RedispatchJob(ctx context.Context, serial int, reason strin
 }
 
 func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string) (res Result, err error) {
-	root := d.root()
 	data := d.data()
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return Result{}, err
 	}
+	if d, err = d.ForJob(f); err != nil {
+		return Result{}, err
+	}
+	root := d.root()
 	if !f.Playbook().Dispatched {
 		return Result{}, fmt.Errorf("job %s is the concern inbox: it is never dispatched", f.ID())
 	}
@@ -291,11 +296,20 @@ func jobBlockersDone(data string, f *job.Job) error {
 	return nil
 }
 
+// PromptRepo is the repo an agent's prompt names for a job worked with cfg (its repo's config):
+// its name in a project of several repos, else "".
+func PromptRepo(cfg config.Config) string {
+	if cfg.MultiRepo() {
+		return cfg.Repo
+	}
+	return ""
+}
+
 func (d *Dispatcher) jobPromptData(f *job.Job, plan Plan, redispatch bool) JobPromptData {
 	data := JobPromptData{
 		Kind: f.Playbook().Kind, ID: f.ID(), Title: f.Title(), SpecPath: f.Path, Branch: plan.Branch, Worktree: plan.Worktree,
 		Root: d.root(), Result: job.ResultPath(d.data(), f.Serial), Prototypes: job.PrototypesPath(f), Verify: d.Config.Verify,
-		Project: d.Config.Project, Redispatch: redispatch,
+		Project: d.Config.Project, Repo: PromptRepo(d.Config), Redispatch: redispatch,
 	}
 	for _, t := range f.Ordered() {
 		data.Tickets = append(data.Tickets, PromptTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})

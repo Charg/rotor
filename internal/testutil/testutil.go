@@ -59,6 +59,8 @@ func DataHome(t testing.TB) string {
 	}
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
+	// The config home too, so no project.toml of the user's (config.LoadProject) is found.
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	// Workers run the tests with $ROTOR_PROJECT set when their project uses it: a test's project
 	// is named by its own config, unless the test sets one after this.
 	t.Setenv(home.ProjectEnv, "")

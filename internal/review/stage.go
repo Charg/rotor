@@ -45,6 +45,15 @@ func (s *Stage) root() string       { return s.D.Config.Root }
 func (s *Stage) data() string       { return s.D.Config.Data }
 func (s *Stage) cfg() config.Config { return s.D.Config }
 
+// forJob returns a Stage working in job f's repo (dispatch.Dispatcher.ForJob).
+func (s *Stage) forJob(f *job.Job) (*Stage, error) {
+	d, err := s.D.ForJob(f)
+	if err != nil {
+		return nil, err
+	}
+	return &Stage{D: d}, nil
+}
+
 // Review takes the next review step for a job in review, given as its ticket.JobID, and describes
 // it for the event log ("" when there was nothing to do yet, or the step was a transition, which
 // logs itself).
@@ -55,6 +64,10 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 	}
 	f, err := job.Find(data, id.Job)
 	if err != nil {
+		return "", err
+	}
+	// The job is reviewed in its own repo: its checkout, [review] and reviewers.
+	if s, err = s.forJob(f); err != nil {
 		return "", err
 	}
 	if f.Status != ticket.Review {
@@ -444,6 +457,10 @@ func (s *Stage) finish(ctx context.Context, f *job.Job, to ticket.Status, detail
 // and live output, as finish does around its transition. It returns a note per failed teardown.
 // Run it on app.Rollback: the job has already moved.
 func (s *Stage) Stop(ctx context.Context, f *job.Job) ([]string, error) {
+	s, err := s.forJob(f)
+	if err != nil {
+		return nil, err
+	}
 	notes, err := s.cleanup(ctx, f)
 	if err != nil {
 		return notes, err
@@ -680,7 +697,7 @@ func (s *Stage) facts(ctx context.Context, f *job.Job, round int, sha, worktree,
 	facts := Facts{
 		Job: f.ID(), Title: f.Title(), Round: round, SpecPath: f.Path,
 		Worktree: worktree, JobWorktree: s.jobWorktree(f), SHA: sha, Base: base, MergeBase: mergeBase,
-		Instructions: Instructions(worktree), Problem: problem,
+		Instructions: Instructions(worktree), Problem: problem, Repo: dispatch.PromptRepo(s.cfg()),
 	}
 	for _, t := range f.Tickets {
 		facts.Tickets = append(facts.Tickets, Ticket{ID: t.ID.String(), Title: t.Title, Path: t.Path})

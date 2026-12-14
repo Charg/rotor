@@ -33,6 +33,8 @@ const AwaitingLocal = "awaiting local merge"
 
 // Watcher is the reconciler's merge hook (reconcile.MergeWatcher).
 type Watcher struct {
+	// Config is the project's config. Each job merges through its own repo: WatchMerge works with
+	// that repo's config (forJob).
 	Config config.Config
 	Git    gitx.Git
 	GH     GH
@@ -62,6 +64,7 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	w = w.forJob(t)
 	target, err := Resolve(ctx, w.Git, w.Config)
 	if err != nil {
 		return "", err
@@ -80,6 +83,13 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 	note := w.postNote(ctx, t)
 	detail, err := w.poll(ctx, t, target)
 	return strings.Join(slices.DeleteFunc([]string{note, detail}, func(s string) bool { return s == "" }), "; "), err
+}
+
+// forJob returns a copy of w working in subject t's repo.
+func (w *Watcher) forJob(t subject) *Watcher {
+	c := *w
+	c.Config = t.cfg
+	return &c
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.

@@ -48,8 +48,8 @@ func (m *Model) detailTitle(f *job.Job, w int) string {
 	}
 	if f.Attempts > 0 {
 		try := fmt.Sprintf("try %d", f.Attempts)
-		if m.opts.MaxAttempts > 0 {
-			try += fmt.Sprintf("/%d", m.opts.MaxAttempts)
+		if limit := m.maxAttempts(f); limit > 0 {
+			try += fmt.Sprintf("/%d", limit)
 		}
 		right = append(right, try)
 	}

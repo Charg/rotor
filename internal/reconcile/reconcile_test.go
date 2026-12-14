@@ -201,6 +201,48 @@ func TestPassLogsAndBacksOff(t *testing.T) {
 	}
 }
 
+// repoWorktrees lists each repo's worktrees by its main checkout.
+type repoWorktrees map[string][]string
+
+func (w repoWorktrees) Worktrees(_ context.Context, root string) ([]string, error) {
+	return w[root], nil
+}
+func (w repoWorktrees) BranchExists(context.Context, string, string) (bool, error) { return false, nil }
+func (w repoWorktrees) Dirty(context.Context, string) (bool, error)                { return false, nil }
+func (w repoWorktrees) Unmerged(context.Context, string, string) (int, error)      { return 0, nil }
+
+// TestObserveEveryRepo: a pass lists the worktrees of every repo of the project, so a ready job's
+// leftover worktree in its own repo is found (and, being clean with no commits, reaped) rather
+// than dispatched over, while a job in the other repo is dispatched.
+func TestObserveEveryRepo(t *testing.T) {
+	root := t.TempDir()
+	api := newConfig(root, 3)
+	api.Root, api.WorktreeRoot = "/api", "/api-wt"
+	web := config.Default("/web")
+	web.WorktreeRoot = "/web-wt"
+	p := config.NewProject(api, config.Repo{Name: "api", Config: api}, config.Repo{Name: "web", Config: web})
+	writeJob(t, root, 1, ticket.Ready, "repo: web")
+	writeJob(t, root, 2, ticket.Ready)
+	fx := &fakeEffects{}
+	r := &reconcile.Reconciler{Config: p.Primary().Config, Core: hctest.New(), Effects: fx,
+		Git: repoWorktrees{"/api": {"/api"}, "/web": {"/web", "/web-wt/00001"}}}
+	pass := r.Pass(t.Context())
+	if pass.Err != nil {
+		t.Fatal(pass.Err)
+	}
+	if got := fx.Calls(); !slices.Equal(got, []string{"reap 00001", "dispatch 00002"}) {
+		t.Errorf("calls = %q, want 00001's web worktree reaped and 00002 dispatched", got)
+	}
+
+	// Without the worktree in web, 00001 is dispatched.
+	fx.calls = nil
+	r.Git = repoWorktrees{"/api": {"/api"}, "/web": {"/web"}, "/api-wt": {"/api-wt/00001"}}
+	r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Contains(got, "dispatch 00001") {
+		t.Errorf("calls = %q, want 00001 dispatched", got)
+	}
+}
+
 func TestPassHooks(t *testing.T) {
 	root := t.TempDir()
 	writeJob(t, root, 1, ticket.Grading)

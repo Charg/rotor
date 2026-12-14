@@ -96,6 +96,7 @@ checks = [
   "State and tracker paths are built from `Config.Data` (`home.State`, `home.Jobs`), never `Config.Root`; `Config.Root` is the main checkout, for git, worktrees and the repo's own files.",
   "Behaviour that differs by kind comes from the playbook; nothing outside `internal/job` compares `f.Kind`.",
   "External effects (core, app, git, gh) stay behind interfaces with strict fakes.",
+  "Code that works one job takes the job's repo's config (`(*dispatch.Dispatcher).ForJob`, `cfg.ForRepo(f.Repo)`, `repoConfig`), never the primary's or the config of the repo the command ran in; only project-wide things (data directory, worker pool, event log) stay per project.",
 ]
 
 # Plans with you and handles escalations, in the space's mgmt tab.

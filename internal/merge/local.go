@@ -82,6 +82,7 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	if err != nil {
 		return LocalMerge{}, t, err
 	}
+	cfg = t.cfg // the job's repo: its policy, and its main checkout to merge into
 	target, err := Resolve(ctx, git, cfg)
 	if err != nil {
 		return LocalMerge{}, t, err
@@ -159,7 +160,7 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	if err != nil {
 		return LocalResult{}, err
 	}
-	root, data := cfg.Root, cfg.Data
+	root, data := t.cfg.Root, t.cfg.Data
 	res := LocalResult{LocalMerge: m}
 	var detail string
 	switch {

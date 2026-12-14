@@ -21,6 +21,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -62,7 +63,8 @@ const (
 
 // Dispatcher dispatches and reaps a project's jobs.
 type Dispatcher struct {
-	// Config is the project's config; Config.Root is the main checkout.
+	// Config is the project's config; Config.Root is the main checkout. Every step that works one
+	// job works in the job's repo (ForJob), whatever repo Config is.
 	Config config.Config
 	Core   hc.API
 	// App is the desktop app, or nil to run headless. app.ErrUnavailable from it also means headless.
@@ -137,6 +139,20 @@ func (e *BlockedError) Error() string {
 }
 
 func (d *Dispatcher) root() string { return d.Config.Root }
+
+// ForJob returns a copy of d whose Config is that of job f's repo (config.Config.ForRepo): its
+// main checkout, worktree_root, setup, teardown, verify, agents and limits. Everything that works
+// one job (dispatch, reap, grading, review) goes through it; it fails when the project has no repo
+// of f's name.
+func (d *Dispatcher) ForJob(f *job.Job) (*Dispatcher, error) {
+	cfg, err := d.Config.ForRepo(f.Repo)
+	if err != nil {
+		return nil, fmt.Errorf("job %s: %w", f.ID(), err)
+	}
+	c := *d
+	c.Config = cfg
+	return &c, nil
+}
 
 // data is the project's data directory: its jobs and rotor's state.
 func (d *Dispatcher) data() string { return d.Config.Data }

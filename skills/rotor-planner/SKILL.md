@@ -279,6 +279,14 @@ What we need to know, and why now.
   them in touches: a test the ticket doesn't name is the usual cause of a worker's surprise
   verify failure.
 
+## Projects of several repos
+
+A project may span several repositories (its `project.toml` lists them; `rotor job ls` then shows a REPO column). A job works in one repo per job: its spec names it with `repo: <name>`, and a spec without `repo` is the primary repo's (the first listed). rotor refuses to ready a job naming a repo the project doesn't have.
+
+- Ask which repo the work is in when the request doesn't say, and read that repo's code: the planner runs in the primary repo, and the others are listed in its additional directories.
+- Work that changes several repos is several jobs: split it into one job per repo, with `blocked_by` between them when one repo's change must land first (an API before its client).
+- Touches are paths in the job's repo. Jobs in different repos never overlap, whatever their touches.
+
 ## touches
 
 `touches` lists every path a ticket may change, as globs, including tests, goldens and docs. A

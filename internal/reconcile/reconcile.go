@@ -131,18 +131,22 @@ func (l Live) Reap(ctx context.Context, id ticket.ID) (string, error) {
 		parts = append(parts, res.Teardown)
 	}
 	if err == nil {
-		if sync := l.syncDefault(ctx); sync != "" {
+		if sync := l.syncDefault(ctx, res.Root); sync != "" {
 			parts = append(parts, sync)
 		}
 	}
 	return strings.Join(parts, ", "), err
 }
 
-// syncDefault fetches the main checkout's default branch and fast-forwards it, now that a merged
-// job may have moved it. It returns what happened for the reap's detail: "" when up to date or
-// there is no remote, and a warning, never an error, when git fails.
-func (l Live) syncDefault(ctx context.Context) string {
-	g, root := l.D.Git, l.D.Config.Root
+// syncDefault fetches the default branch of the main checkout root (the reaped job's repo, else
+// the project's) and fast-forwards it, now that a merged job may have moved it. It returns what
+// happened for the reap's detail: "" when up to date or there is no remote, and a warning, never
+// an error, when git fails.
+func (l Live) syncDefault(ctx context.Context, root string) string {
+	g := l.D.Git
+	if root == "" {
+		root = l.D.Config.Root
+	}
 	remote, err := g.Remote(ctx, root)
 	if err != nil || remote == "" {
 		return warnSync("", err)
@@ -270,7 +274,6 @@ func (r *Reconciler) now() time.Time {
 // Observe reads the project into a State.
 func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	data := r.data()
-	root := r.Config.Root
 	store, err := job.Load(data)
 	if err != nil {
 		return State{}, err
@@ -280,7 +283,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		// Without the log, redispatches can't be counted: better to wait than to redispatch again.
 		return State{}, err
 	}
-	wts, err := r.Git.Worktrees(ctx, root)
+	wts, err := projectWorktrees(ctx, r.Git, r.Config)
 	if err != nil {
 		return State{}, err
 	}
@@ -309,6 +312,29 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	return s, nil
 }
 
+// repoConfig is the config of job f's repo (config.Config.ForRepo), or cfg when the project has
+// no repo of its name (readying refuses one; the job's dispatch reports it).
+func repoConfig(cfg config.Config, f *job.Job) config.Config {
+	rc, err := cfg.ForRepo(f.Repo)
+	if err != nil {
+		return cfg
+	}
+	return rc
+}
+
+// projectWorktrees lists the worktrees git knows in every repo of cfg's project.
+func projectWorktrees(ctx context.Context, git Git, cfg config.Config) ([]string, error) {
+	var out []string
+	for _, r := range cfg.ProjectOf().Repos {
+		wts, err := git.Worktrees(ctx, r.Config.Root)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, wts...)
+	}
+	return out, nil
+}
+
 // gitFacts gathers GitFacts for each job in s whose leftovers block a dispatch (terminals or a
 // worktree): its branch's commits even when the worktree is gone, since reaping deletes the
 // branch. Git failing for one job marks its facts (GitFacts.Err) rather than failing the pass.
@@ -324,8 +350,9 @@ func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[tick
 	return out
 }
 
-// branchFacts asks git about job f's branch, and its worktree at wt unless wt is "".
+// branchFacts asks git about job f's branch in its repo, and its worktree at wt unless wt is "".
 func branchFacts(ctx context.Context, git Git, cfg config.Config, f *job.Job, wt string) GitFacts {
+	cfg = repoConfig(cfg, f)
 	var g GitFacts
 	var errs []error
 	if wt != "" {
@@ -358,7 +385,7 @@ func JobLeftovers(ctx context.Context, cfg config.Config, core hc.API, git Git, 
 	if err != nil {
 		return Leftovers{}, err
 	}
-	wts, err := git.Worktrees(ctx, cfg.Root)
+	wts, err := git.Worktrees(ctx, repoConfig(cfg, f).Root)
 	if err != nil {
 		return Leftovers{}, err
 	}
@@ -392,7 +419,7 @@ func jobWorktrees(cfg config.Config, jobs []*job.Job, wts []string) []string {
 func reviewWorktrees(cfg config.Config, jobs []*job.Job, wts []string) map[ticket.ID][]string {
 	out := map[ticket.ID][]string{}
 	for _, f := range jobs {
-		if p := dispatch.ReviewWorktrees(cfg, f.Serial, wts); len(p) > 0 {
+		if p := dispatch.ReviewWorktrees(repoConfig(cfg, f), f.Serial, wts); len(p) > 0 {
 			out[ticket.JobID(f.Serial)] = p
 		}
 	}
@@ -437,7 +464,7 @@ func reviewStarted(cfg config.Config, jobs []*job.Job, evs []events.Event) map[t
 			return rec, err == nil && rec.Round == round && rec.State != ""
 		}
 		all, finished := true, true
-		for _, r := range cfg.Reviewers() {
+		for _, r := range repoConfig(cfg, f).Reviewers() {
 			rec, ok := started(r.Name)
 			all = all && ok
 			finished = finished && ok && rec.State != review.Running

@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -61,6 +62,11 @@ type Init struct {
 
 	// data is the project's data directory (config.Config.Data), set once Run loads the config.
 	data string
+	// repos are the main checkouts of a project's other repos (config.Project), listed in
+	// additionalDirectories beside data so mgmt and the planner can read them.
+	repos []string
+	// multi: the project has a project.toml, which names it and holds the whole-project settings.
+	multi bool
 }
 
 // Run performs every step in order and stops at the first error.
@@ -68,17 +74,28 @@ func (in *Init) Run(ctx context.Context) error {
 	if len(in.Board) == 0 {
 		return errors.New("init: no board command")
 	}
+	// A project.toml that doesn't load is reported below, once rotor.toml is written.
+	if p, err := config.LoadProject(in.Root); err == nil {
+		in.multi = p.Path != ""
+	}
 	wrote, err := in.writeConfig(ctx)
 	if err != nil {
 		return err
 	}
-	cfg, err := config.Load(in.Root)
+	p, err := config.LoadProject(in.Root)
 	if err != nil {
 		return err
+	}
+	cfg := p.Primary().Config
+	if r, ok := p.Checkout(in.Root); ok {
+		cfg = r.Config
 	}
 	in.data = cfg.Data
 	if !wrote {
 		in.checkVerify(ctx, cfg)
+	}
+	if p.Path != "" {
+		cfg = in.primary(p)
 	}
 	if err := in.ignore(); err != nil {
 		return err
@@ -111,6 +128,25 @@ func (in *Init) Run(ctx context.Context) error {
 		}
 	}
 	return in.order(ctx, cfg, ws)
+}
+
+// primary moves init to project p's primary repo, where mgmt, the planner and the board run
+// whichever repo init was run in, and notes the other repos for access. It returns the primary's
+// config.
+func (in *Init) primary(p *config.Project) config.Config {
+	prim := p.Primary()
+	in.say("%s: project %s, repos %s", config.ProjectFileName, p.Name, strings.Join(p.Names(), ", "))
+	if !config.SamePath(prim.Config.Root, in.Root) {
+		in.say("%s: the roles run in the primary repo %s, %s", config.ProjectFileName, prim.Name, prim.Config.Root)
+	}
+	in.Root = prim.Config.Root
+	for _, r := range p.Repos[1:] {
+		in.repos = append(in.repos, r.Config.Root)
+	}
+	for _, ig := range p.Ignored() {
+		in.say("%s: warning: repo %s sets %s, which is ignored: set it in %s", ig.Path, ig.Repo, ig.Key, p.Path)
+	}
+	return prim.Config
 }
 
 // TabOrder is the order of the role tabs at the start of the project space.
@@ -199,7 +235,11 @@ func (in *Init) writeConfig(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = f.WriteString(DefaultConfig(config.Default(in.Root).Project, verify))
+	content := DefaultConfig(config.Default(in.Root).Project, verify)
+	if in.multi {
+		content = projectLine.ReplaceAllLiteralString(content, "# "+config.ProjectFileName+" names the project and holds the whole-project settings.")
+	}
+	_, err = f.WriteString(content)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -215,6 +255,10 @@ func (in *Init) writeConfig(ctx context.Context) (bool, error) {
 	}
 	return true, nil
 }
+
+// projectLine is the project key of DefaultConfig, which a repo of a project with a project.toml
+// doesn't set.
+var projectLine = regexp.MustCompile(`(?m)^project = ".*"$`)
 
 // detectVerify returns the verify commands for a new rotor.toml: `just lint` and `just test`,
 // whichever recipes the justfile has, prefixed with `nix develop -c` when just isn't on PATH but

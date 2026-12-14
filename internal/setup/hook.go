@@ -132,33 +132,48 @@ func (in *Init) writeSettings(settings map[string]any) error {
 	return nil
 }
 
-// access lists the project's data directory in SettingsPath's permissions.additionalDirectories,
+// access lists the project's data directory, and a project's other repos, in SettingsPath's
+// permissions.additionalDirectories,
 // so mgmt and the planner, Claude Code sessions in the main checkout, can read and write the jobs
 // there. It keeps the entries already listed and writes only when it adds the directory. A file
 // that isn't a JSON object, or whose permissions aren't in Claude Code's shape, is left alone with
 // a warning.
 func (in *Init) access() error {
+	for _, dir := range append([]string{in.data}, in.repos...) {
+		if err := in.allow(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// allow lists dir in SettingsPath's permissions.additionalDirectories (access).
+func (in *Init) allow(dir string) error {
+	what := "work on the jobs there"
+	if dir != in.data {
+		what = "read the project's repo there"
+	}
 	settings, ok, err := in.readSettings()
 	if err != nil {
 		return err
 	}
 	if !ok {
-		in.say("%s: warning: not a JSON object, so mgmt and the planner aren't given access to %s", SettingsPath, in.data)
+		in.say("%s: warning: not a JSON object, so mgmt and the planner aren't given access to %s", SettingsPath, dir)
 		return nil
 	}
-	added, ok := mergeDir(settings, in.data)
+	added, ok := mergeDir(settings, dir)
 	switch {
 	case !ok:
-		in.say("%s: warning: its permissions aren't in the expected shape, so mgmt and the planner aren't given access to %s", SettingsPath, in.data)
+		in.say("%s: warning: its permissions aren't in the expected shape, so mgmt and the planner aren't given access to %s", SettingsPath, dir)
 		return nil
 	case !added:
-		in.say("%s: access to %s present", SettingsPath, in.data)
+		in.say("%s: access to %s present", SettingsPath, dir)
 		return nil
 	}
 	if err := in.writeSettings(settings); err != nil {
 		return err
 	}
-	in.say("%s: added %s to permissions.additionalDirectories: mgmt and the planner work on the jobs there", SettingsPath, in.data)
+	in.say("%s: added %s to permissions.additionalDirectories: mgmt and the planner %s", SettingsPath, dir, what)
 	return nil
 }
 
