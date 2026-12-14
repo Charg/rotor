@@ -38,8 +38,8 @@ func (a *app) root(ctx context.Context) (string, error) {
 }
 
 // load loads the config of the main checkout containing --dir, with no check of its data
-// directory: only rotor migrate, rotor doctor and rotor init use it; every other command opens
-// the project.
+// directory: only rotor migrate and rotor doctor use it. Every other command opens the project
+// (open), except init, which runs checkHome itself before setup, as setup may write rotor.toml.
 func (a *app) load(ctx context.Context) (config.Config, error) {
 	root, err := a.root(ctx)
 	if err != nil {

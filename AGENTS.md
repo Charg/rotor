@@ -128,7 +128,8 @@ just test   # go test ./...
   `checkout` file), failing for a second checkout of the same project; a checkout whose recorded
   path is gone (moved, renamed) is taken over. Only `rotor migrate` and
   `rotor doctor` load the config unchecked (`app.load`); doctor reports both conditions and
-  claims nothing. The old directory names are `home.LegacyJobs` / `home.LegacyState`, never
+  claims nothing. `rotor init` runs `checkHome` itself before setup (setup may write
+  `rotor.toml`, so it can't open the project first). The old directory names are `home.LegacyJobs` / `home.LegacyState`, never
   string literals.
 - Every terminal rotor starts gets `$ROTOR_PROJECT` when rotor has it (`home.PassEnv`, through
   `dispatch.AgentEnv` for agents): the core starts terminals with its own environment. mgmt and

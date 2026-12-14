@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/role"
 )
@@ -76,17 +75,11 @@ func recordRoleSession(cmd *cobra.Command, a *app) error {
 	if in.Cwd != "" {
 		dir = in.Cwd
 	}
-	root, err := a.git.MainRoot(cmd.Context(), dir)
+	// Opened like any command: recording in an unmigrated checkout would put state in the data
+	// directory rotor migrate moves .rotor/ into.
+	a.dir = dir
+	cfg, err := a.open(cmd.Context())
 	if err != nil {
-		return err
-	}
-	cfg, err := config.Load(root)
-	if err != nil {
-		return err
-	}
-	// Recording in an unmigrated checkout would put state in the data directory rotor migrate
-	// moves .rotor/ into, and it refuses a target that holds files.
-	if err := checkHome(cfg); err != nil {
 		return err
 	}
 	_, err = role.Save(cfg.Data, r, role.Record{Session: in.SessionID})
