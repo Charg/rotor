@@ -96,6 +96,9 @@ func TestPlannerSkill(t *testing.T) {
 		"create, file, add or write a ticket", "## When the human asks for a ticket",
 		"nothing dispatches a ticket alone", "a ticketless `bug`", "write a follow-up job instead (as in **Editing**)",
 		"A small, fully stated request", "Never open GitHub issues",
+		// Projects of several repos.
+		"## Projects of several repos", "one repo per job", "`repo: <name>`", "split it into one job per repo",
+		"Jobs in different repos never overlap",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)

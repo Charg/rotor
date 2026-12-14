@@ -138,6 +138,11 @@ just test   # go test ./...
   pool, the event log, terminals' project label) stay per project; the reconciler lists every
   repo's worktrees (`projectWorktrees`). Agent prompts name the job's repo in a project of
   several repos (`dispatch.PromptRepo`, the templates' `.Repo`).
+- In a project of several repos, doctor checks each repo under a heading (`Result.Repo`) and warns
+  for each `Project.Ignored()`; init starts the roles in the primary repo whichever repo it runs
+  in, lists the other repos in `additionalDirectories` and writes a repo's `rotor.toml` without
+  `project`. The board names a job's repo on its card and takes per-job limits (`max_attempts`,
+  `max_review_rounds`, reviewers) from the job's repo (`(*Model).repoConfig`).
 - Commands open a project through `app.open` (`cmd/rotor/main.go`), which refuses a main
   checkout still holding a job directory (`<slug>-<NNNNN>/` with a file) in `.scratch/` or any
   file in `.rotor/` (`home.CheckMigrated`; `rotor migrate`, `home.Migrate`, moves them). Other

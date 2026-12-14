@@ -62,7 +62,7 @@ func twoRepos(t *testing.T) (projects, api, web string) {
 	api = testutil.Mkdir(t, base, "api")
 	web = testutil.Mkdir(t, base, "web")
 	testutil.WriteFile(t, api, config.FileName, "project = \"api\"\nmax_workers = 9\nverify = [\"go test ./...\"]\nmerge_policy = \"local\"\n")
-	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n[mgmt]\ncommand = [\"x\"]\n")
+	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n[mgmt]\ncommand = [\"x\"]\n# an empty table sets nothing\n[planner]\n")
 	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName, `
 max_workers = 4
 stall_after = "2h"

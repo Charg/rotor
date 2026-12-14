@@ -19,7 +19,9 @@ func newDoctorCmd(a *app) *cobra.Command {
 		Short: "Check that rotor can run here",
 		Long: "Check the herdr core and app, git, gh, rotor.toml and its agent and verify commands (each\n" +
 			"program is on PATH and a `just <recipe>` recipe exists). Each check prints ok, warn or FAIL\n" +
-			"with a fix; the exit status is non-zero if any check fails. Changes nothing.\n" +
+			"with a fix; the exit status is non-zero if any check fails. Changes nothing. In a project of several\n" +
+			"repos (project.toml) it checks each repo under its name and warns for whole-project keys a repo's\n" +
+			"rotor.toml sets.\n" +
 			"The first line is rotor's version.\n" +
 			"Refuses to run while any ticket is still in the per-ticket lifecycle rotor no longer runs.",
 		Args: cobra.NoArgs,

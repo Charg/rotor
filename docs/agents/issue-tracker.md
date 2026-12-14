@@ -11,8 +11,13 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
 - One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
 - Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
-  `kind`, `touches`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
+  `kind`, `touches`, `repo`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
+- `repo` names the repository the job works in, in a project of several repos (a `project.toml`,
+  see the README): one of the project's repo names. Without it the job is the primary repo's (the
+  first listed). rotor refuses to ready a job naming a repo the project doesn't have. The job's
+  worktree, branch, PR, merge policy, verify commands and reviewers are that repo's; its touches
+  are paths in that repo and overlap only jobs in the same repo.
 - `kind` chooses the job's playbook. It is `feature` (the default; a spec without `kind` is a
   feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
 

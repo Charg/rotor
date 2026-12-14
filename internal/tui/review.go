@@ -84,11 +84,12 @@ func (m *Model) sentBackNow(f *job.Job) bool {
 // reviewRound is f's review round: the times it has entered review (review.RoundOf).
 func (m *Model) reviewRound(f *job.Job) int { return review.RoundOf(m.files.Events, f.Serial) }
 
-// reviewerNames are the reviewers of f's round in review: the enabled ones (config.Reviewers),
+// reviewerNames are the reviewers of f's round in review: the enabled ones of its repo
+// (config.Reviewers),
 // then any other a record names.
 func (m *Model) reviewerNames(f *job.Job) []string {
 	var names []string
-	for _, r := range m.opts.Config.Reviewers() {
+	for _, r := range m.repoConfig(f).Reviewers() {
 		names = append(names, r.Name)
 	}
 	var extra []string
@@ -136,7 +137,7 @@ func (m *Model) reviewState(f *job.Job) string {
 // sentBackText is "round <n>/<max>": the send-backs review has used of max_review_rounds.
 func (m *Model) sentBackText(f *job.Job) string {
 	s := fmt.Sprintf("round %d", review.SentBack(m.files.Events, f.Serial))
-	if limit := m.opts.Config.MaxReviewRounds; limit > 0 {
+	if limit := m.repoConfig(f).MaxReviewRounds; limit > 0 {
 		s += fmt.Sprintf("/%d", limit)
 	}
 	return s

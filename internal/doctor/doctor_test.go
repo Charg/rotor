@@ -686,3 +686,50 @@ func TestDoctorDataDir(t *testing.T) {
 		t.Errorf("doctor claimed the data directory for %q (%v)", owner, err)
 	}
 }
+
+// TestDoctorMultiRepo: a project with a project.toml gets each repo's checks under its name, and
+// a warning for a whole-project key a repo's rotor.toml sets.
+func TestDoctorMultiRepo(t *testing.T) {
+	api, web := testutil.GitRepo(t), testutil.GitRepo(t)
+	testutil.WriteFile(t, web, config.FileName, "max_workers = 9\nverify = [\"npm test\"]\n")
+	projects, err := config.ProjectsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName,
+		"[[repo]]\nname = \"api\"\npath = \""+api+"\"\n[[repo]]\nname = \"web\"\npath = \""+web+"\"\n")
+	d := &doctor.Doctor{
+		Dir:      web,
+		Socket:   func() (string, error) { return "", errors.New("no core") },
+		Core:     func(string) doctor.Core { return fakeCore{} },
+		App:      apptest.New(),
+		GH:       fakeGH{},
+		LookPath: func(p string) (string, error) { return "/usr/bin/" + p, nil },
+		Recipes:  func(context.Context, string, bool) ([]string, error) { return nil, errors.New("no justfile") },
+	}
+	rs := d.Run(t.Context())
+	var out bytes.Buffer
+	doctor.Print(&out, rs)
+	t.Log("\n" + out.String())
+	repos := map[string]int{}
+	var warned bool
+	for _, r := range rs {
+		repos[r.Repo]++
+		if r.Name == "project" && r.Level == doctor.Warn && strings.Contains(r.Detail, "repo web sets max_workers") {
+			warned = true
+		}
+		if r.Repo != "" && (r.Name == "mgmt command" || r.Name == "planner command") {
+			t.Errorf("%s checked per repo", r.Name)
+		}
+	}
+	if repos["api"] == 0 || repos["web"] == 0 {
+		t.Fatalf("checks per repo %v, want api's and web's", repos)
+	}
+	if !warned {
+		t.Fatal("no warning for web's max_workers")
+	}
+	s := out.String()
+	if i, j := strings.Index(s, "\nrepo api\n"), strings.Index(s, "\nrepo web\n"); i < 0 || j < i {
+		t.Fatalf("output without repo headings in order:\n%s", s)
+	}
+}

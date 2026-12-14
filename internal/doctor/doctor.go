@@ -49,6 +49,9 @@ type Result struct {
 	Detail string
 	// Fix says how to resolve a warning or failure.
 	Fix string
+	// Repo is the repo a per-repo check of a project of several repos is about, "" for a check of
+	// the whole project or of a single-repo project. Print heads each repo's checks with its name.
+	Repo string
 }
 
 // Core is the part of herdr-core doctor asks. *hc.Client implements it.
@@ -104,19 +107,22 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}
 	add(Result{Name: "main checkout", Level: Pass, Detail: root})
 
-	cfg, err := config.Load(root)
-	switch {
-	case err != nil:
-		add(Result{Name: "config", Level: Fail, Detail: err.Error(), Fix: "fix " + config.FileName})
+	p, err := config.LoadProject(root)
+	if err != nil {
+		add(Result{Name: "config", Level: Fail, Detail: err.Error(), Fix: "fix " + config.FileName + " (or the project's " + config.ProjectFileName + ")"})
 		return rs
-	case cfg.Path == "":
-		add(Result{Name: "config", Level: Warn, Detail: config.FileName + " missing, using the defaults",
-			Fix: "run `rotor init`"})
-	default:
-		add(Result{Name: "config", Level: Pass, Detail: fmt.Sprintf("project %s, merge_policy %s", cfg.Project, cfg.MergePolicy)})
 	}
-
-	add(dataDir(cfg))
+	cfg := p.Primary().Config
+	if r, ok := p.Checkout(root); ok {
+		cfg = r.Config
+	}
+	if p.Path == "" {
+		add(configResult(cfg))
+		add(dataDir(cfg))
+	} else {
+		add(projectResults(p)...)
+		add(projectDataDir(p))
+	}
 
 	if windowOpen {
 		add(space(cfg.Data, layout))
@@ -125,6 +131,63 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(planner(ctx, core, cfg))
 	}
 
+	if p.Path == "" {
+		add(d.repoChecks(ctx, cfg, true)...)
+		return rs
+	}
+	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command))
+	for _, r := range p.Repos {
+		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false)...)
+		for i := range repo {
+			repo[i].Repo = r.Name
+		}
+		add(repo...)
+	}
+	return rs
+}
+
+// configResult reports a repo's rotor.toml.
+func configResult(cfg config.Config) Result {
+	if cfg.Path == "" {
+		return Result{Name: "config", Level: Warn, Detail: config.FileName + " missing, using the defaults",
+			Fix: "run `rotor init`"}
+	}
+	return Result{Name: "config", Level: Pass, Detail: fmt.Sprintf("project %s, merge_policy %s", cfg.Project, cfg.MergePolicy)}
+}
+
+// projectResults report a project's project.toml, and warn for each whole-project key a repo's
+// rotor.toml sets, which project.toml overrides.
+func projectResults(p *config.Project) []Result {
+	rs := []Result{{Name: "project", Level: Pass,
+		Detail: fmt.Sprintf("%s, repos %s (%s)", p.Name, strings.Join(p.Names(), ", "), p.Path)}}
+	for _, ig := range p.Ignored() {
+		rs = append(rs, Result{Name: "project", Level: Warn,
+			Detail: fmt.Sprintf("repo %s sets %s in %s, which is ignored: %s holds the whole-project settings", ig.Repo, ig.Key, ig.Path, config.ProjectFileName),
+			Fix:    fmt.Sprintf("remove %s from %s (set it in %s)", ig.Key, ig.Path, p.Path)})
+	}
+	return rs
+}
+
+// projectDataDir reports the data directory of a project with a project.toml: no repo may still
+// hold .scratch/ or .rotor/. Such a project is identified by its repos and claims no directory.
+func projectDataDir(p *config.Project) Result {
+	const name = "data directory"
+	for _, r := range p.Repos {
+		if err := home.CheckMigrated(r.Config.Root); err != nil {
+			return Result{Name: name, Level: Fail, Detail: err.Error(),
+				Fix: "run `rotor migrate` in " + r.Config.Root + " (with no board running and no job in progress)"}
+		}
+	}
+	return Result{Name: name, Level: Pass, Detail: p.Data}
+}
+
+// repoChecks are the checks of one repo, cfg: git, gh and its merge policy, its agents' commands
+// (mgmt's and the planner's too when roles is set: a single-repo project's), code review, verify,
+// setup and teardown.
+func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool) []Result {
+	var rs []Result
+	add := func(r ...Result) { rs = append(rs, r...) }
+	root := cfg.Root
 	remote, branch, gitRes := d.git(ctx, root)
 	add(gitRes...)
 	if remote != "" {
@@ -139,10 +202,17 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(Result{Name: "merge policy", Level: Pass, Detail: "local"})
 	}
 
-	for _, a := range []struct {
+	agents := []struct {
 		name string
 		config.Agent
-	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}, {"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}} {
+	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}}
+	if roles {
+		agents = append(agents, []struct {
+			name string
+			config.Agent
+		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}}...)
+	}
+	for _, a := range agents {
 		add(d.command(a.name, a.Command))
 	}
 	add(CheckGraderIndependence(cfg.Worker.Command, cfg.Grader.Command))
@@ -188,7 +258,12 @@ func Print(w io.Writer, rs []Result) {
 	for _, r := range rs {
 		width = max(width, len(r.Name))
 	}
+	repo := ""
 	for _, r := range rs {
+		if r.Repo != repo {
+			repo = r.Repo
+			fmt.Fprintf(w, "\nrepo %s\n", repo)
+		}
 		fmt.Fprintf(w, "%-4s  %-*s  %s\n", r.Level, width, r.Name, r.Detail)
 		if r.Level != Pass && r.Fix != "" {
 			fmt.Fprintf(w, "      %-*s  fix: %s\n", width, "", r.Fix)

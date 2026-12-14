@@ -353,7 +353,7 @@ func readProject(path string) (*Project, error) {
 			return nil, err
 		}
 		for _, key := range ProjectKeys {
-			if md.IsDefined(key) {
+			if setsKey(md, key) {
 				ignored = append(ignored, Ignored{Repo: r.Name, Key: key, Path: cfg.Path})
 			}
 		}
@@ -365,6 +365,17 @@ func readProject(path string) (*Project, error) {
 	p := NewProject(whole, repos...)
 	p.ignored = ignored
 	return p, nil
+}
+
+// setsKey reports whether a rotor.toml sets key: a value, or a table with a value in it (init's
+// rotor.toml has a [mgmt] table with every setting commented out).
+func setsKey(md toml.MetaData, key string) bool {
+	for _, k := range md.Keys() {
+		if len(k) > 0 && k[0] == key && (len(k) > 1 || md.Type(key) != "Hash") {
+			return true
+		}
+	}
+	return false
 }
 
 func or(s, def string) string {
