@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -83,6 +84,14 @@ type Git interface {
 	Dirty(ctx context.Context, dir string) (bool, error)
 	// Unmerged counts a branch's commits beyond its base.
 	Unmerged(ctx context.Context, dir, branch string) (int, error)
+	// Remote and DefaultBranch find a repository's base (merge.Resolve's): its remote, "" if
+	// none, and its default branch.
+	Remote(ctx context.Context, dir string) (string, error)
+	DefaultBranch(ctx context.Context, dir, remote string) (string, error)
+	// Rev returns the commit ref points at.
+	Rev(ctx context.Context, dir, ref string) (string, error)
+	// DiffFiles lists the files branch adds, changes or deletes since it forked from base.
+	DiffFiles(ctx context.Context, dir, base, branch string) ([]string, error)
 }
 
 // Live carries out actions with a Dispatcher and job transitions.
@@ -338,16 +347,66 @@ func projectWorktrees(ctx context.Context, git Git, cfg config.Config) ([]string
 // gitFacts gathers GitFacts for each job in s whose leftovers block a dispatch (terminals or a
 // worktree): its branch's commits even when the worktree is gone, since reaping deletes the
 // branch. Git failing for one job marks its facts (GitFacts.Err) rather than failing the pass.
+// For a job in merging whose repo has diff_holds on it also gathers the branch's diff
+// (diffFacts).
 func gitFacts(ctx context.Context, git Git, cfg config.Config, s State) map[ticket.ID]GitFacts {
 	out := map[ticket.ID]GitFacts{}
+	bases := map[string]string{}
 	for _, f := range s.jobs() {
 		u := jobUnit(cfg, f)
 		wt := s.worktree(u)
 		if wt != "" || len(s.terminals(u)) > 0 || len(s.Reviews[u.id]) > 0 {
 			out[u.id] = branchFacts(ctx, git, cfg, f, wt)
 		}
+		if f.Status == ticket.Merging && u.diffHolds {
+			g := out[u.id]
+			diffFacts(ctx, git, repoConfig(cfg, f), f, bases, &g)
+			out[u.id] = g
+		}
 	}
 	return out
+}
+
+// diffFacts fills in g's Changed and Head for job f's branch in its repo rc, diffed against the
+// repo's <remote>/<default> (its default branch when it has no remote), the base merging works
+// against. bases caches each repo's base by its root. A git failure leaves g.Diffed unset, so the
+// job holds by its declared touches.
+func diffFacts(ctx context.Context, git Git, rc config.Config, f *job.Job, bases map[string]string, g *GitFacts) {
+	base, ok := bases[rc.Root]
+	if !ok {
+		base = repoBase(ctx, git, rc.Root)
+		bases[rc.Root] = base
+	}
+	if base == "" {
+		return
+	}
+	ref := "refs/heads/" + cmp.Or(f.Branch, dispatch.JobPlanFor(rc, f).Branch)
+	head, err := git.Rev(ctx, rc.Root, ref)
+	if err != nil || head == "" {
+		return
+	}
+	files, err := git.DiffFiles(ctx, rc.Root, base, ref)
+	if err != nil {
+		return
+	}
+	g.Changed, g.Head, g.Diffed = files, head, true
+}
+
+// repoBase is the ref a repo's job branches are diffed against: refs/remotes/<remote>/<default>,
+// or refs/heads/<default> with no remote; "" when git can't tell.
+func repoBase(ctx context.Context, git Git, root string) string {
+	remote, err := git.Remote(ctx, root)
+	if err != nil {
+		return ""
+	}
+	def, err := git.DefaultBranch(ctx, root, remote)
+	if err != nil || def == "" {
+		return ""
+	}
+	if remote == "" {
+		return "refs/heads/" + def
+	}
+	return "refs/remotes/" + remote + "/" + def
 }
 
 // branchFacts asks git about job f's branch in its repo, and its worktree at wt unless wt is "".
@@ -534,7 +593,9 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 	var err error
 	switch a.Kind {
 	case Dispatch:
-		err = r.Effects.Dispatch(ctx, a.ID)
+		if err = r.Effects.Dispatch(ctx, a.ID); a.Reason != "" {
+			detail = "dispatch: " + a.Reason
+		}
 	case Redispatch:
 		err = r.Effects.Redispatch(ctx, a.ID, a.Reason)
 	case Fail:

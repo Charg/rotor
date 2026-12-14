@@ -253,10 +253,11 @@ func Decide(s State) Decision {
 		}
 	}
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
-	// paths.
+	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
 	var active []unit
 	for _, u := range s.units() {
 		if dispatch.Active(u.status) {
+			u.changed, u.diffed = s.diff(u)
 			active = append(active, u)
 		}
 	}
@@ -272,7 +273,8 @@ func Decide(s State) Decision {
 			}
 			continue
 		}
-		if on, paths := overlapping(u, active); len(on) > 0 {
+		on, paths, released := overlapping(u, active)
+		if len(on) > 0 {
 			ids := make([]string, len(on))
 			for i, o := range on {
 				ids[i] = o.String()
@@ -287,7 +289,7 @@ func Decide(s State) Decision {
 			continue
 		}
 		n := len(d.Actions)
-		act(u.id, Dispatch, "")
+		act(u.id, Dispatch, releasedDetail(released))
 		if len(d.Actions) > n {
 			active = append(active, u)
 		}
@@ -306,14 +308,45 @@ type unit struct {
 	repo string
 	// shared is its repo's shared_touches: the overlap check ignores touches entries they cover.
 	shared []string
+	// diffHolds is its repo's diff_holds.
+	diffHolds bool
+	// changed are the files its branch really changed (GitFacts.Changed), when diffed is set: an
+	// active unit that holds others by its diff (State.diff).
+	changed []string
+	diffed  bool
 }
 
 // jobUnit is job f as a unit, its worktree planned in its repo. A job whose repo the project
 // lacks (readying refuses one) is planned in cfg's.
 func jobUnit(cfg config.Config, f *job.Job) unit {
 	rc := repoConfig(cfg, f)
-	return unit{ticket.JobID(f.Serial), f.Status, f.Worker, f.Touches(),
-		[]string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, rc.Repo, rc.SharedTouches}
+	return unit{id: ticket.JobID(f.Serial), status: f.Status, worker: f.Worker, touches: f.Touches(),
+		worktrees: []string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, repo: rc.Repo, shared: rc.SharedTouches,
+		diffHolds: rc.DiffHolds}
+}
+
+// diff returns the files u's branch really changed, and true, when u holds others by them: it is
+// in merging, its repo has diff_holds on and git told its diff (GitFacts.Diffed). Otherwise u holds
+// by its declared touches.
+func (s State) diff(u unit) ([]string, bool) {
+	g := s.Git[u.id]
+	if u.status != ticket.Merging || !u.diffHolds || !g.Diffed {
+		return nil, false
+	}
+	return g.Changed, true
+}
+
+// releasedDetail is a dispatch's detail when it went ahead past merging jobs whose declared
+// touches overlap its own but whose diff misses them; "" when there are none.
+func releasedDetail(released []ticket.ID) string {
+	if len(released) == 0 {
+		return ""
+	}
+	ids := make([]string, len(released))
+	for i, id := range released {
+		ids[i] = id.String()
+	}
+	return "released past " + strings.Join(ids, ", ") + ": its diff misses our touches"
 }
 
 // jobs returns the jobs rotor dispatches: those whose playbook is Dispatched.
@@ -365,31 +398,59 @@ func jobBlockersDone(f *job.Job, bySerial map[int]*job.Job) bool {
 // globs that overlap any of them. No touches declares no paths and overlaps nothing; units in
 // different repos never overlap. Entries a unit's repo's shared_touches cover (touches.Covered)
 // are left out on both sides, so paths never names one.
-func overlapping(u unit, active []unit) (on []ticket.ID, paths []string) {
+//
+// An active unit that holds by its diff (unit.diffed, State.diff) overlaps u only when a file it
+// changed matches one of u's globs (touches.Match), a file its shared_touches cover left out;
+// released are those whose declared touches overlap u's but whose diff misses them.
+func overlapping(u unit, active []unit) (on []ticket.ID, paths []string, released []ticket.ID) {
 	mine := u.claimed()
 	for _, a := range active {
 		if a.repo != u.repo {
 			continue
 		}
-		theirs := a.claimed()
+		hits := func(g string) bool {
+			return slices.ContainsFunc(a.claimed(), func(h string) bool { return touches.Overlap(g, h) })
+		}
+		declared := slices.ContainsFunc(mine, hits)
+		if a.diffed {
+			files := a.claimedFiles()
+			hits = func(g string) bool {
+				return slices.ContainsFunc(files, func(f string) bool { return touches.Match(g, f) })
+			}
+		}
 		hit := false
 		for _, g := range mine {
-			if slices.ContainsFunc(theirs, func(h string) bool { return touches.Overlap(g, h) }) {
+			if hits(g) {
 				hit = true
 				if !slices.Contains(paths, g) {
 					paths = append(paths, g)
 				}
 			}
 		}
-		if hit && !slices.Contains(on, a.id) {
+		switch {
+		case hit && !slices.Contains(on, a.id):
 			on = append(on, a.id)
+		case !hit && declared:
+			released = append(released, a.id)
 		}
 	}
 	// Keep paths in u's declared order.
 	slices.SortStableFunc(paths, func(a, b string) int {
 		return slices.Index(u.touches, a) - slices.Index(u.touches, b)
 	})
-	return on, paths
+	return on, paths, released
+}
+
+// claimedFiles returns the files u's branch changed (unit.changed) that hold other jobs back: those
+// its repo's shared_touches don't cover.
+func (u unit) claimedFiles() []string {
+	var out []string
+	for _, f := range u.changed {
+		if !touches.Covered(f, u.shared) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // claimed returns u's touches that hold other jobs back: those its repo's shared_touches don't
@@ -445,6 +506,13 @@ type GitFacts struct {
 	Dirty bool
 	// Commits counts the commits on Branch beyond its base (gitx.Git.Unmerged).
 	Commits int
+	// Changed are the files the job's branch adds, changes or deletes since it forked from its
+	// repo's <remote>/<default> (gitx.Git.DiffFiles), and Head its tip, gathered only for a job in
+	// merging whose repo has diff_holds on. Diffed is set when git told them: without it the job
+	// holds others by its declared touches.
+	Changed []string
+	Head    string
+	Diffed  bool
 	// Err is set when git couldn't tell: the leftovers then count as unsafe.
 	Err string
 }

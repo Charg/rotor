@@ -72,6 +72,12 @@ project = %q
 # jobs overlap, so jobs that share only these run together; conflicts are resolved at merge time.
 # shared_touches = []
 
+# Whether a job in merging (its PR waiting on checks, reviews or a person) holds a ready job whose
+# touches overlap its own only when the files its branch really changed reach them, rather than by
+# its declared touches. Jobs in progress, grading or review still hold by declared touches. A job
+# sent back from merging is told which jobs went ahead past it.
+# diff_holds = false
+
 # Each agent's command is a program and its arguments, run as given (no shell). In a worker's or
 # grader's command, {session} becomes a fresh UUID at each launch, recorded with the agent and in
 # the event log so its transcript can be found later. claude takes it as --session-id; other agent

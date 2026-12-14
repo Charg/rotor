@@ -344,6 +344,18 @@ just test   # go test ./...
   cover: a plain path one matches, or an entry equal to one. A broader glob over a shared path
   still holds, and a `Wait`'s `Paths` never names a covered entry. Overlap is the only thing
   shared touches change; conflicts on them go to the merge-time conflict send-back.
+- With a repo's `diff_holds` on (`rotor.toml`, `Config.DiffHolds`, default off), an active job in
+  `merging` holds a ready job only when its branch's real diff reaches the ready job's touches:
+  a changed, added or deleted file (`GitFacts.Changed`, its own files that `shared_touches` cover
+  left out) that one of the ready job's claimed globs matches (`touches.Match`); `Wait.Paths`
+  then names those globs. Jobs in any other active status, and a merging job whose diff git
+  couldn't give (`GitFacts.Diffed` unset), hold by declared touches. `Observe` gathers the diff
+  (`diffFacts`: `gitx.Git.DiffFiles` of `<remote>/<default>...refs/heads/<branch>` in the job's
+  repo, the default branch itself without a remote) only for those merging jobs, so the plan
+  stays pure (`State.diff`). A dispatch that went ahead past such a job carries the action reason
+  `released past <NNNNN>[, ...]: its diff misses our touches`, which the executor logs as
+  `dispatch: <reason>`. Nothing stops or re-holds a released job: a later collision is the
+  merge-time conflict send-back's.
 - The reconciler's decisions are a pure `plan(state) -> []action`; side effects happen in the
   executor.
 - `git worktree list` prints symlink-resolved paths, and a job's configured worktree may go through
