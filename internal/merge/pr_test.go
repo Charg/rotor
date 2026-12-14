@@ -29,7 +29,7 @@ func watcher(cfg config.Config, gh *fakeGH) *merge.Watcher {
 func TestWatchReviewOpensPR(t *testing.T) {
 	cfg := project(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
-	testutil.WriteFile(t, cfg.Root, "state/results/00001.md", "## Summary\nDid the thing.\n")
+	testutil.WriteFile(t, cfg.Data, "state/results/00001.md", "## Summary\nDid the thing.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
 		listCmd:     {out: "[]"},
 		"pr create": {out: "Creating pull request\n" + prURL + "\n"},
@@ -62,11 +62,11 @@ func TestWatchReviewOpensPR(t *testing.T) {
 	if gh.called("pr merge") != nil {
 		t.Fatal("pr policy enabled auto-merge")
 	}
-	tk := status(t, cfg.Root)
+	tk := status(t, cfg.Data)
 	if tk.PR != prURL || tk.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", tk.PR, tk.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.Detail != "merge: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
+	if ev := lastEvent(t, cfg.Data); ev.Detail != "merge: PR "+prURL+" opened" || ev.Actor != string(ticket.Rotor) {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -84,10 +84,10 @@ func TestWatchReviewAdoptsOpenPR(t *testing.T) {
 	if gh.called("pr create") != nil {
 		t.Fatal("opened a second PR")
 	}
-	if tk := status(t, cfg.Root); tk.PR != prURL {
+	if tk := status(t, cfg.Data); tk.PR != prURL {
 		t.Fatalf("feature pr %q, want the open one", tk.PR)
 	}
-	if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, "adopted") {
+	if ev := lastEvent(t, cfg.Data); !strings.Contains(ev.Detail, "adopted") {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -102,7 +102,7 @@ func TestWatchReviewIgnoresClosedPR(t *testing.T) {
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 		t.Fatal(err)
 	}
-	if tk := status(t, cfg.Root); tk.PR != prURL {
+	if tk := status(t, cfg.Data); tk.PR != prURL {
 		t.Fatalf("feature pr %q, want a new PR", tk.PR)
 	}
 }
@@ -138,10 +138,10 @@ func TestWatchReviewAutoMerge(t *testing.T) {
 			if want := []string{"--subject", "feat(feat): Do the thing (#7)"}; merge != nil && !slices.Equal(merge[len(merge)-2:], want) {
 				t.Fatalf("gh pr merge %v, want it to end %v", merge, want)
 			}
-			if ev := lastEvent(t, cfg.Root); !strings.Contains(ev.Detail, tc.detail) {
+			if ev := lastEvent(t, cfg.Data); !strings.Contains(ev.Detail, tc.detail) {
 				t.Fatalf("event %q, want %q", ev.Detail, tc.detail)
 			}
-			if tk := status(t, cfg.Root); tk.PR != prURL {
+			if tk := status(t, cfg.Data); tk.PR != prURL {
 				t.Fatalf("feature pr %q", tk.PR)
 			}
 		})
@@ -169,14 +169,14 @@ func TestWatchReviewPolls(t *testing.T) {
 			if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err != nil {
 				t.Fatal(err)
 			}
-			if s := status(t, cfg.Root).Status; s != tc.want {
+			if s := status(t, cfg.Data).Status; s != tc.want {
 				t.Fatalf("status %s, want %s", s, tc.want)
 			}
 			if gh.called("pr create") != nil || gh.called("pr list") != nil {
 				t.Fatal("touched the PR again after recording it")
 			}
 			if tc.detail != "" {
-				if ev := lastEvent(t, cfg.Root); ev.Detail != tc.detail || ev.Actor != string(ticket.Rotor) {
+				if ev := lastEvent(t, cfg.Data); ev.Detail != tc.detail || ev.Actor != string(ticket.Rotor) {
 					t.Fatalf("event %+v", ev)
 				}
 			}
@@ -191,7 +191,7 @@ func TestWatchReviewGHFailure(t *testing.T) {
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), id1); err == nil || !strings.Contains(err.Error(), "network down") {
 		t.Fatalf("WatchMerge = %v", err)
 	}
-	if s := status(t, cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -213,7 +213,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 				t.Fatalf("detail %q: fallback warning %v for %s", detail, fallback, policy)
 			}
 			// The reconciler logs it; after that it stays quiet.
-			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), Actor: "rotor", Detail: "merge: " + detail}); err != nil {
+			if err := events.Append(cfg.Data, events.Event{Ticket: id1.String(), Actor: "rotor", Detail: "merge: " + detail}); err != nil {
 				t.Fatal(err)
 			}
 			if detail, err := w.WatchMerge(t.Context(), id1); err != nil || detail != "" {
@@ -223,7 +223,7 @@ func TestWatchReviewLocalNotifiesOnce(t *testing.T) {
 				t.Fatalf("local policy ran gh: %v", gh.calls)
 			}
 			// Back in merging after another round: notified again.
-			if err := events.Append(cfg.Root, events.Event{Ticket: id1.String(), From: "grading", To: "merging", Actor: "rotor"}); err != nil {
+			if err := events.Append(cfg.Data, events.Event{Ticket: id1.String(), From: "grading", To: "merging", Actor: "rotor"}); err != nil {
 				t.Fatal(err)
 			}
 			if detail, _ := w.WatchMerge(t.Context(), id1); detail == "" {

@@ -43,10 +43,10 @@ func project(t *testing.T, policy string, status ticket.Status, extra ...string)
 	testutil.WriteFile(t, repo, ".gitignore", "jobs/\n.rotor/\n")
 	testutil.Git(t, repo, "add", ".gitignore")
 	testutil.Git(t, repo, "commit", "-q", "-m", "ignore")
-	writeJob(t, repo, status, extra...)
 	commitOn(t, repo, branch, "work.txt")
 	cfg := config.Default(repo)
-	cfg.Data = repo
+	cfg.Data = t.TempDir() // apart from the repo, so a state path built from Root fails
+	writeJob(t, cfg.Data, status, extra...)
 	cfg.MergePolicy = policy
 	return cfg
 }

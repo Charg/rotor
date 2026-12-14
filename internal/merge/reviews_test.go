@@ -89,7 +89,7 @@ func TestChangesRequestedBounces(t *testing.T) {
 	})
 	p.watch(t)
 
-	f := status(t, p.cfg.Root)
+	f := status(t, p.cfg.Data)
 	if f.Status != ticket.InProgress || f.PR != "" || f.Attempts != 1 {
 		t.Fatalf("status %s pr %q attempts %d, want in-progress, PR forgotten, attempts untouched", f.Status, f.PR, f.Attempts)
 	}
@@ -116,13 +116,13 @@ func TestChangesRequestedBounces(t *testing.T) {
 	if q := p.gh.called(graphqlCmd); !strings.Contains(strings.Join(q, " "), "-F owner=o -F name=r -F number=7") {
 		t.Errorf("graphql call %q", q)
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.Detail != "PR round 1/3: PR "+prURL+" has changes requested" {
+	if ev := lastEvent(t, p.cfg.Data); ev.Detail != "PR round 1/3: PR "+prURL+" has changes requested" {
 		t.Fatalf("event %+v", ev)
 	}
-	if !strings.Contains(msg, merge.RepliesPath(p.cfg.Root, id1.Job)) {
+	if !strings.Contains(msg, merge.RepliesPath(p.cfg.Data, id1.Job)) {
 		t.Errorf("message lacks the replies path:\n%s", msg)
 	}
-	rec := readRecord(t, p.cfg.Root)
+	rec := readRecord(t, p.cfg.Data)
 	if rec.Replies == nil || strings.Join(rec.Replies.Keys(), " ") != "R1 T1" || strings.Join(rec.Replies.Rerequest, " ") != "carol" {
 		t.Fatalf("replies round %+v", rec.Replies)
 	}
@@ -149,17 +149,17 @@ func TestChangesRequestedSentOnce(t *testing.T) {
 	p.checks(list(check("test", "pass", firstFail)))
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
 	p.watch(t)
-	testutil.WriteFile(t, p.cfg.Root, "state/replies/00001.json", `[{"key": "R1", "verdict": "declined", "reply": "No."}]`)
+	testutil.WriteFile(t, p.cfg.Data, "state/replies/00001.json", `[{"key": "R1", "verdict": "declined", "reply": "No."}]`)
 	p.gh.replies[commentCmd] = ghReply{}
 	p.gh.replies[addReviewCmd] = ghReply{}
-	resubmit(t, p.cfg.Root)
+	resubmit(t, p.cfg.Data)
 	if d := p.watch(t); !strings.HasPrefix(d, "posted 1 reply") {
 		t.Fatalf("detail %q, want the reply posted", d)
 	}
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail %q", d)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want merging", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 1 {
@@ -175,7 +175,7 @@ func TestChangesRequestedOlderHead(t *testing.T) {
 	p.checks(list(check("test", "pass", firstFail)))
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want review", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
@@ -189,16 +189,16 @@ func TestChangesRequestedRestartAfterSend(t *testing.T) {
 	p := newChecksProject(t, 0)
 	p.view(head, "MERGEABLE", "BLOCKED", "CHANGES_REQUESTED")
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
-	writeRecord(t, p.cfg.Root, `{"round": 0, "reason": "review", "sent": true, "reviews": ["R1"],
+	writeRecord(t, p.cfg.Data, `{"round": 0, "reason": "review", "sent": true, "reviews": ["R1"],
 		"replies": {"round": 0, "points": [{"key": "R1", "author": "carol"}], "rerequest": ["carol"]}}`)
 	p.watch(t)
 	if got := p.core.Sent(p.worker); len(got) != 0 {
 		t.Fatalf("sent again: %q", got)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s", s)
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.Detail != "PR round 1/3: PR "+prURL+" has changes requested" {
+	if ev := lastEvent(t, p.cfg.Data); ev.Detail != "PR round 1/3: PR "+prURL+" has changes requested" {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -208,10 +208,10 @@ func TestCommentedRestartAfterSend(t *testing.T) {
 	p := newChecksProject(t, 0)
 	p.view(head, "MERGEABLE", "CLEAN", "")
 	p.reviews(t, []cannedReview{{"C1", "carol", "Nit.", head}}, nil)
-	writeRecord(t, p.cfg.Root, `{"round": 0, "reason": "review", "sent": true, "reviews": ["C1"],
+	writeRecord(t, p.cfg.Data, `{"round": 0, "reason": "review", "sent": true, "reviews": ["C1"],
 		"replies": {"round": 0, "points": [{"key": "C1", "author": "carol"}]}}`)
 	p.watch(t)
-	if ev := lastEvent(t, p.cfg.Root); ev.Detail != "PR round 1/3: PR "+prURL+" has review comments" {
+	if ev := lastEvent(t, p.cfg.Data); ev.Detail != "PR round 1/3: PR "+prURL+" has review comments" {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -225,7 +225,7 @@ func TestChangesRequestedWithoutReviewDecision(t *testing.T) {
 		p.checks(list(check("test", "pass", firstFail)))
 		p.reviews(t, []cannedReview{{"R1", "carol", "Please rename the flag.", head}}, nil)
 		p.watch(t)
-		if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+		if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 			t.Fatalf("%q: status %s, want in-progress", decision, s)
 		}
 		if got := p.core.Sent(p.worker); len(got) != 1 || !strings.Contains(got[0], "Please rename the flag.") {
@@ -250,7 +250,7 @@ func TestCommentedReviews(t *testing.T) {
 		{false, "c.go", 5, "C3", "rotor's own reply."},
 	})
 	p.watch(t)
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s, want in-progress", s)
 	}
 	sent := p.core.Sent(p.worker)
@@ -262,13 +262,13 @@ func TestCommentedReviews(t *testing.T) {
 			t.Errorf("message has %q:\n%s", not, sent[0])
 		}
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.Detail != "PR round 1/3: PR "+prURL+" has review comments" {
+	if ev := lastEvent(t, p.cfg.Data); ev.Detail != "PR round 1/3: PR "+prURL+" has review comments" {
 		t.Fatalf("event %+v", ev)
 	}
-	if keys := readRecord(t, p.cfg.Root).Replies.Keys(); strings.Join(keys, " ") != "T1" {
+	if keys := readRecord(t, p.cfg.Data).Replies.Keys(); strings.Join(keys, " ") != "T1" {
 		t.Errorf("points %q, want T1 only (a review with no body is no point)", keys)
 	}
-	if snap, _, err := merge.LoadPRSnapshot(p.cfg.Root, id1); err != nil || snap.Bounced != merge.StatusReviewComments {
+	if snap, _, err := merge.LoadPRSnapshot(p.cfg.Data, id1); err != nil || snap.Bounced != merge.StatusReviewComments {
 		t.Fatalf("snapshot bounced %q, %v; want %q", snap.Bounced, err, merge.StatusReviewComments)
 	}
 }
@@ -286,7 +286,7 @@ func TestUntrustedReviewsIgnored(t *testing.T) {
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail %q", d)
 	}
-	if got := p.core.Sent(p.worker); len(got) != 0 || status(t, p.cfg.Root).Status != ticket.Merging {
+	if got := p.core.Sent(p.worker); len(got) != 0 || status(t, p.cfg.Data).Status != ticket.Merging {
 		t.Fatalf("untrusted review sent: %q", got)
 	}
 
@@ -345,7 +345,7 @@ func TestReviewRoundPoints(t *testing.T) {
 	}
 	p.gh.replies[graphqlCmd] = ghReply{out: string(b)}
 	p.watch(t)
-	rr := readRecord(t, p.cfg.Root).Replies
+	rr := readRecord(t, p.cfg.Data).Replies
 	if rr == nil || strings.Join(rr.Keys(), " ") != "R1 R2 T1" || strings.Join(rr.Rerequest, " ") != "carol" {
 		t.Fatalf("replies round %+v", rr)
 	}
@@ -361,11 +361,11 @@ func TestReviewWaitsForPendingReplies(t *testing.T) {
 	p.view(head, "MERGEABLE", "CLEAN", "")
 	p.checks(list(check("test", "pass", firstFail)))
 	p.reviews(t, []cannedReview{{"R2", "carol", "One more thing.", head}}, nil)
-	writeRecord(t, p.cfg.Root, `{"reviews": ["R1"], "replies": {"round": 0, "points": [{"key": "R1", "author": "carol"}]}}`)
+	writeRecord(t, p.cfg.Data, `{"reviews": ["R1"], "replies": {"round": 0, "points": [{"key": "R1", "author": "carol"}]}}`)
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail %q", d)
 	}
-	if got := p.core.Sent(p.worker); len(got) != 0 || status(t, p.cfg.Root).Status != ticket.Merging {
+	if got := p.core.Sent(p.worker); len(got) != 0 || status(t, p.cfg.Data).Status != ticket.Merging {
 		t.Fatalf("bounced: %q", got)
 	}
 }
@@ -407,7 +407,7 @@ func TestCommentedReviewsNothingToAnswer(t *testing.T) {
 	if d := p.watch(t); d != "" {
 		t.Fatalf("detail %q", d)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s, want merging", s)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 0 {
@@ -430,7 +430,7 @@ func TestRespondToReviewsOff(t *testing.T) {
 		if p.count(graphqlCmd) != 0 {
 			t.Fatalf("%q: read reviews", decision)
 		}
-		if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+		if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 			t.Fatalf("%q: status %s", decision, s)
 		}
 	}
@@ -439,7 +439,7 @@ func TestRespondToReviewsOff(t *testing.T) {
 // A review on the head rotor's gh pr update-branch replaced is still current.
 func TestChangesRequestedAcrossUpdateBranch(t *testing.T) {
 	p := newChecksProject(t, 0)
-	writeRecord(t, p.cfg.Root, `{"updated": "`+head+`"}`)
+	writeRecord(t, p.cfg.Data, `{"updated": "`+head+`"}`)
 	p.view("fff9999", "MERGEABLE", "BLOCKED", "CHANGES_REQUESTED")
 	p.reviews(t, []cannedReview{{"R1", "carol", "Fix it.", head}}, nil)
 	p.watch(t)

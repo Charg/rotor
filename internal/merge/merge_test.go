@@ -63,7 +63,7 @@ func TestConflictBouncesToWorker(t *testing.T) {
 	p.noChecks()
 	p.watch(t)
 
-	f := status(t, p.cfg.Root)
+	f := status(t, p.cfg.Data)
 	if f.Status != ticket.InProgress || f.PR != "" {
 		t.Fatalf("status %s pr %q, want in-progress with the PR forgotten", f.Status, f.PR)
 	}
@@ -87,7 +87,7 @@ func TestConflictBouncesToWorker(t *testing.T) {
 	if strings.Contains(sent[0], "Before anything else") {
 		t.Errorf("message asks to sync a branch rotor never updated:\n%s", sent[0])
 	}
-	if ev := lastEvent(t, p.cfg.Root); ev.From != "merging" || ev.To != "in-progress" ||
+	if ev := lastEvent(t, p.cfg.Data); ev.From != "merging" || ev.To != "in-progress" ||
 		ev.Detail != "PR round 1/3: PR "+prURL+" conflicts with main" {
 		t.Fatalf("event %+v", ev)
 	}
@@ -107,7 +107,7 @@ func TestConflictUnknownWaits(t *testing.T) {
 		if p.count("pr checks") != 0 || p.count("run") != 0 {
 			t.Fatalf("%v: acted while GitHub is still computing", tc)
 		}
-		if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+		if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 			t.Fatalf("%v: status %s", tc, s)
 		}
 	}
@@ -133,7 +133,7 @@ func TestBehindUpdatesBranchOncePerHead(t *testing.T) {
 	if n := p.count("pr update-branch"); n != 2 {
 		t.Fatalf("update-branch ran %d times, want 2: one per head", n)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.Merging {
+	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -159,12 +159,12 @@ func TestConflictRestartAfterSend(t *testing.T) {
 	conflictOnMain(t, p.cfg.Root)
 	p.view(head, "CONFLICTING", "DIRTY", "")
 	p.noChecks()
-	writeRecord(t, p.cfg.Root, `{"round": 0, "reason": "conflict", "sent": true}`)
+	writeRecord(t, p.cfg.Data, `{"round": 0, "reason": "conflict", "sent": true}`)
 	p.watch(t)
 	if got := p.core.Sent(p.worker); len(got) != 0 {
 		t.Fatalf("sent again after a restart: %q", got)
 	}
-	if s := status(t, p.cfg.Root).Status; s != ticket.InProgress {
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
 		t.Fatalf("status %s", s)
 	}
 }
@@ -184,14 +184,14 @@ func TestConflictWorkerGoneParksFeedback(t *testing.T) {
 	p.view(head, "CONFLICTING", "DIRTY", "")
 	p.noChecks()
 	p.watch(t)
-	fb, err := ticket.PendingFeedback(p.cfg.Root, id1)
+	fb, err := ticket.PendingFeedback(p.cfg.Data, id1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(fb, "conflicts with main") || !strings.Contains(fb, "work.txt") {
 		t.Fatalf("saved feedback %q", fb)
 	}
-	if ev := lastEvent(t, p.cfg.Root); !strings.Contains(ev.Detail, "feedback saved") {
+	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, "feedback saved") {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -206,18 +206,18 @@ func TestConflictRoundsCapped(t *testing.T) {
 	p.noChecks()
 	for round := 1; round <= 2; round++ {
 		p.watch(t)
-		f := status(t, p.cfg.Root)
+		f := status(t, p.cfg.Data)
 		if f.Status != ticket.InProgress || f.Attempts != 0 {
 			t.Fatalf("round %d: status %s attempts %d", round, f.Status, f.Attempts)
 		}
-		resubmit(t, p.cfg.Root)
+		resubmit(t, p.cfg.Data)
 	}
 	p.watch(t)
-	f := status(t, p.cfg.Root)
+	f := status(t, p.cfg.Data)
 	if f.Status != ticket.Failed || f.Attempts != 0 {
 		t.Fatalf("status %s attempts %d, want failed with attempts untouched", f.Status, f.Attempts)
 	}
-	if ev := lastEvent(t, p.cfg.Root); !strings.Contains(ev.Detail, prURL) || !strings.Contains(ev.Detail, "conflicts with main") ||
+	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, prURL) || !strings.Contains(ev.Detail, "conflicts with main") ||
 		!strings.Contains(ev.Detail, "max_pr_rounds 2") {
 		t.Fatalf("event %+v", ev)
 	}

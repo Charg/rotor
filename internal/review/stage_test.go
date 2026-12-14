@@ -49,6 +49,7 @@ const (
 // play the agents' part with answer.
 type rproject struct {
 	root   string
+	data   string // apart from root, so a state path built from Root fails
 	cfg    config.Config
 	core   *hctest.Fake
 	app    *apptest.Fake
@@ -60,7 +61,8 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	t.Helper()
 	root := testutil.GitRepo(t)
 	cfg := config.Default(root)
-	cfg.Data = root
+	data := t.TempDir()
+	cfg.Data = data
 	cfg.Project = "proj"
 	cfg.Grader.Command = []string{"grader-agent", "--session-id", config.SessionPlaceholder}
 	cfg.Review.Judge.Command = []string{"judge-agent", "--session-id", config.SessionPlaceholder}
@@ -73,13 +75,13 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 			}
 		}
 	}
-	p := &rproject{root: root, cfg: cfg, core: hctest.New(), app: apptest.New()}
+	p := &rproject{root: root, data: data, cfg: cfg, core: hctest.New(), app: apptest.New()}
 
 	created, err := p.app.NewSpace(t.Context(), app.NewSpace{Name: "proj", Tab: "mgmt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, root, "state/app.json", `{"space_id": "`+created.Space+`"}`)
+	testutil.WriteFile(t, data, "state/app.json", `{"space_id": "`+created.Space+`"}`)
 	p.app.NewTerminal = func(folder string, _ []string) string {
 		term, err := p.core.Run(context.Background(), hc.RunParams{Cwd: folder})
 		if err != nil {
@@ -135,9 +137,9 @@ func newProject(t *testing.T, reviewers ...string) *rproject {
 	p.sha = testutil.Git(t, root, "rev-parse", "HEAD")
 	testutil.Git(t, root, "checkout", "-q", "main")
 
-	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", fmt.Sprintf(
+	testutil.WriteFile(t, data, "jobs/feat-00002/spec.md", fmt.Sprintf(
 		"---\nstatus: in-progress\nattempts: 1\nworker: %s\nbranch: %s\nworktree: /wt/00002\n---\n# Feature two\n", w.Address, branch))
-	testutil.WriteFile(t, root, "jobs/feat-00002/issues/01-t1.md",
+	testutil.WriteFile(t, data, "jobs/feat-00002/issues/01-t1.md",
 		"---\ntitle: T1\nstatus: done\n---\n\n# 01\n\n## Acceptance criteria\n- [ ] it works\n")
 	p.toReview(t)
 	return p
@@ -150,7 +152,7 @@ func (p *rproject) toReview(t *testing.T) {
 		from, to ticket.Status
 		actor    ticket.Actor
 	}{{ticket.InProgress, ticket.Grading, ticket.Worker}, {ticket.Grading, ticket.Review, ticket.Rotor}} {
-		if _, _, err := job.Transition(p.root, job.Request{Serial: serial, From: step.from, To: step.to, Actor: step.actor}); err != nil {
+		if _, _, err := job.Transition(p.data, job.Request{Serial: serial, From: step.from, To: step.to, Actor: step.actor}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -173,7 +175,7 @@ func (p *rproject) step(t *testing.T) string {
 	}
 	if detail != "" {
 		// As the reconciler's executor logs it.
-		if err := events.Append(p.root, events.Event{Ticket: jid.String(), Actor: string(ticket.Rotor), Detail: "review: " + detail}); err != nil {
+		if err := events.Append(p.data, events.Event{Ticket: jid.String(), Actor: string(ticket.Rotor), Detail: "review: " + detail}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,7 +184,7 @@ func (p *rproject) step(t *testing.T) string {
 
 func (p *rproject) status(t *testing.T) ticket.Status {
 	t.Helper()
-	f, err := job.Find(p.root, serial)
+	f, err := job.Find(p.data, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +241,7 @@ func (p *rproject) answer(t *testing.T, name, data string) {
 		t.Fatalf("no live %s: %v", name, p.names(t))
 	}
 	if data != "" {
-		testutil.WriteFile(t, p.root, "state/findings/00002-"+name+".json", data)
+		testutil.WriteFile(t, p.data, "state/findings/00002-"+name+".json", data)
 	}
 	if err := p.core.SetStatus(term.Address, idle); err != nil {
 		t.Fatal(err)
@@ -267,7 +269,7 @@ func (p *rproject) reviewWorktrees(t *testing.T) []string {
 
 func (p *rproject) lastEvent(t *testing.T) events.Event {
 	t.Helper()
-	evs, err := events.Read(p.root)
+	evs, err := events.Read(p.data)
 	if err != nil || len(evs) == 0 {
 		t.Fatalf("events: %v, %d", err, len(evs))
 	}
@@ -300,7 +302,7 @@ func TestStageApproved(t *testing.T) {
 		if len(sent) != 1 || !strings.Contains(sent[0], p.sha) || !strings.Contains(sent[0], "state/findings/00002-"+name+".json") {
 			t.Errorf("%s's prompt = %q", name, sent)
 		}
-		rec, err := review.LoadRecord(p.root, serial, name)
+		rec, err := review.LoadRecord(p.data, serial, name)
 		if err != nil || rec.Round != 1 || rec.SHA != p.sha || rec.State != review.Running || rec.Session == "" {
 			t.Errorf("%s's record = %+v, %v", name, rec, err)
 		}
@@ -322,7 +324,7 @@ func TestStageApproved(t *testing.T) {
 		if _, ok := p.agents(t)[review.Judge]; ok != (i == len(want)-1) {
 			t.Fatalf("after %d reviewers the judge is running: %v", i+1, ok)
 		}
-		if _, err := os.Stat(review.RoundPath(p.root, serial, name, 1)); err != nil {
+		if _, err := os.Stat(review.RoundPath(p.data, serial, name, 1)); err != nil {
 			t.Errorf("%s's round file: %v", name, err)
 		}
 	}
@@ -348,15 +350,15 @@ func TestStageApproved(t *testing.T) {
 	if e := p.lastEvent(t); e.To != string(ticket.Merging) || !strings.Contains(e.Detail, "approved: 1 advisory") {
 		t.Errorf("last event = %+v", e)
 	}
-	rep, ok, err := review.LoadReport(p.root, serial)
+	rep, ok, err := review.LoadReport(p.data, serial)
 	if err != nil || !ok || rep.SHA != p.sha || rep.Round != 1 || len(rep.Reviewers) != 5 || rep.Verdict != review.Approved {
 		t.Errorf("report = %+v, %v, %v", rep, ok, err)
 	}
 	for _, name := range append(want, review.Judge) {
-		if _, err := os.Stat(review.RoundPath(p.root, serial, name, 1)); err != nil {
+		if _, err := os.Stat(review.RoundPath(p.data, serial, name, 1)); err != nil {
 			t.Errorf("%s's round file: %v", name, err)
 		}
-		if _, err := os.Stat(review.RecordPath(p.root, serial, name)); !os.IsNotExist(err) {
+		if _, err := os.Stat(review.RecordPath(p.data, serial, name)); !os.IsNotExist(err) {
 			t.Errorf("%s's record survives: %v", name, err)
 		}
 	}
@@ -371,7 +373,7 @@ func TestStageApproved(t *testing.T) {
 	}
 
 	// The start events name every session, so the cost digest finds them.
-	evs, err := events.Read(p.root)
+	evs, err := events.Read(p.data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,13 +386,13 @@ func TestStageApproved(t *testing.T) {
 	}
 
 	// Merged and reaped, the job keeps its report and round files.
-	if _, _, err := job.Transition(p.root, job.Request{Serial: serial, From: ticket.Merging, To: ticket.Done, Actor: ticket.Rotor}); err != nil {
+	if _, _, err := job.Transition(p.data, job.Request{Serial: serial, From: ticket.Merging, To: ticket.Done, Actor: ticket.Rotor}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := (reconcile.Live{D: p.dispatcher()}).Reap(t.Context(), jid); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{review.ReportPath(p.root, serial), review.RoundPath(p.root, serial, review.Judge, 1), review.RoundPath(p.root, serial, "tests", 1)} {
+	for _, path := range []string{review.ReportPath(p.data, serial), review.RoundPath(p.data, serial, review.Judge, 1), review.RoundPath(p.data, serial, "tests", 1)} {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("after reap: %v", err)
 		}
@@ -431,7 +433,7 @@ func TestStageUnusableFindingsRetryThenFail(t *testing.T) {
 	if got := p.status(t); got != ticket.Merging {
 		t.Fatalf("status = %s", got)
 	}
-	rep, _, _ := review.LoadReport(p.root, serial)
+	rep, _, _ := review.LoadReport(p.data, serial)
 	if failed := rep.FailedReviewers(); len(failed) != 1 || failed[0].Name != "security" {
 		t.Errorf("failed reviewers = %+v", failed)
 	}
@@ -480,7 +482,7 @@ func (p *rproject) changesRequested(t *testing.T) {
 func TestStageChangesRequested(t *testing.T) {
 	p := newProject(t, "correctness")
 	p.changesRequested(t)
-	f, err := job.Find(p.root, serial)
+	f, err := job.Find(p.data, serial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +493,7 @@ func TestStageChangesRequested(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("worker got %q", sent)
 	}
-	for _, want := range []string{"send-back 1/2", review.ReportPath(p.root, serial), "## Blocking", "F1: Off by one (correctness, x.go:2)",
+	for _, want := range []string{"send-back 1/2", review.ReportPath(p.data, serial), "## Blocking", "F1: Off by one (correctness, x.go:2)",
 		"Evidence: TestEdge fails", "## Optional (advisory)", "F2: Name it better", "rotor job submit"} {
 		if !strings.Contains(sent[0], want) {
 			t.Errorf("feedback lacks %q:\n%s", want, sent[0])
@@ -515,7 +517,7 @@ func TestStageChangesRequestedWorkerGone(t *testing.T) {
 	if got := p.status(t); got != ticket.InProgress {
 		t.Fatalf("status = %s", got)
 	}
-	saved, err := ticket.PendingFeedback(p.root, jid)
+	saved, err := ticket.PendingFeedback(p.data, jid)
 	if err != nil || !strings.Contains(saved, "F1: Off by one") {
 		t.Errorf("saved feedback = %q, %v", saved, err)
 	}
@@ -537,14 +539,14 @@ func TestStageMaxReviewRounds(t *testing.T) {
 	if got := p.status(t); got != ticket.Failed {
 		t.Fatalf("status = %s", got)
 	}
-	if e := p.lastEvent(t); !strings.Contains(e.Detail, "max_review_rounds 1") || !strings.Contains(e.Detail, review.ReportPath(p.root, serial)) {
+	if e := p.lastEvent(t); !strings.Contains(e.Detail, "max_review_rounds 1") || !strings.Contains(e.Detail, review.ReportPath(p.data, serial)) {
 		t.Errorf("last event = %+v", e)
 	}
 	if got := p.core.Sent(p.worker); len(got) != 1 {
 		t.Errorf("worker got %d messages, want only round 1's", len(got))
 	}
 	for round := 1; round <= 2; round++ {
-		if _, err := os.Stat(review.RoundPath(p.root, serial, review.Judge, round)); err != nil {
+		if _, err := os.Stat(review.RoundPath(p.data, serial, review.Judge, round)); err != nil {
 			t.Errorf("round %d's report: %v", round, err)
 		}
 	}
@@ -562,10 +564,10 @@ func TestStageSecondRound(t *testing.T) {
 	p.step(t)
 	term := p.agents(t)["correctness"]
 	sent := p.core.Sent(term.Address)
-	if len(sent) != 1 || !strings.Contains(sent[0], review.RoundPath(p.root, serial, review.Judge, 1)) {
+	if len(sent) != 1 || !strings.Contains(sent[0], review.RoundPath(p.data, serial, review.Judge, 1)) {
 		t.Errorf("round 2 prompt lacks round 1's report: %q", sent)
 	}
-	if rec, _ := review.LoadRecord(p.root, serial, "correctness"); rec.Round != 2 {
+	if rec, _ := review.LoadRecord(p.data, serial, "correctness"); rec.Round != 2 {
 		t.Errorf("record = %+v", rec)
 	}
 }
@@ -588,7 +590,7 @@ func TestStageRejectsTicketsAndOtherStatuses(t *testing.T) {
 	if _, err := p.stage().Review(t.Context(), ticket.ID{Job: serial, Number: 1}); err == nil {
 		t.Error("reviewed a ticket")
 	}
-	if _, _, err := job.Transition(p.root, job.Request{Serial: serial, From: ticket.Review, To: ticket.Merging, Actor: ticket.Rotor}); err != nil {
+	if _, _, err := job.Transition(p.data, job.Request{Serial: serial, From: ticket.Review, To: ticket.Merging, Actor: ticket.Rotor}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.stage().Review(t.Context(), jid); err == nil || !strings.Contains(err.Error(), "not review") {
@@ -656,26 +658,26 @@ func TestStageRestartTakesNoDuplicateActions(t *testing.T) {
 // Paused, a review step that would start an agent waits; one that only collects does not.
 func TestStagePausedWaits(t *testing.T) {
 	p := newProject(t, "correctness", "security")
-	testutil.WriteFile(t, p.root, "state/paused", "")
+	testutil.WriteFile(t, p.data, "state/paused", "")
 	pass := p.board().Pass(t.Context())
 	if len(pass.Done) != 0 || len(p.runs()) != 0 {
 		t.Fatalf("paused board did %q", done(pass))
 	}
-	if err := os.Remove(filepath.Join(p.root, "state/paused")); err != nil {
+	if err := os.Remove(filepath.Join(p.data, "state/paused")); err != nil {
 		t.Fatal(err)
 	}
 	p.board().Pass(t.Context())
-	testutil.WriteFile(t, p.root, "state/paused", "")
+	testutil.WriteFile(t, p.data, "state/paused", "")
 	p.answer(t, "correctness", noFindings)
 	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"review 00002"}) {
 		t.Fatalf("paused board did %q, want correctness collected", got)
 	}
-	if _, err := os.Stat(review.RoundPath(p.root, serial, "correctness", 1)); err != nil {
+	if _, err := os.Stat(review.RoundPath(p.data, serial, "correctness", 1)); err != nil {
 		t.Errorf("correctness not collected: %v", err)
 	}
 	p.answer(t, "security", noFindings)
 	p.board().Pass(t.Context())
-	if _, err := os.Stat(review.RoundPath(p.root, serial, "security", 1)); err != nil {
+	if _, err := os.Stat(review.RoundPath(p.data, serial, "security", 1)); err != nil {
 		t.Errorf("security not collected: %v", err)
 	}
 	// Now only the judge is left to start: paused, it waits.
@@ -693,17 +695,17 @@ func TestStageResumeAfterFindingsSent(t *testing.T) {
 	p.step(t)
 	p.answer(t, review.Judge, changes)
 	// The crashed step's effects, done by hand: the report kept, the judge's record marked sent.
-	rep, err := review.ReadReport(review.FindingsPath(p.root, serial, review.Judge), map[string]bool{"correctness": true, "design": true})
+	rep, err := review.ReadReport(review.FindingsPath(p.data, serial, review.Judge), map[string]bool{"correctness": true, "design": true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rep.Round, rep.SHA = 1, p.sha
-	testutil.WriteFile(t, p.root, "state/reports/00002.json", mustJSON(t, rep))
+	testutil.WriteFile(t, p.data, "state/reports/00002.json", mustJSON(t, rep))
 	judge := p.agents(t)[review.Judge]
 	if err := p.core.Finish(judge.Address, 0); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, "state/reviewers/00002-judge.json",
+	testutil.WriteFile(t, p.data, "state/reviewers/00002-judge.json",
 		fmt.Sprintf(`{"round": 1, "sha": %q, "state": "done", "sent": true}`, p.sha))
 	p.step(t)
 	if got := p.status(t); got != ticket.InProgress {

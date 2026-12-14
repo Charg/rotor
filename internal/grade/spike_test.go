@@ -29,7 +29,7 @@ func newSpikeProject(t *testing.T, maxAttempts int) *fproject {
 	if err := os.RemoveAll(filepath.Join(filepath.Dir(spec), "issues")); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, p.root, "state/results/00002.md", "# Report\n\n## Can we?\n\nYes: main.go:1.\n")
+	testutil.WriteFile(t, p.data, "state/results/00002.md", "# Report\n\n## Can we?\n\nYes: main.go:1.\n")
 	if f := p.job(t); f.Status != ticket.Grading || f.Playbook().Kind != job.KindSpike {
 		t.Fatalf("spike is %s, kind %s", f.Status, f.Playbook().Kind)
 	}
@@ -40,7 +40,7 @@ func TestSpikeGrade(t *testing.T) {
 	t.Run("satisfied", func(t *testing.T) {
 		p := newSpikeProject(t, 3)
 		report := job.ReportPath(p.job(t))
-		testutil.WriteFile(t, p.root, "jobs/feat-00002/report.md", "an earlier report\n")
+		testutil.WriteFile(t, p.data, "jobs/feat-00002/report.md", "an earlier report\n")
 		p.step(t)
 		gs := p.unitGraders(t)
 		if len(gs) != 1 {
@@ -52,7 +52,7 @@ func TestSpikeGrade(t *testing.T) {
 		}
 		for _, want := range []string{
 			"spike 00002: Feature two", p.job(t).Path, "Questions", "concrete evidence", "rotor concern ls --all",
-			grade.VerdictPath(p.root, fid), job.ResultPath(p.root, fserial),
+			grade.VerdictPath(p.data, fid), job.ResultPath(p.data, fserial),
 		} {
 			if !strings.Contains(prompt[0], want) {
 				t.Errorf("prompt lacks %q:\n%s", want, prompt[0])
@@ -63,7 +63,7 @@ func TestSpikeGrade(t *testing.T) {
 		if got := p.statuses(t); got != "done" {
 			t.Errorf("statuses = %s, want done", got)
 		}
-		result, err := os.ReadFile(job.ResultPath(p.root, fserial))
+		result, err := os.ReadFile(job.ResultPath(p.data, fserial))
 		if err != nil {
 			t.Fatal(err)
 		}

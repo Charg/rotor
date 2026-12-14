@@ -89,7 +89,7 @@ func TestJobPromptOverride(t *testing.T) {
 	p.cfg.Grader.Prompt = "prompts/grader.md"
 	p.step(t)
 	for n, g := range p.graders(t) {
-		want := fmt.Sprintf("judge 00002/%02d of 00002 (Feature two), verdict to %s", n, grade.VerdictPath(p.root, ftid(n)))
+		want := fmt.Sprintf("judge 00002/%02d of 00002 (Feature two), verdict to %s", n, grade.VerdictPath(p.data, ftid(n)))
 		if got := p.core.Sent(g.Address); len(got) != 1 || got[0] != want {
 			t.Errorf("grader %02d got %q, want %q", n, got, want)
 		}
@@ -156,7 +156,7 @@ func TestJobWorkerSentFeedbackSavesNothing(t *testing.T) {
 	if got := p.core.Sent(p.worker); len(got) != 1 {
 		t.Errorf("worker got %q", got)
 	}
-	if saved, _ := ticket.PendingFeedback(p.root, fid); saved != "" {
+	if saved, _ := ticket.PendingFeedback(p.data, fid); saved != "" {
 		t.Errorf("saved feedback = %q", saved)
 	}
 }
@@ -220,7 +220,7 @@ func TestJobRestartMidGradeTakesNoDuplicateActions(t *testing.T) {
 		t.Errorf("runs %v, worker sends %d", p.runs(), len(p.core.Sent(p.worker)))
 	}
 	var jobs []string
-	for _, m := range moves(t, p.root) {
+	for _, m := range moves(t, p.data) {
 		if strings.HasPrefix(m, "in-progress>") || strings.HasPrefix(m, "grading>") {
 			jobs = append(jobs, m)
 		}

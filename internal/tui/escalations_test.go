@@ -80,17 +80,17 @@ func TestLoadFilesEscalations(t *testing.T) {
 // The board's reconciler escalates through the real relay: a failed job reaches an idle mgmt
 // once, and the pass reports it.
 func TestReconcilerEscalates(t *testing.T) {
-	root := testutil.GitRepo(t)
-	testutil.WriteFile(t, root, "jobs/feat-00001/spec.md", "---\nstatus: failed\n---\n# Feat\n")
-	testutil.WriteFile(t, root, "jobs/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
-	if err := events.Append(root, events.Event{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
+	root, data := testutil.GitRepo(t), t.TempDir() // apart, so a state path built from Root fails
+	testutil.WriteFile(t, data, "jobs/feat-00001/spec.md", "---\nstatus: failed\n---\n# Feat\n")
+	testutil.WriteFile(t, data, "jobs/feat-00001/issues/01-a.md", "---\ntitle: A\nstatus: ready\n---\n")
+	if err := events.Append(data, events.Event{Ticket: "00001", From: "in-progress", To: "failed", Actor: "rotor"}); err != nil {
 		t.Fatal(err)
 	}
 	fake := hctest.New()
 	mgmt, _ := fake.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RoleMgmt}})
 	_ = fake.SetStatus(mgmt.Address, &hc.Status{State: hc.StatusIdle})
 	cfg := config.Default(root)
-	cfg.Data = root
+	cfg.Data = data
 	cfg.Project = "proj"
 	r := NewReconciler(NewDispatcher(cfg, fake, nil))
 	var got []reconcile.Outcome

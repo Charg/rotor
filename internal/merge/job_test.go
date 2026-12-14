@@ -26,13 +26,13 @@ func jobProject(t *testing.T, policy string, status ticket.Status, extra ...stri
 	t.Helper()
 	cfg := project(t, policy, ticket.Done)
 	repo := cfg.Root
-	testutil.WriteFile(t, repo, "jobs/feat-00002/spec.md", "---\nstatus: "+string(status)+"\nbranch: "+fbranch+
+	testutil.WriteFile(t, cfg.Data, "jobs/feat-00002/spec.md", "---\nstatus: "+string(status)+"\nbranch: "+fbranch+
 		"\nattempts: 0\n"+strings.Join(extra, "\n")+"\n---\n# The feature\n")
 	commits := map[int]string{}
 	testutil.Git(t, repo, "branch", fbranch)
 	testutil.Git(t, repo, "checkout", "-q", fbranch)
 	for n, title := range []string{"One", "Two"} {
-		testutil.WriteFile(t, repo, "jobs/feat-00002/issues/0"+string(rune('1'+n))+"-t.md",
+		testutil.WriteFile(t, cfg.Data, "jobs/feat-00002/issues/0"+string(rune('1'+n))+"-t.md",
 			"---\ntitle: "+title+"\nstatus: done\n---\n")
 		testutil.WriteFile(t, repo, "f"+title, title)
 		testutil.Git(t, repo, "add", "f"+title)
@@ -145,7 +145,7 @@ func mustTicket(t *testing.T, serial, n int, title string) *ticket.Ticket {
 func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 	cfg, commits := jobProject(t, config.MergePR, ticket.Merging)
 	bare := withRemote(t, cfg.Root)
-	testutil.WriteFile(t, cfg.Root, "state/results/00002.md", "## Summary\nBuilt the feature.\n")
+	testutil.WriteFile(t, cfg.Data, "state/results/00002.md", "## Summary\nBuilt the feature.\n")
 	gh := &fakeGH{replies: map[string]ghReply{
 		"pr list --head " + fbranch: {out: "[]"},
 		"pr create":                 {out: prURL + "\n"},
@@ -175,10 +175,10 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if f := jobOf(t, cfg.Root); f.PR != prURL || f.Status != ticket.Merging {
+	if f := jobOf(t, cfg.Data); f.PR != prURL || f.Status != ticket.Merging {
 		t.Fatalf("feature pr %q status %s", f.PR, f.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.Ticket != "00002" || ev.Detail != "merge: PR "+prURL+" opened" {
+	if ev := lastEvent(t, cfg.Data); ev.Ticket != "00002" || ev.Detail != "merge: PR "+prURL+" opened" {
 		t.Fatalf("event %+v", ev)
 	}
 
@@ -186,10 +186,10 @@ func TestWatchReviewJobOpensPRThenMerged(t *testing.T) {
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
-	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
+	if f := jobOf(t, cfg.Data); f.Status != ticket.Done {
 		t.Fatalf("job %s, want done", f.Status)
 	}
-	if ev := lastEvent(t, cfg.Root); ev.From != "merging" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
+	if ev := lastEvent(t, cfg.Data); ev.From != "merging" || ev.To != "done" || ev.Detail != "PR merged: "+prURL {
 		t.Fatalf("event %+v", ev)
 	}
 }
@@ -201,7 +201,7 @@ func TestWatchReviewJobClosedFails(t *testing.T) {
 	if _, err := watcher(cfg, gh).WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
-	if f := jobOf(t, cfg.Root); f.Status != ticket.Failed {
+	if f := jobOf(t, cfg.Data); f.Status != ticket.Failed {
 		t.Fatalf("job %s, want failed", f.Status)
 	}
 }
@@ -227,7 +227,7 @@ func TestWatchReviewJobChecksBounce(t *testing.T) {
 	if _, err := wt.WatchMerge(t.Context(), fid2); err != nil {
 		t.Fatal(err)
 	}
-	f := jobOf(t, cfg.Root)
+	f := jobOf(t, cfg.Data)
 	if f.Status != ticket.InProgress || f.Attempts != 1 || f.PR != "" {
 		t.Fatalf("job %s attempts %d pr %q", f.Status, f.Attempts, f.PR)
 	}
@@ -256,7 +256,7 @@ func TestJobMergeLocal(t *testing.T) {
 	if head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); head != commits[2] || res.Commit != commits[2] {
 		t.Fatalf("main at %s, want %s", head, commits[2])
 	}
-	if f := jobOf(t, cfg.Root); f.Status != ticket.Done {
+	if f := jobOf(t, cfg.Data); f.Status != ticket.Done {
 		t.Fatalf("job %s, want done", f.Status)
 	}
 	if res.Event.Ticket != "00002" || res.Event.To != "done" {

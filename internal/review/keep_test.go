@@ -55,7 +55,7 @@ func (p *rproject) onBranch(t *testing.T, fn func()) {
 func (p *rproject) back(t *testing.T, from ticket.Status) {
 	t.Helper()
 	if from != ticket.InProgress {
-		if _, _, err := job.Transition(p.root, job.Request{Serial: serial, From: from, To: ticket.InProgress, Actor: ticket.Rotor}); err != nil {
+		if _, _, err := job.Transition(p.data, job.Request{Serial: serial, From: from, To: ticket.InProgress, Actor: ticket.Rotor}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,7 +87,7 @@ func TestKeepApprovalAfterCleanBaseMerge(t *testing.T) {
 	if e := p.lastEvent(t); e.To != string(ticket.Merging) || e.Detail != "approval kept from "+p.sha {
 		t.Errorf("last event = %+v", e)
 	}
-	rep, _, err := review.LoadReport(p.root, serial)
+	rep, _, err := review.LoadReport(p.data, serial)
 	if err != nil || rep.Kept != p.sha || rep.SHA != head || rep.Round != 2 || rep.Verdict != review.Approved || len(rep.With(review.Advisory)) != 1 {
 		t.Errorf("report = %+v, %v", rep, err)
 	}

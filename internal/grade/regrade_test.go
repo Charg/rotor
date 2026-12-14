@@ -140,13 +140,13 @@ func TestKeptVerdicts(t *testing.T) {
 	head := testutil.Git(t, p.root, "rev-parse", "rotor/00002-feat")
 	p.step(t)
 	// 02 was satisfied in an earlier round.
-	testutil.WriteFile(t, p.root, "state/graded/00002-02.json", `{"head":"`+head+`","round":1,"verdict":{}}`)
+	testutil.WriteFile(t, p.data, "state/graded/00002-02.json", `{"head":"`+head+`","round":1,"verdict":{}}`)
 	p.answer(t, 1, satisfied)
 	p.answer(t, 2, revise)
 	p.answer(t, 3, failedVerdict)
 	p.step(t)
 
-	k, ok, err := grade.LoadKept(p.root, ftid(1))
+	k, ok, err := grade.LoadKept(p.data, ftid(1))
 	if err != nil || !ok {
 		t.Fatalf("01 kept: %v, %v", ok, err)
 	}
@@ -154,7 +154,7 @@ func TestKeptVerdicts(t *testing.T) {
 		t.Errorf("01 kept = %+v, want head %s round 1 satisfied", k, head)
 	}
 	for _, n := range []int{2, 3} {
-		if _, ok, err := grade.LoadKept(p.root, ftid(n)); ok || err != nil {
+		if _, ok, err := grade.LoadKept(p.data, ftid(n)); ok || err != nil {
 			t.Errorf("%02d kept after %s: %v, %v", n, map[int]string{2: "needs_revision", 3: "failed"}[n], ok, err)
 		}
 	}

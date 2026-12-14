@@ -23,7 +23,7 @@ func TestWaiveStopsReview(t *testing.T) {
 	if len(p.reviewWorktrees(t)) == 0 {
 		t.Fatal("no review worktrees")
 	}
-	res, err := action.WaiveJob(t.Context(), p.root, ticket.Human, serial, "shipping the hotfix", p.stage())
+	res, err := action.WaiveJob(t.Context(), p.data, ticket.Human, serial, "shipping the hotfix", p.stage())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,10 +41,10 @@ func TestWaiveStopsReview(t *testing.T) {
 			t.Errorf("tab left: %s", tab)
 		}
 	}
-	if _, err := os.Stat(review.RecordPath(p.root, serial, "correctness")); !os.IsNotExist(err) {
+	if _, err := os.Stat(review.RecordPath(p.data, serial, "correctness")); !os.IsNotExist(err) {
 		t.Errorf("record left: %v", err)
 	}
-	rep, ok, err := review.LoadReport(p.root, serial)
+	rep, ok, err := review.LoadReport(p.data, serial)
 	if err != nil || !ok || rep.Waived == nil || rep.Waived.Reason != "shipping the hotfix" {
 		t.Errorf("report = %+v, %v, %v", rep, ok, err)
 	}

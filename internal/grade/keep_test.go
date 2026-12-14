@@ -96,7 +96,7 @@ func TestResubmitGradesOnlyTouchedTickets(t *testing.T) {
 	if want := map[int]int{0: 1, 1: 1, 2: 2, 3: 1}; !maps(p.runs(), want) {
 		t.Errorf("runs = %v, want %v", p.runs(), want)
 	}
-	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets (01, 03 kept from round 1), 3/3 criteria met" {
+	if got := moves(t, p.data); got[len(got)-1] != "grading>review satisfied: 3 tickets (01, 03 kept from round 1), 3/3 criteria met" {
 		t.Errorf("last event = %q", got[len(got)-1])
 	}
 }
@@ -122,7 +122,7 @@ func TestResubmitVerifyGateFails(t *testing.T) {
 		!strings.Contains(sent[1], "rotor ran the verify commands and one failed") || !strings.Contains(sent[1], "attempt 2/3") {
 		t.Errorf("worker got %q, want the verify output as feedback", sent)
 	}
-	if got := moves(t, p.root); got[len(got)-1] != "grading>in-progress needs revision (verify gate failed, 0/1 criteria met), attempt 2/3" {
+	if got := moves(t, p.data); got[len(got)-1] != "grading>in-progress needs revision (verify gate failed, 0/1 criteria met), attempt 2/3" {
 		t.Errorf("last event = %q", got[len(got)-1])
 	}
 	if gs := p.graders(t); len(gs) != 0 {
@@ -154,7 +154,7 @@ func TestResubmitTouchingAKeptTicketsFilesRegradesIt(t *testing.T) {
 	p.answer(t, 1, satisfied)
 	p.answer(t, 2, satisfied)
 	p.step(t)
-	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets (03 kept from round 1), 3/3 criteria met" {
+	if got := moves(t, p.data); got[len(got)-1] != "grading>review satisfied: 3 tickets (03 kept from round 1), 3/3 criteria met" {
 		t.Errorf("last event = %q", got[len(got)-1])
 	}
 }
@@ -178,7 +178,7 @@ func TestResubmitNothingKeptGradesAsBefore(t *testing.T) {
 	if want := map[int]int{1: 2, 2: 2, 3: 2}; !maps(p.runs(), want) {
 		t.Errorf("runs = %v, want %v", p.runs(), want)
 	}
-	if got := moves(t, p.root); got[len(got)-1] != "grading>review satisfied: 3 tickets, 3/3 criteria met" {
+	if got := moves(t, p.data); got[len(got)-1] != "grading>review satisfied: 3 tickets, 3/3 criteria met" {
 		t.Errorf("last event = %q", got[len(got)-1])
 	}
 }
