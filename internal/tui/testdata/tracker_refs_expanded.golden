@@ -1,0 +1,23 @@
+                                                                                                        ● core · 0 terms
+
+ ┃ Queued  2                                                │ ─ 00001  Linked ──────────────────────────────────────────
+ ┃ 00001  Linked                                            │ ○ ready · 5m
+ ┃ LIN-2 +2 · ○ 0/1 · 5m                                    │
+ ┃                                                          │ Closes   LIN-2
+ ┃ 00002  Unlinked                                          │ Refs     LIN-1
+ ┃ ○ 0/1 · 5m                                               │ Refs     https://x.example/issues/9
+                                                            │ Tickets
+                                                            │   ○ 01 Only
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                   l log · x fail · t tracker  │  v kanban · enter open · / filter · ? keys · q quit

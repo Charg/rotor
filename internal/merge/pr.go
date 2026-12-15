@@ -356,7 +356,8 @@ func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
 
 // JobBody is a job's PR body: the worker's result notes, then a line naming the job and
 // a list of its tickets, each with its commits (newest first, as commits gives them by ticket
-// number), then the code review's notes from rep, its approving report (ReviewNotes).
+// number), then its tracker refs (TrackerSection), then the code review's notes from rep, its
+// approving report (ReviewNotes).
 func JobBody(result string, f *job.Job, commits map[int][]string, rep review.Report) string {
 	result = strings.TrimSpace(result)
 	if result == "" {
@@ -379,8 +380,31 @@ func JobBody(result string, f *job.Job, commits map[int][]string, rep review.Rep
 		}
 		b.WriteString("\n")
 	}
+	if tracker := TrackerSection(f); tracker != "" {
+		b.WriteString("\n" + tracker)
+	}
 	if notes := ReviewNotes(rep); notes != "" {
 		b.WriteString("\n" + notes)
+	}
+	return b.String()
+}
+
+// TrackerSection is the PR body's "## Tracker" section: a line "Fixes <ref>" per closes entry of
+// f, so the tracker closes the issue when the PR merges, then "Refs <ref>" per refs entry, each
+// ref as the spec writes it. It is "" when f has neither.
+func TrackerSection(f *job.Job) string {
+	refs := f.TrackerRefs()
+	if len(refs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Tracker\n\n")
+	for _, r := range refs {
+		verb := "Refs"
+		if r.Field == job.FieldCloses {
+			verb = "Fixes"
+		}
+		fmt.Fprintf(&b, "%s %s\n", verb, r.Ref)
 	}
 	return b.String()
 }

@@ -39,14 +39,18 @@ func (r ReadyJobResult) String() string {
 // and already ready tickets are left alone. The concern inbox is never readied. Each readied
 // ticket and the job get an event in the log. repos are the project's repos' names
 // (config.Project.Names): a job whose repo field names none of them is refused, and so is one
-// whose merges_after job.CheckMergesAfter refuses.
-func ReadyJob(data string, repos []string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+// whose merges_after job.CheckMergesAfter refuses. tracker is the project's [tracker] key pattern
+// ("" with none): a job whose refs or closes job.CheckRefs refuses is refused too.
+func ReadyJob(data string, repos []string, tracker string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	// Check here for a clear refusal; Transition checks the move again under the lock.
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
 	}
 	if err := readiable(f, repos, actor); err != nil {
+		return ReadyJobResult{}, err
+	}
+	if err := job.CheckRefs(f, tracker); err != nil {
 		return ReadyJobResult{}, err
 	}
 	store, err := job.Load(data)
@@ -175,7 +179,7 @@ func FailJob(data string, actor ticket.Actor, serial int, reason string) (events
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft
 // tickets with it as ReadyJob does (board key R on a job card). It refuses a job that
 // isn't failed: a draft one is readied, not retried.
-func RetryJob(data string, repos []string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
+func RetryJob(data string, repos []string, tracker string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	f, err := job.Find(data, serial)
 	if err != nil {
 		return ReadyJobResult{}, err
@@ -183,7 +187,7 @@ func RetryJob(data string, repos []string, actor ticket.Actor, serial int) (Read
 	if f.Status != ticket.Failed {
 		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
-	return ReadyJob(data, repos, actor, serial)
+	return ReadyJob(data, repos, tracker, actor, serial)
 }
 
 // WaivedDetail starts the detail of a waive's transition to merging: "waived: <reason>".

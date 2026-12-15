@@ -123,7 +123,7 @@ just test   # go test ./...
 - A project is `config.Project` (`config.LoadProject`): its repos (`[[repo]]` in
   `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
   the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
-  `stall_after`, `[mgmt]`, `[planner]`), which come from project.toml when there is one and
+  `stall_after`, `[mgmt]`, `[planner]`, `[tracker]`), which come from project.toml when there is one and
   are copied into every repo's `Config`. Every other key is per repo, from that repo's own
   `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
   `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
@@ -170,6 +170,18 @@ just test   # go test ./...
   treat `app.ErrUnavailable` as headless, not as a failure.
 - Job state changes only through `internal/job` transitions and ticket state only through
   `internal/ticket` transitions; never edit frontmatter ad hoc.
+- A job's tracker refs (spec `refs` and `closes`, `(*Job).Refs` / `Closes`, in that order as
+  `(*Job).TrackerRefs`) are only references to external issues (Jira, Linear): rotor never calls
+  a tracker's API, holds no tracker credentials and syncs nothing. A ref is a key or an http(s)
+  URL (`job.IsRefURL`); the whole-project `[tracker]` (`config.Tracker`, `cfg.Tracker`: `key`
+  pattern, `url` with `{key}`) says what a key looks like. Readying checks them with
+  `job.CheckRefs(f, cfg.Tracker.Key)` (through `action.ReadyJob`'s `tracker`), and a ref
+  becomes a URL only through `job.RefURL(ref, cfg.Tracker.URL)`. A job's branch is
+  `dispatch.JobPlanFor`'s: the spec's recorded `branch` when set (a branch never changes once
+  dispatched), else `rotor/<NNNNN>[-<key>]-<slug>` with the first safe tracker key; the PR body's
+  `## Tracker` section is `merge.TrackerSection`. Tracker keys never go in the PR title. Listing
+  and opening a job's refs (`rotor job refs [--open]`, board key `t`) go through `action.Refs` /
+  `action.OpenRefs`.
 - A job's lifecycle runs `in-progress → grading → review → merging → done`. `review`
   (`ticket.Review`) is the code review stage: a satisfied grade moves a job whose playbook is
   `Reviewed` (feature, bug, chore; never a spike) there while `[review] enabled`, else straight

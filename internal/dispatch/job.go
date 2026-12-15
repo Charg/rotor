@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -30,16 +31,50 @@ const EnvJob = "ROTOR_JOB"
 var prompts embed.FS
 
 // JobPlanFor returns where job f's worker lives under cfg. Its ID is the job's
-// ticket.JobID.
+// ticket.JobID. The branch is the one recorded on the spec (f.Branch) when there is one, so a
+// branch never changes once a job has been dispatched; else rotor/<NNNNN>-<key>-<slug>, <key>
+// being the job's tracker key (branchKey), or rotor/<NNNNN>-<slug> with none.
 func JobPlanFor(cfg config.Config, f *job.Job) Plan {
 	key := f.ID()
+	branch := "rotor/" + key + "-" + f.Slug
+	if k := branchKey(f); k != "" {
+		branch = "rotor/" + key + "-" + k + "-" + f.Slug
+	}
 	return Plan{
 		ID:       ticket.JobID(f.Serial),
 		Name:     cfg.Project + "-" + key,
-		Branch:   "rotor/" + key + "-" + f.Slug,
+		Branch:   or(f.Branch, branch),
 		Worktree: filepath.Join(cfg.WorktreeDir(), key),
 		Tab:      "f-" + key,
 	}
+}
+
+// branchKey is the tracker key job f's branch names: its first closes entry that is a key (not a
+// URL, job.IsRefURL), else its first refs entry that is; "" when there is none, or when that key
+// isn't safe in a git ref component (safeRefComponent), so that trackers' GitHub integrations
+// (Jira's development panel, Linear) link the branch to the issue.
+func branchKey(f *job.Job) string {
+	for _, refs := range [][]string{f.Closes, f.Refs} {
+		for _, r := range refs {
+			if job.IsRefURL(r) {
+				continue
+			}
+			if !safeRefComponent(r) {
+				return ""
+			}
+			return r
+		}
+	}
+	return ""
+}
+
+// refComponentRe is what a key may hold to go in a branch name.
+var refComponentRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+
+// safeRefComponent reports whether s can go in a branch name as it is: letters, digits, ".", "_"
+// and "-", not starting with "." or "-", with no ".." and no trailing ".lock".
+func safeRefComponent(s string) bool {
+	return refComponentRe.MatchString(s) && !strings.Contains(s, "..") && !strings.HasSuffix(s, ".lock")
 }
 
 // PromptTicket is one ticket in a job worker's prompt.

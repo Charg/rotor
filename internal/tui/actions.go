@@ -92,7 +92,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	switch key {
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
-			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), ticket.Human, serial)
+			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -132,7 +132,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return nil
 		}
 		m.ask(fmt.Sprintf("retry job %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
-			res, err := action.RetryJob(data, m.opts.Config.ProjectOf().Names(), ticket.Human, serial)
+			res, err := action.RetryJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -152,6 +152,8 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		return m.merge(id, f.Status)
 	case "o":
 		return m.openPR(f)
+	case "t":
+		return m.openRefs(f)
 	case "D":
 		return m.reap(f)
 	case "e":
@@ -163,16 +165,16 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "B", "l", "x", "R", "W", "m", "o", "D", "e":
+	case "r", "a", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
 		return true
 	}
 	return false
 }
 
 // mutates reports whether an action key changes a job: a read-only board refuses those. B opens
-// a session and changes no job, so a read-only board allows it.
+// a session and t opens the browser, changing no job, so a read-only board allows them.
 func mutates(key string) bool {
-	return key != "f" && key != "B" && key != "l" && key != "o" && key != "e"
+	return key != "f" && key != "B" && key != "l" && key != "o" && key != "t" && key != "e"
 }
 
 func (m *Model) fail(err error) { m.notice, m.noticeErr = err.Error(), true }
@@ -400,6 +402,7 @@ func (m *Model) actionHints() []string {
 		add(m.waivable(f), "W waive")
 		add(f.Status == ticket.Merging, "m merge")
 		add(m.prURL(f) != "", "o open PR")
+		add(len(f.TrackerRefs()) > 0, "t tracker")
 		add(m.leftover(cardID(f)), "D reap")
 		add(m.hasReport(f), "e report")
 	}

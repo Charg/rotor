@@ -73,6 +73,9 @@ type Config struct {
 	Mgmt      Agent `toml:"mgmt"`
 	// Planner is the human's tab for planning jobs. Its command defaults to mgmt's.
 	Planner Agent `toml:"planner"`
+	// Tracker is the whole-project [tracker] section: what a job's refs and closes keys look like
+	// and how they open.
+	Tracker Tracker `toml:"tracker"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
 	// ReviewCommand, JudgeCommand), never its fields' raw values.
 	Review Review `toml:"review"`
@@ -294,6 +297,7 @@ func (c Config) validateProject() error {
 		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
+	errs = append(errs, c.Tracker.validate()...)
 	return errors.Join(errs...)
 }
 

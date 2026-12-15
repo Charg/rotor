@@ -131,6 +131,24 @@ func shortSHA(sha string) string {
 	return sha
 }
 
+// openRefs opens f's tracker refs in the browser with the board's Opener (t), or says it has
+// none: action.OpenRefs, as rotor job refs --open.
+func (m *Model) openRefs(f *job.Job) tea.Cmd {
+	o := m.opts.Opener
+	if len(f.TrackerRefs()) == 0 {
+		m.fail(fmt.Errorf("open: job %s has no tracker refs", f.ID()))
+		return nil
+	}
+	if o == nil {
+		m.fail(fmt.Errorf("open: no browser opener"))
+		return nil
+	}
+	tmpl := m.opts.Config.Tracker.URL
+	return m.run("open", func(ctx context.Context) (string, error) {
+		return action.OpenRefs(ctx, o, f, tmpl)
+	})
+}
+
 // openPR opens f's PR in the browser with the board's Opener, or says it has none.
 func (m *Model) openPR(f *job.Job) tea.Cmd {
 	url, o := m.prURL(f), m.opts.Opener

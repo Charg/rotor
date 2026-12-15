@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/home"
@@ -30,6 +31,8 @@ type app struct {
 	stdout io.Writer
 	stderr io.Writer
 	git    gitx.Git
+	// opener opens URLs in the browser (rotor job refs --open); nil is action.BrowserOpener.
+	opener action.Opener
 }
 
 // root returns the main checkout of the repository containing --dir.

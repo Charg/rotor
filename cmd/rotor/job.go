@@ -28,7 +28,8 @@ func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
 	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
-		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a))
+		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
+		newJobRefsCmd(a))
 	return cmd
 }
 
@@ -73,12 +74,15 @@ type jobJSON struct {
 	BlockedBy []string      `json:"blocked_by"`
 	// MergesAfter are the jobs it doesn't merge before.
 	MergesAfter []string `json:"merges_after"`
-	Attempts    int      `json:"attempts"`
-	Worker      string   `json:"worker"`
-	Branch      string   `json:"branch"`
-	Worktree    string   `json:"worktree"`
-	PR          string   `json:"pr"`
-	Path        string   `json:"path"`
+	// Refs and Closes are the external tracker issues it relates to and finishes, as written.
+	Refs     []string `json:"refs"`
+	Closes   []string `json:"closes"`
+	Attempts int      `json:"attempts"`
+	Worker   string   `json:"worker"`
+	Branch   string   `json:"branch"`
+	Worktree string   `json:"worktree"`
+	PR       string   `json:"pr"`
+	Path     string   `json:"path"`
 	// Repo is the repo the job works in, its repo field or else the project's primary.
 	Repo    string       `json:"repo"`
 	Tickets []ticketJSON `json:"tickets"`
@@ -91,13 +95,13 @@ func jobToJSON(p *config.Project, f *job.Job) jobJSON {
 	}
 	return jobJSON{
 		ID: f.ID(), Slug: f.Slug, Title: f.Title(), Status: f.Status, Derived: f.Derived, Kind: f.Kind,
-		BlockedBy: blockers(f), MergesAfter: serials(f.MergesAfter), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
+		BlockedBy: blockers(f), MergesAfter: serials(f.MergesAfter),
+		Refs: nonNil(f.Refs), Closes: nonNil(f.Closes), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
 		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Repo: repoOf(p, f), Tickets: tickets,
 	}
 }
 
 func blockers(f *job.Job) []string { return serials(f.BlockedBy) }
-
 func serials(ns []int) []string {
 	out := make([]string, len(ns))
 	for i, n := range ns {
@@ -214,6 +218,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 			for _, kv := range [][2]string{
 				{"blocked by", strings.Join(blockers(f), ",")},
 				{"merges after", strings.Join(serials(f.MergesAfter), ",")},
+				{"closes", strings.Join(f.Closes, " ")}, {"refs", strings.Join(f.Refs, " ")},
 				{"worker", f.Worker}, {"branch", f.Branch}, {"worktree", f.Worktree}, {"pr", prText(store.Data, f.Serial, f.PR)},
 			} {
 				if kv[1] != "" {
@@ -261,7 +266,7 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res, err := action.ReadyJob(cfg.Data, cfg.ProjectOf().Names(), actor, serial)
+			res, err := action.ReadyJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
 			if err != nil {
 				return err
 			}

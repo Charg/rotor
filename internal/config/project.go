@@ -22,7 +22,7 @@ const ProjectFileName = "project.toml"
 // ProjectKeys are the whole-project settings: one value for the project, whatever repo a job is
 // in. In a project with a project.toml they come from it, and a repo's rotor.toml setting one is
 // ignored (Project.Ignored). Every other key of rotor.toml is per repo.
-var ProjectKeys = []string{"project", "max_workers", "stall_after", "mgmt", "planner"}
+var ProjectKeys = []string{"project", "max_workers", "stall_after", "mgmt", "planner", "tracker"}
 
 // Project is a project: its data directory, its whole-project settings and its repositories, each
 // with its own resolved rotor.toml. Without a project.toml a project is the one repo it was
@@ -43,6 +43,7 @@ type Project struct {
 	StallAfter time.Duration
 	Mgmt       Agent
 	Planner    Agent
+	Tracker    Tracker
 
 	// Repos are the project's repositories in project.toml's order; the first is the primary.
 	Repos []Repo
@@ -148,10 +149,12 @@ func NewProject(whole Config, repos ...Repo) *Project {
 		StallAfter: whole.StallAfter,
 		Mgmt:       whole.Mgmt,
 		Planner:    whole.Planner,
+		Tracker:    whole.Tracker,
 	}
 	for _, r := range repos {
 		c := r.Config
 		c.Project, c.MaxWorkers, c.StallAfter, c.Mgmt, c.Planner = p.Name, p.MaxWorkers, p.StallAfter, p.Mgmt, p.Planner
+		c.Tracker = p.Tracker
 		c.Data, c.Repo, c.project = p.Data, r.Name, p
 		p.Repos = append(p.Repos, Repo{Name: r.Name, Config: c})
 	}
@@ -167,6 +170,7 @@ func single(cfg Config) *Project {
 		StallAfter: cfg.StallAfter,
 		Mgmt:       cfg.Mgmt,
 		Planner:    cfg.Planner,
+		Tracker:    cfg.Tracker,
 	}
 	if cfg.Repo == "" {
 		cfg.Repo = projectName(filepath.Base(cfg.Root))
@@ -201,6 +205,7 @@ type projectFile struct {
 	StallAfter time.Duration `toml:"stall_after"`
 	Mgmt       Agent         `toml:"mgmt"`
 	Planner    Agent         `toml:"planner"`
+	Tracker    Tracker       `toml:"tracker"`
 	Repo       []repoEntry   `toml:"repo"`
 }
 
@@ -314,7 +319,7 @@ func readProject(path string) (*Project, error) {
 	}
 	roleResume(md, &f.Mgmt, &f.Planner)
 	name := filepath.Base(filepath.Dir(path))
-	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter, Mgmt: f.Mgmt, Planner: f.Planner}
+	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter, Mgmt: f.Mgmt, Planner: f.Planner, Tracker: f.Tracker}
 	var errs []error
 	if err := whole.validateProject(); err != nil {
 		errs = append(errs, err)

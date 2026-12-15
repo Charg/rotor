@@ -102,6 +102,31 @@ func TestJobBodyReviewNotes(t *testing.T) {
 	}
 }
 
+// TestJobBodyTracker: the Tracker section lists Fixes per closes entry, then Refs per refs entry,
+// after the tickets and before the review notes; none without refs.
+func TestJobBodyTracker(t *testing.T) {
+	f, err := job.Parse(3, "x", "/r/jobs/x-00003", "/r/jobs/x-00003/spec.md",
+		[]byte("---\nstatus: merging\nrefs: [\"LIN-1\", \"https://x.example/9\"]\ncloses: [\"LIN-2\", \"https://x.example/3\"]\n---\n# Feature three\n"),
+		[]*ticket.Ticket{mustTicket(t, 3, 1, "First")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := review.Report{Verdict: review.Approved, Findings: []review.Finding{
+		{ID: "F1", Reviewer: "design", Severity: review.Advisory, Title: "Name it better"},
+	}}
+	got := merge.JobBody("Done.", f, map[int][]string{1: {"aaa"}}, rep)
+	want := "Done.\n\n---\nrotor job 00003: Feature three\n\nTickets:\n- 00003/01: First - aaa\n\n" +
+		"## Tracker\n\nFixes LIN-2\nFixes https://x.example/3\nRefs LIN-1\nRefs https://x.example/9\n\n" +
+		"## Review notes\n\n- design: Name it better\n"
+	if got != want {
+		t.Errorf("body =\n%s\nwant\n%s", got, want)
+	}
+	f.Refs, f.Closes = nil, nil
+	if got := merge.JobBody("Done.", f, nil, rep); strings.Contains(got, "Tracker") {
+		t.Errorf("body without refs:\n%s", got)
+	}
+}
+
 // TestJobBodyWaived: a waived report's blocking findings are listed as waived, with the reason.
 func TestJobBodyWaived(t *testing.T) {
 	f, err := job.Parse(3, "x", "/r/jobs/x-00003", "/r/jobs/x-00003/spec.md",

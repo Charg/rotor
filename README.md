@@ -69,7 +69,7 @@ A project can span several repositories (an API and its web client, say). List t
 being the primary:
 
 ```toml
-max_workers = 4            # whole-project settings: project, max_workers, stall_after, [mgmt], [planner]
+max_workers = 4            # whole-project settings: project, max_workers, stall_after, [mgmt], [planner], [tracker]
 
 [[repo]]
 name = "api"
@@ -94,6 +94,29 @@ and only the later one's CI fails until the earlier merges (live state that uses
 another repo), give it `merges_after: ["<NNNNN>"]` instead: both are worked and opened as PRs
 together, and rotor holds the later PR from merging, without sending its failing checks back,
 until the earlier job is done, then reruns its failed checks once.
+
+### Linking jobs to an external tracker
+
+A job's spec can name the Jira or Linear (or GitHub) issues it comes from: `closes` lists the
+issues it finishes and `refs` those it only relates to, each a key (`LIN-123`) or a full `http(s)`
+URL. One issue split across several jobs is `refs` on all but the last job and `closes` on it.
+rotor never calls a tracker: it puts the references where the trackers' own GitHub integrations
+look. Keys need the whole-project `[tracker]` setting (in `project.toml` when the project has
+one, else `rotor.toml`); without it only URLs are accepted:
+
+```toml
+[tracker]
+key = '[A-Z][A-Z0-9]+-\d+'                     # what a bare key looks like (matched whole)
+url = "https://linear.app/acme/issue/{key}"     # how to open one
+```
+
+`rotor job ready` refuses an entry that is neither a URL nor a match of `key`, and one listed
+twice across both fields. The board shows a job's refs on its card and in its details, and `t`
+opens them in the browser, as `rotor job refs <NNNNN> --open` does. The job's branch names its first `closes` key, else its first `refs`
+key (`rotor/00068-LIN-123-oauth`), and its PR body gets a `## Tracker` section, `Fixes <ref>`
+per `closes` entry and `Refs <ref>` per `refs` entry, which Jira's development panel and Linear's
+GitHub integration pick up (Linear closes a `Fixes` issue when the PR merges). The PR title is
+unchanged.
 
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
 checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as
@@ -180,6 +203,7 @@ rotor job fail <NNNNN>              # Mark a job failed
 rotor job merge <NNNNN>             # Accept a merging job: merge its branch into the default branch (merge_policy local)
 rotor job focus <NNNNN>             # Show a job's worker in the herdr app
 rotor job report <NNNNN>            # Print a done spike's report path (--open opens it in $EDITOR)
+rotor job refs <NNNNN>              # List a job's tracker refs and their URLs (--open opens them in the browser)
 rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
