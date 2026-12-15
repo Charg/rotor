@@ -107,7 +107,12 @@ func (g Git) RemoveWorktree(ctx context.Context, dir, path string) error {
 			return err
 		}
 	}
-	_, err = g.Run(ctx, dir, "worktree", "prune")
+	return g.PruneWorktrees(ctx, dir)
+}
+
+// PruneWorktrees clears git's records of worktrees whose directory is gone (git worktree prune).
+func (g Git) PruneWorktrees(ctx context.Context, dir string) error {
+	_, err := g.Run(ctx, dir, "worktree", "prune")
 	return err
 }
 

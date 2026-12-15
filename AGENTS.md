@@ -263,6 +263,22 @@ just test   # go test ./...
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- What rotor left behind is found by `reconcile.Stale` (`rotor reap --stale`, `internal/reconcile/stale.go`),
+  over every repo's worktrees: a non-active job's blocking leftovers (`StaleJob`, safety by
+  `Leftovers.Unsafe`), review worktrees of an active job not in review (`StaleReview`), orphans
+  (`StaleOrphan`: a worktree right under a repo's `WorktreeDir` whose name `dispatch.NamedSerial`
+  reads, `<NNNNN>` or `<project>-<NNNNN>-review[-<name>]`, and no job of that repo has; a job
+  directory whose spec doesn't parse still counts as its job in every repo; unsafe with a live
+  terminal labelled with its serial, when dirty, when its branch has commits or when git fails) and entries whose directory is gone
+  (`StaleMissing`). An active job's own worktree, or a review worktree of a job in review, is
+  never an item, even with its directory gone. Whether a path git lists sits right under a repo's
+  worktree_root, and its spelling there, is `dispatch.UnderWorktreeDir`. Removal is `action.ReapStale` only: prune first
+  (`(*Dispatcher).PruneWorktrees`), then `action.Reap` for a job, `RemoveReviewWorktree` for a
+  review worktree and `(*Dispatcher).RemoveOrphanWorktree` (teardown with `HookEnv`, `ROTOR_JOB`
+  the name's serial, `ROTOR_BRANCH` its branch; the branch is kept) for an orphan; unsafe items
+  only with force. The listing takes no lock and works without a core (`StaleReport.NoTerminals`);
+  `--yes` takes the board lock. `rotor doctor` warns through `doctor.CheckStale`, fed by the
+  `Doctor.Stale` finder `cmd/rotor` wires to `reconcile.Stale` (doctor can't import reconcile).
 - Reviewers and the judge each review in a worktree of their own, detached at the commit under
   review: `<worktree_root>/<project>-<NNNNN>-review-<name>` (`-review-judge` for the judge), or
   one shared `<project>-<NNNNN>-review` with `[review] isolate = false`

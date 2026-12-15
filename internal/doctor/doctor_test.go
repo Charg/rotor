@@ -116,6 +116,8 @@ type setup struct {
 	noPlanner bool
 	// recipes are the justfile's recipes; nil means just can't list any.
 	recipes []string
+	// stale is the stale worktrees finder; nil skips the check.
+	stale doctor.StaleFinder
 }
 
 func run(t *testing.T, s setup) []doctor.Result {
@@ -172,6 +174,7 @@ func run(t *testing.T, s setup) []doctor.Result {
 			}
 			return s.recipes, nil
 		},
+		Stale: s.stale,
 	}
 	rs := d.Run(t.Context())
 	var out bytes.Buffer
@@ -740,5 +743,26 @@ func TestDoctorMultiRepo(t *testing.T) {
 	s := out.String()
 	if i, j := strings.Index(s, "\nrepo api\n"), strings.Index(s, "\nrepo web\n"); i < 0 || j < i {
 		t.Fatalf("output without repo headings in order:\n%s", s)
+	}
+}
+
+// Run asks the stale finder once, with doctor's core and the project's config, and reports its
+// counts; without a finder there is no check.
+func TestDoctorStaleCheck(t *testing.T) {
+	var calls int
+	var gotCore bool
+	finder := func(_ context.Context, cfg config.Config, core doctor.Core) (doctor.Stale, error) {
+		calls++
+		gotCore = core != nil && cfg.Data != ""
+		return doctor.Stale{Counts: []doctor.StaleCount{{Noun: "orphan worktree", N: 1}}}, nil
+	}
+	rs := run(t, setup{remote: true, gh: ghOK, recipes: []string{"lint", "test"}, stale: finder})
+	if calls != 1 || !gotCore || level(t, rs, "stale worktrees") != doctor.Warn {
+		t.Errorf("calls %d, core %v, results %+v", calls, gotCore, rs)
+	}
+	for _, r := range run(t, setup{remote: true, gh: ghOK, recipes: []string{"lint", "test"}}) {
+		if r.Name == "stale worktrees" {
+			t.Errorf("stale check without a finder: %+v", r)
+		}
 	}
 }

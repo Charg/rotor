@@ -35,8 +35,6 @@ func ReviewWorktree(cfg config.Config, serial int, name string) string {
 // each as ReviewWorktree spells it (under cfg.WorktreeDir, which may go through a symlink git
 // resolves). It reads the file system to resolve symlinks: call it when observing, not planning.
 func ReviewWorktrees(cfg config.Config, serial int, paths []string) []string {
-	dir := cfg.WorktreeDir()
-	real := resolve(dir)
 	prefix := reviewPrefix(cfg, serial)
 	var out []string
 	for _, p := range paths {
@@ -44,12 +42,23 @@ func ReviewWorktrees(cfg config.Config, serial int, paths []string) []string {
 		if base != prefix && !strings.HasPrefix(base, prefix+"-") {
 			continue
 		}
-		if parent := filepath.Dir(filepath.Clean(p)); parent != dir && resolve(parent) != real {
-			continue
+		if p, ok := UnderWorktreeDir(cfg, p); ok {
+			out = append(out, p)
 		}
-		out = append(out, filepath.Join(dir, base))
 	}
 	return out
+}
+
+// UnderWorktreeDir reports whether p, a path git lists (symlink-resolved), sits right under
+// cfg.WorktreeDir, which may go through a symlink, and returns it spelled under WorktreeDir as
+// configured; otherwise p itself and false. It reads the file system to resolve symlinks: call
+// it when observing, not planning.
+func UnderWorktreeDir(cfg config.Config, p string) (string, bool) {
+	dir := cfg.WorktreeDir()
+	if parent := filepath.Dir(filepath.Clean(p)); parent != dir && resolve(parent) != resolve(dir) {
+		return p, false
+	}
+	return filepath.Join(dir, filepath.Base(p)), true
 }
 
 // resolve is p with its symlinks resolved, or p itself when that fails.
