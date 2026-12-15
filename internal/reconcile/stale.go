@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -142,19 +143,25 @@ type Terminals interface {
 	List(ctx context.Context, p hc.ListParams) ([]hc.Terminal, error)
 }
 
-// Stale finds what rotor left behind in every repo of cfg's project, jobs being the project's
-// jobs: leftovers of jobs that aren't active (StaleJob), review worktrees of active jobs not in
+// Stale finds what rotor left behind in every repo of cfg's project, store being the project's
+// jobs (job.Load): leftovers of jobs that aren't active (StaleJob), review worktrees of active jobs not in
 // review (StaleReview), worktrees rotor named whose job doesn't exist (StaleOrphan) and worktrees
 // whose directory is gone (StaleMissing). An active job's own worktree and terminals are never
-// in it. Paths are matched symlink-safely, as git lists resolved ones. core may be nil (doctor
+// in it. A job directory whose spec doesn't parse (left out of store.Jobs) still counts as a job,
+// in every repo, so its worktree is never an orphan; an orphan with a live terminal labelled
+// with its serial is unsafe. Paths are matched symlink-safely, as git lists resolved ones. core may be nil (doctor
 // without a core): the report then has no terminals (NoTerminals). It changes nothing.
-func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit, jobs []*job.Job) (StaleReport, error) {
+func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit, store *job.Store) (StaleReport, error) {
 	var rep StaleReport
+	jobs := store.Jobs
+	unread, err := unreadJobs(store)
+	if err != nil {
+		return rep, err
+	}
 	var terms []hc.Terminal
 	if core == nil {
 		rep.NoTerminals = true
 	} else {
-		var err error
 		terms, err = core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: cfg.Project}})
 		if err != nil {
 			return rep, err
@@ -177,7 +184,8 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 			if config.SamePath(p, r.Config.Root) {
 				continue
 			}
-			p = underRoot(r.Config, p)
+			// Named as configured, not as git lists it (macOS's /tmp is /private/tmp).
+			p, _ = dispatch.UnderWorktreeDir(r.Config, p)
 			if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 				if !activeWorktree(cfg, jobs, r, p) {
 					serial, _, _ := namedUnder(r.Config, p)
@@ -214,12 +222,12 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 	for _, r := range repos {
 		for _, p := range r.present {
 			serial, _, ok := namedUnder(r.Config, p)
-			if !ok || slices.ContainsFunc(jobs, func(f *job.Job) bool {
+			if !ok || unread[serial] || slices.ContainsFunc(jobs, func(f *job.Job) bool {
 				return f.Serial == serial && config.SamePath(repoConfig(cfg, f).Root, r.Config.Root)
 			}) {
 				continue
 			}
-			rep.Items = append(rep.Items, orphan(ctx, git, r.Repo, repoName(cfg, r.Repo), p, serial))
+			rep.Items = append(rep.Items, orphan(ctx, git, terms, r.Repo, repoName(cfg, r.Repo), p, serial))
 		}
 	}
 
@@ -230,9 +238,35 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 	return rep, nil
 }
 
-// orphan is the StaleOrphan item for the worktree at p of repo r, named for job serial.
-func orphan(ctx context.Context, git StaleGit, r config.Repo, name, p string, serial int) StaleItem {
+// unreadJobs are the serials of the job directories under store's jobs/ that store.Jobs lacks:
+// those whose spec failed to parse (store.Problems). Their job exists; Stale never calls their
+// worktrees orphans.
+func unreadJobs(store *job.Store) (map[int]bool, error) {
+	out := map[int]bool{}
+	dirs, err := os.ReadDir(filepath.Join(store.Data, home.Jobs))
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range dirs {
+		if _, serial, ok := ticket.ParseJobDir(d.Name()); ok && d.IsDir() && store.Get(serial) == nil {
+			out[serial] = true
+		}
+	}
+	return out, nil
+}
+
+// orphan is the StaleOrphan item for the worktree at p of repo r, named for job serial. A live
+// terminal labelled with the serial (terms, the project's) makes it unsafe, as for a job.
+func orphan(ctx context.Context, git StaleGit, terms []hc.Terminal, r config.Repo, name, p string, serial int) StaleItem {
 	it := StaleItem{Kind: StaleOrphan, Serial: serial, Repo: name, Path: p}
+	for _, term := range terms {
+		if term.Job() == job.FormatSerial(serial) && term.Live() {
+			it.Reasons = append(it.Reasons, "terminal "+term.Address+" is live")
+		}
+	}
 	var errs []error
 	if dirty, err := git.Dirty(ctx, p); err != nil {
 		errs = append(errs, err)
@@ -260,24 +294,13 @@ func orphan(ctx context.Context, git StaleGit, r config.Repo, name, p string, se
 }
 
 // namedUnder reads the job serial from worktree p when it sits right under repo cfg's
-// worktree_root (symlink-safe) and is named the way rotor names a job's worktree or review
-// worktree (dispatch.NamedSerial).
+// worktree_root (dispatch.UnderWorktreeDir) and is named the way rotor names a job's worktree or
+// review worktree (dispatch.NamedSerial).
 func namedUnder(cfg config.Config, p string) (serial int, review, ok bool) {
-	if !samePlace(filepath.Dir(filepath.Clean(p)), cfg.WorktreeDir()) {
+	if _, under := dispatch.UnderWorktreeDir(cfg, p); !under {
 		return 0, false, false
 	}
 	return dispatch.NamedSerial(cfg, filepath.Base(p))
-}
-
-// underRoot is p, a worktree git lists by its symlink-resolved path, spelled under repo cfg's
-// worktree_root as configured when it sits right under it (macOS's /tmp is /private/tmp), so
-// items name the paths the project's config names; else p itself.
-func underRoot(cfg config.Config, p string) string {
-	dir := cfg.WorktreeDir()
-	if !samePlace(filepath.Dir(filepath.Clean(p)), dir) {
-		return p
-	}
-	return filepath.Join(dir, filepath.Base(p))
 }
 
 // activeWorktree reports whether p, a worktree of repo r whose directory is gone, is an active

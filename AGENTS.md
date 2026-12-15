@@ -267,10 +267,12 @@ just test   # go test ./...
   over every repo's worktrees: a non-active job's blocking leftovers (`StaleJob`, safety by
   `Leftovers.Unsafe`), review worktrees of an active job not in review (`StaleReview`), orphans
   (`StaleOrphan`: a worktree right under a repo's `WorktreeDir` whose name `dispatch.NamedSerial`
-  reads, `<NNNNN>` or `<project>-<NNNNN>-review[-<name>]`, and no job of that repo has; unsafe
-  when dirty, its branch has commits or git fails) and entries whose directory is gone
+  reads, `<NNNNN>` or `<project>-<NNNNN>-review[-<name>]`, and no job of that repo has; a job
+  directory whose spec doesn't parse still counts as its job in every repo; unsafe with a live
+  terminal labelled with its serial, when dirty, when its branch has commits or when git fails) and entries whose directory is gone
   (`StaleMissing`). An active job's own worktree, or a review worktree of a job in review, is
-  never an item, even with its directory gone. Removal is `action.ReapStale` only: prune first
+  never an item, even with its directory gone. Whether a path git lists sits right under a repo's
+  worktree_root, and its spelling there, is `dispatch.UnderWorktreeDir`. Removal is `action.ReapStale` only: prune first
   (`(*Dispatcher).PruneWorktrees`), then `action.Reap` for a job, `RemoveReviewWorktree` for a
   review worktree and `(*Dispatcher).RemoveOrphanWorktree` (teardown with `HookEnv`, `ROTOR_JOB`
   the name's serial, `ROTOR_BRANCH` its branch; the branch is kept) for an orphan; unsafe items

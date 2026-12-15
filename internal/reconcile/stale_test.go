@@ -94,7 +94,7 @@ func TestStale(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store.Jobs)
+			rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ func TestStaleUnmergedAndTerminals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store.Jobs)
+	rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,11 +161,42 @@ func TestStaleUnmergedAndTerminals(t *testing.T) {
 		t.Fatalf("items = %+v", rep.Items)
 	}
 
-	rep, err = reconcile.Stale(t.Context(), p.cfg, nil, gitx.Git{}, store.Jobs)
+	rep, err = reconcile.Stale(t.Context(), p.cfg, nil, gitx.Git{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !rep.NoTerminals || len(rep.Items) != 1 || rep.Items[0].Kind != reconcile.StaleOrphan {
 		t.Errorf("without a core: %+v", rep)
+	}
+}
+
+// A job whose spec doesn't parse (job.Load leaves it out of Jobs) still exists: its clean
+// worktree is never an orphan. An orphan with a live terminal labelled with its serial is unsafe.
+func TestStaleUnreadJobAndLiveOrphan(t *testing.T) {
+	p := newProject(t, 3)
+	p.cfg.WorktreeRoot = filepath.Join(t.TempDir(), "wt")
+	testutil.WriteFile(t, p.root, "jobs/live-00002/spec.md", "---\nstatus: in-progress\nblocked_by: [\n---\n# Live\n")
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", "rotor/00002-live", filepath.Join(p.cfg.WorktreeDir(), "00002"))
+	orphan := filepath.Join(p.cfg.WorktreeDir(), "00007")
+	testutil.Git(t, p.root, "worktree", "add", "-q", "-b", "rotor/00007-x", orphan)
+	term, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelProject: "proj", hc.LabelJob: "00007"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := job.Load(p.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Problems) == 0 || store.Get(2) != nil {
+		t.Fatalf("job 00002 parsed: problems %v", store.Problems)
+	}
+
+	rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Items) != 1 || rep.Items[0].Serial != 7 ||
+		!slices.Equal(rep.Items[0].Unsafe(), []string{"terminal " + term.Address + " is live"}) {
+		t.Errorf("items = %+v, want only orphan 00007, unsafe for its live terminal", rep.Items)
 	}
 }

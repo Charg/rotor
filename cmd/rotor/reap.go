@@ -117,7 +117,7 @@ func staleReport(ctx context.Context, cfg config.Config, core reconcile.Terminal
 	if err != nil {
 		return reconcile.StaleReport{}, err
 	}
-	return reconcile.Stale(ctx, cfg, core, git, store.Jobs)
+	return reconcile.Stale(ctx, cfg, core, git, store)
 }
 
 // printStale lists rep by kind, each item safe or unsafe with the reason, and what --yes would do.

@@ -160,3 +160,30 @@ func gitLists(t *testing.T, repo, path string) bool {
 	}
 	return false
 }
+
+// A job whose spec doesn't parse is not gone: reap --stale --yes leaves its worktree alone.
+func TestReapStaleKeepsUnreadJob(t *testing.T) {
+	repo, _, _, _ := staleRepo(t)
+	fakeCore(t)
+	cfg, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/live-00002/spec.md", "---\nstatus: in-progress\nblocked_by: [\n---\n# Live\n")
+	live := filepath.Join(cfg.WorktreeDir(), "00002")
+	testutil.Git(t, repo, "worktree", "add", "-q", "-b", "rotor/00002-live", live)
+
+	out, _, err := run(t, "-C", repo, "reap", "--stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, live) {
+		t.Errorf("the unread job's worktree is listed:\n%s", out)
+	}
+	if out, _, err = run(t, "-C", repo, "reap", "--stale", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(t, live) {
+		t.Errorf("--yes removed the unread job's worktree:\n%s", out)
+	}
+}
