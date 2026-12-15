@@ -275,7 +275,8 @@ just test   # go test ./...
   review worktree and `(*Dispatcher).RemoveOrphanWorktree` (teardown with `HookEnv`, `ROTOR_JOB`
   the name's serial, `ROTOR_BRANCH` its branch; the branch is kept) for an orphan; unsafe items
   only with force. The listing takes no lock and works without a core (`StaleReport.NoTerminals`);
-  `--yes` takes the board lock.
+  `--yes` takes the board lock. `rotor doctor` warns through `doctor.CheckStale`, fed by the
+  `Doctor.Stale` finder `cmd/rotor` wires to `reconcile.Stale` (doctor can't import reconcile).
 - Reviewers and the judge each review in a worktree of their own, detached at the commit under
   review: `<worktree_root>/<project>-<NNNNN>-review-<name>` (`-review-judge` for the judge), or
   one shared `<project>-<NNNNN>-review` with `[review] isolate = false`

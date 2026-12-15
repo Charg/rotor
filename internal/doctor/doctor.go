@@ -87,6 +87,9 @@ type Doctor struct {
 	LookPath func(string) (string, error)
 	// Recipes lists the justfile's recipes for the verify check (JustRecipes).
 	Recipes RecipeLister
+	// Stale finds the project's stale worktrees for the stale worktrees check (CheckStale); nil
+	// skips the check.
+	Stale StaleFinder
 }
 
 // Run runs every check and returns the results in order.
@@ -129,6 +132,10 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}
 	if core != nil {
 		add(planner(ctx, core, cfg))
+	}
+	if d.Stale != nil {
+		// One look covers every repo of the project.
+		add(CheckStale(d.Stale(ctx, cfg, core)))
 	}
 
 	if p.Path == "" {
