@@ -386,6 +386,9 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 		if f.Branch != "" {
 			add(label("Branch")+f.Branch, nil)
 		}
+		for _, r := range f.TrackerRefs() {
+			add(label(strings.ToUpper(r.Field[:1])+r.Field[1:])+r.Ref, nil)
+		}
 		if t, ok := m.jobShaper(f); ok {
 			add(label("Shaping")+t.Address+stDim.Render(" · live, B shows it"), nil)
 		}

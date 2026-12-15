@@ -111,7 +111,8 @@ url = "https://linear.app/acme/issue/{key}"     # how to open one
 ```
 
 `rotor job ready` refuses an entry that is neither a URL nor a match of `key`, and one listed
-twice across both fields. The job's branch names its first `closes` key, else its first `refs`
+twice across both fields. The board shows a job's refs on its card and in its details, and `t`
+opens them in the browser, as `rotor job refs <NNNNN> --open` does. The job's branch names its first `closes` key, else its first `refs`
 key (`rotor/00068-LIN-123-oauth`), and its PR body gets a `## Tracker` section, `Fixes <ref>`
 per `closes` entry and `Refs <ref>` per `refs` entry, which Jira's development panel and Linear's
 GitHub integration pick up (Linear closes a `Fixes` issue when the PR merges). The PR title is
@@ -202,6 +203,7 @@ rotor job fail <NNNNN>              # Mark a job failed
 rotor job merge <NNNNN>             # Accept a merging job: merge its branch into the default branch (merge_policy local)
 rotor job focus <NNNNN>             # Show a job's worker in the herdr app
 rotor job report <NNNNN>            # Print a done spike's report path (--open opens it in $EDITOR)
+rotor job refs <NNNNN>              # List a job's tracker refs and their URLs (--open opens them in the browser)
 rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log

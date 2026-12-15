@@ -12,9 +12,9 @@ R      retry
 W      waive
 m      merge
 o      open PR
+t      tracker
 D      reap
 e      report
-
 
 
 

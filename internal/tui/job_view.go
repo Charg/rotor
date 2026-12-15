@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -73,8 +75,9 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 
 // cardMeta is what a card's second line shows before its state, in room cells with the state
 // stateW wide after it, and the state's offset in the line. It is the job's repo (in a project of
-// several repos), ticket progress, age and try; when the state wouldn't fit it drops the try, then
-// the progress dots, then the age, then the progress, then the repo.
+// several repos), its tracker refs (cardRefs), ticket progress, age and try; when the state wouldn't
+// fit it drops the try, then the progress dots, then the age, then the progress, then the refs,
+// then the repo.
 func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 	id := ticket.JobID(f.Serial)
 	var dots, count, ago, try string
@@ -88,9 +91,11 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 	if f.Attempts > 0 {
 		try = fmt.Sprintf("try %d", f.Attempts)
 	}
-	repo := m.jobRepo(f)
+	repo, refs := m.jobRepo(f), cardRefs(f)
 	var meta string
-	for _, parts := range [][]string{{repo, dots, ago, try}, {repo, dots, ago}, {repo, count, ago}, {repo, count}, {repo}, nil} {
+	for _, parts := range [][]string{
+		{repo, refs, dots, ago, try}, {repo, refs, dots, ago}, {repo, refs, count, ago}, {repo, refs, count}, {repo, refs}, {repo}, nil,
+	} {
 		var keep []string
 		for _, p := range parts {
 			if p != "" {
@@ -106,6 +111,36 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 		}
 	}
 	return stDim.Render(meta), ansi.StringWidth(meta)
+}
+
+// cardRefs is how a card names f's tracker refs: the first (a closes entry before refs), a URL by
+// its last path segment, then "+<n>" for the rest; "" with none.
+func cardRefs(f *job.Job) string {
+	refs := f.TrackerRefs()
+	if len(refs) == 0 {
+		return ""
+	}
+	s := refLabel(refs[0].Ref)
+	if len(refs) > 1 {
+		s += fmt.Sprintf(" +%d", len(refs)-1)
+	}
+	return s
+}
+
+// refLabel is a ref shortened for a card: a key as it is, a URL by its last path segment (its host
+// when the path is empty).
+func refLabel(ref string) string {
+	if !job.IsRefURL(ref) {
+		return ref
+	}
+	u, err := url.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	if seg := path.Base(strings.TrimRight(u.Path, "/")); seg != "" && seg != "." && seg != "/" {
+		return seg
+	}
+	return u.Host
 }
 
 // cardLine lays out one line of a card w cells wide: text with a cell of padding on each side. A
@@ -375,6 +410,9 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	}
 	if _, ok := m.prSnapshot(f); f.PR != "" && !ok {
 		refs = append(refs, "pr "+f.PR)
+	}
+	for _, r := range f.TrackerRefs() {
+		refs = append(refs, r.Field+" "+r.Ref)
 	}
 	if len(refs) > 0 {
 		facts = append(facts, strings.Join(refs, sep))
