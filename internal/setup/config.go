@@ -115,6 +115,14 @@ project = %q
 # Resumes the planner's last session when rotor init restarts it, as for mgmt.
 # resume = ["claude", "--resume", "{session}"]
 
+# Links jobs to an external tracker's issues (Jira, Linear): what a bare key in a spec's refs or
+# closes looks like (a regular expression, matched whole) and how to open one ({key} is replaced by
+# it). Set both or neither; without them specs may name issues only by URL. Whole-project: in a
+# project with a project.toml, set it there. For example:
+#   key = '[A-Z][A-Z0-9]+-\d+'
+#   url = "https://linear.app/acme/issue/{key}"
+[tracker]
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.

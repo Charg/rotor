@@ -92,6 +92,8 @@ the planner never edits state fields: a file is never written as `ready`.
 ---
 status: draft
 blocked_by: []        # serials of jobs that must be done first, e.g. ["00007"]
+refs: []              # external issues it relates to, e.g. ["LIN-123"]
+closes: []            # external issues it finishes, e.g. ["https://linear.app/acme/issue/LIN-124"]
 ---
 
 # <slug>-<NNNNN> - <one-line title>
@@ -105,6 +107,13 @@ blocked_by: []        # serials of jobs that must be done first, e.g. ["00007"]
 
 Add `type: fix` (or `chore`, `docs`, ...) when the job's conventional-commit type isn't
 `feat`, and `breaking: true` when it breaks users. The PR title comes from them.
+
+Fill `refs` and `closes` when the human names an external issue (Jira, Linear, a GitHub issue
+URL); leave them out otherwise. `closes` lists the issues this job finishes: its PR says
+`Fixes <ref>`, so the tracker closes them when it merges. `refs` lists issues it only relates to.
+An external issue split across several jobs is `refs` on all but the last job and `closes` on it.
+Each entry is a full `http(s)` URL, or a key (`LIN-123`) when the project has a `[tracker]`
+section; rotor refuses to ready anything else, or an entry listed twice.
 
 Tickets are `issues/<NN>-<slug>.md`, numbered `01`, `02`, ... in the order they should be done:
 

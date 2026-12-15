@@ -11,7 +11,7 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
 - One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
 - Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
-  `merges_after`, `kind`, `touches`, `repo`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
+  `merges_after`, `kind`, `touches`, `repo`, `refs`, `closes`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
 - `blocked_by` and `merges_after` list other jobs' serials (`["00012"]`). A job `blocked_by`
   another isn't dispatched until that one is done (its PR merged). A job that `merges_after`
@@ -27,6 +27,15 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   first listed). rotor refuses to ready a job naming a repo the project doesn't have. The job's
   worktree, branch, PR, merge policy, verify commands and reviewers are that repo's; its touches
   are paths in that repo and overlap only jobs in the same repo.
+- `refs` and `closes` tie the job to issues in an external tracker (Jira, Linear, GitHub): each a
+  list of keys (`["LIN-123"]`) or full `http(s)` URLs. `closes` lists the issues the job
+  finishes and `refs` those it only relates to; one issue split across several jobs is `refs` on
+  all but the last job and `closes` on it. They are references only: rotor never calls the
+  tracker, it puts them where the tracker's own GitHub integration looks. A bare key is allowed only
+  when the project's `[tracker]` setting (whole-project: `project.toml`, else `rotor.toml`) gives
+  its pattern and URL (`key = '[A-Z][A-Z0-9]+-\d+'`, `url = "https://linear.app/acme/issue/{key}"`);
+  without it only URLs are accepted. rotor refuses to ready a job with an entry that is neither a
+  URL nor a whole match of the key pattern, or one listed twice across both fields.
 - `kind` chooses the job's playbook. It is `feature` (the default; a spec without `kind` is a
   feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
 

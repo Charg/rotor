@@ -92,7 +92,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	switch key {
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
-			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), ticket.Human, serial)
+			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}
@@ -132,7 +132,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return nil
 		}
 		m.ask(fmt.Sprintf("retry job %s (back to ready, attempts reset)?", f.ID()), m.run("retry", func(context.Context) (string, error) {
-			res, err := action.RetryJob(data, m.opts.Config.ProjectOf().Names(), ticket.Human, serial)
+			res, err := action.RetryJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
 			if err != nil {
 				return "", err
 			}

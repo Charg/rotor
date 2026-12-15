@@ -52,12 +52,17 @@ type Job struct {
 	// MergesAfter are the jobs this one doesn't merge before: it is worked, graded, reviewed
 	// and opened as a PR beside them, but its merging stage holds it until each is done.
 	MergesAfter []int
-	Attempts    int
-	Worker      string
-	Branch      string
-	Worktree    string
-	PR          string
-	Kind        string
+	// Refs are the external tracker issues the job relates to and Closes those it finishes, each
+	// a tracker key or an http(s) URL (TrackerRefs, CheckRefs, RefURL). They are only references:
+	// rotor never calls a tracker.
+	Refs     []string
+	Closes   []string
+	Attempts int
+	Worker   string
+	Branch   string
+	Worktree string
+	PR       string
+	Kind     string
 	// Type is the conventional-commit type of the job's PR title and merge commit: "" when the
 	// spec has none, which means the playbook's DefaultType.
 	Type string
@@ -86,6 +91,8 @@ type fields struct {
 	Status      string   `yaml:"status"`
 	BlockedBy   []string `yaml:"blocked_by"`
 	MergesAfter []string `yaml:"merges_after"`
+	Refs        []string `yaml:"refs"`
+	Closes      []string `yaml:"closes"`
 	Attempts    int      `yaml:"attempts"`
 	Worker      string   `yaml:"worker"`
 	Branch      string   `yaml:"branch"`
@@ -178,6 +185,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	f.Status, f.Attempts, f.Kind = ticket.Status(v.Status), v.Attempts, v.Kind
 	f.Type, f.Breaking, f.SpecTouches, f.Repo = v.Type, v.Breaking, v.Touches, v.Repo
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
+	f.Refs, f.Closes = v.Refs, v.Closes
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.
 		f.SetStatus(DeriveStatus(tickets))

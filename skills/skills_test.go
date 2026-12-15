@@ -105,6 +105,9 @@ func TestPlannerSkill(t *testing.T) {
 		"shared paths never hold a job", "suggest the human add it to `shared_touches`",
 		// A shaping session belongs to one draft job.
 		"A shaping session (`rotor job shape <NNNNN>`, board key `B`) works one draft job only", "rotor job shape",
+		// Tracker refs.
+		"Fill `refs` and `closes` when the human names an external issue",
+		"`refs` on all but the last job and `closes` on it",
 		"Use `merges_after: [\"<NNNNN>\"]` rather than `blocked_by` when the downstream change can be written and reviewed before the upstream one merges",
 	} {
 		if !strings.Contains(body, want) {

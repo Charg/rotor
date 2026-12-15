@@ -22,7 +22,8 @@ func jobProject(t *testing.T) string {
 	repo, _ := project(t)
 	testutil.WriteFile(t, dataDir(t, repo), "jobs/rotor-00001/spec.md", "# rotor: spec\n\nbody\n")
 	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md",
-		"---\nstatus: ready\nblocked_by: [\"00001\"]\nmerges_after: [\"00003\"]\nbranch: \"rotor/00002\"\n---\n# Next thing\n")
+		"---\nstatus: ready\nblocked_by: [\"00001\"]\nmerges_after: [\"00003\"]\nbranch: \"rotor/00002\"\n"+
+			"refs: [\"https://x.example/7\"]\ncloses: [\"https://x.example/8\", \"https://x.example/9\"]\n---\n# Next thing\n")
 	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/issues/01-x.md", "---\ntitle: X\nstatus: done\n---\n")
 	return repo
 }
@@ -147,11 +148,18 @@ func TestJobShow(t *testing.T) {
 	if m, _ := got["merges_after"].([]any); len(m) != 1 || m[0] != "00003" {
 		t.Errorf("show --json merges_after = %v", got["merges_after"])
 	}
+	if r, _ := got["refs"].([]any); len(r) != 1 || r[0] != "https://x.example/7" {
+		t.Errorf("show --json refs = %v", got["refs"])
+	}
+	if c, _ := got["closes"].([]any); len(c) != 2 || c[1] != "https://x.example/9" {
+		t.Errorf("show --json closes = %v", got["closes"])
+	}
 	out, _, err = run(t, "-C", repo, "job", "show", "2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"blocked by: 00001", "merges after: 00003"} {
+	for _, want := range []string{"blocked by: 00001", "merges after: 00003",
+		"closes: https://x.example/8 https://x.example/9", "refs: https://x.example/7"} {
 		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
