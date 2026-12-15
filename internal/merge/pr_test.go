@@ -285,7 +285,7 @@ func TestWatchReviewPRTitleFollowsSpecType(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := gh.called("pr create")
-	if i := slices.Index(create, "--title"); i < 0 || create[i+1] != "fix!(feat): Do the thing" {
+	if i := slices.Index(create, "--title"); i < 0 || create[i+1] != "fix(feat)!: Do the thing" {
 		t.Fatalf("gh pr create %v", create)
 	}
 }

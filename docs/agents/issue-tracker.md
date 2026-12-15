@@ -74,7 +74,7 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   and the files its branch changed to `prototypes/<repo path>` beside it, and the reap deletes
   its branch. Anything meant to land in the repository
   (an ADR, docs) is a feature, not a spike.
-- A job's PR title and merge commit are a conventional commit, `<type>[!](<job-slug>):
+- A job's PR title and merge commit are a conventional commit, `<type>(<job-slug>)[!]:
   <title>`, where `<title>` is the spec's `# ` heading without its `<job-slug>-<NNNNN> - `
   prefix. Two optional spec fields choose it: `type` (`feat`, `fix`, `docs`, `chore`, `refactor`,
   `ci`, `test` or `perf`; default per kind, `feat` for a feature, `fix` for a bug and `chore` for a chore) and `breaking` (`true` adds the `!`). They decide the

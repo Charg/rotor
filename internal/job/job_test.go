@@ -385,8 +385,8 @@ func TestCommitTitle(t *testing.T) {
 	}{
 		{"default feat", "", "# board-ux-00005 - The board explains held work", "feat(board-ux): The board explains held work"},
 		{"type fix", "type: fix\n", "# board-ux-00005 - Fix it", "fix(board-ux): Fix it"},
-		{"breaking", "breaking: true\n", "# board-ux-00005 - Break it", "feat!(board-ux): Break it"},
-		{"breaking fix", "type: fix\nbreaking: true\n", "# board-ux-00005 - Both", "fix!(board-ux): Both"},
+		{"breaking", "breaking: true\n", "# board-ux-00005 - Break it", "feat(board-ux)!: Break it"},
+		{"breaking fix", "type: fix\nbreaking: true\n", "# board-ux-00005 - Both", "fix(board-ux)!: Both"},
 		{"heading without prefix", "", "# Just a title", "feat(board-ux): Just a title"},
 		{"another feature's prefix", "", "# other-00001 - Kept", "feat(board-ux): other-00001 - Kept"},
 		{"no heading", "", "", "feat(board-ux): board-ux"},
@@ -408,7 +408,7 @@ func TestCommitTitleBug(t *testing.T) {
 	for _, tc := range []struct{ name, fm, want string }{
 		{"default fix", "kind: bug\n", "fix(crash): The board crashes"},
 		{"type wins", "kind: bug\ntype: refactor\n", "refactor(crash): The board crashes"},
-		{"breaking", "kind: bug\nbreaking: true\n", "fix!(crash): The board crashes"},
+		{"breaking", "kind: bug\nbreaking: true\n", "fix(crash)!: The board crashes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := "---\nstatus: draft\n" + tc.fm + "---\n# crash-00006 - The board crashes\n"
