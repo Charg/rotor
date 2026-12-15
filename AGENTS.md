@@ -563,7 +563,7 @@ just test   # go test ./...
   `just vendor-hash-apply`).
 - Don't edit versions (`flake.nix`, README's pinned tag, `.release-please-manifest.json`) or
   `CHANGELOG.md` by hand.
-- A job's PR title, and so its merge commit, is `<type>[!](<slug>): <title>`. The spec's
+- A job's PR title, and so its merge commit, is `<type>(<slug>)[!]: <title>`. The spec's
   `type` (default `feat`) and `breaking` fields choose the bump; see
   `docs/agents/issue-tracker.md`.
 

@@ -119,7 +119,7 @@ func (f *Job) Title() string {
 var titleRe = regexp.MustCompile(`(?m)^# +(.+?)\s*$`)
 
 // CommitTitle is the job's PR title and merge commit subject, a conventional commit:
-// "<type>[!](<slug>): <title>", where <type> is the spec's type or else the playbook's DefaultType,
+// "<type>(<slug>)[!]: <title>", where <type> is the spec's type or else the playbook's DefaultType,
 // and <title> is the spec's heading without a leading
 // "<slug>-<NNNNN> - ".
 func CommitTitle(f *Job) string {
@@ -130,11 +130,12 @@ func CommitTitle(f *Job) string {
 	if typ == "" {
 		typ = DefaultType
 	}
+	bang := ""
 	if f.Breaking {
-		typ += "!"
+		bang = "!"
 	}
 	title := strings.TrimPrefix(f.Title(), f.Slug+"-"+f.ID()+" - ")
-	return fmt.Sprintf("%s(%s): %s", typ, f.Slug, title)
+	return fmt.Sprintf("%s(%s)%s: %s", typ, f.Slug, bang, title)
 }
 
 // DoneTickets counts the job's done tickets.
