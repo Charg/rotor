@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/Charg/rotor/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* **diff-holds:** Release touches holds by a merging job's real diff ([#111](https://github.com/Charg/rotor/issues/111)) ([291a834](https://github.com/Charg/rotor/commit/291a834c6e6556ee3dc44e274584a2d171c89c9e))
+* **managed-skills:** rotor owns its installed skills and keeps them current ([#112](https://github.com/Charg/rotor/issues/112)) ([fbbdbc5](https://github.com/Charg/rotor/commit/fbbdbc54b5888f1de97b5e0a79c1d05ccc426e7e))
+* **shared-touches:** Shared paths that never hold a job ([#109](https://github.com/Charg/rotor/issues/109)) ([7a99df9](https://github.com/Charg/rotor/commit/7a99df92a629d334b46b3ba1070f6ec58b3f34da))
+* **stale-worktrees:** Find and reap worktrees rotor left behind ([#113](https://github.com/Charg/rotor/issues/113)) ([3a3e596](https://github.com/Charg/rotor/commit/3a3e596b3ed2d2d356625df4851cb83ea1bcc2d9))
+* **tracker-refs:** Link jobs to external tracker issues (Jira, Linear) ([#114](https://github.com/Charg/rotor/issues/114)) ([96dab1e](https://github.com/Charg/rotor/commit/96dab1e813e99d1d4b95a817398f0417bf18562b))
+
+
+### Bug Fixes
+
+* **breaking-title:** Breaking PR titles put `!` before the scope ([#115](https://github.com/Charg/rotor/issues/115)) ([ce81165](https://github.com/Charg/rotor/commit/ce811654221da21e524f2a1680866eaed38bdb37))
+
 ## [0.4.0](https://github.com/Charg/rotor/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
