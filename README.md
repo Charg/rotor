@@ -111,7 +111,11 @@ url = "https://linear.app/acme/issue/{key}"     # how to open one
 ```
 
 `rotor job ready` refuses an entry that is neither a URL nor a match of `key`, and one listed
-twice across both fields.
+twice across both fields. The job's branch names its first `closes` key, else its first `refs`
+key (`rotor/00068-LIN-123-oauth`), and its PR body gets a `## Tracker` section, `Fixes <ref>`
+per `closes` entry and `Refs <ref>` per `refs` entry, which Jira's development panel and Linear's
+GitHub integration pick up (Linear closes a `Fixes` issue when the PR merges). The PR title is
+unchanged.
 
 `rotor init` gives the project a herdr space with three tabs, each a terminal started in the main
 checkout. Run from a space with a single tab whose folder is the main checkout (or unset), such as

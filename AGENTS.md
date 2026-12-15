@@ -176,7 +176,10 @@ just test   # go test ./...
   URL (`job.IsRefURL`); the whole-project `[tracker]` (`config.Tracker`, `cfg.Tracker`: `key`
   pattern, `url` with `{key}`) says what a key looks like. Readying checks them with
   `job.CheckRefs(f, cfg.Tracker.Key)` (through `action.ReadyJob`'s `tracker`), and a ref
-  becomes a URL only through `job.RefURL(ref, cfg.Tracker.URL)`.
+  becomes a URL only through `job.RefURL(ref, cfg.Tracker.URL)`. A job's branch is
+  `dispatch.JobPlanFor`'s: the spec's recorded `branch` when set (a branch never changes once
+  dispatched), else `rotor/<NNNNN>[-<key>]-<slug>` with the first safe tracker key; the PR body's
+  `## Tracker` section is `merge.TrackerSection`. Tracker keys never go in the PR title.
 - A job's lifecycle runs `in-progress → grading → review → merging → done`. `review`
   (`ticket.Review`) is the code review stage: a satisfied grade moves a job whose playbook is
   `Reviewed` (feature, bug, chore; never a spike) there while `[review] enabled`, else straight

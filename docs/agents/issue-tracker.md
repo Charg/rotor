@@ -35,7 +35,11 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   when the project's `[tracker]` setting (whole-project: `project.toml`, else `rotor.toml`) gives
   its pattern and URL (`key = '[A-Z][A-Z0-9]+-\d+'`, `url = "https://linear.app/acme/issue/{key}"`);
   without it only URLs are accepted. rotor refuses to ready a job with an entry that is neither a
-  URL nor a whole match of the key pattern, or one listed twice across both fields.
+  URL nor a whole match of the key pattern, or one listed twice across both fields. The job's
+  branch names its first `closes` key, else its first `refs` key (`rotor/00068-LIN-123-oauth`;
+  never a URL, and a branch already recorded on the spec doesn't change), and its PR body gets a
+  `## Tracker` section with `Fixes <ref>` per `closes` entry and `Refs <ref>` per `refs` entry.
+  The PR title, and so the merge commit, is unchanged.
 - `kind` chooses the job's playbook. It is `feature` (the default; a spec without `kind` is a
   feature), `bug`, `chore`, `spike` or `inbox` (the concern inbox, below):
 
