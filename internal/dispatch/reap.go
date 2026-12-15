@@ -7,11 +7,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/job"
@@ -222,4 +227,73 @@ func writeDigest(data string, f *job.Job) string {
 		return "cost digest failed: " + err.Error()
 	}
 	return ""
+}
+
+// serialName is a job worktree's base name (JobPlanFor: <NNNNN>), and reviewName what follows
+// <project>- in a review worktree's (ReviewWorktree: <NNNNN>-review[-<name>]).
+var (
+	serialName = regexp.MustCompile(`^\d{5,}$`)
+	reviewName = regexp.MustCompile(`^(\d{5,})-review(-.+)?$`)
+)
+
+// NamedSerial reads the job serial from base, a worktree's base name, when it is named the way
+// rotor names a job's worktree under cfg (<NNNNN>) or one of its review worktrees
+// (<project>-<NNNNN>-review[-<name>]). review reports which. It doesn't say the worktree is
+// under cfg.WorktreeDir: the caller checks.
+func NamedSerial(cfg config.Config, base string) (serial int, review, ok bool) {
+	digits := base
+	if !serialName.MatchString(base) {
+		rest, found := strings.CutPrefix(base, cfg.Project+"-")
+		m := reviewName.FindStringSubmatch(rest)
+		if !found || m == nil {
+			return 0, false, false
+		}
+		digits, review = m[1], true
+	}
+	n, err := strconv.Atoi(digits)
+	if err != nil || n == 0 {
+		return 0, false, false
+	}
+	return n, review, true
+}
+
+// RemoveOrphanWorktree removes the worktree at path of repo (its name, "" the primary), one rotor
+// named for job serial (NamedSerial) whose job no longer exists. It runs the repo's teardown
+// commands in it first (HookEnv: ROTOR_JOB the serial, ROTOR_BRANCH the branch checked out
+// there, "" when detached); a failed teardown never keeps the worktree, it comes back as note
+// (teardownNote), and err is only a failure to remove it. A path git doesn't list is skipped.
+// It never deletes a branch.
+func (d *Dispatcher) RemoveOrphanWorktree(ctx context.Context, repo, path string, serial int) (note string, err error) {
+	cfg, err := d.Config.ForRepo(repo)
+	if err != nil {
+		return "", err
+	}
+	c := *d
+	c.Config = cfg
+	root := c.root()
+	paths, err := c.Git.Worktrees(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	if !HasWorktree(paths, path) {
+		return "", nil
+	}
+	if len(cfg.Teardown) > 0 {
+		branch, err := c.Git.CurrentBranch(ctx, path)
+		if err != nil && !errors.Is(err, gitx.ErrDetached) {
+			return "", err
+		}
+		note = teardownNote(c.teardown(ctx, Plan{ID: ticket.JobID(serial), Worktree: path, Branch: branch}))
+	}
+	return note, c.Git.RemoveWorktree(ctx, root, path)
+}
+
+// PruneWorktrees clears repo's (its name, "" the primary) git records of worktrees whose
+// directory is gone (git worktree prune). Teardown can't run there: there is nothing to run it in.
+func (d *Dispatcher) PruneWorktrees(ctx context.Context, repo string) error {
+	cfg, err := d.Config.ForRepo(repo)
+	if err != nil {
+		return err
+	}
+	return d.Git.PruneWorktrees(ctx, cfg.Root)
 }

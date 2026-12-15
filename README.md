@@ -153,6 +153,18 @@ directory, a 10-minute timeout per command, and `ROTOR_ROOT` (the main checkout)
 (the job's serial), `ROTOR_WORKTREE` and `ROTOR_BRANCH` in the environment. `rotor doctor`
 checks their commands the way it checks `verify`; having none is fine.
 
+rotor reaps a done job's leftovers itself; anything else it left behind `rotor reap --stale`
+finds, in every repo of the project: the leftovers of jobs that aren't active (failed, held,
+ready, draft), review worktrees of jobs no longer in review, orphan worktrees (under
+`worktree_root`, named the way rotor names a job's or review worktree, whose job no longer exists)
+and worktrees whose directory was deleted by hand. It lists each as safe or unsafe (a live
+terminal, uncommitted changes, branch commits not in the base, or git not answering) and changes
+nothing, so it runs beside a board. `--yes` removes the safe ones, teardown first: a job's through
+reap, review and orphan worktrees each with teardown, and missing directories with
+`git worktree prune` (there is nothing to run teardown in). `--force` also removes the unsafe ones.
+Active jobs are never touched, and an orphan's branch is kept. `rotor doctor` warns when anything
+is stale.
+
 ## Usage
 
 ```sh
@@ -172,6 +184,8 @@ rotor ticket ls                     # List tickets
 rotor ticket show <id>              # Print one ticket
 rotor ticket log <id>               # Print a ticket's event log
 rotor ticket ready <id>             # Mark one draft ticket ready
+rotor reap <NNNNN>                  # Remove a job's terminals, tabs, worktree and local branch (--force for an active job)
+rotor reap --stale                  # List every stale worktree of the project, safe or unsafe; --yes removes the safe ones
 rotor stats [<NNNNN>...]            # Sum the cost digests reap writes (state/costs/): dollars and tokens per job and kind (--json)
 rotor migrate                       # Move an older checkout's .scratch/ and .rotor/ to the data directory
 ```

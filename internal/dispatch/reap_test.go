@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
@@ -251,5 +253,88 @@ func TestReapLeavesShaper(t *testing.T) {
 	}
 	if term, err := e.core.Get(t.Context(), shaper.Address); err != nil || !term.Live() {
 		t.Errorf("shaping session after reap: %+v, %v", term, err)
+	}
+}
+
+// An orphan worktree (named for a job that no longer exists) gets teardown with the hook
+// environment, its serial and its branch, and is then removed; its branch is kept. A failing
+// teardown is a note and never keeps the worktree.
+func TestRemoveOrphanWorktree(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		e := newEnv(t)
+		e.d.Git = gitx.Git{}
+		e.d.Config.WorktreeRoot = filepath.Join(t.TempDir(), "wt")
+		out := t.TempDir()
+		e.d.Config.Teardown = []string{`env | grep ^ROTOR_ | sort > "` + out + `/teardown.env"`}
+		if fail {
+			e.d.Config.Teardown = []string{"false"}
+		}
+		path := filepath.Join(e.d.Config.WorktreeDir(), "00009")
+		testutil.Git(t, e.root, "worktree", "add", "-q", "-b", "rotor/00009-gone", path)
+
+		note, err := e.d.RemoveOrphanWorktree(t.Context(), "", path, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fail {
+			if want := `teardown failed: "false": exit status 1`; note != want {
+				t.Errorf("note = %q, want %q", note, want)
+			}
+		} else {
+			if note != "" {
+				t.Errorf("note = %q", note)
+			}
+			env, err := os.ReadFile(filepath.Join(out, "teardown.env"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"ROTOR_BRANCH=rotor/00009-gone", "ROTOR_JOB=00009", "ROTOR_ROOT=" + e.root, "ROTOR_WORKTREE=" + path} {
+				if !strings.Contains(string(env), want+"\n") {
+					t.Errorf("teardown env lacks %s:\n%s", want, env)
+				}
+			}
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("orphan worktree kept (%v)", err)
+		}
+		if slices.ContainsFunc(listed(t, e), func(p string) bool { return filepath.Base(p) == "00009" }) {
+			t.Error("git still lists the orphan")
+		}
+		testutil.Git(t, e.root, "rev-parse", "--verify", "--quiet", "refs/heads/rotor/00009-gone")
+		// Again: git no longer lists it, so it is skipped.
+		if note, err := e.d.RemoveOrphanWorktree(t.Context(), "", path, 9); note != "" || err != nil {
+			t.Errorf("second removal = %q, %v", note, err)
+		}
+	}
+}
+
+// PruneWorktrees clears the entry of a worktree whose directory was deleted by hand.
+func TestPruneWorktrees(t *testing.T) {
+	e := newEnv(t)
+	e.d.Git = gitx.Git{}
+	path := filepath.Join(t.TempDir(), "00012")
+	testutil.Git(t, e.root, "worktree", "add", "-q", "--detach", path, "HEAD")
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.d.PruneWorktrees(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := listed(t, e); len(got) != 1 {
+		t.Errorf("worktrees after prune = %q", got)
+	}
+}
+
+func TestNamedSerial(t *testing.T) {
+	cfg := config.Default("/r")
+	cfg.Project = "proj"
+	for base, want := range map[string]int{
+		"00009": 9, "proj-00010-review": 10, "proj-00010-review-judge": 10, "123456": 123456,
+		"0009": 0, "00000": 0, "other-00010-review": 0, "proj-00010": 0, "proj-00010-reviewer": 0, "scratch": 0,
+	} {
+		got, _, ok := dispatch.NamedSerial(cfg, base)
+		if got != want || ok != (want != 0) {
+			t.Errorf("NamedSerial(%q) = %d, %v, want %d", base, got, ok, want)
+		}
 	}
 }
