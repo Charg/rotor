@@ -121,6 +121,9 @@ func TestStale(t *testing.T) {
 				if it.Kind == reconcile.StaleJob && it.Leftovers.Worktree != dispatch.JobPlanFor(p.cfg, it.Job).Worktree {
 					t.Errorf("%s: worktree %q, want as configured", it, it.Leftovers.Worktree)
 				}
+				if it.Kind != reconcile.StaleJob && filepath.Dir(it.Path) != p.cfg.WorktreeDir() {
+					t.Errorf("%s: path %q, want under the configured root %s", it.Kind, it.Path, p.cfg.WorktreeDir())
+				}
 				if it.Kind == reconcile.StaleOrphan && it.Serial == 9 && it.Branch != "rotor/00009-gone" {
 					t.Errorf("orphan branch = %q", it.Branch)
 				}

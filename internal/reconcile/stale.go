@@ -177,6 +177,7 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 			if config.SamePath(p, r.Config.Root) {
 				continue
 			}
+			p = underRoot(r.Config, p)
 			if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 				if !activeWorktree(cfg, jobs, r, p) {
 					serial, _, _ := namedUnder(r.Config, p)
@@ -266,6 +267,17 @@ func namedUnder(cfg config.Config, p string) (serial int, review, ok bool) {
 		return 0, false, false
 	}
 	return dispatch.NamedSerial(cfg, filepath.Base(p))
+}
+
+// underRoot is p, a worktree git lists by its symlink-resolved path, spelled under repo cfg's
+// worktree_root as configured when it sits right under it (macOS's /tmp is /private/tmp), so
+// items name the paths the project's config names; else p itself.
+func underRoot(cfg config.Config, p string) string {
+	dir := cfg.WorktreeDir()
+	if !samePlace(filepath.Dir(filepath.Clean(p)), dir) {
+		return p
+	}
+	return filepath.Join(dir, filepath.Base(p))
 }
 
 // activeWorktree reports whether p, a worktree of repo r whose directory is gone, is an active

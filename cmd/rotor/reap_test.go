@@ -18,11 +18,15 @@ import (
 
 // staleRepo is a project with a failed job's clean worktree, a dirty orphan worktree and a
 // worktree whose directory was deleted, all under its worktree_root. It returns the repo and the
-// three paths.
+// three paths. worktree_root goes through a symlink, as macOS's /tmp does: git lists resolved
+// paths, and the listing must still name them as configured.
 func staleRepo(t *testing.T) (repo, failed, orphan, missing string) {
 	t.Helper()
 	repo = testutil.GitRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt")
+	if err := os.Symlink(t.TempDir(), wt); err != nil {
+		t.Fatal(err)
+	}
 	testutil.WriteFile(t, repo, config.FileName, "worktree_root = \""+wt+"\"\n")
 	data := dataDir(t, repo)
 	testutil.WriteFile(t, data, "jobs/gone-00001/spec.md", "---\nstatus: failed\n---\n# Gone\n")
@@ -85,7 +89,7 @@ func TestReapStaleCmd(t *testing.T) {
 			t.Errorf("dry run lacks %q:\n%s", want, out)
 		}
 	}
-	if !exists(t, failed) || !exists(t, orphan) || !strings.Contains(testutil.Git(t, repo, "worktree", "list"), missing) {
+	if !exists(t, failed) || !exists(t, orphan) || !gitLists(t, repo, missing) {
 		t.Fatal("the dry run removed something")
 	}
 
@@ -103,7 +107,7 @@ func TestReapStaleCmd(t *testing.T) {
 			t.Errorf("--yes output lacks %q:\n%s", want, out)
 		}
 	}
-	if exists(t, failed) || !exists(t, orphan) || strings.Contains(testutil.Git(t, repo, "worktree", "list"), missing) {
+	if exists(t, failed) || !exists(t, orphan) || gitLists(t, repo, missing) {
 		t.Fatalf("after --yes: failed %v, orphan %v\n%s", exists(t, failed), exists(t, orphan), out)
 	}
 
@@ -143,4 +147,16 @@ func TestReapStaleNoCore(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "reap", "--stale", "--yes"); err == nil {
 		t.Error("--yes without a core")
 	}
+}
+
+// gitLists reports whether git still lists a worktree named as path is (git lists resolved paths,
+// and path may be gone, so only its name is compared).
+func gitLists(t *testing.T, repo, path string) bool {
+	t.Helper()
+	for p := range strings.Lines(testutil.Git(t, repo, "worktree", "list", "--porcelain")) {
+		if w, ok := strings.CutPrefix(strings.TrimSpace(p), "worktree "); ok && filepath.Base(w) == filepath.Base(path) {
+			return true
+		}
+	}
+	return false
 }
