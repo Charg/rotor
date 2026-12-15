@@ -38,17 +38,62 @@ exist); `rotor --version` says which build you are running.
 ## How work is organised
 
 - A **job** (`jobs/<slug>-<NNNNN>/spec.md` in the project's data directory, below) is the unit of work. It moves through
-  `draft → ready → in-progress ⇄ needs-input → grading → merging → done` (or `failed`). rotor gives a
-  ready job one worktree, one branch and one worker agent.
+  `draft → ready → in-progress ⇄ needs-input → grading → review → merging → done` (or `failed`):
+  grading checks the work against the tickets, review is code review by reviewer agents, and
+  merging is the PR (or local merge). Grading, review and merging each send a job back to
+  in-progress when it isn't good enough yet. rotor gives a ready job one worktree, one branch and
+  one worker agent. A spike goes from grading straight to done, with no review and no PR, and
+  review is skipped when `[review] enabled` is off.
 - Its **tickets** (`issues/<NN>-<slug>.md`) are the job's checklist, with status `draft`,
   `ready` or `done`. The worker makes **one commit per ticket**, with a `Rotor-Ticket: <NNNNN>/<NN>`
   trailer, and checks it off with `rotor ticket done <NN>`. When every ticket is done it submits the
-  job. One grader per ticket judges it, then the job goes to merging as one PR. When a job comes
+  job. One grader per ticket judges it, then the job goes through review and merging as one PR. When a job comes
   back for another round, a ticket already judged satisfied keeps its verdict unless the new
   commits touch its files; rotor then runs the verify commands first and grades only the rest.
 - The **concern inbox** is a standing job marked `kind: inbox`. It collects the things agents
   notice outside their job as `draft` tickets. It is never readied or dispatched. The human and
   the planner group its tickets into real jobs.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "in-progress" as in_progress
+    state "needs-input" as needs_input
+
+    [*] --> draft
+    draft --> ready : rotor job ready
+    ready --> in_progress : rotor dispatches a worker
+    in_progress --> needs_input : rotor job ask
+    needs_input --> in_progress : rotor job answer
+    in_progress --> grading : rotor job submit
+    grading --> in_progress : not satisfied
+    grading --> review : satisfied
+    grading --> merging : satisfied, [review] off
+    grading --> done : satisfied spike, report kept
+    review --> in_progress : changes requested
+    review --> merging : approved, or rotor job waive
+    merging --> in_progress : conflict, failing checks, PR review
+    merging --> done : PR merged, or rotor job merge
+    done --> [*]
+
+    ready --> failed
+    in_progress --> failed
+    needs_input --> failed
+    grading --> failed
+    review --> failed
+    merging --> failed
+    failed --> ready : rotor job ready
+    failed --> merging : rotor job waive (failed at review)
+
+    note right of failed
+        rotor job fail, or rotor gives up
+        (attempts or review rounds used up)
+    end note
+```
+
+Tickets have a lifecycle of their own, `draft → ready → done`: `rotor job ready` readies a job's
+draft tickets with it, and the worker marks each one done (`rotor ticket done <NN>`) once its one
+commit is on the branch. No ticket is dispatched, graded or reviewed on its own.
 
 ## Project layout
 
