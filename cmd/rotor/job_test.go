@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
@@ -191,6 +192,69 @@ func TestJobFail(t *testing.T) {
 	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md", "---\nstatus: ready\n---\n# Next thing\n")
 	if _, _, err := run(t, "-C", repo, "job", "fail", "2"); err == nil {
 		t.Fatal("worker fail accepted")
+	}
+}
+
+// retry readies a failed job and its next dispatch resumes on its branch; retry --fresh reaps it
+// first, so the next dispatch cuts a fresh branch.
+func TestJobRetry(t *testing.T) {
+	repo, wt := readyProject(t)
+	core := fakeCore(t)
+	data := dataDir(t, repo)
+	if _, _, err := run(t, "-C", wt, "dispatch", "00001"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := job.Find(data, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, f.Worktree, "work.txt", "x\n")
+	testutil.Git(t, f.Worktree, "add", "work.txt")
+	testutil.Git(t, f.Worktree, "commit", "-q", "-m", "work")
+	if _, _, err := run(t, "-C", wt, "job", "retry", "00001"); err == nil || !strings.Contains(err.Error(), "not failed") {
+		t.Fatalf("retry of an in-progress job: %v", err)
+	}
+	if _, _, err := run(t, "-C", wt, "job", "fail", "00001", "--reason", "boom"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "-C", wt, "job", "retry", "00001")
+	if err != nil || out != "00001: failed → ready (0 draft tickets readied)\n" {
+		t.Fatalf("retry = %q, %v", out, err)
+	}
+	// The old worker is still live: the resume closes it and carries on in the worktree.
+	if _, _, err := run(t, "-C", wt, "dispatch", "00001"); err != nil {
+		t.Fatal(err)
+	}
+	if term, err := core.Get(t.Context(), f.Worker); err == nil && term.Live() {
+		t.Errorf("old worker %s still live", f.Worker)
+	}
+	resumed, err := job.Find(data, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Status != ticket.InProgress || resumed.Worker == f.Worker || !exists(t, filepath.Join(f.Worktree, "work.txt")) {
+		t.Fatalf("resumed job %s worker %q (was %q)", resumed.Status, resumed.Worker, f.Worker)
+	}
+	if sent := core.Sent(resumed.Worker); len(sent) != 1 || !strings.Contains(sent[0], "Why it failed: boom") {
+		t.Errorf("resumed prompt = %q", sent)
+	}
+
+	if _, _, err := run(t, "-C", wt, "job", "fail", "00001", "--reason", "again"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = run(t, "-C", wt, "job", "retry", "--fresh", "00001")
+	if err != nil || !strings.Contains(out, "00001: removed") || !strings.Contains(out, "00001: failed → ready") {
+		t.Fatalf("retry --fresh = %q, %v", out, err)
+	}
+	if exists(t, f.Worktree) {
+		t.Fatal("retry --fresh kept the worktree")
+	}
+	out, _, err = run(t, "-C", wt, "dispatch", "00001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exists(t, filepath.Join(f.Worktree, "work.txt")) {
+		t.Errorf("fresh dispatch has the old work:\n%s", out)
 	}
 }
 

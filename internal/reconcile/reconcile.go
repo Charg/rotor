@@ -27,7 +27,8 @@ import (
 // Effects carries out actions. Live is the real one; tests use fakes. Every action takes a job,
 // as its ticket.JobID.
 type Effects interface {
-	Dispatch(ctx context.Context, id ticket.ID) error
+	// Dispatch starts a worker on a ready job; resume carries on a retried job on its branch.
+	Dispatch(ctx context.Context, id ticket.ID, resume bool) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
 	// Reap removes what a done job left behind and describes it ("" if nothing was there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
@@ -99,9 +100,15 @@ type Live struct {
 	D *dispatch.Dispatcher
 }
 
-// Dispatch starts a worker on a ready job.
-func (l Live) Dispatch(ctx context.Context, id ticket.ID) error {
-	_, err := l.D.DispatchJob(ctx, id.Job)
+// Dispatch starts a worker on a ready job, or with resume carries on a retried one on its branch
+// and worktree, naming the review report in its prompt.
+func (l Live) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
+	var err error
+	if resume {
+		_, err = l.D.ResumeJob(ctx, id.Job, review.ReportPath(l.D.Config.Data, id.Job))
+	} else {
+		_, err = l.D.DispatchJob(ctx, id.Job)
+	}
 	return err
 }
 
@@ -299,7 +306,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	reviews := reviewWorktrees(r.Config, store.Jobs, wts)
 	wts = jobWorktrees(r.Config, store.Jobs, wts)
 	s := State{
-		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs),
+		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs), Retries: Retries(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviewer != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
@@ -594,7 +601,7 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 	var err error
 	switch a.Kind {
 	case Dispatch:
-		if err = r.Effects.Dispatch(ctx, a.ID); a.Reason != "" {
+		if err = r.Effects.Dispatch(ctx, a.ID, a.Resume); a.Reason != "" {
 			detail = "dispatch: " + a.Reason
 		}
 	case Redispatch:

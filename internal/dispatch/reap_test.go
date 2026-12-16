@@ -146,6 +146,102 @@ func TestReapWithoutSessionsWritesNoDigest(t *testing.T) {
 	}
 }
 
+// commitOn commits file on the branch checked out in worktree and returns the new head.
+func commitOn(t *testing.T, worktree, file string) string {
+	t.Helper()
+	testutil.WriteFile(t, worktree, file, file+"\n")
+	testutil.Git(t, worktree, "add", file)
+	testutil.Git(t, worktree, "commit", "-q", "-m", file)
+	return testutil.Git(t, worktree, "rev-parse", "HEAD")
+}
+
+// A reap backs a failed job's branch with commits up to rotor/backup/<NNNNN> at the same commit;
+// a second backup of the job gets the -<sha7> suffix. With DropBranch it is deleted, and a branch
+// with no commits of its own is deleted without it.
+func TestReapBacksUpBranch(t *testing.T) {
+	e := newEnv(t)
+	first := reapable(t, e)
+	head := commitOn(t, first.Worktree, "a.txt")
+	got, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Branch != first.Branch || got.Backup != "rotor/backup/00001" {
+		t.Fatalf("reap = %+v", got)
+	}
+	if sha := testutil.Git(t, e.root, "rev-parse", "refs/heads/rotor/backup/00001"); sha != head {
+		t.Errorf("backup at %s, want %s", sha, head)
+	}
+	if ok, _ := (gitx.Git{}).BranchExists(t.Context(), e.root, first.Branch); ok {
+		t.Errorf("branch %s kept under its own name", first.Branch)
+	}
+
+	// The job is dispatched again on its recorded branch, fails again and is reaped again.
+	_, _, err = job.Transition(e.root, job.Request{Serial: 1, From: ticket.Failed, To: ticket.Ready, Actor: ticket.Human})
+	e.must(err)
+	second, err := e.d.DispatchJob(t.Context(), 1)
+	e.must(err)
+	head2 := commitOn(t, second.Worktree, "b.txt")
+	_, _, err = job.Transition(e.root, job.Request{Serial: 1, From: ticket.InProgress, To: ticket.Failed, Actor: ticket.Rotor})
+	e.must(err)
+	e.must(e.core.Finish(second.Terminal, 1))
+	got, err = e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "rotor/backup/00001-" + head2[:7]; got.Backup != want {
+		t.Errorf("second backup = %q, want %q", got.Backup, want)
+	}
+	if sha := testutil.Git(t, e.root, "rev-parse", "refs/heads/rotor/backup/00001"); sha != head {
+		t.Errorf("first backup moved to %s", sha)
+	}
+}
+
+func TestReapDropBranch(t *testing.T) {
+	t.Run("force deletes a branch with commits", func(t *testing.T) {
+		e := newEnv(t)
+		first := reapable(t, e)
+		commitOn(t, first.Worktree, "a.txt")
+		got, err := e.d.Reap(t.Context(), 1, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Backup != "" || got.Branch != first.Branch {
+			t.Errorf("reap = %+v", got)
+		}
+		if out := testutil.Git(t, e.root, "branch", "--list", "rotor/*"); out != "" {
+			t.Errorf("branches left: %q", out)
+		}
+	})
+	t.Run("a branch with no commits of its own is deleted", func(t *testing.T) {
+		e := newEnv(t)
+		first := reapable(t, e)
+		got, err := e.d.Reap(t.Context(), 1, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Backup != "" || got.Branch != first.Branch {
+			t.Errorf("reap = %+v", got)
+		}
+		if out := testutil.Git(t, e.root, "branch", "--list", "rotor/*"); out != "" {
+			t.Errorf("branches left: %q", out)
+		}
+	})
+	t.Run("an active job reaped without DropBranch is backed up", func(t *testing.T) {
+		e := newEnv(t)
+		first, err := e.d.DispatchJob(t.Context(), 1)
+		e.must(err)
+		commitOn(t, first.Worktree, "a.txt")
+		got, err := e.d.ReapWith(t.Context(), 1, dispatch.ReapOptions{Active: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Backup != "rotor/backup/00001" {
+			t.Errorf("reap = %+v", got)
+		}
+	})
+}
+
 // reapable dispatches job 00001 and fails it, so it can be reaped without force.
 func reapable(t *testing.T, e *env) dispatch.Result {
 	t.Helper()

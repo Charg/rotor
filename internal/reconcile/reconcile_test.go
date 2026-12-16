@@ -80,7 +80,10 @@ func (f *fakeEffects) Calls() []string {
 	return slices.Clone(f.calls)
 }
 
-func (f *fakeEffects) Dispatch(_ context.Context, id ticket.ID) error {
+func (f *fakeEffects) Dispatch(_ context.Context, id ticket.ID, resume bool) error {
+	if resume {
+		return f.record("resume", id)
+	}
 	return f.record("dispatch", id)
 }
 func (f *fakeEffects) Redispatch(_ context.Context, id ticket.ID, _ string) error {
@@ -399,8 +402,8 @@ type cancelAfter struct {
 	cancel context.CancelFunc
 }
 
-func (c *cancelAfter) Dispatch(ctx context.Context, id ticket.ID) error {
-	err := c.Effects.Dispatch(ctx, id)
+func (c *cancelAfter) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
+	err := c.Effects.Dispatch(ctx, id, resume)
 	if c.n--; c.n == 0 {
 		c.cancel()
 	}
@@ -626,8 +629,9 @@ func TestUnsafeLeftoversWait(t *testing.T) {
 		t.Fatalf("pass did %q", got)
 	}
 	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
-		!strings.Contains(pass.Waiting[0].Reason, "worktree has uncommitted changes, branch has 1 commit (reap it)") {
-		t.Errorf("waiting = %v", pass.Waiting)
+		pass.Waiting[0].Reason != "worktree has uncommitted changes: reap it (backed up), or fail and retry to resume" ||
+		!slices.Equal(pass.Waiting[0].Unsafe, []string{"worktree has uncommitted changes", "branch has 1 commit"}) {
+		t.Errorf("waiting = %+v", pass.Waiting)
 	}
 	if _, err := os.Stat(plan.Worktree); err != nil {
 		t.Errorf("worktree: %v", err)
@@ -660,8 +664,8 @@ func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 		t.Fatalf("pass did %q", got)
 	}
 	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
-		!strings.Contains(pass.Waiting[0].Reason, "branch has 1 commit (reap it)") {
-		t.Errorf("waiting = %v", pass.Waiting)
+		pass.Waiting[0].Reason != "branch has 1 commit: reap it (backed up), or fail and retry to resume" {
+		t.Errorf("waiting = %+v", pass.Waiting)
 	}
 	testutil.Git(t, p.root, "rev-parse", "--verify", "--quiet", "refs/heads/"+plan.Branch)
 
@@ -736,14 +740,14 @@ type pauseOnDispatch struct {
 	paused bool
 }
 
-func (p *pauseOnDispatch) Dispatch(ctx context.Context, id ticket.ID) error {
+func (p *pauseOnDispatch) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
 	if !p.paused {
 		p.paused = true
 		if _, err := action.Pause(p.root, "chris", time.Now()); err != nil {
 			return err
 		}
 	}
-	return p.fakeEffects.Dispatch(ctx, id)
+	return p.fakeEffects.Dispatch(ctx, id, resume)
 }
 
 // A dispatch already running when the pause lands finishes; the pass starts no more. Progress

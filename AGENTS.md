@@ -243,6 +243,12 @@ just test   # go test ./...
   `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
   record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
   Code that needs an agent's session reads it from the record or, after reap, the event log.
+- Reap keeps work: a branch with commits of its own (`gitx.Git.Unmerged`) of a job that isn't done
+  is renamed to `rotor/backup/<NNNNN>` (`dispatch.BackupBranch`, `-<sha7>` when that is taken,
+  `gitx.Git.RenameBranch`) rather than deleted, and the reap's result and line name it
+  (`ReapResult.Backup`). Only `rotor reap --force` deletes it (`dispatch.ReapOptions.DropBranch`);
+  the board's `D` on an active job sets only `Active`, so it backs up too. A done job's branch is
+  deleted as before.
 - Reap writes a job's cost digest, `state/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
   session the event log's start events record (`cost.Refs`: id, role (`worker`, `grader`,
@@ -275,6 +281,23 @@ just test   # go test ./...
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
+  board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
+  beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own
+  terminals, worktree, review worktrees and commits never hold it (`WaitLeftover`); with its branch
+  gone its leftovers hold it as any job's, and overlap, `max_workers`, pause and backoff hold it as
+  ever. The resume is `(*dispatch.Dispatcher).ResumeJob` (`rotor dispatch` of a retried job too):
+  it closes every terminal of the job, live ones and graders, reviewers and the judge included
+  (never `Terminal.Shapes()`), removes its review worktrees, keeps the branch and worktree
+  (re-adding the worktree on the branch), moves the job `ready → in-progress` with a detail
+  starting `dispatch.ResumeDetail`, and gives the worker the retry note (`dispatch.PromptRetry`,
+  the prompt's `.Retry`: `job.FailedFrom` and the failure's detail, the spec's `## Comments`,
+  the review report's path when it failed at review) and the waiting feedback and answer, cleared
+  only once delivered. A missing branch makes it a fresh dispatch. `rotor job retry --fresh`
+  (`action.RetryFresh`) reaps the job first (backing its branch up), then readies it. Redispatch (a dead worker of an
+  in-progress job) is unchanged. A leftover hold, then, is of a job readied some other way: its
+  `Wait.Reason` is `Leftovers.HoldReason` (the first unsafe leftover and the fix), which the
+  board's held line shows, and `Wait.Left` / `Wait.Unsafe` list them all for the expanded pane.
 - What rotor left behind is found by `reconcile.Stale` (`rotor reap --stale`, `internal/reconcile/stale.go`),
   over every repo's worktrees: a non-active job's blocking leftovers (`StaleJob`, safety by
   `Leftovers.Unsafe`), review worktrees of an active job not in review (`StaleReview`), orphans

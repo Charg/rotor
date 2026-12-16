@@ -69,7 +69,8 @@ func reapBoard(t *testing.T, opts Options, status string, exited bool) (b *actio
 // leftoverPass is a reconcile pass that holds job 00001 back over a leftover.
 func leftoverPass() ReconcileMsg {
 	return ReconcileMsg{Pass: reconcile.Pass{Waiting: []reconcile.Wait{{
-		ID: ticket.JobID(1), Kind: reconcile.WaitLeftover, Reason: "left over from an earlier worker: terminal t1 (reap it)",
+		ID: ticket.JobID(1), Kind: reconcile.WaitLeftover, Reason: "old worker t1 live: reap it, or fail and retry to resume",
+		Left: []string{"terminal t1"}, Unsafe: []string{"terminal t1 is live"},
 	}}}}
 }
 

@@ -60,7 +60,7 @@ func (m *Model) confirmReap(msg reapMsg) {
 			f.ID(), f.Status, prompt)
 	}
 	m.ask(prompt, m.run("reap", func(ctx context.Context) (string, error) {
-		_, text, err := action.Reap(ctx, d, f.Serial, force)
+		_, text, err := action.Reap(ctx, d, f.Serial, dispatch.ReapOptions{Active: force})
 		if err != nil && text != "" {
 			err = fmt.Errorf("%s (%w)", text, err)
 		}
