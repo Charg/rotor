@@ -22,9 +22,9 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   then (a repo that consumes another's module). rotor refuses to ready a job whose
   `merges_after` names itself, a job that doesn't exist or one also in its `blocked_by`, or
   makes a cycle through `blocked_by` and `merges_after` together.
-- `repo` names the repository the job works in, in a project of several repos (a `project.toml`,
-  see the README): one of the project's repo names. Without it the job is the primary repo's (the
-  first listed). rotor refuses to ready a job naming a repo the project doesn't have. The job's
+- `repo` names the repository the job works in, in a project of several repos (listed in
+  `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`): one of the project's repo names.
+  Without it the job is the primary repo's (the first listed). rotor refuses to ready a job naming a repo the project doesn't have. The job's
   worktree, branch, PR, merge policy, verify commands and reviewers are that repo's; its touches
   are paths in that repo and overlap only jobs in the same repo.
 - `refs` and `closes` tie the job to issues in an external tracker (Jira, Linear, GitHub): each a
