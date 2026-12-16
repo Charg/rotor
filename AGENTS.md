@@ -295,7 +295,9 @@ just test   # go test ./...
   the review report's path when it failed at review) and the waiting feedback and answer, cleared
   only once delivered. A missing branch makes it a fresh dispatch. `rotor job retry --fresh`
   (`action.RetryFresh`) reaps the job first (backing its branch up), then readies it. Redispatch (a dead worker of an
-  in-progress job) is unchanged.
+  in-progress job) is unchanged. A leftover hold, then, is of a job readied some other way: its
+  `Wait.Reason` is `Leftovers.HoldReason` (the first unsafe leftover and the fix), which the
+  board's held line shows, and `Wait.Left` / `Wait.Unsafe` list them all for the expanded pane.
 - What rotor left behind is found by `reconcile.Stale` (`rotor reap --stale`, `internal/reconcile/stale.go`),
   over every repo's worktrees: a non-active job's blocking leftovers (`StaleJob`, safety by
   `Leftovers.Unsafe`), review worktrees of an active job not in review (`StaleReview`), orphans

@@ -120,8 +120,13 @@ type Wait struct {
 	Paths []string `json:"paths,omitempty"`
 	// Until is when it retries (WaitBackoff only).
 	Until time.Time `json:"until,omitzero"`
-	// Reason says why, for people.
+	// Reason says why, for people. A leftover hold's names its first unsafe leftover and the fix
+	// (Leftovers.HoldReason).
 	Reason string `json:"reason"`
+	// Left lists every leftover (Leftovers.Items) and Unsafe what of them may hold work
+	// (Leftovers.Unsafe), WaitLeftover only.
+	Left   []string `json:"left,omitempty"`
+	Unsafe []string `json:"unsafe,omitempty"`
 	// Since is when the reconciler first saw this wait. Decide leaves it zero; the record a pass
 	// writes (Record) fills it in and keeps it across passes and restarts.
 	Since time.Time `json:"since,omitzero"`
@@ -283,8 +288,8 @@ func Decide(s State) Decision {
 		// waits for a person.
 		if left := s.leftovers(u); left.Blocks() && (!retry || left.Branch == "") {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
-				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: "left over from an earlier worker: " +
-					left.String() + "; " + strings.Join(unsafe, ", ") + " (reap it)"})
+				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: left.HoldReason(),
+					Left: left.Items(), Unsafe: unsafe})
 			} else {
 				act(u.id, Reap, "safe leftover: "+left.String())
 			}
@@ -626,7 +631,10 @@ func (l Leftovers) Blocks() bool {
 func (l Leftovers) Empty() bool { return !l.Blocks() && l.Branch == "" }
 
 // String lists the leftovers: "terminal t169, tab 3, worktree /wt/00004, branch rotor/00004-x".
-func (l Leftovers) String() string {
+func (l Leftovers) String() string { return strings.Join(l.Items(), ", ") }
+
+// Items are the leftovers one by one: "terminal t169", "tab 3", "worktree /wt/00004", ...
+func (l Leftovers) Items() []string {
 	var parts []string
 	for _, term := range l.Terminals {
 		parts = append(parts, "terminal "+term.Address)
@@ -643,7 +651,7 @@ func (l Leftovers) String() string {
 	if l.Branch != "" {
 		parts = append(parts, "branch "+l.Branch)
 	}
-	return strings.Join(parts, ", ")
+	return parts
 }
 
 // Unsafe says what of l may hold work, so that only a person may reap it: a live terminal,
@@ -666,6 +674,45 @@ func (l Leftovers) Unsafe() []string {
 		out = append(out, "git: "+l.Err)
 	}
 	return out
+}
+
+// HoldReason is a leftover hold in a few words, for a job readied some other way than a retry
+// (a retried job resumes on its own leftovers): the first of l's unsafe leftovers and the fix,
+// "old worker t29j live: reap it, or fail and retry to resume", "branch has 3 commits: reap it
+// (backed up), or fail and retry to resume".
+func (l Leftovers) HoldReason() string {
+	var first string
+	for _, term := range l.Terminals {
+		if term.Live() {
+			first = "old " + terminalRole(term) + " " + term.Address + " live"
+			break
+		}
+	}
+	switch {
+	case first != "":
+	case l.Worktree != "" && l.Dirty:
+		first = "worktree has uncommitted changes"
+	case l.Commits > 0:
+		first = fmt.Sprintf("branch has %d commit%s", l.Commits, plural(l.Commits, "s"))
+	case l.Err != "":
+		first = "git can't tell: " + l.Err
+	default:
+		first = "left over from an earlier worker"
+	}
+	fix := "reap it"
+	if l.Commits > 0 {
+		fix += " (backed up)"
+	}
+	return first + ": " + fix + ", or fail and retry to resume"
+}
+
+// terminalRole names what a job's terminal is in a hold's reason: its role label (worker,
+// grader, reviewer, judge), "worker" when it has none (the recorded worker's address).
+func terminalRole(term hc.Terminal) string {
+	if role := term.Label(hc.LabelRole); role != "" {
+		return role
+	}
+	return hc.RoleWorker
 }
 
 // leftovers returns what of u is still around.

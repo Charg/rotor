@@ -52,7 +52,8 @@ func (m *Model) staleDecision() bool {
 	return d != nil && m.now.Sub(d.Checked) > StaleDecision
 }
 
-// heldText is a hold in a few words: "touches overlap 00003", "retrying at 15:04:05".
+// heldText is a hold in a few words: "touches overlap 00003", "retrying at 15:04:05", a leftover
+// hold's reason ("old worker t29j live: reap it, or fail and retry to resume").
 func heldText(w reconcile.Wait) string {
 	switch w.Kind {
 	case reconcile.WaitOverlap:
@@ -61,8 +62,6 @@ func heldText(w reconcile.Wait) string {
 			ids[i] = id.String()
 		}
 		return "touches overlap " + strings.Join(ids, " ")
-	case reconcile.WaitLeftover:
-		return "left over from an earlier worker (reap it)"
 	case reconcile.WaitBackoff:
 		return "retrying at " + w.Until.Format(time.TimeOnly)
 	}
@@ -95,7 +94,7 @@ func (m *Model) heldCount(c column) int {
 }
 
 // heldInfo is the detail pane's section on a held job: why, what it waits on, the paths it
-// overlaps on, and for how long.
+// overlaps on, every leftover and what of it is unsafe, and for how long.
 func (m *Model) heldInfo(f *job.Job) []string {
 	w, ok := m.held(f)
 	if !ok {
@@ -124,6 +123,16 @@ func (m *Model) heldInfo(f *job.Job) []string {
 	}
 	if len(w.Paths) > 0 {
 		out = append(out, "  "+stDim.Render("paths ")+strings.Join(w.Paths, ", "))
+	}
+	for i, l := range w.Left {
+		head := "left   "
+		if i > 0 {
+			head = "       "
+		}
+		out = append(out, "  "+stDim.Render(head)+l)
+	}
+	if len(w.Unsafe) > 0 {
+		out = append(out, "  "+stDim.Render("unsafe ")+strings.Join(w.Unsafe, ", "))
 	}
 	return out
 }

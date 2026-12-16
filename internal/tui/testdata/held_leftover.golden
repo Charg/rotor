@@ -1,0 +1,29 @@
+                                                                                                                                                ● core · 0 terms
+ READ-ONLY  another board or rotor command holds state/lock; this one only watches
+
+ ┃ Needs you  1 (1 held)                                        │ ─ 00002  Show held work ──────────────────────────────────────────────────────────────────────
+ ┃ 00002  Show held work                                        │ ○ ready · 20m
+ ┃ ⚠ held: old worker t29j live: reap it (backed up), or fail … │ ⚠ held 5m: old worker t29j live: reap it (backed up), or fail and retry to resume
+                                                                │
+ ┃ Running  1                                                   │ ┃ old worker t29j live: reap it (backed up), or fail and retry to resume
+ ┃ 00001  Board cards                                           │ ┃                                                                                       l log
+ ┃ ○ 0/1 · 10m · ✗ no worker                                    │
+                                                                │ Tickets  ○ 01 Held display
+ ┃ Queued  1                                                    │
+ ┃ 00003  Write docs                                            │
+ ┃ ○ 0/1 · 30m                                                  │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                                                │
+                                             l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit

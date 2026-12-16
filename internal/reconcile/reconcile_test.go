@@ -629,8 +629,9 @@ func TestUnsafeLeftoversWait(t *testing.T) {
 		t.Fatalf("pass did %q", got)
 	}
 	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
-		!strings.Contains(pass.Waiting[0].Reason, "worktree has uncommitted changes, branch has 1 commit (reap it)") {
-		t.Errorf("waiting = %v", pass.Waiting)
+		pass.Waiting[0].Reason != "worktree has uncommitted changes: reap it (backed up), or fail and retry to resume" ||
+		!slices.Equal(pass.Waiting[0].Unsafe, []string{"worktree has uncommitted changes", "branch has 1 commit"}) {
+		t.Errorf("waiting = %+v", pass.Waiting)
 	}
 	if _, err := os.Stat(plan.Worktree); err != nil {
 		t.Errorf("worktree: %v", err)
@@ -663,8 +664,8 @@ func TestBranchWithCommitsNoWorktreeWaits(t *testing.T) {
 		t.Fatalf("pass did %q", got)
 	}
 	if len(pass.Waiting) != 1 || pass.Waiting[0].Kind != reconcile.WaitLeftover ||
-		!strings.Contains(pass.Waiting[0].Reason, "branch has 1 commit (reap it)") {
-		t.Errorf("waiting = %v", pass.Waiting)
+		pass.Waiting[0].Reason != "branch has 1 commit: reap it (backed up), or fail and retry to resume" {
+		t.Errorf("waiting = %+v", pass.Waiting)
 	}
 	testutil.Git(t, p.root, "rev-parse", "--verify", "--quiet", "refs/heads/"+plan.Branch)
 

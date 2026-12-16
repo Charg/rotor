@@ -164,6 +164,8 @@ func (w *Wait) UnmarshalJSON(b []byte) error {
 		Paths  []string  `json:"paths"`
 		Until  time.Time `json:"until"`
 		Reason string    `json:"reason"`
+		Left   []string  `json:"left"`
+		Unsafe []string  `json:"unsafe"`
 		Since  time.Time `json:"since"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
@@ -173,7 +175,8 @@ func (w *Wait) UnmarshalJSON(b []byte) error {
 	if err != nil {
 		return err
 	}
-	*w = Wait{ID: id, Kind: raw.Kind, Paths: raw.Paths, Until: raw.Until, Reason: raw.Reason, Since: raw.Since}
+	*w = Wait{ID: id, Kind: raw.Kind, Paths: raw.Paths, Until: raw.Until, Reason: raw.Reason, Left: raw.Left, Unsafe: raw.Unsafe,
+		Since: raw.Since}
 	for _, s := range raw.On {
 		on, err := parseUnit(s)
 		if err != nil {

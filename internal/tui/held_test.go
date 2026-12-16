@@ -107,3 +107,37 @@ func TestHeldFromLivePass(t *testing.T) {
 		t.Errorf("held line %q", got)
 	}
 }
+
+// A leftover hold shows its short reason (the first unsafe leftover and the fix) on the card and in
+// the callout, and the expanded pane lists every leftover.
+func TestGoldenHeldLeftover(t *testing.T) {
+	m := heldBoard(t, now.Add(-10*time.Second))
+	m.files.Decision.Waiting = []reconcile.Wait{{
+		ID: ticket.JobID(2), Kind: reconcile.WaitLeftover,
+		Reason: "old worker t29j live: reap it (backed up), or fail and retry to resume",
+		Left:   []string{"terminal t29j", "worktree /wt/00002", "branch rotor/00002-held"},
+		Unsafe: []string{"terminal t29j is live", "branch has 3 commits"},
+		Since:  now.Add(-5 * time.Minute),
+	}}
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 30})
+	m.sel = ticket.JobID(2)
+	if got := ansi.Strip(m.heldLine(m.files.Jobs[2])); got != "⚠ held: old worker t29j live: reap it (backed up), or fail and retry to resume" {
+		t.Errorf("held line %q", got)
+	}
+	out := m.Render()
+	checkSize(t, out, 160, 30)
+	golden(t, "held_leftover", out)
+	if plain := ansi.Strip(out); strings.Contains(plain, "terminal t29j is live") {
+		t.Errorf("collapsed pane lists the leftovers:\n%s", plain)
+	}
+	send(t, m, key("tab"))
+	out = m.Render()
+	golden(t, "held_leftover_expanded", out)
+	plain := ansi.Strip(out)
+	for _, w := range []string{"left   terminal t29j", "       worktree /wt/00002", "       branch rotor/00002-held",
+		"unsafe terminal t29j is live, branch has 3 commits"} {
+		if !strings.Contains(plain, w) {
+			t.Errorf("expanded pane lacks %q:\n%s", w, plain)
+		}
+	}
+}

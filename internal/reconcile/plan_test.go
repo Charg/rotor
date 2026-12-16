@@ -338,8 +338,8 @@ func TestPlan(t *testing.T) {
 				return s
 			},
 			wait: []string{
-				"leftover: 00001 left over from an earlier worker: terminal w1; terminal w1 is live (reap it)",
-				"leftover: 00002 left over from an earlier worker: worktree /repo-wt/00002, branch rotor/00002-f; worktree has uncommitted changes",
+				"leftover: 00001 old worker w1 live: reap it, or fail and retry to resume",
+				"leftover: 00002 worktree has uncommitted changes: reap it, or fail and retry to resume",
 			},
 		},
 		{
@@ -370,7 +370,7 @@ func TestPlan(t *testing.T) {
 				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 3}}
 				return s
 			},
-			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, worktree /repo-wt/00001, branch rotor/00001-f; branch has 3 commits (reap it)"},
+			wait: []string{"leftover: 00001 branch has 3 commits: reap it (backed up), or fail and retry to resume"},
 		},
 		{
 			name: "commits on a branch whose worktree is gone wait too: reaping deletes the branch",
@@ -380,7 +380,7 @@ func TestPlan(t *testing.T) {
 				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 2}}
 				return s
 			},
-			wait: []string{"leftover: 00001 left over from an earlier worker: terminal w1, branch rotor/00001-f; branch has 2 commits (reap it)"},
+			wait: []string{"leftover: 00001 branch has 2 commits: reap it (backed up), or fail and retry to resume"},
 		},
 		{
 			name: "git that can't tell is unsafe",
@@ -390,7 +390,7 @@ func TestPlan(t *testing.T) {
 				s.Git = map[ticket.ID]GitFacts{fid(1): {Err: "boom"}}
 				return s
 			},
-			wait: []string{"leftover: 00001 left over from an earlier worker: worktree /repo-wt/00001; git: boom"},
+			wait: []string{"leftover: 00001 git can't tell: boom: reap it, or fail and retry to resume"},
 		},
 		// Retries.
 		{
@@ -662,6 +662,78 @@ func TestRedispatches(t *testing.T) {
 	})
 	if len(got) != 1 || got[fid(3)] != 1 {
 		t.Errorf("Redispatches = %v, want only 00003: 1", got)
+	}
+}
+
+// A leftover hold's reason names the first unsafe leftover and the fix; Left lists them all.
+func TestLeftoverHoldReasons(t *testing.T) {
+	grader := jobGrader("g1", 1, 1, "idle")
+	tests := []struct {
+		name         string
+		left         func(s *State)
+		reason, rest string
+	}{
+		{
+			name: "live terminal",
+			left: func(s *State) {
+				s.Terminals = []hc.Terminal{jobWorker("t29j", 1, false), grader}
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f"}}
+			},
+			reason: "old grader g1 live: reap it, or fail and retry to resume",
+			rest:   "terminal t29j, terminal g1, worktree /repo-wt/00001, branch rotor/00001-f; unsafe: terminal g1 is live",
+		},
+		{
+			name: "dirty worktree",
+			left: func(s *State) {
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Dirty: true}}
+			},
+			reason: "worktree has uncommitted changes: reap it, or fail and retry to resume",
+			rest:   "worktree /repo-wt/00001, branch rotor/00001-f; unsafe: worktree has uncommitted changes",
+		},
+		{
+			name: "branch with commits",
+			left: func(s *State) {
+				s.Terminals = []hc.Terminal{jobWorker("t29j", 1, false)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 3}}
+			},
+			reason: "branch has 3 commits: reap it (backed up), or fail and retry to resume",
+			rest:   "terminal t29j, branch rotor/00001-f; unsafe: branch has 3 commits",
+		},
+		{
+			name: "live worker and commits",
+			left: func(s *State) {
+				s.Terminals = []hc.Terminal{jobWorker("t29j", 1, true)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 1}}
+			},
+			reason: "old worker t29j live: reap it (backed up), or fail and retry to resume",
+			rest:   "terminal t29j, branch rotor/00001-f; unsafe: terminal t29j is live, branch has 1 commit",
+		},
+		{
+			name: "git error",
+			left: func(s *State) {
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Err: "boom"}}
+			},
+			reason: "git can't tell: boom: reap it, or fail and retry to resume",
+			rest:   "worktree /repo-wt/00001; unsafe: git: boom",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := fstate(3, ft(t, 1, ticket.Ready, ""))
+			s.Config.WorktreeRoot = "/repo-wt"
+			tt.left(&s)
+			d := Decide(s)
+			if len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitLeftover {
+				t.Fatalf("waiting = %+v", d.Waiting)
+			}
+			w := d.Waiting[0]
+			if got := strings.Join(w.Left, ", ") + "; unsafe: " + strings.Join(w.Unsafe, ", "); w.Reason != tt.reason || got != tt.rest {
+				t.Errorf("reason %q\nwant   %q\nleft %q\nwant %q", w.Reason, tt.reason, got, tt.rest)
+			}
+		})
 	}
 }
 
@@ -959,7 +1031,8 @@ func TestDecideWaitKinds(t *testing.T) {
 				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
 				return s
 			},
-			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "left over from an earlier worker: terminal w1; terminal w1 is live (reap it)"},
+			want: Wait{ID: fid(1), Kind: WaitLeftover, Reason: "old worker w1 live: reap it, or fail and retry to resume",
+				Left: []string{"terminal w1"}, Unsafe: []string{"terminal w1 is live"}},
 		},
 		{
 			name: "backoff",
@@ -979,7 +1052,8 @@ func TestDecideWaitKinds(t *testing.T) {
 			}
 			got := d.Waiting[0]
 			if got.ID != tt.want.ID || got.Kind != tt.want.Kind || !slices.Equal(got.On, tt.want.On) ||
-				!slices.Equal(got.Paths, tt.want.Paths) || !got.Until.Equal(tt.want.Until) || got.Reason != tt.want.Reason {
+				!slices.Equal(got.Paths, tt.want.Paths) || !got.Until.Equal(tt.want.Until) || got.Reason != tt.want.Reason ||
+				!slices.Equal(got.Left, tt.want.Left) || !slices.Equal(got.Unsafe, tt.want.Unsafe) {
 				t.Errorf("wait = %+v\nwant %+v", got, tt.want)
 			}
 		})
