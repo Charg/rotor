@@ -243,6 +243,12 @@ just test   # go test ./...
   `Worker.Command` or `Grader.Command` to the core unexpanded. The id goes in the worker or grader
   record (`session`) and in the start event's detail (`, session <id>`, `dispatch.SessionDetail`).
   Code that needs an agent's session reads it from the record or, after reap, the event log.
+- Reap keeps work: a branch with commits of its own (`gitx.Git.Unmerged`) of a job that isn't done
+  is renamed to `rotor/backup/<NNNNN>` (`dispatch.BackupBranch`, `-<sha7>` when that is taken,
+  `gitx.Git.RenameBranch`) rather than deleted, and the reap's result and line name it
+  (`ReapResult.Backup`). Only `rotor reap --force` deletes it (`dispatch.ReapOptions.DropBranch`);
+  the board's `D` on an active job sets only `Active`, so it backs up too. A done job's branch is
+  deleted as before.
 - Reap writes a job's cost digest, `state/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader
   session the event log's start events record (`cost.Refs`: id, role (`worker`, `grader`,
@@ -288,7 +294,7 @@ just test   # go test ./...
   the prompt's `.Retry`: `job.FailedFrom` and the failure's detail, the spec's `## Comments`,
   the review report's path when it failed at review) and the waiting feedback and answer, cleared
   only once delivered. A missing branch makes it a fresh dispatch. `rotor job retry --fresh`
-  (`action.RetryFresh`) reaps the job first, then readies it. Redispatch (a dead worker of an
+  (`action.RetryFresh`) reaps the job first (backing its branch up), then readies it. Redispatch (a dead worker of an
   in-progress job) is unchanged.
 - What rotor left behind is found by `reconcile.Stale` (`rotor reap --stale`, `internal/reconcile/stale.go`),
   over every repo's worktrees: a non-active job's blocking leftovers (`StaleJob`, safety by

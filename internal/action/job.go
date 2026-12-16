@@ -206,7 +206,7 @@ func RetryFresh(ctx context.Context, d *dispatch.Dispatcher, repos []string, tra
 	if f.Status != ticket.Failed {
 		return ReadyJobResult{}, "", fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
-	_, reaped, err := Reap(ctx, d, serial, false)
+	_, reaped, err := Reap(ctx, d, serial, dispatch.ReapOptions{})
 	if err != nil {
 		return ReadyJobResult{}, reaped, fmt.Errorf("reap %s: %w", f.ID(), err)
 	}

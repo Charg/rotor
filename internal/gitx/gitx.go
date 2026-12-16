@@ -126,6 +126,12 @@ func (g Git) DeleteBranch(ctx context.Context, dir, branch string) error {
 	return err
 }
 
+// RenameBranch renames local branch from to to (git branch -m), refusing when to exists.
+func (g Git) RenameBranch(ctx context.Context, dir, from, to string) error {
+	_, err := g.Run(ctx, dir, "branch", "--quiet", "-m", from, to)
+	return err
+}
+
 // Remote returns the remote rotor pushes to: origin if there is one, else the first remote, else
 // "" when the repository has none.
 func (g Git) Remote(ctx context.Context, dir string) (string, error) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -22,7 +23,9 @@ func newReapCmd(a *app) *cobra.Command {
 		Use:   "reap <NNNNN> | --stale [--yes]",
 		Short: "Remove a job's terminals, tabs, worktree and local branch, or every stale worktree",
 		Long: "Remove a job's terminals (worker and graders), tabs, worktree (uncommitted changes included)\n" +
-			"and local branch. The job's status is left as it is. An active job is refused unless --force.\n" +
+			"and local branch. A branch with commits of its own is kept, renamed to rotor/backup/<NNNNN>\n" +
+			"(rotor/backup/<NNNNN>-<sha7> when that is taken), unless the job is done or --force is given.\n" +
+			"The job's status is left as it is. An active job is refused unless --force.\n" +
 			"A running board holds the lock this needs: reap from the board instead (key D).\n\n" +
 			"With --stale, list what rotor left behind in every repo of the project: leftovers of jobs that\n" +
 			"aren't active, review worktrees of jobs not in review, orphan worktrees (named like rotor's, their\n" +
@@ -52,7 +55,7 @@ func newReapCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			_, text, err := action.Reap(ctx, d, id.Job, force)
+			_, text, err := action.Reap(ctx, d, id.Job, dispatch.ReapOptions{Active: force, DropBranch: force})
 			if text != "" {
 				fmt.Fprintln(a.stdout, text)
 			}
@@ -62,7 +65,7 @@ func newReapCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "reap an active job, stopping its worker; with --stale --yes, also remove unsafe items")
+	cmd.Flags().BoolVar(&force, "force", false, "reap an active job, stopping its worker, and delete a branch with commits rather than back it up; with --stale --yes, also remove unsafe items")
 	cmd.Flags().BoolVar(&stale, "stale", false, "list every stale worktree of the project (changes nothing without --yes)")
 	cmd.Flags().BoolVar(&yes, "yes", false, "with --stale, remove the safe items")
 	return cmd

@@ -36,6 +36,9 @@ type ReapResult struct {
 	// Reviews are the job's review worktrees it removed (ReviewWorktree).
 	Reviews []string
 	Branch  string // "" if there was none
+	// Backup is what Branch was renamed to (BackupBranch) rather than deleted, because it had
+	// commits of its own; "" when it was deleted or there was none.
+	Backup string
 	// Digest is a note for the reap's event detail when writing the job's cost digest failed,
 	// else "". A failed digest doesn't stop the reap.
 	Digest string
@@ -47,12 +50,41 @@ type ReapResult struct {
 	Root string
 }
 
-// Reap removes job serial's terminals (its worker, graders, reviewers and judge), their tabs, its
-// worktree, its review worktrees and its local branch. It refuses an active job unless force is set. Anything already
-// gone is skipped, so Reap is safe to repeat. It doesn't change the job's status. Before removing
+// ReapOptions say what a reap may destroy.
+type ReapOptions struct {
+	// Active reaps an active job, stopping its worker.
+	Active bool
+	// DropBranch deletes a branch with commits of its own rather than backing it up.
+	DropBranch bool
+}
+
+// BackupPrefix starts the name a reap backs a job's branch up to (BackupBranch).
+const BackupPrefix = "rotor/backup/"
+
+// BackupBranch is where a reap backs job serial's branch up: rotor/backup/<NNNNN>, or
+// rotor/backup/<NNNNN>-<sha7> when taken is true (an earlier backup of the job has the name).
+func BackupBranch(serial int, sha string, taken bool) string {
+	name := BackupPrefix + job.FormatSerial(serial)
+	if taken {
+		name += "-" + sha[:min(7, len(sha))]
+	}
+	return name
+}
+
+// Reap removes job serial's terminals, tabs, worktree and branch as ReapWith does: force reaps an
+// active job and deletes a branch with commits of its own (rotor reap --force).
+func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
+	return d.ReapWith(ctx, serial, ReapOptions{Active: force, DropBranch: force})
+}
+
+// ReapWith removes job serial's terminals (its worker, graders, reviewers and judge), their tabs, its
+// worktree, its review worktrees and its local branch. It refuses an active job unless opts.Active. A
+// branch with commits of its own (gitx.Git.Unmerged) of a job that isn't done is renamed to
+// BackupBranch instead of deleted, unless opts.DropBranch; a done job's work has merged. Anything already
+// gone is skipped, so ReapWith is safe to repeat. It doesn't change the job's status. Before removing
 // anything it writes the job's cost digest (writeDigest). Once the terminals are closed it runs
 // the project's teardown commands in the worktree, when it exists, before removing it.
-func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
+func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions) (ReapResult, error) {
 	data := d.data()
 	f, err := job.Find(data, serial)
 	if err != nil {
@@ -65,7 +97,7 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	plan := JobPlanFor(d.Config, f)
 	id := plan.ID
 	worker, worktree, branch := f.Worker, or(f.Worktree, plan.Worktree), or(f.Branch, plan.Branch)
-	if Active(f.Status) && !force {
+	if Active(f.Status) && !opts.Active {
 		return ReapResult{}, fmt.Errorf("job %s is %s: reaping would stop its worker (use --force)", f.ID(), f.Status)
 	}
 
@@ -160,12 +192,41 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 	if ok, err := d.Git.BranchExists(ctx, root, branch); err != nil {
 		return res, err
 	} else if ok {
-		if err := d.Git.DeleteBranch(ctx, root, branch); err != nil {
+		if res.Backup, err = d.backup(ctx, f, branch, opts); err != nil {
 			return res, err
+		}
+		if res.Backup == "" {
+			if err := d.Git.DeleteBranch(ctx, root, branch); err != nil {
+				return res, err
+			}
 		}
 		res.Branch = branch
 	}
 	return res, nil
+}
+
+// backup renames job f's branch to BackupBranch when it has commits of its own, f isn't done and
+// opts don't drop it, and returns the new name; "" when the branch is to be deleted.
+func (d *Dispatcher) backup(ctx context.Context, f *job.Job, branch string, opts ReapOptions) (string, error) {
+	if opts.DropBranch || f.Status == ticket.Done {
+		return "", nil
+	}
+	root := d.root()
+	n, err := d.Git.Unmerged(ctx, root, branch)
+	if err != nil || n == 0 {
+		return "", err
+	}
+	sha, err := d.Git.Rev(ctx, root, "refs/heads/"+branch)
+	if err != nil {
+		return "", err
+	}
+	name := BackupBranch(f.Serial, sha, false)
+	if taken, err := d.Git.BranchExists(ctx, root, name); err != nil {
+		return "", err
+	} else if taken {
+		name = BackupBranch(f.Serial, sha, true)
+	}
+	return name, d.Git.RenameBranch(ctx, root, branch, name)
 }
 
 // teardownNote is err, a failed teardown, as a one-line note for the reap's detail: the command

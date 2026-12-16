@@ -55,7 +55,7 @@ func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleR
 	for _, it := range take {
 		switch it.Kind {
 		case reconcile.StaleJob:
-			_, line, err := Reap(ctx, d, it.Serial, false)
+			_, line, err := Reap(ctx, d, it.Serial, dispatch.ReapOptions{})
 			if err != nil {
 				failed(cmp.Or(line, job.FormatSerial(it.Serial)), err)
 				continue
