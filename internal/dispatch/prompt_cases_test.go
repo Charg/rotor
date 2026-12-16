@@ -30,8 +30,16 @@ func promptCases() map[string]dispatch.JobPromptData {
 		{ID: "00012", Title: "Terraform module", Status: "merging", Repo: "modules", Branch: "rotor/00012-module", PR: "https://github.com/o/modules/pull/4"},
 		{ID: "00013", Title: "IAM roles", Status: "in-progress", Repo: "modules", Branch: "rotor/00013-iam"},
 	}
+	retry := base()
+	retry.Done = []dispatch.PromptTicket{{ID: "00001/01", Title: "Start", Path: "/r/jobs/f-00001/issues/01-s.md"}}
+	retry.Retry = &dispatch.PromptRetry{
+		Stage: "review", Detail: "changes requested after 2 review rounds sent back (max_review_rounds 2): see the report",
+		Comments: "Use flock, not a pid file.", Report: "/r/state/reports/00001.json",
+	}
+	retryBare := base()
+	retryBare.Retry = &dispatch.PromptRetry{Stage: "grading", Detail: "needs revision after 3 attempts (max_attempts 3): TestLock fails"}
 	return map[string]dispatch.JobPromptData{"todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify,
-		"merges-after": mergesAfter}
+		"merges-after": mergesAfter, "retry": retry, "retry-grading": retryBare}
 }
 
 // spikeCase is a spike's worker prompt: no tickets, and a prototypes path.

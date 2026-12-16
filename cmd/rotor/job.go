@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a))
 	return cmd
@@ -274,6 +274,59 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func newJobRetryCmd(a *app) *cobra.Command {
+	var fresh bool
+	cmd := &cobra.Command{
+		Use:   "retry <NNNNN>",
+		Short: "Send a failed job back to ready: its next worker resumes on its branch and worktree",
+		Long: "Send a failed job back to ready with its attempts reset (board key R). Its next dispatch\n" +
+			"resumes it: rotor closes the job's old terminals (worker, graders, reviewers, judge) and review\n" +
+			"worktrees, keeps its branch and worktree, and tells the new worker why the job failed, the\n" +
+			"spec's ## Comments and the waiting feedback. With --fresh it starts over instead: the job is\n" +
+			"reaped first (a branch with commits is backed up to rotor/backup/<NNNNN>), so the next dispatch\n" +
+			"cuts a fresh branch. --fresh needs the board lock: from a running board, reap (D) then retry (R).",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			if !fresh {
+				cfg, err := a.open(cmd.Context())
+				if err != nil {
+					return err
+				}
+				res, err := action.RetryJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(a.stdout, res)
+				return nil
+			}
+			d, release, err := a.dispatcher(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer release()
+			res, reaped, err := action.RetryFresh(cmd.Context(), d, d.Config.ProjectOf().Names(), d.Config.Tracker.Key, actor, serial)
+			if reaped != "" {
+				fmt.Fprintln(a.stdout, reaped)
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "start over: reap the job (backing up its branch) before readying it")
+	return cmd
 }
 
 func newJobFailCmd(a *app) *cobra.Command {

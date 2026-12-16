@@ -177,8 +177,10 @@ func FailJob(data string, actor ticket.Actor, serial int, reason string) (events
 }
 
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft
-// tickets with it as ReadyJob does (board key R on a job card). It refuses a job that
-// isn't failed: a draft one is readied, not retried.
+// tickets with it as ReadyJob does (`rotor job retry`, board key R on a job card). It refuses a
+// job that isn't failed: a draft one is readied, not retried. Its next dispatch resumes it on its
+// branch and worktree (reconcile.Retries, (*dispatch.Dispatcher).ResumeJob); RetryFresh starts
+// over instead.
 func RetryJob(data string, repos []string, tracker string, actor ticket.Actor, serial int) (ReadyJobResult, error) {
 	f, err := job.Find(data, serial)
 	if err != nil {
@@ -188,6 +190,28 @@ func RetryJob(data string, repos []string, tracker string, actor ticket.Actor, s
 		return ReadyJobResult{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
 	}
 	return ReadyJob(data, repos, tracker, actor, serial)
+}
+
+// RetryFresh is a retry that starts over (`rotor job retry --fresh`): it reaps failed job serial
+// with d first (Reap: its terminals, worktree and review worktrees go, and a branch with commits of
+// its own is backed up rather than deleted), then readies it as RetryJob does, so the next
+// dispatch cuts a fresh branch. It returns the reap's line ("" when it failed before removing
+// anything). The caller holds the board lock, as for Reap.
+func RetryFresh(ctx context.Context, d *dispatch.Dispatcher, repos []string, tracker string, actor ticket.Actor, serial int) (ReadyJobResult, string, error) {
+	data := d.Config.Data
+	f, err := job.Find(data, serial)
+	if err != nil {
+		return ReadyJobResult{}, "", err
+	}
+	if f.Status != ticket.Failed {
+		return ReadyJobResult{}, "", fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, ticket.Failed)
+	}
+	_, reaped, err := Reap(ctx, d, serial, false)
+	if err != nil {
+		return ReadyJobResult{}, reaped, fmt.Errorf("reap %s: %w", f.ID(), err)
+	}
+	res, err := RetryJob(data, repos, tracker, actor, serial)
+	return res, reaped, err
 }
 
 // WaivedDetail starts the detail of a waive's transition to merging: "waived: <reason>".

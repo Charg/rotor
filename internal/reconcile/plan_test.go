@@ -392,6 +392,85 @@ func TestPlan(t *testing.T) {
 			},
 			wait: []string{"leftover: 00001 left over from an earlier worker: worktree /repo-wt/00001; git: boom"},
 		},
+		// Retries.
+		{
+			name: "a retried job resumes on its own leftovers: live worker, worktree, branch with commits",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true), jobGrader("g1", 1, 1, "idle")}
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Reviews = map[ticket.ID][]string{fid(1): {"/repo-wt/proj-00001-review-tests"}}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Dirty: true, Commits: 3}}
+				s.Retries = map[ticket.ID]bool{fid(1): true}
+				return s
+			},
+			want: []string{"dispatch 00001 resume"},
+		},
+		{
+			name: "the same leftovers on a job readied some other way hold it",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
+				s.Worktrees = []string{"/repo-wt/00001"}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Dirty: true, Commits: 3}}
+				s.Retries = map[ticket.ID]bool{fid(2): true}
+				return s
+			},
+			wait: []string{"leftover: 00001"},
+		},
+		{
+			name: "a retried job with no leftovers resumes too: the dispatcher starts over when its branch is gone",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Retries = map[ticket.ID]bool{fid(1): true}
+				return s
+			},
+			want: []string{"dispatch 00001 resume"},
+		},
+		{
+			name: "a retried job whose branch is gone is held by its live leftovers as any job",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {}}
+				s.Retries = map[ticket.ID]bool{fid(1): true}
+				return s
+			},
+			wait: []string{"leftover: 00001"},
+		},
+		{
+			name: "a retried job is still held by overlap and max_workers",
+			state: func(t *testing.T) State {
+				s := alive(fstate(2, touching(t, 1, ticket.InProgress, `worker: "w1"`, `"a/**"`),
+					ready(t, 2, "", `"a/x.go"`), ready(t, 3, "", `"b"`), ready(t, 4, "", `"c"`)), "w1")
+				s.Retries = map[ticket.ID]bool{fid(2): true, fid(3): true, fid(4): true}
+				return s
+			},
+			want: []string{"dispatch 00003 resume"},
+			wait: []string{"overlap: 00002 touches overlap 00001", "max-workers: 00004"},
+		},
+		{
+			name: "a retried job is still held by backoff",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Retries = map[ticket.ID]bool{fid(1): true}
+				s.Backoff = map[ticket.ID]time.Time{fid(1): now.Add(time.Minute)}
+				return s
+			},
+			wait: []string{"backoff: 00001 dispatch failed"},
+		},
+		{
+			name: "a retried job is still held by a pause",
+			state: func(t *testing.T) State {
+				s := fstate(3, ready(t, 1, "", ""))
+				s.Terminals = []hc.Terminal{jobWorker("w1", 1, true)}
+				s.Git = map[ticket.ID]GitFacts{fid(1): {Branch: "rotor/00001-f", Commits: 1}}
+				s.Retries = map[ticket.ID]bool{fid(1): true}
+				s.Paused = true
+				return s
+			},
+			wait: []string{"paused: 00001"},
+		},
 		{
 			name: "only ready features' leftovers are reaped on their own: a failed feature's are kept to look at",
 			state: func(t *testing.T) State {
@@ -534,7 +613,11 @@ func TestPlan(t *testing.T) {
 func render(as []Action) []string {
 	out := []string{}
 	for _, a := range as {
-		out = append(out, fmt.Sprintf("%s %s", a.Kind, a.ID))
+		s := fmt.Sprintf("%s %s", a.Kind, a.ID)
+		if a.Resume {
+			s += " resume"
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -549,9 +632,9 @@ func TestPlanReasons(t *testing.T) {
 	s.Redispatches = map[ticket.ID]int{fid(2): 1}
 	got := Plan(s)
 	want := []Action{
-		{Redispatch, fid(1), "worker w1 is gone"},
-		{Fail, fid(2), "worker w2 exited 1 (exited) after 1 redispatch"},
-		{Redispatch, fid(3), "no worker"},
+		{Kind: Redispatch, ID: fid(1), Reason: "worker w1 is gone"},
+		{Kind: Fail, ID: fid(2), Reason: "worker w2 exited 1 (exited) after 1 redispatch"},
+		{Kind: Redispatch, ID: fid(3), Reason: "no worker"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Plan = %v\nwant %v", got, want)
@@ -579,6 +662,30 @@ func TestRedispatches(t *testing.T) {
 	})
 	if len(got) != 1 || got[fid(3)] != 1 {
 		t.Errorf("Redispatches = %v, want only 00003: 1", got)
+	}
+}
+
+func TestRetries(t *testing.T) {
+	ev := func(id, from, to string) events.Event {
+		return events.Event{Ticket: id, From: from, To: to, Actor: string(ticket.Human)}
+	}
+	got := Retries([]events.Event{
+		ev("00001", "in-progress", "failed"),
+		ev("00001", "failed", "ready"), // retried
+		ev("00002", "failed", "ready"),
+		ev("00002", "ready", "in-progress"),
+		ev("00002", "in-progress", "failed"),
+		ev("00002", "failed", "ready"), // retried again, still ready after a failed resume
+		ev("00002", "ready", "ready"),
+		ev("00003", "failed", "ready"),
+		ev("00003", "ready", "draft"),
+		ev("00003", "draft", "ready"), // readied from draft: not a retry
+		ev("00004", "draft", "ready"),
+		ev("00005/01", "failed", "ready"), // a ticket's move
+		ev("garbage", "failed", "ready"),
+	})
+	if len(got) != 2 || !got[fid(1)] || !got[fid(2)] {
+		t.Errorf("Retries = %v, want 00001 and 00002", got)
 	}
 }
 

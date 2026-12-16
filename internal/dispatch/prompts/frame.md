@@ -18,6 +18,24 @@ Your work may depend on their changes, so your PR's checks may fail until they m
 
 The worker before you on this job died. Its commits are on {{.Branch}}, and whatever it left uncommitted is still in the worktree: check `git status` and `git log` before you start.
 {{- end}}
+{{- with .Retry}}
+
+This job failed{{if .Stage}} at {{.Stage}}{{end}} and a person sent it back to be retried: you carry on the earlier workers' work. Their commits are on {{$.Branch}}, and whatever they left uncommitted is still in the worktree: check `git status` and `git log` before you start, and fix what made the job fail.
+{{- if .Detail}}
+
+Why it failed: {{.Detail}}
+{{- end}}
+{{- if .Report}}
+
+It failed at code review: the review report is {{.Report}}. Read it and address its blocking findings.
+{{- end}}
+{{- if .Comments}}
+
+The person's comments on the job (the spec's ## Comments):
+
+{{.Comments}}
+{{- end}}
+{{- end}}
 {{- if .Done}}
 
 Tickets already done (their commits are on {{.Branch}}):

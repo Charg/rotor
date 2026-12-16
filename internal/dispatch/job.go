@@ -102,6 +102,8 @@ type JobPromptData struct {
 	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
 	Repo       string
 	Redispatch bool
+	// Retry is set for a resumed retry (ResumeJob): why and where the job failed.
+	Retry *PromptRetry
 	// Tickets are the tickets still to do, in blocked_by order; Done are the done ones.
 	Tickets, Done []PromptTicket
 	// MergesAfter are the jobs in the job's merges_after: its PR doesn't merge before they are
@@ -182,7 +184,7 @@ func JobWorkerSettings(serial int, branch, worktree string, verify []string) Set
 // worktree, one branch and one terminal for the whole job. It moves the job to in-progress.
 // Any failure undoes the steps before it and leaves the job ready.
 func (d *Dispatcher) DispatchJob(ctx context.Context, serial int) (Result, error) {
-	return d.startJob(ctx, serial, "")
+	return d.startJob(ctx, serial, start{})
 }
 
 // RedispatchJob starts a new worker on an in-progress job whose worker died, on the same
@@ -191,10 +193,47 @@ func (d *Dispatcher) DispatchJob(ctx context.Context, serial int) (Result, error
 // logs an event whose detail starts with RedispatchDetail and leaves the job in progress; a
 // failure undoes the new worker and leaves the job as it was.
 func (d *Dispatcher) RedispatchJob(ctx context.Context, serial int, reason string) (Result, error) {
-	return d.startJob(ctx, serial, or(reason, "worker died"))
+	return d.startJob(ctx, serial, start{mode: modeRedispatch, reason: or(reason, "worker died")})
 }
 
-func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string) (res Result, err error) {
+// ResumeJob starts a worker on a retried job (a ready job whose last move into ready came from
+// failed) on its recorded branch and worktree, rather than cutting a fresh branch. It closes every
+// terminal of the job (worker, graders, reviewers and judge, live ones included; never a shaping
+// session), removes its review worktrees, keeps the branch and worktree (re-adding the worktree on
+// the branch if it is gone) and moves the job ready → in-progress with a detail starting with
+// ResumeDetail. The worker's first prompt carries the retry note (PromptRetry): the stage the job
+// failed at and why, the spec's ## Comments, report (the review report's path, review.ReportPath)
+// when it failed at review, and the pending grader feedback and answer, cleared only once
+// delivered. When the branch is gone it is a fresh DispatchJob.
+func (d *Dispatcher) ResumeJob(ctx context.Context, serial int, report string) (Result, error) {
+	return d.startJob(ctx, serial, start{mode: modeResume, report: report})
+}
+
+// startMode is how startJob starts a worker.
+type startMode int
+
+const (
+	// modeFresh cuts a fresh branch and worktree for a ready job.
+	modeFresh startMode = iota
+	// modeRedispatch replaces an in-progress job's dead worker.
+	modeRedispatch
+	// modeResume carries on a retried ready job on its branch and worktree.
+	modeResume
+)
+
+// start is what startJob is asked to do.
+type start struct {
+	mode startMode
+	// reason is why a redispatch replaces the worker.
+	reason string
+	// report is the review report's path, named in a resumed job's prompt when it failed at review.
+	report string
+}
+
+// ResumeDetail starts the detail of a resumed retry's ready → in-progress transition.
+const ResumeDetail = "resume"
+
+func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res Result, err error) {
 	data := d.data()
 	f, err := job.Find(data, serial)
 	if err != nil {
@@ -208,31 +247,62 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		return Result{}, fmt.Errorf("job %s is the concern inbox: it is never dispatched", f.ID())
 	}
 	want := ticket.Ready
-	if redispatch != "" {
+	if how.mode == modeRedispatch {
 		want = ticket.InProgress
 	}
 	if f.Status != want {
 		return Result{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, want)
 	}
 	plan := JobPlanFor(d.Config, f)
-	if redispatch == "" {
+	if how.mode != modeRedispatch {
 		if err := jobBlockersDone(data, f); err != nil {
 			return Result{}, err
 		}
 		if err := d.autoMergeSafe(ctx); err != nil {
 			return Result{}, err
 		}
-	} else {
+	}
+	if how.mode == modeResume {
+		// A retry whose branch is gone (reaped, or never cut) starts over.
+		ok, err := d.Git.BranchExists(ctx, root, or(f.Branch, plan.Branch))
+		if err != nil {
+			return Result{}, err
+		}
+		if !ok {
+			how.mode = modeFresh
+		}
+	}
+	var retry *PromptRetry
+	var cleared []string
+	if how.mode != modeFresh {
 		plan.Branch, plan.Worktree = or(f.Branch, plan.Branch), or(f.Worktree, plan.Worktree)
-		// Before clearWorkers removes the terminals that tell whether an earlier start got the
-		// waiting answer out.
+		// Before the terminals that tell whether an earlier start got the waiting answer out go.
 		if err := d.settleCarryover(ctx, plan.ID, f.Worker); err != nil {
 			return Result{}, fmt.Errorf("settle carried-over texts: %w", err)
 		}
-		if err := d.clearWorkers(ctx, plan.ID, f.Worker); err != nil {
+	}
+	switch how.mode {
+	case modeRedispatch:
+		if err := d.clearWorkers(ctx, plan.ID, f.Worker, false); err != nil {
 			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
 		}
+	case modeResume:
+		if retry, err = d.retryNote(f, how.report); err != nil {
+			return Result{}, err
+		}
+		// The person's retry is the consent to close even a live worker.
+		if err := d.clearWorkers(ctx, plan.ID, f.Worker, true); err != nil {
+			return Result{}, fmt.Errorf("close the job's terminals: %w", err)
+		}
+		if cleared, err = d.clearReviews(ctx, f); err != nil {
+			return Result{}, fmt.Errorf("remove the review worktrees: %w", err)
+		}
+		// A worktree whose directory is gone is re-added on the branch: git must forget it first.
+		if err := d.Git.PruneWorktrees(ctx, root); err != nil {
+			return Result{}, err
+		}
 	}
+	reuse := how.mode != modeFresh
 	res.Plan = plan
 
 	var u undo
@@ -248,18 +318,24 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		err = &StepError{Step: step, Err: err, Undo: u.run(cleanup)}
 	}()
 
-	prompt, err := RenderJobPrompt(root, d.Config.Worker.Prompt, d.jobPromptData(f, plan, redispatch != ""))
+	pd := d.jobPromptData(f, plan, how.mode == modeRedispatch)
+	pd.Retry = retry
+	prompt, err := RenderJobPrompt(root, d.Config.Worker.Prompt, pd)
 	if err != nil {
 		return res, err
 	}
-	// Revision feedback and an answer the dead worker never got go to the new one.
+	// Revision feedback and an answer the dead (or failed) worker never got go to the new one.
 	var feedback, waiting string
-	if redispatch != "" {
+	if reuse {
 		if feedback, err = ticket.PendingFeedback(data, plan.ID); err != nil {
 			return res, err
 		}
 		if feedback != "" {
-			prompt += "\n\n" + LostFeedbackNote + "\n\n" + feedback
+			note := LostFeedbackNote
+			if how.mode == modeResume {
+				note = RetryFeedbackNote
+			}
+			prompt += "\n\n" + note + "\n\n" + feedback
 		}
 		if waiting, err = ticket.PendingAnswer(data, plan.ID); err != nil {
 			return res, err
@@ -269,7 +345,7 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		}
 	}
 	err = d.launch(ctx, launch{
-		reuse:    redispatch != "",
+		reuse:    reuse,
 		settings: JobWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
 		prompt:   prompt,
 		env: AgentEnv(map[string]string{
@@ -305,14 +381,35 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, redispatch string
 		f.SetWorktree(plan.Worktree)
 		return nil
 	}
-	if redispatch != "" {
-		_, _, err = job.Update(data, serial, ticket.InProgress, ticket.Rotor,
-			RedispatchDetail+": "+redispatch+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
-		if err == nil && feedback != "" {
-			err = ticket.ClearFeedback(data, plan.ID)
+	clearCarried := func() error {
+		if feedback != "" {
+			if err := ticket.ClearFeedback(data, plan.ID); err != nil {
+				return err
+			}
 		}
-		if err == nil && waiting != "" {
-			err = ticket.ClearAnswer(data, plan.ID)
+		if waiting != "" {
+			return ticket.ClearAnswer(data, plan.ID)
+		}
+		return nil
+	}
+	switch how.mode {
+	case modeRedispatch:
+		_, _, err = job.Update(data, serial, ticket.InProgress, ticket.Rotor,
+			RedispatchDetail+": "+how.reason+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
+		if err == nil {
+			err = clearCarried()
+		}
+		return res, err
+	case modeResume:
+		detail := ResumeDetail + " on " + plan.Branch + "; worker " + res.Terminal + SessionDetail(res.Session)
+		if len(cleared) > 0 {
+			detail += "; " + strings.Join(cleared, "; ")
+		}
+		_, _, err = job.Transition(data, job.Request{
+			Serial: serial, From: ticket.Ready, To: ticket.InProgress, Actor: ticket.Rotor, Detail: detail, Edit: edit,
+		})
+		if err == nil {
+			err = clearCarried()
 		}
 		return res, err
 	}

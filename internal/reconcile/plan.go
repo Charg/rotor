@@ -66,6 +66,9 @@ type Action struct {
 	ID ticket.ID
 	// Reason says why, for the log and the board.
 	Reason string
+	// Resume is set on a Dispatch of a retried job (State.Retries): it carries on on the job's
+	// branch and worktree ((*dispatch.Dispatcher).ResumeJob) rather than cutting fresh ones.
+	Resume bool
 }
 
 // mayStartAgent reports whether an action of kind k can start an agent, which a pause holds back.
@@ -80,6 +83,9 @@ func (k Kind) mayStartAgent() bool {
 
 func (a Action) String() string {
 	s := string(a.Kind) + " " + a.ID.String()
+	if a.Resume {
+		s += " resume"
+	}
 	if a.Reason != "" {
 		s += " (" + a.Reason + ")"
 	}
@@ -148,6 +154,9 @@ type State struct {
 	Git map[ticket.ID]GitFacts
 	// Redispatches counts each job's redispatches (see Redispatches).
 	Redispatches map[ticket.ID]int
+	// Retries are the jobs whose last move into ready came from failed (see Retries): a
+	// dispatch resumes them on their branch, and their own leftovers don't hold them.
+	Retries map[ticket.ID]bool
 	// Graded are the tickets of grading jobs whose verdict this round is already collected (the
 	// job's own ticket.JobID for a whole-unit grade, grade.Subjects).
 	Graded map[ticket.ID]bool
@@ -266,9 +275,13 @@ func Decide(s State) Decision {
 	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
 	active := s.active()
 	for _, u := range s.candidates() {
+		// A retried job resumes on its branch: its own leftovers (terminals, worktree, review
+		// worktrees, commits) are what it carries on with. With its branch gone it starts over,
+		// so its leftovers count as anyone's.
+		retry := s.Retries[u.id]
 		// What can't hold work is reaped, and the job dispatched on a later pass; the rest
 		// waits for a person.
-		if left := s.leftovers(u); left.Blocks() {
+		if left := s.leftovers(u); left.Blocks() && (!retry || left.Branch == "") {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
 				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: "left over from an earlier worker: " +
 					left.String() + "; " + strings.Join(unsafe, ", ") + " (reap it)"})
@@ -295,6 +308,7 @@ func Decide(s State) Decision {
 		n := len(d.Actions)
 		act(u.id, Dispatch, releasedDetail(released))
 		if len(d.Actions) > n {
+			d.Actions[n].Resume = retry
 			active = append(active, u)
 		}
 	}
@@ -757,6 +771,29 @@ func Redispatches(evs []events.Event) map[ticket.ID]int {
 		}
 	}
 	return n
+}
+
+// Retries finds the jobs (under their ticket.JobID) whose last move into ready in the event log
+// came from failed: a person's retry (rotor job retry, rotor job ready, board key R). A dispatch
+// resumes them on their branch and worktree.
+func Retries(evs []events.Event) map[ticket.ID]bool {
+	out := map[ticket.ID]bool{}
+	ready := string(ticket.Ready)
+	for _, e := range evs {
+		if e.To != ready || e.From == ready {
+			continue
+		}
+		serial, err := job.ParseSerial(e.Ticket)
+		if err != nil {
+			continue
+		}
+		if id := ticket.JobID(serial); e.From == string(ticket.Failed) {
+			out[id] = true
+		} else {
+			delete(out, id)
+		}
+	}
+	return out
 }
 
 func plural(n int, suffix string) string {

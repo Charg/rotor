@@ -9,9 +9,12 @@ import (
 	herdrapp "github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
+	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -64,7 +67,10 @@ func newDispatchCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "dispatch <NNNNN>",
 		Short: "Start a worker on a ready job: worktree, terminal in a new tab, first prompt",
-		Args:  cobra.ExactArgs(1),
+		Long: "Start a worker on a ready job: worktree, terminal in a new tab, first prompt. A retried job\n" +
+			"(its last move into ready came from failed) resumes on its branch and worktree, as the\n" +
+			"reconciler does: its old terminals and review worktrees are closed first.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := jobArg(args)
 			if err != nil {
@@ -75,7 +81,16 @@ func newDispatchCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			res, err := d.DispatchJob(cmd.Context(), id.Job)
+			evs, err := events.Read(d.Config.Data)
+			if err != nil {
+				return err
+			}
+			var res dispatch.Result
+			if reconcile.Retries(evs)[id] {
+				res, err = d.ResumeJob(cmd.Context(), id.Job, review.ReportPath(d.Config.Data, id.Job))
+			} else {
+				res, err = d.DispatchJob(cmd.Context(), id.Job)
+			}
 			if err != nil {
 				return fmt.Errorf("dispatch %s: %w", id, err)
 			}

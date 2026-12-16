@@ -13,7 +13,11 @@ import (
 // and closes their tabs, so a new worker can take the name: the one in the worker record, the one
 // at worker (the recorded address), and any other non-grader terminal labelled with id. It refuses
 // while one of them is still live: only a dead worker is replaced.
-func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker string) error {
+//
+// With all (a resumed retry) it closes every terminal labelled with id, graders, reviewers and the
+// judge too (Terminal.Judges), live ones included: the person's retry is the consent. A shaping
+// session (Terminal.Shapes) is never closed.
+func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker string, all bool) error {
 	data := d.data()
 	rec, err := LoadRecord(data, id)
 	if err != nil {
@@ -39,11 +43,14 @@ func (d *Dispatcher) clearWorkers(ctx context.Context, id ticket.ID, worker stri
 	add(rec.Terminal, rec.Tab)
 	add(worker, "")
 	for _, term := range terms {
-		if term.Label(hc.LabelRole) != hc.RoleGrader && !term.Shapes() {
+		if (all || term.Label(hc.LabelRole) != hc.RoleGrader) && !term.Shapes() {
 			add(term.Address, term.Label(app.LabelTab))
 		}
 	}
 	for _, addr := range addrs {
+		if all {
+			break
+		}
 		term, err := d.Core.Get(ctx, addr)
 		switch {
 		case hc.IsKind(err, hc.KindNotFound):
