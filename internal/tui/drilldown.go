@@ -41,7 +41,10 @@ func (m *Model) openAt(serial, idx int) {
 }
 
 // closeView returns to the board.
-func (m *Model) closeView() { m.viewing, m.viewIdx = 0, 0 }
+func (m *Model) closeView() {
+	m.viewing, m.viewIdx = 0, 0
+	m.clearSelection()
+}
 
 // viewJob is the job the view shows, or nil on the board.
 func (m *Model) viewJob() *job.Job {
@@ -156,7 +159,7 @@ func (m *Model) jobView(w, h, y0 int) []string {
 		lw := max(w/3, 24)
 		rw := w - lw - 1
 		left := m.viewList(f, lw, body, 0, y0+1)
-		right := m.viewContent(f, rw, body)
+		right := m.viewContent(f, rw, body, lw+1, y0+1)
 		m.addHit(lw+1, y0+1, w, y0+1+body, target{kind: hitViewport})
 		for i := range body {
 			l, r := "", ""
@@ -178,7 +181,7 @@ func (m *Model) jobView(w, h, y0 int) []string {
 	}
 	out = append(out, stDim.Render(strings.Repeat("─", w)))
 	if ch := body - lh - 1; ch > 0 {
-		out = append(out, m.viewContent(f, w, ch)...)
+		out = append(out, m.viewContent(f, w, ch, 0, y0+2+lh)...)
 		m.addHit(0, y0+2+lh, w, y0+2+lh+ch, target{kind: hitViewport})
 	}
 	return out
@@ -221,8 +224,9 @@ func (m *Model) viewList(f *job.Job, w, h, x0, y0 int) []string {
 	return lines
 }
 
-// viewContent is the selected entry, wrapped to w and scrolled by the viewport, in h lines.
-func (m *Model) viewContent(f *job.Job, w, h int) []string {
+// viewContent is the selected entry, wrapped to w and scrolled by the viewport, in h lines drawn
+// at (x0, y0). It records the viewport's text region and draws the selection in it.
+func (m *Model) viewContent(f *job.Job, w, h, x0, y0 int) []string {
 	var lines []string
 	if t := m.viewTicket(); t != nil {
 		lines = m.ticketLines(f, t, w)
@@ -231,7 +235,9 @@ func (m *Model) viewContent(f *job.Job, w, h int) []string {
 	}
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(h)
-	m.vp.SetContentLines(lines)
+	key := m.viewEntryKey()
+	m.vp.SetContentLines(m.highlight(regionView, key, lines))
+	m.addRegion(regionView, textRegion{x0: x0, y0: y0, w: w, h: h, off: m.vp.YOffset(), lines: lines, key: key})
 	out := strings.Split(m.vp.View(), "\n")
 	if len(out) > h {
 		out = out[:h]

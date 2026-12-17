@@ -40,6 +40,8 @@ var (
 	stPill, stKey lipgloss.Style
 	// stRailWarn, stRailInfo and stRailMuted are the attention list's section rails (group.rail).
 	stRailWarn, stRailInfo, stRailMuted lipgloss.Style
+	// stSelect is selected text in the right-hand pane (select.go).
+	stSelect lipgloss.Style
 
 	phaseStyles map[hc.Phase]lipgloss.Style
 )
@@ -62,6 +64,8 @@ func (m *Model) Render() string {
 	}
 	w := m.width
 	m.hits = m.hits[:0]
+	clear(m.regions)
+	defer m.checkSelection()
 	var top []string
 	top = append(top, m.header(w))
 	top = append(top, m.banners(w)...)
@@ -814,8 +818,11 @@ func (m *Model) detail(x0, w, h, y0 int, side bool) []string {
 	body := h - 1
 	lines := make([]string, body)
 	term, screen := m.screenShown()
+	key := m.detailKey()
 	if !screen {
 		info, hits := m.detailLines(f, w)
+		m.addRegion(regionDetail, textRegion{x0: x0, y0: y0 + 1, w: w, h: min(len(info), body), lines: info, key: key})
+		info = m.highlight(regionDetail, key, info)
 		for i := range lines {
 			lines[i] = fit("", w)
 			if i < len(info) {
@@ -840,8 +847,9 @@ func (m *Model) detail(x0, w, h, y0 int, side bool) []string {
 		}
 		keep := max(body-boxH, 0)
 		info, hits = info[:min(len(info), keep)], hits[:min(len(hits), keep)]
+		m.addRegion(regionDetail, textRegion{x0: x0, y0: y0 + 1, w: w, h: len(info), lines: info, key: key})
 		box := screenBox(title, scr, w, min(boxH, body))
-		all := append(info, box...)
+		all := append(m.highlight(regionDetail, key, info), box...)
 		for i := range lines {
 			lines[i] = fit("", w)
 			if i < len(all) {
@@ -854,6 +862,8 @@ func (m *Model) detail(x0, w, h, y0 int, side bool) []string {
 	lw := w * 11 / 20
 	rw := w - lw - 1
 	info, hits := m.detailLines(f, lw)
+	m.addRegion(regionDetail, textRegion{x0: x0, y0: y0 + 1, w: lw, h: min(len(info), body), lines: info, key: key})
+	info = m.highlight(regionDetail, key, info)
 	box := screenBox(title, m.screenLines(), rw, body)
 	for i := range lines {
 		l := ""

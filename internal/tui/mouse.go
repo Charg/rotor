@@ -29,6 +29,7 @@ const (
 	hitPR                          // a card's PR line: opens job id's PR
 	hitRole                        // a project terminal's state (key is its role): focuses it
 	hitInbox                       // the header's inbox badge, or the narrow list's inbox line: opens the inbox view
+	hitDetail                      // the detail pane's body: a press there starts a text selection (select.go)
 )
 
 // target is what a hit acts on.

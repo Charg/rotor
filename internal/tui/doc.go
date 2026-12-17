@@ -53,6 +53,13 @@
 // (Model.shaping, cleared by shapedMsg), attaches as f does when headless, and works on a read-only
 // board (mutates).
 //
+// Text in the right-hand pane (the job view's viewport, the detail pane's body) is selectable with
+// the mouse still captured (select.go): Render records each text region it draws (addRegion) and
+// the selection is held in that region's content coordinates, so it survives re-renders and
+// scrolling. A press on a region's own hit (hitViewport, hitDetail) starts a selection; a press on
+// anything drawn over it (a ticket, a ref) is a click as before. A new text region in the right-hand
+// pane records itself with addRegion and draws through highlight.
+//
 // Code review on the board (review.go) reads Files.Reviews (the last report, and the reviewers'
 // records while in review, loaded through internal/review). A job in review's card state is
 // "reviewing <finished>/<total>" (a failed reviewer counts as finished; the total is
