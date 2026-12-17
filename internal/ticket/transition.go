@@ -18,7 +18,7 @@ const (
 	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_JOB
 	Rotor  Actor = "rotor"  // the reconciler and rotor's own commands (dispatch, grade, reap)
 	// Director is a goal director's tick ($ROTOR_ROLE=director): it moves goals (internal/goal)
-	// and, later, the jobs it created.
+	// and readies, retries and parks the jobs it created (action.DirectorMay), with their tickets.
 	Director Actor = "director"
 )
 
@@ -32,10 +32,11 @@ type Rule struct {
 // A ticket is an item of its job's checklist; the job carries the lifecycle (see
 // internal/job).
 var Rules = []Rule{
-	// A person readies a draft ticket, alone or with its job.
-	{Draft, Ready, []Actor{Human}},
-	// A person takes a ready ticket back to draft with its job (rotor job park).
-	{Ready, Draft, []Actor{Human}},
+	// A person readies a draft ticket, alone or with its job; a goal director, in a job it created.
+	{Draft, Ready, []Actor{Human, Director}},
+	// A person (or a director, in its own job) takes a ready ticket back to draft with its job
+	// (rotor job park).
+	{Ready, Draft, []Actor{Human, Director}},
 	// The job's worker checks off one of its tickets (rotor ticket done).
 	{Ready, Done, []Actor{Worker}},
 	// The job's graders send a checked-off ticket back for revision.

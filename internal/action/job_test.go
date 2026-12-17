@@ -161,7 +161,7 @@ func TestReadyJobRejects(t *testing.T) {
 		{"in progress", "status: in-progress\n", ticket.Human, "job 00004 is in-progress: only a draft or failed job can be readied"},
 		{"already ready", "status: ready\n", ticket.Human, "job 00004 is ready: only a draft or failed job can be readied"},
 		{"done", "status: done\n", ticket.Human, "job 00004 is done: only a draft or failed job can be readied"},
-		{"worker", "status: draft\n", ticket.Worker, "draft → ready is for human, not worker"},
+		{"worker", "status: draft\n", ticket.Worker, "draft → ready is for human or director, not worker"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -382,7 +382,7 @@ func TestParkJobRejects(t *testing.T) {
 		{"in progress", "status: in-progress\n", false, ticket.Human, "job 00004 is in-progress: only a ready job can be parked"},
 		{"failed", "status: failed\n", false, ticket.Human, "job 00004 is failed: only a ready job can be parked"},
 		{"dispatched before", "status: ready\n", true, ticket.Human, "rotor job fail 00004"},
-		{"worker", "status: ready\n", false, ticket.Worker, "ready → draft is for human, not worker"},
+		{"worker", "status: ready\n", false, ticket.Worker, "ready → draft is for human or director, not worker"},
 		{"inbox", "status: ready\nkind: inbox\n", false, ticket.Human, "is the concern inbox"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

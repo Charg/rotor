@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobRelateCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a), newJobTellCmd(a))
 	return cmd
@@ -316,6 +316,9 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := directorMay(cfg.Data, serial, action.VerbReady); err != nil {
+				return err
+			}
 			res, err := action.ReadyJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
 			if err != nil {
 				return err
@@ -352,6 +355,9 @@ func newJobRetryCmd(a *app) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if err := directorMay(cfg.Data, serial, action.VerbRetry); err != nil {
+					return err
+				}
 				res, err := action.RetryJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
 				if err != nil {
 					return err
@@ -364,6 +370,9 @@ func newJobRetryCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
+			if err := directorMay(d.Config.Data, serial, action.VerbRetry); err != nil {
+				return err
+			}
 			res, reaped, err := action.RetryFresh(cmd.Context(), d, d.Config.ProjectOf().Names(), d.Config.Tracker.Key, actor, serial)
 			if reaped != "" {
 				fmt.Fprintln(a.stdout, reaped)
@@ -398,6 +407,9 @@ func newJobFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := directorMay(data, serial, action.VerbFail); err != nil {
+				return err
+			}
 			ev, err := action.FailJob(data, actor, serial, reason)
 			if err != nil {
 				return err
@@ -408,6 +420,82 @@ func newJobFailCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the job failed (recorded in the event log)")
 	return cmd
+}
+
+// directorMay refuses a goal director's tick verb on job serial unless the job is one it created
+// (action.DirectorMay). Anyone else passes without the job being read.
+func directorMay(data string, serial int, verb action.Verb) error {
+	if !action.IsDirector(os.Getenv) {
+		return nil
+	}
+	f, err := job.Find(data, serial)
+	if err != nil {
+		return err
+	}
+	return action.DirectorMay(os.Getenv, f, verb)
+}
+
+func newJobRelateCmd(a *app) *cobra.Command {
+	var blockedBy, mergesAfter []string
+	cmd := &cobra.Command{
+		Use:   "relate <NNNNN> --blocked-by|--merges-after <NNNNN>",
+		Short: "Add jobs to a draft (or never-dispatched ready) job's blocked_by or merges_after",
+		Long: "Add jobs to a job's blocked_by (it isn't dispatched until they are done) or merges_after (it\n" +
+			"doesn't merge before them). Only a draft job, or a ready one rotor hasn't dispatched yet, is\n" +
+			"related, and the result gets the readying checks (no self, no missing job, no job in both, no\n" +
+			"cycle). It is the one way a goal director's tick points a job it created at any other job.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			bb, err := parseSerials(blockedBy)
+			if err != nil {
+				return err
+			}
+			ma, err := parseSerials(mergesAfter)
+			if err != nil {
+				return err
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			if actor == ticket.Worker {
+				return errors.New("a job's worker may not relate jobs: raise a concern with rotor concern instead")
+			}
+			data, err := a.data(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbEdit); err != nil {
+				return err
+			}
+			res, err := action.RelateJob(data, actor, serial, bb, ma)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&blockedBy, "blocked-by", nil, "jobs that must be done before it is dispatched (repeat or comma-separate)")
+	cmd.Flags().StringSliceVar(&mergesAfter, "merges-after", nil, "jobs it doesn't merge before (repeat or comma-separate)")
+	return cmd
+}
+
+// parseSerials parses job serials.
+func parseSerials(args []string) ([]int, error) {
+	out := make([]int, 0, len(args))
+	for _, s := range args {
+		n, err := job.ParseSerial(strings.TrimSpace(s))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 func newJobParkCmd(a *app) *cobra.Command {
@@ -429,6 +517,9 @@ func newJobParkCmd(a *app) *cobra.Command {
 			}
 			data, err := a.data(cmd.Context())
 			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbPark); err != nil {
 				return err
 			}
 			res, err := action.ParkJob(data, actor, serial)

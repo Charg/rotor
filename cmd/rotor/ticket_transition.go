@@ -74,6 +74,9 @@ func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(data string, actor t
 	if err != nil {
 		return err
 	}
+	if err := directorMay(data, id.Job, action.VerbEdit); err != nil {
+		return err
+	}
 	ev, err := do(data, actor)
 	if err != nil {
 		return err

@@ -174,8 +174,8 @@ func TestParseKind(t *testing.T) {
 // featureMoves is the feature state machine before playbooks: Check for a feature must accept
 // exactly these moves.
 var featureMoves = map[[2]ticket.Status][]ticket.Actor{
-	{ticket.Draft, ticket.Ready}:           {ticket.Human},
-	{ticket.Ready, ticket.Draft}:           {ticket.Human},
+	{ticket.Draft, ticket.Ready}:           {ticket.Human, ticket.Director},
+	{ticket.Ready, ticket.Draft}:           {ticket.Human, ticket.Director},
 	{ticket.Ready, ticket.InProgress}:      {ticket.Rotor},
 	{ticket.InProgress, ticket.NeedsInput}: {ticket.Worker},
 	{ticket.NeedsInput, ticket.InProgress}: {ticket.Human},
@@ -193,12 +193,12 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.NeedsInput, ticket.Failed}:     {ticket.Human, ticket.Rotor},
 	{ticket.Grading, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Merging, ticket.Failed}:        {ticket.Human, ticket.Rotor},
-	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor},
+	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor, ticket.Director},
 	{ticket.Failed, ticket.Merging}:        {ticket.Human},
 }
 
 func TestCheckByKind(t *testing.T) {
-	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
+	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor, ticket.Director}
 	for _, kind := range []string{"", "feature"} {
 		for _, from := range ticket.Statuses {
 			for _, to := range ticket.Statuses {

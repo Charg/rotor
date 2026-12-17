@@ -109,6 +109,9 @@ No code path dispatches, grades or reviews a single ticket.
   jobs name their goal in their `goal` field. See `internal/goal`.
 - New jobs get their serial only from `job.New` (`rotor job new`), under the ticket lock; never
   compute one with `ls` or by hand. See `internal/job`.
+- A goal director's tick (`ticket.Director`) acts only on jobs it created: a command that moves or
+  edits a job calls `action.DirectorMay` before it, and `rotor job relate` is how it points its
+  own jobs at others. See `internal/action`.
 - Behaviour that differs by kind comes from the playbook (`job.PlaybookFor`, `(*Job).Playbook()`);
   nothing outside `internal/job` compares `f.Kind`. Adding a kind: see `internal/job`.
 - External effects (core, app, git, gh) stay behind interfaces, with fakes (`internal/hc/hctest`,

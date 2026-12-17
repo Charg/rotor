@@ -61,7 +61,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 		{name: "ready from done", args: []string{"ready", "00001/03"}, file: "03-done",
 			wantErr: "ticket 00001/03 is done, not draft"},
 		{name: "worker readies its own feature's ticket", worker: "00001", args: []string{"ready", "00001/01"}, file: "01-draft",
-			wantErr: "draft → ready is for human, not worker"},
+			wantErr: "draft → ready is for human or director, not worker"},
 		{name: "bad worker env", worker: "nope", args: []string{"ready", "00001/01"}, file: "01-draft",
 			wantErr: "$ROTOR_JOB: "},
 		{name: "unknown ticket", args: []string{"ready", "00001/09"}, file: "01-draft",
@@ -140,7 +140,7 @@ func TestTicketCommands(t *testing.T) {
 	root := newRootCmd(io.Discard, io.Discard)
 	for parent, want := range map[string][]string{
 		"ticket": {"done", "log", "ls", "ready", "show"},
-		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "new", "park", "ready", "refs", "report", "retry", "shape", "show", "submit", "tell", "waive"},
+		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "new", "park", "ready", "refs", "relate", "report", "retry", "shape", "show", "submit", "tell", "waive"},
 		"goal":   {"abandon", "accept", "budget", "done", "ls", "new", "note", "pause", "reopen", "resume", "shape", "start", "status"},
 	} {
 		cmd, _, err := root.Find([]string{parent})
