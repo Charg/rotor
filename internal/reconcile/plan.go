@@ -349,7 +349,7 @@ func Decide(s State) Decision {
 		retry := s.Retries[u.id]
 		// What can't hold work is reaped, and the job dispatched on a later pass; the rest
 		// waits for a person.
-		if left := s.leftovers(u); left.Blocks() && (!retry || left.Branch == "") {
+		if left, blocks := s.leftoversHold(u); blocks {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
 				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: left.HoldReason(),
 					Left: left.Items(), Unsafe: unsafe})
@@ -824,6 +824,14 @@ func terminalRole(term hc.Terminal) string {
 		return role
 	}
 	return hc.RoleWorker
+}
+
+// leftoversHold returns what of ready unit u is still around, and whether it holds u's dispatch: it
+// blocks (Leftovers.Blocks), unless u is a retry whose branch is still there, which resumes on its
+// own leftovers. The dispatch loop and the share demand both ask it.
+func (s State) leftoversHold(u unit) (Leftovers, bool) {
+	left := s.leftovers(u)
+	return left, left.Blocks() && (!s.Retries[u.id] || left.Branch == "")
 }
 
 // leftovers returns what of u is still around.

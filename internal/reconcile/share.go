@@ -2,6 +2,8 @@ package reconcile
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/job"
@@ -24,23 +26,44 @@ type GoalFacts struct {
 }
 
 // goalFacts gathers GoalFacts from the project's goals and jobs; adhoc is config's adhoc_weight.
-func goalFacts(goals []*goal.Goal, jobs []*job.Job, adhoc int) GoalFacts {
+// A goal whose goal.md can't be read (goal.List's problems) counts as held, so its jobs start no
+// worker until it is fixed: it might be a held goal.
+func goalFacts(goals []*goal.Goal, problems []ticket.Problem, jobs []*job.Job, adhoc int) GoalFacts {
 	weight := goal.Weights(goals, adhoc)
-	if weight == nil {
-		return GoalFacts{}
-	}
-	g := GoalFacts{On: true, Of: map[ticket.ID]string{}, Weight: weight, Held: map[string]string{}}
+	held := map[string]string{}
 	for _, gl := range goals {
 		if gl.Status == goal.Held {
-			g.Held[gl.Slug] = string(gl.Hold)
+			held[gl.Slug] = string(gl.Hold)
 		}
 	}
+	for _, p := range problems {
+		slug := filepath.Base(filepath.Dir(p.Path))
+		held[slug] = "goal.md unreadable: " + firstLine(p.Err.Error())
+	}
+	if weight == nil && len(problems) == 0 {
+		return GoalFacts{}
+	}
+	if weight == nil {
+		weight = map[string]int{goal.AdHoc: max(adhoc, 0)}
+	}
+	g := GoalFacts{On: true, Of: map[ticket.ID]string{}, Weight: weight, Held: held}
 	for _, f := range jobs {
-		if _, ok := weight[f.Goal]; ok && f.Goal != goal.AdHoc {
+		if f.Goal == goal.AdHoc {
+			continue
+		}
+		_, shared := weight[f.Goal]
+		_, unreadable := held[f.Goal]
+		if shared || unreadable {
 			g.Of[ticket.JobID(f.Serial)] = f.Goal
 		}
 	}
 	return g
+}
+
+// firstLine is s up to its first newline.
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
 }
 
 func (g GoalFacts) of(id ticket.ID) string { return g.Of[id] }
@@ -147,7 +170,8 @@ func goalName(slug string) string {
 }
 
 // demand counts, per goal, the ready jobs this pass could start but for max_workers and shares:
-// no blocking leftover (a retry's own excepted), no overlap with active, goal not held. A job that
+// goal not held, no blocking leftover (leftoversHold, as the dispatch loop asks), no overlap with
+// active, not backing off. A job that
 // a dispatch earlier in the pass comes to overlap still counts until the next pass.
 func (s State) demand(active []unit) map[string]int {
 	out := map[string]int{}
@@ -155,7 +179,10 @@ func (s State) demand(active []unit) map[string]int {
 		if _, _, held := s.Goals.held(u.id); held {
 			continue
 		}
-		if left := s.leftovers(u); left.Blocks() && (!s.Retries[u.id] || left.Branch == "") {
+		if _, blocks := s.leftoversHold(u); blocks {
+			continue
+		}
+		if until, ok := s.Backoff[u.id]; ok && s.Now.Before(until) {
 			continue
 		}
 		if on, _, _ := overlapping(u, active); len(on) > 0 {

@@ -327,13 +327,13 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
-	goals, _, err := goal.List(data)
+	goals, problems, err := goal.List(data)
 	if err != nil {
 		// Without the goals, shares and holds can't be told: better to wait than to start a held
 		// goal's job.
 		return State{}, err
 	}
-	s.Goals = goalFacts(goals, store.Jobs, r.Config.AdhocWeight)
+	s.Goals = goalFacts(goals, problems, store.Jobs, r.Config.AdhocWeight)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err

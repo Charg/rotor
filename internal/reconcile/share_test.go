@@ -1,14 +1,18 @@
 package reconcile
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/goal"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -259,10 +263,10 @@ func TestGoalFacts(t *testing.T) {
 		touching(t, 3, ticket.Ready, "goal: h", "h3"),
 		touching(t, 4, ticket.Ready, "", "x4"),
 	}
-	if g := goalFacts([]*goal.Goal{gl("d", goal.Draft, "", 1)}, jobs, 1); g.On {
+	if g := goalFacts([]*goal.Goal{gl("d", goal.Draft, "", 1)}, nil, jobs, 1); g.On {
 		t.Errorf("goalFacts with only a draft goal = %+v, want off", g)
 	}
-	g := goalFacts([]*goal.Goal{gl("a", goal.Active, "", 3), gl("d", goal.Draft, "", 1), gl("h", goal.Held, goal.HoldBudget, 0)}, jobs, 2)
+	g := goalFacts([]*goal.Goal{gl("a", goal.Active, "", 3), gl("d", goal.Draft, "", 1), gl("h", goal.Held, goal.HoldBudget, 0)}, nil, jobs, 2)
 	if !g.On || !maps.Equal(g.Weight, map[string]int{"a": 3, "h": 1, goal.AdHoc: 2}) {
 		t.Errorf("goalFacts = %+v", g)
 	}
@@ -275,8 +279,8 @@ func TestGoalFacts(t *testing.T) {
 	}
 }
 
-// A held goal's in-progress job whose worker died, or was bricked by the usage limit, starts no
-// worker: its replacement waits as WaitGoal. A job past its redispatches still fails.
+// A held goal's in-progress job whose worker died starts no worker: its replacement waits as
+// WaitGoal (a bricked one: TestHeldGoalBrickedNotReplaced). A job past its redispatches still fails.
 func TestHeldGoalWorkerNotReplaced(t *testing.T) {
 	s := fstate(3, touching(t, 1, ticket.InProgress, "worker: w1", "a1"), touching(t, 2, ticket.InProgress, "worker: w2", "a2"),
 		touching(t, 3, ticket.InProgress, "worker: w3", "h3"))
@@ -300,5 +304,47 @@ func TestHeldGoalWorkerNotReplaced(t *testing.T) {
 	s.Goals.Held = nil
 	if got := Plan(s); len(got) == 0 || got[0].Kind != Redispatch || got[0].ID != fid(1) {
 		t.Errorf("after the hold: %v", got)
+	}
+}
+
+// A goal whose goal.md can't be read counts as held: its jobs start no worker.
+func TestGoalFactsUnreadable(t *testing.T) {
+	jobs := []*job.Job{touching(t, 1, ticket.Ready, "goal: bad", "b1"), touching(t, 2, ticket.Ready, "", "x2")}
+	problems := []ticket.Problem{{Path: "/data/goals/bad/goal.md", Err: errors.New("yaml: bad\nmore")}}
+	g := goalFacts(nil, problems, jobs, 1)
+	if !g.On || g.Of[fid(1)] != "bad" || g.Held["bad"] != "goal.md unreadable: yaml: bad" {
+		t.Fatalf("goalFacts = %+v", g)
+	}
+	d := Decide(goals(fstate(2, jobs...), map[int]string{1: "bad"}, g.Weight, g.Held))
+	if got := shareDispatched(d); !slices.Equal(got, []int{2}) {
+		t.Errorf("dispatched %v, want [2]", got)
+	}
+	if w := shareWaits(d); w[1] != WaitGoal {
+		t.Errorf("waits %v", w)
+	}
+}
+
+// An under-share goal's job that is backing off is owed nothing, so another goal borrows its slot.
+func TestShareDemandSkipsBackoff(t *testing.T) {
+	s := goals(fstate(2, gjob(t, 1, ticket.Ready, "a1"), gjob(t, 2, ticket.Ready, "a2"), gjob(t, 3, ticket.Ready, "h3")),
+		map[int]string{1: "a", 2: "a"}, map[string]int{"a": 1, goal.AdHoc: 1}, nil)
+	s.Backoff = map[ticket.ID]time.Time{fid(3): now.Add(time.Minute)}
+	d := Decide(s)
+	if got := shareDispatched(d); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("dispatched %v, want [1 2] (waiting %v)", got, d.Waiting)
+	}
+}
+
+// A held goal's worker bricked by the usage limit isn't replaced.
+func TestHeldGoalBrickedNotReplaced(t *testing.T) {
+	s := fstate(9, ft(t, 2, ticket.InProgress, `worker: "w2"`))
+	s.Terminals = []hc.Terminal{jobWorker("w2", 2, true)}
+	s.Limit = limit.State{Resumed: []limit.Agent{{Terminal: "w2", Role: hc.RoleWorker, Job: "00002", Session: "s2", Watch: limit.WatchBricked}}}
+	s.Goals = GoalFacts{On: true, Of: map[ticket.ID]string{fid(2): "a"}, Weight: map[string]int{"a": 1, goal.AdHoc: 1},
+		Held: map[string]string{"a": "budget"}}
+	d := Decide(s)
+	if len(d.Actions) != 0 || len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitGoal ||
+		d.Waiting[0].Reason != "goal a held: budget; worker w2 bricked by the usage limit" {
+		t.Errorf("decision = %+v", d)
 	}
 }

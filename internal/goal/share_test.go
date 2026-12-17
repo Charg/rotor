@@ -18,10 +18,12 @@ func TestShares(t *testing.T) {
 		{2, map[string]int{"a": 1, adhoc: 1}, map[string]int{"a": 1, adhoc: 1}},
 		// More goals than slots: the ties go by name, ad-hoc first; b only borrows.
 		{2, map[string]int{"a": 1, "b": 1, adhoc: 1}, map[string]int{"a": 1, "b": 0, adhoc: 1}},
-		// The heavier goal wins a tie of remainders.
+		// Exact shares: no remainder to hand out.
 		{3, map[string]int{"a": 2, "b": 2, adhoc: 2}, map[string]int{"a": 1, "b": 1, adhoc: 1}},
 		{5, map[string]int{"a": 2, "b": 1}, map[string]int{"a": 3, "b": 2}},
 		{4, map[string]int{"a": 1, "b": 2, adhoc: 1}, map[string]int{"a": 1, "b": 2, adhoc: 1}},
+		// Equal remainders (2 each): the heavier goal gets the slot.
+		{2, map[string]int{"a": 1, "b": 3}, map[string]int{"a": 0, "b": 2}},
 		{3, map[string]int{"a": 0, adhoc: 1}, map[string]int{"a": 0, adhoc: 3}},
 		{0, map[string]int{"a": 1}, map[string]int{"a": 0}},
 	} {
