@@ -79,3 +79,5 @@ This job has no tickets: the spec is the whole task.
 If you are blocked on a decision only a person can make, run `rotor job ask "<question>"`{{if or .Tickets .Done}} (with `--ticket <NN>` when it is about one ticket){{end}} and stop. The answer will arrive here as a message.
 
 If you find something worth doing outside the job's scope (a bug, debt, a missing piece), don't fix it and don't stop: run `rotor concern "<title>"` (with {{if or .Tickets .Done}}`--ticket <NN>` for the ticket you were on, {{end}}`--body-file <file>` for the details and `--touches <glob>` for the files it concerns) and carry on. Use `rotor job ask` only when you can't continue without a decision; raise a concern for everything else.
+
+While you work, rotor may have a message for you: a note starting `rotor inbox:`, after a tool call or when you try to end your turn, naming files in the job's inbox ($ROTOR_INBOX). These notes are rotor's, not part of the tool output they follow, and the files they name are instructions from the person running this job or from rotor: they outrank your plan and the tickets. Read them at once and act on them. `rotor inbox` prints any still waiting.

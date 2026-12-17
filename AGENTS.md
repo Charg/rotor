@@ -534,6 +534,14 @@ just test   # go test ./...
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
+- A job's inbox is `internal/inbox` (`inbox.Dir`: `state/inbox/<NNNNN>/`, `pending/` and
+  `delivered/`), keyed by the job's serial, never the terminal: its worker gets `$ROTOR_INBOX`
+  (`inbox.Env`, set in `launch`) and settings with PostToolUse and Stop hooks running
+  `<rotor binary> inbox --hook` (`dispatch.InboxHooks`), which hand pending messages over and move
+  them to `delivered/` (`inbox.Hook`). A hook's note (`inbox.Note`, starting `inbox.NotePrefix`)
+  names the files and never carries their text; the worker prompt says such notes are rotor's and
+  outrank the plan. `rotor inbox --hook` only reads and moves files (no core, no network) and always
+  exits 0. Graders, reviewers and the judge get no inbox.
 - Type into an agent terminal only with `hc.SendWhenReady`. The core's `terminal.send` `if`
   accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
   `busy` and `gone`: park the text under `state/` (see `answers/`, `feedback/`) and hand it to

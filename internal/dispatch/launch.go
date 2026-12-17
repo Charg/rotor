@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
@@ -14,6 +16,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -73,6 +76,20 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	}
 
 	*step = "settings"
+	// Messages that reach the worker while it works go to the job's inbox, which its hooks hand
+	// over (internal/inbox).
+	bin, err := rotorBin()
+	if err != nil {
+		return err
+	}
+	box := inbox.Dir(data, plan.ID.Job)
+	l.settings.Hooks = InboxHooks(bin)
+	l.settings.AutoMode.Allow = append(slices.Clip(l.settings.AutoMode.Allow), InboxRule(box))
+	env := maps.Clone(l.env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	env[inbox.Env] = box
 	settings, err := writeSettings(SettingsPath(d.data(), plan.ID), l.settings)
 	if err != nil {
 		return err
@@ -91,7 +108,7 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 	term, tab, err := app.OpenTerminalTab(ctx, d.App, d.Core, space, plan.Tab, hc.RunParams{
 		Argv:   append(argv, "--settings", settings),
 		Cwd:    plan.Worktree,
-		Env:    l.env,
+		Env:    env,
 		Labels: labels,
 		Name:   plan.Name,
 	}, app.ShowTimeout(d.ShowTimeout), app.ShowPoll(d.Poll))
