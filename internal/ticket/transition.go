@@ -18,7 +18,8 @@ const (
 	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_JOB
 	Rotor  Actor = "rotor"  // the reconciler and rotor's own commands (dispatch, grade, reap)
 	// Director is a goal director's tick ($ROTOR_ROLE=director): it moves goals (internal/goal)
-	// and readies, retries and parks the jobs it created (action.DirectorMay), with their tickets.
+	// and readies, retries, parks, supersedes and tells the jobs it created (action.DirectorMay),
+	// with their tickets.
 	Director Actor = "director"
 )
 

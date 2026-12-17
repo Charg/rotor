@@ -86,6 +86,35 @@ func TestJobTell(t *testing.T) {
 }
 
 // A job's worker or grader can't tell; a job with no worker to steer is refused.
+// A goal director's tick tells a job it created: the message comes from the goal director, and
+// the event is the director's, with the tick's goal and tick.
+func TestJobTellDirector(t *testing.T) {
+	core := hctest.New()
+	term, _ := core.Run(t.Context(), hc.RunParams{})
+	_ = core.SetStatus(term.Address, &hc.Status{State: hc.StatusIdle})
+	withCore(t, core, apptest.New())
+	repo := testutil.GitRepo(t)
+	data := dataDir(t, repo)
+	testutil.WriteFile(t, data, "jobs/rotor-00001/spec.md",
+		"---\nstatus: in-progress\nworker: "+term.Address+"\ngoal: port\ncreated_by: tick 1\n---\n# The feature\n")
+	t.Setenv(role.Env, role.Director)
+	t.Setenv(role.GoalEnv, "port")
+	t.Setenv(role.TickEnv, "2")
+	if _, _, err := run(t, "-C", repo, "job", "tell", "00001", "Split the parser out."); err != nil {
+		t.Fatal(err)
+	}
+	if sent := core.Sent(term.Address); len(sent) != 1 || sent[0] != action.TellMessage(1, action.TellFromDirector, "Split the parser out.") {
+		t.Errorf("sent %q", sent)
+	}
+	evs, err := events.Read(data)
+	if err != nil || len(evs) == 0 {
+		t.Fatalf("events %v, %v", evs, err)
+	}
+	if ev := evs[len(evs)-1]; ev.Actor != string(ticket.Director) || ev.Goal != "port" || ev.Tick != 2 {
+		t.Errorf("event = %+v, want the director's, goal port tick 2", ev)
+	}
+}
+
 func TestJobTellRefused(t *testing.T) {
 	core := hctest.New()
 	term, _ := core.Run(t.Context(), hc.RunParams{})
@@ -94,12 +123,12 @@ func TestJobTellRefused(t *testing.T) {
 	repo := tellProject(t, term.Address)
 
 	t.Setenv(envJob, "00001")
-	if _, _, err := run(t, "-C", repo, "job", "tell", "00001", "hi"); err == nil || !strings.Contains(err.Error(), "only a person or mgmt") {
+	if _, _, err := run(t, "-C", repo, "job", "tell", "00001", "hi"); err == nil || !strings.Contains(err.Error(), "only a person, mgmt") {
 		t.Errorf("worker: %v", err)
 	}
 	t.Setenv(envJob, "")
 	t.Setenv(envGrading, "00001")
-	if _, _, err := run(t, "-C", repo, "job", "tell", "00001", "hi"); err == nil || !strings.Contains(err.Error(), "only a person or mgmt") {
+	if _, _, err := run(t, "-C", repo, "job", "tell", "00001", "hi"); err == nil || !strings.Contains(err.Error(), "only a person, mgmt") {
 		t.Errorf("grader: %v", err)
 	}
 	t.Setenv(envGrading, "")

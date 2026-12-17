@@ -14,13 +14,13 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// TellerOnly refuses a job's worker, grader, reviewer or judge: only a person or mgmt steers a
-// job's worker with rotor job tell. getenv is os.Getenv; a worker has $ROTOR_JOB, a judging agent
-// $ROTOR_GRADING.
+// TellerOnly refuses a job's worker, grader, reviewer or judge: only a person, mgmt or a goal
+// director (on its own jobs, DirectorMay) steers a job's worker with rotor job tell. getenv is
+// os.Getenv; a worker has $ROTOR_JOB, a judging agent $ROTOR_GRADING.
 func TellerOnly(getenv func(string) string) error {
 	for _, v := range []string{dispatch.EnvJob, grade.EnvGrading} {
 		if getenv(v) != "" {
-			return fmt.Errorf("only a person or mgmt may tell a job's worker: $%s is set, so this is a job's agent", v)
+			return fmt.Errorf("only a person, mgmt or a goal director may tell a job's worker: $%s is set, so this is a job's agent", v)
 		}
 	}
 	return nil
@@ -77,15 +77,17 @@ func (r TellResult) String() string {
 // TellJob sends text from from to job serial's worker (`rotor job tell`, board key T) through
 // dispatch.Tell: typed when it is idle, queued in the job's inbox when it is working. A job with no
 // live worker gets it as waiting feedback (after any already waiting), which the next worker's
-// first prompt carries. It logs an event with the outcome and the text. core must be reachable:
-// without it rotor can't tell a live worker from a gone one.
+// first prompt carries. It logs an event with the outcome and the text. actor is ticket.Human (a
+// person or mgmt) or ticket.Director (a goal director's tick, on a job it created: the caller
+// checks DirectorMay with VerbTell). core must be reachable: without it rotor can't tell a live
+// worker from a gone one.
 func TellJob(ctx context.Context, data string, core hc.API, actor ticket.Actor, serial int, from, text string) (TellResult, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return TellResult{}, errors.New("empty message")
 	}
-	if actor != ticket.Human {
-		return TellResult{}, fmt.Errorf("only a person or mgmt may tell a job's worker, not the %s", actor)
+	if actor != ticket.Human && actor != ticket.Director {
+		return TellResult{}, fmt.Errorf("only a person, mgmt or a goal director may tell a job's worker, not the %s", actor)
 	}
 	if core == nil {
 		return TellResult{}, errors.New("herdr-core is not reachable")
