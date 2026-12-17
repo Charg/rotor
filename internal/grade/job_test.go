@@ -709,6 +709,7 @@ func TestGraderPromptsCheckAgentInstructions(t *testing.T) {
 	for name, prompt := range map[string]string{"feature": grade.JobPrompt, "bug": grade.BugPrompt} {
 		for _, want := range []string{
 			"creates or changes a convention future agents must follow", "`AGENTS.md`, or whichever file the repo uses",
+			"nor wherever they say conventions go record it at HEAD",
 			"the verdict is `needs_revision`", "feedback names the missing rule",
 			"A one-off gotcha left out of the agent instructions is not a reason to revise",
 		} {

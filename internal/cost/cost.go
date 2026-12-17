@@ -1,5 +1,3 @@
-// Package cost reads Claude Code transcripts into a session's token and dollar totals, and keeps
-// the per-job cost digests rotor writes at reap (state/costs/<NNNNN>.json).
 package cost
 
 import (

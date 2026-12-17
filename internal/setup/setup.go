@@ -1,7 +1,3 @@
-// Package setup implements `rotor init`: it gives a repository a rotor.toml, keeps rotor's state
-// out of git, installs (and updates) the mgmt and planner skills and the hook that records their sessions, and makes sure the project's herdr space and its mgmt,
-// planner and board terminals exist, with their tabs first in the space in that order.
-// Every step is idempotent: a second run changes nothing.
 package setup
 
 import (

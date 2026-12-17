@@ -1,9 +1,3 @@
-// Package hc is a client for herdr-core, the process that owns herdr's terminals.
-//
-// The wire format is JSON-RPC 2.0 over a unix socket, one JSON object per line. Each call opens its
-// own connection, sends one request and reads one response. events.subscribe is the exception: its
-// connection stays open and carries notifications (see Stream). The authoritative API is the core's
-// own OpenRPC document (`hc schema`).
 package hc
 
 import (

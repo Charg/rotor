@@ -1,10 +1,3 @@
-// Package reconcile is the loop that moves a project's jobs through the state machine.
-//
-// A pass observes the project (job and ticket files, event log, the core's terminals, git worktrees) into
-// a State, asks the pure Plan for the actions that state calls for, and has an Effects carry them
-// out. Plan has no side effects and reads nothing but its State, so it is table-tested; every
-// effect lives behind Effects. A pass rebuilds its State from scratch, so it is idempotent and
-// safe to run again after a restart.
 package reconcile
 
 import (

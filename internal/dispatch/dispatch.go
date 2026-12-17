@@ -1,11 +1,3 @@
-// Package dispatch starts a worker on a job and reaps it again.
-//
-// Under merge_policy auto, a fresh DispatchJob first refuses when the default branch has no
-// required status checks (doctor.AutoMergeSafe). DispatchJob cuts a branch and worktree, writes
-// the worker's Claude Code settings, opens a tab in the project's app space (when there is an app),
-// runs the project's setup commands in a fresh worktree, starts the worker in a core terminal, answers Claude Code's folder-trust prompt, sends the first
-// prompt and moves the job to in-progress. Any failure undoes the steps before it and leaves
-// the job ready. Reap removes the terminals, tabs, worktree and local branch.
 package dispatch
 
 import (

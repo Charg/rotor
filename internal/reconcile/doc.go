@@ -1,0 +1,75 @@
+// Package reconcile is the loop that moves a project's jobs through the state machine.
+//
+// A pass observes the project (job and ticket files, event log, the core's terminals, git
+// worktrees) into a State, asks the pure Plan for the actions that state calls for, and has an
+// Effects carry them out. Plan has no side effects and reads nothing but its State, so it is
+// table-tested; every effect lives behind Effects. A pass rebuilds its State from scratch, so it is
+// idempotent and safe to run again after a restart.
+//
+// Facts the plan needs from git or the core are gathered in Observe so the plan stays pure: every
+// repo's worktrees (projectWorktrees), matched to jobs with dispatch.HasWorktree (jobWorktrees,
+// also in JobLeftovers), slots (State.Slots), diffs (State.diff) and logged collisions. Code that
+// works one job takes its repo's config (repoConfig). The terminals of a job skip
+// Terminal.Shapes().
+//
+// A pass starts with resumeAgents, then watchTurns (internal/limit), then deliverMail
+// (dispatch.TellPending, logging MailDetail; none while the account hold holds), all before Plan.
+// Any write under the data directory's jobs/ or state/ wakes the loop for another pass (run.go,
+// relevant), so a record written during a pass is written only when its content changes, and a
+// heartbeat field is refreshed at most every DefaultResync.
+//
+// Any failed → ready move is a retry: Observe reads it from the event log (Retries, State.Retries,
+// beside Redispatches) and the plan emits a Dispatch with Resume set (dispatch.ResumeJob), so the
+// retried job's own terminals, worktree, review worktrees and commits never hold it (WaitLeftover);
+// with its branch gone its leftovers hold it as any job's, and overlap, max_workers, pause and
+// backoff hold it as ever. A leftover hold, then, is of a job readied some other way: its
+// Wait.Reason is Leftovers.HoldReason (the first unsafe leftover and the fix), which the board's
+// held line shows, and Wait.Left and Wait.Unsafe list them all for the expanded pane.
+//
+// A ready job never starts while an active job's touches overlap its own (overlapping in plan.go,
+// through unit.claimed). A repo's shared_touches (config.SharedTouches) are paths many jobs add to
+// at once: jobs still declare them in their touches (the outside-touches check and the planner see
+// them), but the overlap check leaves out every entry touches.Covered says the repo's shared globs
+// cover: a plain path one matches, or an entry equal to one. A broader glob over a shared path
+// still holds, and a Wait's Paths never names a covered entry. Overlap is the only thing shared
+// touches change; conflicts on them go to the merge-time conflict send-back.
+//
+// With a repo's diff_holds on (config.DiffHolds, default off), an active job in merging holds a
+// ready job only when its branch's real diff reaches the ready job's touches: a changed, added or
+// deleted file (GitFacts.Changed, its own files that shared_touches cover left out) that one of the
+// ready job's claimed globs matches (touches.Match); Wait.Paths then names those globs. Jobs in any
+// other active status, and a merging job whose diff git couldn't give (GitFacts.Diffed unset), hold
+// by declared touches. Observe gathers the diff (diffFacts: gitx.Git.DiffFiles of
+// <remote>/<default>...refs/heads/<branch> in the job's repo, the default branch itself without a
+// remote) only for those merging jobs. A dispatch that went ahead past such a job carries the
+// action reason "released past <NNNNN>[, ...]: its diff misses our touches", which the executor
+// logs as "dispatch: <reason>". Nothing stops or re-holds a released job: a later collision is the
+// merge-time conflict send-back's.
+//
+// When a merging job's diff (GitFacts.Changed, diff_holds on) reaches the claimed touches of
+// another active job of its repo whose declared touches overlap its own, the plan (collisions,
+// pure) emits a Collision action on the merging job and the executor logs its reason, "<NNNNN>'s
+// diff now reaches <MMMMM>'s touches: <files> (head <sha12>)" (CollisionDetail), as an event and
+// nothing else: no record, no backoff. It is logged once per pair and head: Observe reads the
+// logged ones back (Collided, State.Collided), so neither the next pass nor a restart repeats it.
+//
+// The plan holds a dispatch with no free slot as WaitSlots (internal/slot), and every
+// agent-starting action as WaitLimited while the account hold holds.
+//
+// Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
+// a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
+// an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's
+// WorktreeDir whose name dispatch.NamedSerial reads and no job of that repo has; a job directory
+// whose spec doesn't parse still counts as its job in every repo; unsafe with a live terminal
+// labelled with its serial, when dirty, when its branch has commits or when git fails) and entries
+// whose directory is gone (StaleMissing), then slot records whose worktree is gone (StaleSlot,
+// always safe, freed by slot.Release). An active job's own worktree, a review worktree of a job in
+// review, or a merging job's landing worktree is never an item, even with its directory gone.
+// Whether a path git lists sits right under a repo's worktree_root is dispatch.UnderWorktreeDir.
+// Removal is action.ReapStale only: prune first ((*dispatch.Dispatcher).PruneWorktrees), then
+// action.Reap for a job, RemoveReviewWorktree for a review worktree and RemoveOrphanWorktree for an
+// orphan; unsafe items only with force. The listing takes no lock and works without a core
+// (StaleReport.NoTerminals); --yes takes the board lock. `rotor doctor` warns through
+// doctor.CheckStale, fed by the Doctor.Stale finder cmd/rotor wires to Stale (doctor can't import
+// this package).
+package reconcile

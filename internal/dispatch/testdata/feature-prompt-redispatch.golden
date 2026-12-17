@@ -14,7 +14,7 @@ Tickets to do, in this order:
 1. Read the spec, the tickets and the repo's agent instructions.
 2. Implement the tickets, test-first where you can. Stay inside the job's scope. You may split the work however you like, including onto subagents, but subagents must not write to this worktree at the same time.
 3. Make one commit per ticket on rotor/00001-f, with the trailer `Rotor-Ticket: 00001/<NN>` naming the ticket, then run `rotor ticket done <NN>`. rotor refuses `done` until that commit is on the branch. Never push to the default branch and never force-push.
-4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.
+4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses), or wherever they say conventions go, in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.
 5. When every ticket is done, run the verify commands until they pass: `just lint`; `just test`;
 6. Write your result to $ROTOR_RESULT (/r/state/results/00001.md): a summary, each ticket with its commit, the files changed, the verify output, and notes for future agents on anything the repo's agent instructions don't already record.
 7. Run `rotor job submit`.

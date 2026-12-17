@@ -1,19 +1,3 @@
-// Package tui is rotor's board: a Bubble Tea view of a project's jobs, grouped by what a person
-// has to do with them (or, behind v, placed by status), with their tickets as a checklist and the
-// live state of their agents.
-//
-// The Model is pure state: everything it learns arrives as a message, so tests drive it with
-// Update and render View without a terminal. What feeds it lives outside, as Loops that Run starts
-// next to the program and that post messages with send:
-//
-//   - FilesMsg: the ticket files, event log and verdicts, reloaded whole (WatchFiles).
-//   - CoreMsg: one event from the core subscription (WatchCore).
-//   - NoticeMsg: a one-line status for the status bar, from any loop.
-//   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
-//     the lock.
-//
-// Action keys (actions.go) run the same internal/action functions as the `rotor job` and
-// `rotor ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board.
 package tui
 
 import (

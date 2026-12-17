@@ -1,11 +1,3 @@
-// Package action is what a person does to a job: ready it with its draft tickets, answer its
-// worker, fail it, retry it, focus its worker, read its log and accept it locally; and ready a
-// single draft ticket. The `rotor job` and `rotor ticket` commands and the board's keys both
-// call it, so a key does exactly what its command does.
-//
-// State changes go through internal/job and internal/ticket transitions. AnswerJob also
-// relays the answer to the worker; an answer that can't be relayed at once waits in
-// ticket.AnswerPath until DeliverAnswers (run by the reconciler) or a redispatch hands it over.
 package action
 
 import (
