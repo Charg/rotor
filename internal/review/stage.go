@@ -365,11 +365,17 @@ func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Eve
 	detail := fmt.Sprintf("changes requested, review round %d (%d/%d sent back): %s", round, n+1, limit, strings.Join(ids, "; "))
 	if !rec.Sent {
 		text := Feedback(n+1, limit, path, rep)
-		told, err := s.sendFeedback(ctx, f.Serial, f.Worker, text)
+		told, err := s.sendFeedback(ctx, f, text)
 		if err != nil {
 			return err
 		}
 		switch told {
+		case dispatch.Parked:
+			// The goal is held: the worker hears of it once the goal is active again.
+			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
+				return err
+			}
+			detail += "; " + dispatch.ParkedDetail(f.Goal, "findings")
 		case dispatch.Gone:
 			// The reconciler replaces the worker; its successor gets the findings in its first prompt.
 			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
@@ -447,16 +453,13 @@ func Feedback(n, limit int, path string, rep Report) string {
 	return b.String()
 }
 
-// sendFeedback tells job serial's worker text (dispatch.Tell): typed when it is idle, queued in
+// sendFeedback tells job f's worker text (dispatch.TellJob): typed when it is idle, queued in
 // its inbox when it is busy. It reports dispatch.Gone when the worker is gone (finished or
-// removed) or there is none.
-func (s *Stage) sendFeedback(ctx context.Context, serial int, worker, text string) (dispatch.Told, error) {
-	if worker == "" {
-		return dispatch.Gone, nil
-	}
-	told, err := dispatch.Tell(ctx, s.D.Core, s.data(), serial, worker, text)
+// removed) or there is none, and dispatch.Parked, sending nothing, while f's goal is held.
+func (s *Stage) sendFeedback(ctx context.Context, f *job.Job, text string) (dispatch.Told, error) {
+	told, err := dispatch.TellJob(ctx, s.D.Core, s.data(), f, text)
 	if err != nil {
-		return "", fmt.Errorf("send the findings to worker %s: %w", worker, err)
+		return "", fmt.Errorf("send the findings to worker %s: %w", f.Worker, err)
 	}
 	return told, nil
 }

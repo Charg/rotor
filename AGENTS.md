@@ -130,7 +130,8 @@ No code path dispatches, grades or reviews a single ticket.
 - Messages to a live agent go through `dispatch.Tell` (typed when idle, queued in the job's inbox
   when busy, gone reported; a busy worker is never an error or retry). Only `Tell` and the first
   prompt type into terminals, besides the inbox pointer, the resume note and the escalation relay,
-  all through `hc.SendWhenReady`. See `internal/dispatch`.
+  all through `hc.SendWhenReady`. A send-back tells the worker through `dispatch.TellJob`, which
+  parks the text (`dispatch.Parked`) while the job's goal is held. See `internal/dispatch`.
 - No code path starts an agent while the account hold holds: the plan holds it as `WaitLimited`,
   and a step that starts one itself checks `limit.Held`. An idle agent's turn is read for a refusal
   only through `limit.Check`; a refused judging agent is left as it is. See `internal/limit`.

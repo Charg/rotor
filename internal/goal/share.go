@@ -8,6 +8,19 @@ import (
 // AdHoc is the implicit goal of the jobs that belong to no running goal, in Weights and Shares.
 const AdHoc = ""
 
+// Holding reports whether goal slug is held, and why (its Hold). An empty slug (an ad-hoc job's)
+// or a goal that doesn't exist is not held.
+func Holding(data, slug string) (Hold, bool, error) {
+	if slug == "" || !Exists(data, slug) {
+		return "", false, nil
+	}
+	g, err := Load(data, slug)
+	if err != nil {
+		return "", false, err
+	}
+	return g.Hold, g.Status == Held, nil
+}
+
 // Shared reports whether a goal in status s counts toward a share of max_workers: active, held
 // or confirm. A draft, done or abandoned goal's jobs count as ad hoc.
 func (s Status) Shared() bool { return s == Active || s == Held || s == Confirm }

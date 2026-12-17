@@ -30,7 +30,9 @@
 //
 // Goals active, held or confirm (Status.Shared) share max_workers with ad-hoc jobs by weight:
 // Weights (ShareWeight, default 1; config's adhoc_weight for AdHoc) and Shares (largest
-// remainder). internal/reconcile dispatches by them and doctor reports them.
+// remainder). internal/reconcile dispatches by them and doctor reports them. Holding says whether a
+// job's goal is held: its jobs then start no worker and send-backs park their feedback
+// (dispatch.TellJob).
 //
 // Jobs name their goal in their spec's goal field (internal/job). rotor goal commands go through
 // internal/action, so the board and the CLI call the same functions.

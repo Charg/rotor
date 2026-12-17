@@ -643,6 +643,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	if err := r.deliverMail(ctx, s); err != nil {
 		p.Done = append(p.Done, Outcome{Kind: DeliverMail, Err: err})
 	}
+	// A resumed goal's worker gets the feedback a send-back parked while the goal was held.
+	if err := r.deliverParked(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: DeliverParked, Err: err})
+	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
 			break

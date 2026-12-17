@@ -274,3 +274,31 @@ func TestGoalFacts(t *testing.T) {
 		t.Errorf("Held = %v", g.Held)
 	}
 }
+
+// A held goal's in-progress job whose worker died, or was bricked by the usage limit, starts no
+// worker: its replacement waits as WaitGoal. A job past its redispatches still fails.
+func TestHeldGoalWorkerNotReplaced(t *testing.T) {
+	s := fstate(3, touching(t, 1, ticket.InProgress, "worker: w1", "a1"), touching(t, 2, ticket.InProgress, "worker: w2", "a2"),
+		touching(t, 3, ticket.InProgress, "worker: w3", "h3"))
+	s.Goals = GoalFacts{On: true, Of: map[ticket.ID]string{fid(1): "a", fid(2): "a"}, Weight: map[string]int{"a": 1, goal.AdHoc: 1},
+		Held: map[string]string{"a": "paused"}}
+	s.Redispatches = map[ticket.ID]int{fid(2): MaxRedispatches}
+	d := Decide(s)
+	var acts []string
+	for _, a := range d.Actions {
+		acts = append(acts, string(a.Kind)+" "+a.ID.String())
+	}
+	if want := []string{"fail 00002", "redispatch 00003"}; !slices.Equal(acts, want) {
+		t.Errorf("actions = %q, want %q", acts, want)
+	}
+	if len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitGoal || d.Waiting[0].Goal != "a" ||
+		d.Waiting[0].Reason != "goal a held: paused; worker w1 is gone" {
+		t.Errorf("waiting = %+v", d.Waiting)
+	}
+
+	// Without the hold it is redispatched.
+	s.Goals.Held = nil
+	if got := Plan(s); len(got) == 0 || got[0].Kind != Redispatch || got[0].ID != fid(1) {
+		t.Errorf("after the hold: %v", got)
+	}
+}

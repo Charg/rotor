@@ -74,17 +74,14 @@ func describe(err error) string {
 	return "invalid verdict: " + err.Error()
 }
 
-// sendFeedback tells job serial's worker its feedback (dispatch.Tell): typed when it is idle,
+// sendFeedback tells job f's worker its feedback (dispatch.TellJob): typed when it is idle,
 // queued in its inbox when it is busy. It reports dispatch.Gone when the worker is gone (finished
 // or removed) or there is none: the job then goes back to in-progress anyway and the reconciler
-// replaces the worker.
-func (g *Grader) sendFeedback(ctx context.Context, serial int, worker, text string) (dispatch.Told, error) {
-	if worker == "" {
-		return dispatch.Gone, nil
-	}
-	told, err := dispatch.Tell(ctx, g.D.Core, g.data(), serial, worker, text)
+// replaces the worker. While f's goal is held it sends nothing and reports dispatch.Parked.
+func (g *Grader) sendFeedback(ctx context.Context, f *job.Job, text string) (dispatch.Told, error) {
+	told, err := dispatch.TellJob(ctx, g.D.Core, g.data(), f, text)
 	if err != nil {
-		return "", fmt.Errorf("send feedback to worker %s: %w", worker, err)
+		return "", fmt.Errorf("send feedback to worker %s: %w", f.Worker, err)
 	}
 	return told, nil
 }

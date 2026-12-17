@@ -69,6 +69,14 @@
 // preempted: a borrowed slot returns when its job leaves the active statuses, and the goal owed
 // it takes it first. A goal whose share rounds to 0 runs only on borrowed slots (doctor warns).
 //
+// A held goal's jobs start no worker: besides their ready jobs, an in-progress job's dead or
+// bricked worker isn't replaced (WaitGoal, step 4; one past MaxRedispatches still fails). Grading,
+// review and merging go on, and their send-backs park the feedback (dispatch.TellJob,
+// dispatch.Parked) instead of telling the worker. Once the goal is active again, deliverParked
+// (parked.go, each pass before Plan beside deliverMail, none while the account hold holds) tells a
+// live worker its parked feedback (marked with ticket.MarkSending first, cleared once told, logged
+// as ParkedDeliveredDetail); a dead one's replacement gets it in its first prompt.
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's

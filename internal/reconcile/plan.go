@@ -307,14 +307,23 @@ func Decide(s State) Decision {
 			continue
 		}
 		dead := s.deadWorker(u)
+		// A held goal's job starts no worker: its replacement waits until the goal is active again.
+		slug, why, goalHeld := s.Goals.held(u.id)
 		if dead == "" {
 			// 4a. A worker whose session a usage limit bricked is replaced, not counted.
-			if b, ok := s.brickedWorker(u); ok && act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")") {
+			b, ok := s.brickedWorker(u)
+			switch {
+			case !ok:
+			case goalHeld:
+				d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, "worker "+b.Terminal+" bricked by the usage limit"))
+			case act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")"):
 				d.Actions[len(d.Actions)-1].Replaces = b.Terminal
 			}
 			continue
 		}
-		if n := s.Redispatches[u.id]; n < MaxRedispatches {
+		if n := s.Redispatches[u.id]; n < MaxRedispatches && goalHeld {
+			d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, dead))
+		} else if n < MaxRedispatches {
 			act(u.id, Redispatch, dead)
 		} else {
 			act(u.id, Fail, fmt.Sprintf("%s after %d redispatch%s", dead, n, plural(n, "es")))
