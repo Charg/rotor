@@ -76,6 +76,10 @@ type Options struct {
 	Project string
 	// Version is rotor's version, shown dim at the status bar's right so an old build is visible.
 	Version string
+	// Latest is the latest rotor release in doctor's release cache (doctor.CachedRotor), "" when
+	// none is cached. When it is newer than Version the status bar shows "0.5.0 → 0.6.0". The
+	// board never looks it up itself.
+	Latest string
 	// Data is the project's data directory: its jobs and rotor's state.
 	Data        string
 	MaxAttempts int

@@ -266,3 +266,38 @@ func TestHeaderGap(t *testing.T) {
 		t.Errorf("inbox row click: selected %s, want 00004/02", m.sel)
 	}
 }
+
+// With a newer release in the cache the status bar shows "0.5.0 → 0.6.0", the arrow part in the
+// warning tone; a current, missing or dev build shows the version as before.
+func TestStatusBarVersionBehind(t *testing.T) {
+	bar := func(o Options) (string, string) {
+		t.Helper()
+		m := newModel(hctest.New(), o)
+		send(t, m, tea.WindowSizeMsg{Width: 80, Height: 20}, FilesMsg{Files: files()})
+		b := m.statusBar(80)
+		if n := ansi.StringWidth(b); n != 80 {
+			t.Errorf("status bar is %d cells, want 80: %q", n, ansi.Strip(b))
+		}
+		return b, ansi.Strip(b)
+	}
+	raw, b := bar(Options{Version: "0.5.0", Latest: "v0.6.0"})
+	if !strings.HasSuffix(b, "0.5.0 → 0.6.0") {
+		t.Errorf("behind: %q", b)
+	}
+	if !strings.Contains(raw, stWarn.Render(" → 0.6.0")) || !strings.Contains(raw, stDim.Render("0.5.0")) {
+		t.Errorf("behind: the arrow part isn't in the warning tone: %q", raw)
+	}
+	if _, b := bar(Options{Version: "v0.5.0", Latest: "v0.6.0"}); !strings.HasSuffix(b, "v0.5.0 → v0.6.0") {
+		t.Errorf("behind, v-prefixed: %q", b)
+	}
+	for _, o := range []Options{
+		{Version: "0.5.0", Latest: "v0.5.0"},
+		{Version: "0.6.1", Latest: "v0.6.0"},
+		{Version: "0.5.0"},
+		{Version: "dev-0123456789ab", Latest: "v0.6.0"},
+	} {
+		if _, b := bar(o); strings.Contains(b, "→") || !strings.HasSuffix(b, o.Version) {
+			t.Errorf("%+v: %q", o, b)
+		}
+	}
+}
