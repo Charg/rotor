@@ -20,6 +20,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/review"
@@ -716,8 +717,9 @@ func TestStageResumeAfterFindingsSent(t *testing.T) {
 	}
 }
 
-// A busy worker is an error, retried next pass; it then gets the findings once.
-func TestStageWorkerBusyRetries(t *testing.T) {
+// A busy worker gets the findings in the job's inbox, once, and the job goes back at once: no
+// error, no retry.
+func TestStageWorkerBusyQueues(t *testing.T) {
 	p := newProject(t, "correctness")
 	p.step(t)
 	p.answer(t, "correctness", noFindings)
@@ -726,21 +728,18 @@ func TestStageWorkerBusyRetries(t *testing.T) {
 	if err := p.core.SetStatus(p.worker, &hc.Status{State: hc.StatusWorking}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.stage().Review(t.Context(), jid); err == nil || !strings.Contains(err.Error(), "send the findings") {
+	if _, err := p.stage().Review(t.Context(), jid); err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if got := p.status(t); got != ticket.Review {
-		t.Fatalf("status = %s", got)
-	}
-	if err := p.core.SetStatus(p.worker, idle); err != nil {
-		t.Fatal(err)
-	}
-	p.step(t)
 	if got := p.status(t); got != ticket.InProgress {
 		t.Fatalf("status = %s", got)
 	}
-	if got := p.core.Sent(p.worker); len(got) != 1 {
-		t.Errorf("worker got %q", got)
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("typed into a working worker: %q", got)
+	}
+	names, _ := inbox.Pending(inbox.Dir(p.data, jid.Job))
+	if len(names) != 1 {
+		t.Errorf("inbox = %v", names)
 	}
 	if got := p.runs(); got[review.Judge] != 1 {
 		t.Errorf("runs = %v", got)

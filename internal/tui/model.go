@@ -315,7 +315,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleKey(msg)
 	default:
-		if m.mode == modeAnswer || m.mode == modeWaive {
+		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell {
 			var cmd tea.Cmd
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd

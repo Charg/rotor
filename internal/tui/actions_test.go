@@ -9,11 +9,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -242,13 +244,64 @@ func TestActionAnswerJobBusyWorker(t *testing.T) {
 	b.keys(t, "a")
 	b.typeText(t, "Use flock.")
 	b.keys(t, "ctrl+s")
-	b.wantNotice(t, "answer saved for the worker (worker "+b.w+" is busy)", false)
+	b.wantNotice(t, "answer queued in worker "+b.w+"'s inbox: it is working", false)
 	if len(b.core.Sent(b.w)) != 0 {
-		t.Error("sent to a busy worker")
+		t.Error("typed into a busy worker")
 	}
-	if waiting, _ := ticket.PendingAnswer(b.root, ticket.JobID(1)); waiting != "Use flock." {
+	if waiting, _ := ticket.PendingAnswer(b.root, ticket.JobID(1)); waiting != "" {
 		t.Errorf("waiting %q", waiting)
 	}
+	if queued, _ := inbox.Pending(inbox.Dir(b.root, 1)); len(queued) != 1 {
+		t.Errorf("queued %v", queued)
+	}
+}
+
+// T on an in-progress job opens the tell form; its message is typed into an idle worker and queued
+// in the inbox of a working one, as rotor job tell does.
+func TestActionTellJob(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: in-progress\nworker: "+b.w+"\n---\n# The feature\n")
+	b.reload(t)
+	b.keys(t, "b")
+	b.pickJob(t, 1)
+	if hints := b.actionHints(); !slices.Contains(hints, "T tell") {
+		t.Errorf("hints %v", hints)
+	}
+	b.keys(t, "T")
+	if b.mode != modeTell || !strings.Contains(b.screen(), "tell the worker of 00001 The feature") {
+		t.Fatalf("T: mode %v\n%s", b.mode, b.screen())
+	}
+	b.keys(t, "ctrl+s")
+	if b.mode != modeTell || !strings.Contains(b.screen(), "empty message") {
+		t.Fatalf("empty message not refused:\n%s", b.screen())
+	}
+	b.typeText(t, "Rebase first.")
+	b.keys(t, "ctrl+s")
+	b.wantNotice(t, "00001: typed into worker "+b.w, false)
+	want := action.TellMessage(1, action.TellFromPerson, "Rebase first.")
+	if sent := b.core.Sent(b.w); len(sent) != 1 || sent[0] != want {
+		t.Errorf("sent %q", sent)
+	}
+
+	_ = b.core.SetStatus(b.w, &hc.Status{State: hc.StatusWorking})
+	b.keys(t, "T")
+	b.typeText(t, "And run the tests.")
+	b.keys(t, "ctrl+s")
+	b.wantNotice(t, "00001: queued in worker "+b.w+"'s inbox: it is working", false)
+	if queued, _ := inbox.Pending(inbox.Dir(b.root, 1)); len(queued) != 1 || len(b.core.Sent(b.w)) != 1 {
+		t.Errorf("queued %v, sent %q", queued, b.core.Sent(b.w))
+	}
+
+	// A done job has no worker to tell.
+	testutil.WriteFile(t, b.root, "jobs/rotor-00001/spec.md", "---\nstatus: done\n---\n# The feature\n")
+	b.reload(t)
+	b.keys(t, "d")
+	b.pickJob(t, 1)
+	b.keys(t, "T")
+	if b.mode != modeBoard {
+		t.Error("tell form for a done job")
+	}
+	b.wantNotice(t, "tell: job 00001 is done: it has no worker to tell", true)
 }
 
 func TestActionAnswerJobValidation(t *testing.T) {
@@ -316,7 +369,7 @@ func TestActionJobFocusAndLog(t *testing.T) {
 		attached = append(attached, addr)
 		return nil
 	}}, "in-progress")
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "x fail"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"T tell", "f focus", "l log", "x fail"}) {
 		t.Errorf("hints %v", hints)
 	}
 	// f focuses the job's worker, as action.Focus does for `rotor job focus`.

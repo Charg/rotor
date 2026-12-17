@@ -534,10 +534,33 @@ just test   # go test ./...
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context: after a cancel
   (the board quitting) the caller's context makes every cleanup call fail at once. The
   `hctest`/`apptest` fakes return `ctx.Err()` on a done context, so tests catch this.
-- Type into an agent terminal only with `hc.SendWhenReady`. The core's `terminal.send` `if`
-  accepts only `idle` or `working`, and a `done` terminal needs a status check first. Handle
-  `busy` and `gone`: park the text under `state/` (see `answers/`, `feedback/`) and hand it to
-  the next worker's first prompt.
+- A job's inbox is `internal/inbox` (`inbox.Dir`: `state/inbox/<NNNNN>/`, `pending/` and
+  `delivered/`), keyed by the job's serial, never the terminal: its worker gets `$ROTOR_INBOX`
+  (`inbox.Env`, set in `launch`) and settings with PostToolUse and Stop hooks running
+  `<rotor binary> inbox --hook` (`dispatch.InboxHooks`), which hand pending messages over and move
+  them to `delivered/` (`inbox.Hook`). A hook's note (`inbox.Note`, starting `inbox.NotePrefix`)
+  names the files and never carries their text; the worker prompt says such notes are rotor's and
+  outrank the plan. `rotor inbox --hook` only reads and moves files (no core, no network) and always
+  exits 0. Graders, reviewers and the judge get no inbox.
+- Messages to a live agent go through `dispatch.Tell(ctx, core, data, serial, terminal, text)`;
+  only `Tell` and the first prompt type into terminals. `Tell` types into an idle (or done) agent
+  through `hc.SendWhenReady` (`dispatch.Typed`), writes to the job's inbox for a busy one
+  (`dispatch.Queued`) and reports `dispatch.Gone`; queued counts as sent (feedback records are
+  marked sent, answers cleared, the event's detail gets `dispatch.QueuedDetail`), so a busy worker
+  is never an error or a retry. Park a gone worker's text under `state/` (see `answers/`,
+  `feedback/`) for the next worker's first prompt. Each pass the reconciler's `deliverMail`
+  (before `Plan`, none while the account hold holds) types one pointer for an idle worker with
+  pending mail (`dispatch.TellPending`: delivered first, moved back to pending when busy, gone or
+  failed) and logs `reconcile.MailDetail`. The other typists are the first prompts (dispatch,
+  graders, reviewers), `resumeAgents`' resume note and the escalation relay to mgmt, all through
+  `hc.SendWhenReady`, whose `terminal.send` `if` accepts only `idle` or `working` (a `done`
+  terminal needs a status check first).
+- A person or mgmt steers a running worker with `rotor job tell <NNNNN> <message>` (board key `T`
+  on an in-progress job, `modeTell`), both through `action.TellJob`: `dispatch.Tell` of
+  `action.TellMessage`, or, with no live worker, waiting feedback after any already waiting; it
+  logs `tell: <outcome>: <text>` and refuses a draft, ready or done job (`action.Tellable`). The
+  command refuses a job's worker or judging agent (`action.TellerOnly`: `$ROTOR_JOB`,
+  `$ROTOR_GRADING`), but not mgmt.
 - Reconciler steps must be idempotent across restarts. Keep per-job progress in a record
   under `state/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.

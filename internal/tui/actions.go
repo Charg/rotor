@@ -32,6 +32,7 @@ const (
 	modeBoard   mode = iota
 	modeAnswer       // the answer form
 	modeWaive        // the waive form: the reason for waiving review
+	modeTell         // the tell form: a message for the job's worker
 	modeConfirm      // a y/n confirmation of a destructive action
 	modeLog          // the selected ticket's event log
 )
@@ -85,7 +86,8 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // jobKey handles an action key on job f's card, calling the same internal/action function
 // as the `rotor job` command: r readies the job and its draft tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
-// a failed job, W waives review for one in or failed at review (prompting for the reason), m accepts a merging job locally, o opens its PR in the browser, D reaps
+// a failed job, W waives review for one in or failed at review (prompting for the reason), T tells
+// its worker a message (prompting for it), m accepts a merging job locally, o opens its PR in the browser, D reaps
 // what its workers left behind and e opens a done spike's report or the review report.
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	data, serial, id := m.opts.Data, f.Serial, ticket.JobID(f.Serial)
@@ -148,6 +150,16 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		m.answer.Placeholder = "why review is waived; it goes in the event log and the PR body"
 		m.sizeAnswer()
 		return m.answer.Focus()
+	case "T":
+		if err := action.Tellable(f); err != nil {
+			m.fail(fmt.Errorf("tell: %w", err))
+			return nil
+		}
+		m.mode, m.target, m.answerErr = modeTell, id, ""
+		m.answer.Reset()
+		m.answer.Placeholder = "a message for the worker; enter for a new line"
+		m.sizeAnswer()
+		return m.answer.Focus()
 	case "m":
 		return m.merge(id, f.Status)
 	case "o":
@@ -165,7 +177,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
+	case "r", "a", "T", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
 		return true
 	}
 	return false
@@ -348,6 +360,34 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd
 		}
+	case modeTell:
+		switch key {
+		case "esc":
+			m.mode = modeBoard
+			m.answer.Blur()
+			m.notice, m.noticeErr = "tell cancelled", false
+		case "ctrl+s":
+			text := strings.TrimSpace(m.answer.Value())
+			if text == "" {
+				m.answerErr = "empty message: type one, or esc to cancel"
+				return m, nil
+			}
+			m.mode = modeBoard
+			m.answer.Blur()
+			data, id, api := m.opts.Data, m.target, m.opts.API
+			return m, m.run("tell", func(ctx context.Context) (string, error) {
+				res, err := action.TellJob(ctx, data, api, ticket.Human, id.Job, action.TellFromPerson, text)
+				if err != nil {
+					return "", err
+				}
+				return id.String() + ": " + res.String(), nil
+			})
+		default:
+			m.answerErr = ""
+			var cmd tea.Cmd
+			m.answer, cmd = m.answer.Update(msg)
+			return m, cmd
+		}
 	case modeAnswer:
 		switch key {
 		case "esc":
@@ -394,6 +434,7 @@ func (m *Model) actionHints() []string {
 		_, hasWorker := m.jobWorker(f)
 		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
 		add(f.Status == ticket.NeedsInput, "a answer")
+		add(f.Status == ticket.InProgress, "T tell")
 		add(hasWorker || f.Worker != "", "f focus")
 		add(action.Shapeable(f) == nil, "B brainstorm")
 		add(true, "l log")
@@ -412,7 +453,7 @@ func (m *Model) actionHints() []string {
 // modalPane renders the open form (answer or log) in place of the detail pane: as tall as it needs,
 // in at most max lines. It returns nil on the board.
 func (m *Model) modalPane(w, maxH int) []string {
-	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeLog) || maxH < 2 {
+	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeLog) || maxH < 2 {
 		return nil
 	}
 	title := m.target.String()
@@ -440,6 +481,13 @@ func (m *Model) modalPane(w, maxH int) []string {
 	case modeWaive:
 		title = "waive review of " + title
 		body = append(body, stBold.Render("reason"), stDim.Render("  the job moves to merging; the reason goes in the event log, and the PR body lists the waived findings"))
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
+	case modeTell:
+		title = "tell the worker of " + title
+		body = append(body, stBold.Render("message"), stDim.Render("  typed into the worker when it is idle, else put in its inbox for its next tool call"))
 		body = append(body, strings.Split(m.answer.View(), "\n")...)
 		if m.answerErr != "" {
 			body = append(body, stErrText.Render(m.answerErr))
@@ -513,6 +561,8 @@ func (m *Model) modalKeys() string {
 		return "ctrl+s send · enter new line · esc cancel"
 	case modeWaive:
 		return "ctrl+s waive · enter new line · esc cancel"
+	case modeTell:
+		return "ctrl+s send · enter new line · esc cancel"
 	case modeLog:
 		return "jk scroll · esc close"
 	case modeConfirm:

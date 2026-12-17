@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
-	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -289,15 +289,18 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
 		text := grade.JobChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target) + w.releasedNote(t)
-		sent, err := w.send(ctx, t, text)
+		told, err := w.send(ctx, t, text)
 		if err != nil {
 			return err
 		}
-		if !sent {
+		switch told {
+		case dispatch.Gone:
 			if err := ticket.SaveFeedback(data, t.ID, text); err != nil {
 				return err
 			}
 			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
+		case dispatch.Queued:
+			detail += "; " + dispatch.QueuedDetail(t.Worker, "feedback")
 		}
 		rec.Round, rec.Sent = round, true
 		if err := saveChecksRecord(data, t.ID, rec); err != nil {
@@ -331,20 +334,18 @@ func (w *Watcher) checksFeedback(ctx context.Context, url string, failed []prChe
 	return b.String()
 }
 
-// send types text into t's worker. It reports false when the worker is gone, or when there is no
-// core to reach it through; a busy worker is an error, so the next pass tries again.
-func (w *Watcher) send(ctx context.Context, t subject, text string) (bool, error) {
+// send tells t's worker text (dispatch.Tell): typed when it is idle, queued in its inbox when it
+// is busy. It reports dispatch.Gone when the worker is gone, or when there is no core to reach it
+// through.
+func (w *Watcher) send(ctx context.Context, t subject, text string) (dispatch.Told, error) {
 	if t.Worker == "" || w.Core == nil {
-		return false, nil
+		return dispatch.Gone, nil
 	}
-	r, err := hc.SendWhenReady(ctx, w.Core, hc.SendParams{Terminal: t.Worker, Text: text})
-	switch {
-	case err != nil:
-		return false, fmt.Errorf("send PR feedback to worker %s: %w", t.Worker, err)
-	case r.Outcome == hc.SendBusy:
-		return false, fmt.Errorf("send PR feedback to worker %s: it is %s", t.Worker, r)
+	told, err := dispatch.Tell(ctx, w.Core, w.data(), t.ID.Job, t.Worker, text)
+	if err != nil {
+		return "", fmt.Errorf("send PR feedback to worker %s: %w", t.Worker, err)
 	}
-	return r.Outcome == hc.SendDelivered, nil
+	return told, nil
 }
 
 // mergingRound counts id's moves into merging in the event log: one per stay in merging.

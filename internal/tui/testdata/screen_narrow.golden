@@ -30,4 +30,4 @@ Recent   10m  grading → in-progress   needs_revision: add tests
 │  go test ./...                                                               │
 │ok  internal/tui                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-f focus · l log · x fail  │  v kanban · enter open · / filter · ? keys · q quit
+T tell · f focus · l log · x fail  │  v kanban · enter open · / filter · ? keys…

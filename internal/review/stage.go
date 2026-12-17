@@ -364,16 +364,19 @@ func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Eve
 	detail := fmt.Sprintf("changes requested, review round %d (%d/%d sent back): %s", round, n+1, limit, strings.Join(ids, "; "))
 	if !rec.Sent {
 		text := Feedback(n+1, limit, path, rep)
-		sent, err := s.sendFeedback(ctx, f.Worker, text)
+		told, err := s.sendFeedback(ctx, f.Serial, f.Worker, text)
 		if err != nil {
 			return err
 		}
-		if !sent {
+		switch told {
+		case dispatch.Gone:
 			// The reconciler replaces the worker; its successor gets the findings in its first prompt.
 			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
 				return err
 			}
 			detail += "; worker " + f.Worker + " is gone, findings saved for the next worker"
+		case dispatch.Queued:
+			detail += "; " + dispatch.QueuedDetail(f.Worker, "findings")
 		}
 		rec.Sent = true
 		if err := saveRecord(data, f.Serial, Judge, rec); err != nil {
@@ -443,20 +446,18 @@ func Feedback(n, limit int, path string, rep Report) string {
 	return b.String()
 }
 
-// sendFeedback sends worker text. It reports false when the worker is gone (finished or removed)
-// or there is none. A busy worker is an error, so the next pass tries again.
-func (s *Stage) sendFeedback(ctx context.Context, worker, text string) (bool, error) {
+// sendFeedback tells job serial's worker text (dispatch.Tell): typed when it is idle, queued in
+// its inbox when it is busy. It reports dispatch.Gone when the worker is gone (finished or
+// removed) or there is none.
+func (s *Stage) sendFeedback(ctx context.Context, serial int, worker, text string) (dispatch.Told, error) {
 	if worker == "" {
-		return false, nil
+		return dispatch.Gone, nil
 	}
-	r, err := hc.SendWhenReady(ctx, s.D.Core, hc.SendParams{Terminal: worker, Text: text})
-	switch {
-	case err != nil:
-		return false, fmt.Errorf("send the findings to worker %s: %w", worker, err)
-	case r.Outcome == hc.SendBusy:
-		return false, fmt.Errorf("send the findings to worker %s: it is %s", worker, r)
+	told, err := dispatch.Tell(ctx, s.D.Core, s.data(), serial, worker, text)
+	if err != nil {
+		return "", fmt.Errorf("send the findings to worker %s: %w", worker, err)
 	}
-	return r.Outcome == hc.SendDelivered, nil
+	return told, nil
 }
 
 // finish moves job f out of review to status to, after removing what review left of it: its

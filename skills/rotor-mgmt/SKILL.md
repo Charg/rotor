@@ -28,7 +28,7 @@ here, suggest moving it to the planner tab.
 **Never change job or ticket state except through `rotor job` and `rotor ticket`
 commands.** Don't edit a spec's or ticket's frontmatter (`status`, `attempts`, `worker`, `branch`,
 `worktree`, `pr`), don't edit or delete files in rotor's state directory, don't move or
-rename job or ticket files, and don't kill, remove or type into worker terminals. rotor owns all of that; editing
+rename job or ticket files, and don't kill, remove or type into worker terminals (to steer a worker, use `rotor job tell`). rotor owns all of that; editing
 it by hand desynchronises the board and the reconciler.
 
 The commands you use:
@@ -39,6 +39,7 @@ The commands you use:
 | `rotor job show <NNNNN>` | one job: frontmatter, body and tickets |
 | `rotor job log <NNNNN>` | the job's event log, its tickets' included |
 | `rotor job answer <NNNNN> "<answer>"` | answer a worker's question (needs-input → in-progress) |
+| `rotor job tell <NNNNN> "<message>"` | steer a running job's worker: typed when it is idle, else queued in its inbox for its next tool call |
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
 | `rotor job waive <NNNNN> --reason "<why>"` | person only: move a job in or failed at code review to merging; never run it, suggest it |
@@ -62,6 +63,13 @@ duplicates; the planner and the human group its tickets into real jobs.
 
 Only the human decides to retry, fail, ready or merge. Propose the command and wait for them to say
 so, unless they have told you to go ahead.
+
+`rotor job tell` is the way to steer a running job: when the human asks you to pass something to a
+worker, or a decision it needs reaches you some other way, run `rotor job tell <NNNNN> "<message>"`.
+rotor types it in when the worker is idle, or puts it in the job's inbox when it is working, which
+the worker reads at its next tool call and ranks above its plan. It prints typed, queued or gone
+(gone: saved for the next worker). Pass on what the human decided; don't redirect a worker beyond
+its spec on your own judgment.
 
 ## `rotor: failed <NNNNN>`
 
