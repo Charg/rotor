@@ -12,7 +12,7 @@ import (
 )
 
 // supersededBoard has failed job 00030 superseded by 00031 (in review) and 00032 (done), and
-// 00033 ready, blocked by 00030, and 00034 merging after it.
+// 00033 ready, blocked by 00030 and by 00035 (in progress), and 00034 merging after 00030.
 func supersededBoard(t *testing.T) *actionBoard {
 	t.Helper()
 	b := newActionBoard(t, Options{Config: config.Default("/repo")})
@@ -20,7 +20,8 @@ func supersededBoard(t *testing.T) *actionBoard {
 		"jobs/big-00030/spec.md":   "---\nstatus: superseded\nsuperseded_by: [\"00031\", \"00032\"]\n---\n# Too big\n",
 		"jobs/half-00031/spec.md":  "---\nstatus: review\n---\n# First half\n",
 		"jobs/other-00032/spec.md": "---\nstatus: done\n---\n# Second half\n",
-		"jobs/after-00033/spec.md": "---\nstatus: ready\nblocked_by: [\"00030\"]\n---\n# After\n",
+		"jobs/after-00033/spec.md": "---\nstatus: ready\nblocked_by: [\"00030\", \"00035\"]\n---\n# After\n",
+		"jobs/prep-00035/spec.md":  "---\nstatus: in-progress\n---\n# Prep\n",
 		"jobs/late-00034/spec.md":  "---\nstatus: merging\nmerges_after: [\"00030\"]\nbranch: rotor/00034-late\n---\n# Late\n",
 	} {
 		testutil.WriteFile(t, b.root, path, spec)
@@ -47,8 +48,8 @@ func TestGoldenSupersededCards(t *testing.T) {
 			t.Errorf("cards lack %q:\n%s", w, plain)
 		}
 	}
-	if got := b.jobBlockers(b.files.Jobs[33]); got != "00030" {
-		t.Errorf("blockers = %q, want 00030 while 00031 isn't done", got)
+	if got := b.jobBlockers(b.files.Jobs[33]); got != "00030 00035" {
+		t.Errorf("blockers = %q, want 00030 while 00031 isn't done, and 00035", got)
 	}
 	b.showDone = true
 	var inDone bool
@@ -72,8 +73,8 @@ func TestGoldenSupersededCards(t *testing.T) {
 		t.Errorf("superseded job in section %q, want Done", g)
 	}
 	b.files.Jobs[31].Status = ticket.Done
-	if got := b.jobBlockers(b.files.Jobs[33]); got != "" {
-		t.Errorf("blockers = %q once the replacements are done", got)
+	if got := b.jobBlockers(b.files.Jobs[33]); got != "00035" {
+		t.Errorf("blockers = %q once the replacements are done, want 00035", got)
 	}
 }
 
@@ -115,6 +116,11 @@ func TestSupersededDetail(t *testing.T) {
 	check("a replacement in review", true)
 	b.files.Jobs[31].Status = ticket.Done
 	check("replacements done", false)
+	// The resolved blocker drops out of the facts; the unresolved one stays.
+	facts := ansi.Strip(strings.Join(b.jobFacts(after), "\n"))
+	if !strings.Contains(facts, "00035") || strings.Contains(facts, "00030") {
+		t.Errorf("jobFacts = %q, want 00035 listed and 00030 gone", facts)
+	}
 }
 
 // Jumping to a superseded job opens the collapsed Done column it shows in.

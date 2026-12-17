@@ -280,7 +280,7 @@ func SupersedeJob(data string, actor ticket.Actor, serial int, by []int) (events
 	if err != nil {
 		return events.Event{}, err
 	}
-	by = dedupe(by)
+	by = union(nil, by) // repeats dropped
 	if err := job.CheckSupersede(serial, by, store.Jobs); err != nil {
 		return events.Event{}, err
 	}
@@ -290,17 +290,6 @@ func SupersedeJob(data string, actor ticket.Actor, serial int, by []int) (events
 		Edit:   func(f *job.Job) error { f.SetSupersededBy(by); return nil },
 	})
 	return ev, err
-}
-
-// dedupe returns ns with repeats dropped, in first-seen order.
-func dedupe(ns []int) []int {
-	var out []int
-	for _, n := range ns {
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
 }
 
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft
