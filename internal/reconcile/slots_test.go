@@ -48,8 +48,8 @@ func TestPlanWaitSlots(t *testing.T) {
 		held  []ticket.ID
 	}{
 		{"none free", SlotFacts{On: true, Range: "1..2"}, nil, []ticket.ID{fid(1), fid(2), fid(3)}},
-		{"one free", SlotFacts{On: true, Range: "1..2", Free: 1}, []ticket.ID{fid(1)}, []ticket.ID{fid(2), fid(3)}},
-		{"held needs none", SlotFacts{On: true, Range: "1..2", Free: 1, Held: map[ticket.ID]bool{fid(1): true}},
+		{"two free, one kept for review", SlotFacts{On: true, Range: "1..2", Free: 2}, []ticket.ID{fid(1)}, []ticket.ID{fid(2), fid(3)}},
+		{"held needs none", SlotFacts{On: true, Range: "1..2", Free: 2, Held: map[ticket.ID]bool{fid(1): true}},
 			[]ticket.ID{fid(1), fid(2)}, []ticket.ID{fid(3)}},
 		{"no slots", SlotFacts{}, []ticket.ID{fid(1), fid(2), fid(3)}, nil},
 	} {
@@ -63,7 +63,7 @@ func TestPlanWaitSlots(t *testing.T) {
 			var held []ticket.ID
 			for _, w := range waits(d, WaitSlots) {
 				held = append(held, w.ID)
-				if w.Reason != "no free slot in 1..2" {
+				if w.Reason != "no free slot in 1..2" && w.Reason != "the last free slot in 1..2 is kept for code review" {
 					t.Errorf("reason = %q", w.Reason)
 				}
 			}
@@ -89,18 +89,38 @@ func TestSlotFacts(t *testing.T) {
 		probed = append(probed, n)
 		return n == 2, nil
 	}
-	sf, err := slotFacts(t.Context(), s.Config, s.Jobs, busy)
+	sf, err := slotFacts(t.Context(), s.Config, s.Jobs, busy, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sf.On || sf.Range != "1..5" || sf.Free != 2 || !sf.Held[fid(1)] || sf.Held[fid(2)] {
+	if !sf.On || sf.Range != "1..5" || sf.Free != 3 || !sf.Held[fid(1)] || sf.Held[fid(2)] {
 		t.Errorf("facts = %+v", sf)
 	}
-	if !slices.Equal(probed, []int{2, 3, 4}) {
-		t.Errorf("probed %v, want [2 3 4]: stop once the two jobs that need one have one", probed)
+	if !slices.Equal(probed, []int{2, 3, 4, 5}) {
+		t.Errorf("probed %v, want [2 3 4 5]: stop at the two jobs that need one and one for review", probed)
+	}
+	probed = nil
+	if sf, err := slotFacts(t.Context(), s.Config, s.Jobs, busy, false); err != nil || len(probed) != 0 || sf.Free != 3 {
+		t.Errorf("without a probe: %+v, %v, probed %v", sf, err, probed)
 	}
 	s.Config.Slots = config.Slots{}
-	if sf, err := slotFacts(t.Context(), s.Config, s.Jobs, busy); err != nil || sf.On {
+	if sf, err := slotFacts(t.Context(), s.Config, s.Jobs, busy, true); err != nil || sf.On {
 		t.Errorf("without [slots]: %+v, %v", sf, err)
+	}
+}
+
+// A job that won't be reviewed (a spike, or review off) needs no slot kept for review.
+func TestPlanSlotsUnreviewed(t *testing.T) {
+	s := fstate(5, ft(t, 1, ticket.Ready, "kind: spike"), readyJob(t, 2, `"b"`))
+	s.Slots = SlotFacts{On: true, Range: "1..1", Free: 1}
+	d := Decide(s)
+	if got := dispatched(d); !slices.Equal(got, []ticket.ID{fid(1)}) {
+		t.Errorf("dispatched %v, want the spike", got)
+	}
+	s = fstate(5, readyJob(t, 2, `"b"`))
+	s.Config.Review.Enabled = false
+	s.Slots = SlotFacts{On: true, Range: "1..1", Free: 1}
+	if got := dispatched(Decide(s)); !slices.Equal(got, []ticket.ID{fid(2)}) {
+		t.Errorf("review off: dispatched %v", got)
 	}
 }

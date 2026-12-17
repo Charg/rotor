@@ -126,7 +126,8 @@ project = %q
 # Numbered slots for services: each job and review worktree gets the lowest free slot of min..max
 # (inclusive, from 1) before its setup runs, as $ROTOR_SLOT in setup, teardown and every agent
 # working in it, so ports, database names or Compose projects can be derived from it. A job waits
-# while every slot is taken. busy, optional, is a shell command run with $ROTOR_SLOT set that exits
+# while every slot is taken; a job that will be code reviewed also keeps one free for its review
+# worktrees, so leave room for max_workers jobs plus their reviewers. busy, optional, is a shell command run with $ROTOR_SLOT set that exits
 # 0 when the slot is in use on this machine (rotor then skips it). Unset, there are no slots.
 # Whole-project: in a project with a project.toml, set it there. For example:
 #   min = 1

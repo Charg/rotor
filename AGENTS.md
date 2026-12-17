@@ -324,7 +324,7 @@ just test   # go test ./...
   `state/slots/<n>.json`, `slot.Path`, created exclusively: repo, worktree, job), freed only
   through `slot.Release`, and found by worktree with `slot.Find` / `slot.Of` (symlink-safe).
   `slot.Free` is the lowest slot neither claimed nor busy; a probe error counts as busy. The
-  package imports no rotor package but `home`: callers wire the busy probe
+  package imports only `config` (`config.SamePath`) and `home`: callers wire the busy probe
   (`dispatch.SlotBusy`: `busy` through `hook.Run` with `ROTOR_SLOT`, `dispatch.SlotBusyTimeout`;
   exit 0 is busy). Dispatch claims a fresh job worktree's slot (step `slot`, before the worktree
   and setup; a worktree that already holds one keeps it) and its undo frees it after teardown;
@@ -332,16 +332,22 @@ just test   # go test ./...
   `ROTOR_SLOT` (`dispatch.EnvSlot`) in `HookEnv` (teardown looks the slot up when the plan has
   none); an agent working in a worktree gets it through `dispatch.SlotEnv` (the worker in
   `launch`, graders in `grade`). `Observe` gathers `State.Slots` (`SlotFacts`: records plus the
-  probe, counted only up to the ready jobs that need one, a job whose worktree holds one needing
-  none), and `Decide` holds a dispatch with no free slot as `WaitSlots`. A new review worktree
+  probe, counted only up to the ready jobs that need one plus one, a job whose worktree holds one
+  needing none; nothing is probed while no dispatch can start), and `Decide` holds a dispatch
+  with no free slot as `WaitSlots`. A job worktree keeps its slot until reap, so a job that will
+  be code reviewed dispatches only while a slot stays free beside it for its review worktrees
+  (`unit.reviewed`); otherwise jobs in review could hold every slot and wait for good. A new review worktree
   (`AddReviewWorktree`) claims one before `worktree add` and fails with `slot.ErrNone` when none
   is free; `RemoveReviewWorktree` frees it after teardown. On `slot.ErrNone` `review.Stage`
   starts nothing for that agent and keeps the wait on its record (`Record.Waiting`, no `State`,
-  its round's retries and problem kept, `Record.next`; written and logged only when new): not a
+  its round's retries, problem and the bricked agent it replaces kept, `Record.next`,
+  `Record.Replaces`, so the deferred start still goes through `limit.Replaced` in
+  `(*Stage).begin`; written and logged only when new): not a
   failure, no retry; reviewers and the judge get `ROTOR_SLOT` through `dispatch.SlotEnv`. The
   board shows the wait on the card's review state and in the expanded pane (`(*Model).slotWait`).
   `rotor doctor` reports slots once per project (`doctor.CheckSlots`: the range, each slot in use,
-  a `Warn` for records whose worktree is gone).
+  a `Warn` for the orphaned records `reconcile.Stale` names, `Stale.OrphanSlots`, which
+  `CheckStale` leaves out, and for one slot while code review is on).
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own

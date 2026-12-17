@@ -350,9 +350,18 @@ func Decide(s State) Decision {
 			continue
 		}
 		needSlot := s.Slots.On && !s.Slots.Held[u.id]
-		if needSlot && freeSlots <= 0 {
-			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitSlots,
-				Reason: fmt.Sprintf("no free slot in %s", s.Slots.Range)})
+		// A job that will be reviewed leaves a slot free beside its own: job worktrees keep theirs
+		// until reap, so jobs holding every slot would leave review waiting for one for good.
+		keep := 0
+		if u.reviewed {
+			keep = 1
+		}
+		if needSlot && freeSlots <= keep {
+			reason := fmt.Sprintf("no free slot in %s", s.Slots.Range)
+			if freeSlots > 0 {
+				reason = fmt.Sprintf("the last free slot in %s is kept for code review", s.Slots.Range)
+			}
+			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitSlots, Reason: reason})
 			continue
 		}
 		n := len(d.Actions)
@@ -375,7 +384,8 @@ type SlotFacts struct {
 	On bool
 	// Range is the slots' range, "min..max", for the wait's reason.
 	Range string
-	// Free counts the slots neither claimed nor busy, counted up to the jobs that could need one.
+	// Free counts the slots neither claimed nor busy, counted up to the jobs that could need one
+	// and one more (a reviewed job's dispatch leaves one free for code review).
 	Free int
 	// Held are the jobs whose own worktree already holds a slot: a dispatch of one (a resume)
 	// needs no new one.
@@ -395,6 +405,9 @@ type unit struct {
 	shared []string
 	// diffHolds is its repo's diff_holds.
 	diffHolds bool
+	// reviewed says a satisfied job goes through code review in its repo: its review worktrees
+	// need slots beside its own (SlotFacts).
+	reviewed bool
 	// changed are the files its branch really changed (GitFacts.Changed), when diffed is set: an
 	// active unit that holds others by its diff (State.diff).
 	changed []string
@@ -407,7 +420,7 @@ func jobUnit(cfg config.Config, f *job.Job) unit {
 	rc := repoConfig(cfg, f)
 	return unit{id: ticket.JobID(f.Serial), status: f.Status, worker: f.Worker, touches: f.Touches(),
 		worktrees: []string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, repo: rc.Repo, shared: rc.SharedTouches,
-		diffHolds: rc.DiffHolds}
+		diffHolds: rc.DiffHolds, reviewed: f.Playbook().Satisfied(rc.Review.Enabled) == ticket.Review}
 }
 
 // diff returns the files u's branch really changed, and true, when u holds others by them: it is

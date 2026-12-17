@@ -326,14 +326,15 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
-	if s.Slots, err = slotFacts(ctx, r.Config, store.Jobs, r.SlotBusy); err != nil {
-		return State{}, err
-	}
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
 	}
 	if s.Limit, err = limit.Read(data); err != nil && !s.Limit.Up() {
+		return State{}, err
+	}
+	probe := !s.Paused && !s.Limit.Holds(s.Now) && len(s.active()) < r.Config.MaxWorkers
+	if s.Slots, err = slotFacts(ctx, r.Config, store.Jobs, r.SlotBusy, probe); err != nil {
 		return State{}, err
 	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
@@ -351,8 +352,10 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 
 // slotFacts gathers SlotFacts for cfg's project: the jobs whose worktree holds a slot, and how
 // many slots are free (claimed by no record, not busy by busy, dispatch.SlotBusy when nil),
-// probing only as many as there are ready jobs that need one.
-func slotFacts(ctx context.Context, cfg config.Config, jobs []*job.Job, busy slot.BusyFunc) (SlotFacts, error) {
+// probing only as many as the ready jobs that need one could use, plus the one a reviewed job
+// leaves for code review. Nothing is probed while no agent can start (paused, the account hold
+// up) or max_workers jobs are active.
+func slotFacts(ctx context.Context, cfg config.Config, jobs []*job.Job, busy slot.BusyFunc, probe bool) (SlotFacts, error) {
 	sl := cfg.Slots
 	if !sl.Enabled() {
 		return SlotFacts{}, nil
@@ -377,10 +380,16 @@ func slotFacts(ctx context.Context, cfg config.Config, jobs []*job.Job, busy slo
 	if need == 0 {
 		return sf, nil
 	}
+	if !probe {
+		// No dispatch can start this pass: what holds it (pause, the hold, max_workers) says so,
+		// not a slot.
+		sf.Free = need + 1
+		return sf, nil
+	}
 	if busy == nil {
 		busy = dispatch.SlotBusy(cfg)
 	}
-	sf.Free = slot.FreeCount(ctx, sl.Min, sl.Max, slot.Numbers(recs), busy, need)
+	sf.Free = slot.FreeCount(ctx, sl.Min, sl.Max, slot.Numbers(recs), busy, need+1)
 	return sf, nil
 }
 

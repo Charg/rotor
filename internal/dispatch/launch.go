@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
@@ -103,13 +102,10 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		env = map[string]string{}
 	}
 	env[inbox.Env] = box
-	if plan.Slot == 0 {
-		// A worktree carried on in keeps the slot it has.
-		plan.Slot = slot.Of(data, plan.Worktree)
-		res.Slot = plan.Slot
-	}
-	if plan.Slot > 0 {
-		env[EnvSlot] = strconv.Itoa(plan.Slot)
+	// The worktree's slot: claimed above, or the one a worktree carried on in keeps.
+	env = SlotEnv(env, data, plan.Worktree)
+	if res.Slot == 0 {
+		res.Slot = slot.Of(data, plan.Worktree)
 	}
 	settings, err := writeSettings(SettingsPath(d.data(), plan.ID), l.settings)
 	if err != nil {
