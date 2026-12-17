@@ -1,7 +1,10 @@
 // Package cost reads Claude Code transcripts into a session's token and dollar totals, and keeps
 // the per-job cost digests rotor writes at reap (state/costs/<NNNNN>.json).
 //
-// Transcripts are read only through this package (Find honours $CLAUDE_CONFIG_DIR). Prices are
+// Transcripts are read only through this package (Find honours $CLAUDE_CONFIG_DIR). Find globs every
+// project directory: a caller that knows the agent's working directory uses FindHinted (tries
+// ProjectDir(cwd) first), and one resolving many sessions at once (reap's digest) uses an Index,
+// which lists projects/ once; both find the file Find would. Prices are
 // Prices; a model not in it counts tokens and no dollars. Refusal classifies an agent's API refusal
 // by the one ordered list RefusalKinds, pinned by testdata/refusal-*.jsonl (internal/limit acts on
 // it).
