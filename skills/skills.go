@@ -1,7 +1,3 @@
-// Package skills embeds the Claude Code skills rotor ships and installs them into a project. The
-// installed copies are rotor's, like review's frame.md: generated, gitignored and always the
-// version the running binary embeds. Install writes them (rotor init and `rotor role session`);
-// Check only reads (rotor doctor).
 package skills
 
 import (

@@ -63,7 +63,7 @@ This job has no tickets: the spec is the whole task.
 {{- end}}
 
 {{template "work" .}}
-{{block "conventions" .}}4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.{{end}}
+{{block "conventions" .}}4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses), or wherever they say conventions go, in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents.{{end}}
 {{block "verify" .}}
 {{- if .Verify -}}
 5. When {{template "finished" .}}, run the verify commands until they pass:{{range .Verify}} `{{.}}`;{{end}}

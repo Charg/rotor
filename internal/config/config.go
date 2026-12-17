@@ -1,4 +1,3 @@
-// Package config loads a project's rotor.toml.
 package config
 
 import (

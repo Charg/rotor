@@ -1,9 +1,3 @@
-// Package role keeps the record of the Claude Code session each role (mgmt, the planner) runs:
-// <data>/state/roles/<role>.json, and of each draft job's shaping session (the shaper role, rotor
-// job shape): <data>/state/shapers/<NNNNN>.json. Claude Code's SessionStart hook writes it through `rotor role
-// session` whenever the session's id changes (startup, resume, /clear, compaction), so it names
-// the conversation the role's tab shows now. rotor init reads it to resume that conversation
-// when it restarts the role. It imports only internal/home.
 package role
 
 import (

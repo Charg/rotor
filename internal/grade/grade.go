@@ -1,20 +1,3 @@
-// Package grade grades a submitted job: one grader per ticket, run at once in the job's
-// worktree, and acts on their combined verdict (see gradeJob, Combine); or, for a kind that
-// grades the whole unit (job.GradeWholeUnit), one grader for the whole job; or, for a kind
-// graded by verify alone (job.GradeVerify), one plain terminal running `rotor grade verify`.
-//
-// Grading takes several reconciler passes, so Grade is one idempotent step. A step starts the
-// graders the round lacks, each in a temporary tab and recorded in
-// state/graders/<NNNNN>-<NN>.json; once a grader has finished its turn, exited or gone, a later
-// step reads its state/verdicts/<NNNNN>-<NN>.json and removes its terminal and tab. A missing or
-// invalid verdict gets one more grader, then counts as failed. Once every ticket has a verdict, the
-// job moves: satisfied → merging, needs_revision → in-progress with the feedback sent to the
-// worker (bounded by max_attempts), failed → failed. A resubmission regrades only the tickets it
-// touched (Regrade), behind a run of the verify commands (Grader.gate).
-//
-// The round is the number of in-progress → grading moves of the job in the event log, so a
-// record left by an earlier round (or a board killed mid-step) is recognised as stale and never
-// acted on twice.
 package grade
 
 import (

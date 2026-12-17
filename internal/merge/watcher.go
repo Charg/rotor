@@ -1,17 +1,3 @@
-// Package merge takes a satisfied job from merging to done according to merge_policy, with one
-// PR for the whole job: titled after the job, its body lists each ticket with its commits
-// (JobBody). Jobs are given as their ticket.JobID.
-//
-// With merge_policy pr or auto, Watcher (the reconciler's merge hook) pushes the job's branch,
-// opens a PR for it (or adopts the one already open for that head branch), enables auto-merge for
-// auto when doctor's safety check passes, and then polls the PR: merged → done, closed → failed,
-// and while it is open: a PR behind its base is updated once per head, required checks that fail
-// even after one rerun send the job back to its worker (in-progress), counted against
-// max_attempts, and a conflict with the base or a review requesting changes sends it back as a PR
-// round, counted against max_pr_rounds.
-// With merge_policy local, or pr/auto in a repository with no remote, the job waits in merging
-// until a person accepts it, and MergeLocal lands its branch on the default branch in the main
-// checkout (one squashed commit with local_squash). The reconciler reaps done jobs afterwards.
 package merge
 
 import (

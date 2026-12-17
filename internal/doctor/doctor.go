@@ -1,5 +1,3 @@
-// Package doctor implements `rotor doctor`: read-only checks that a project can run, each reported
-// as pass, warn or fail with a hint on how to fix it.
 package doctor
 
 import (

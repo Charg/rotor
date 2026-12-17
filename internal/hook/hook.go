@@ -1,5 +1,3 @@
-// Package hook runs a project's worktree setup and teardown commands (config.Setup,
-// config.Teardown): each through sh -c, in order, stopping at the first failure.
 package hook
 
 import (

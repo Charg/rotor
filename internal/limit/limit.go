@@ -1,14 +1,3 @@
-// Package limit is the account hold: state/limited, raised when one of the project's agents stops
-// on an API refusal (cost.Refusal) that says the shared Claude account can't take more requests
-// for now: a usage limit, server throttling or an expired login. While it holds, the reconciler
-// starts no agent (no dispatch, redispatch, grader, reviewer or judge), as when paused. Like
-// internal/pause it is a plain file the reconciler reads every pass, so `rotor limit` reads it and
-// `rotor resume` clears it while a board runs.
-//
-// A limit hold lifts a fixed usage_limit_backoff after the refusal, a throttle hold after
-// throttle_backoff, and an auth hold only when a person runs `rotor resume`. Raising, raising
-// again and clearing are event-log entries (Raise, Clear's callers); mgmt hears of a limit hold once
-// per rateLimitType (State.Escalated) and of every auth hold (ParseEscalation).
 package limit
 
 import (

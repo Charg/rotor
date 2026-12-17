@@ -1,4 +1,3 @@
-// Command rotor is a ticket board and dispatcher for coding agents running in herdr.
 package main
 
 import (

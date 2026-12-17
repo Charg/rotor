@@ -1,12 +1,3 @@
-// Package review is the code review stage: a reviewed kind's satisfied job (job.Playbook.Reviewed)
-// waits in ticket.Review while specialist reviewers judge the whole change, each in a worktree of
-// its own, and a judge dedupes and verifies their findings into the round's report. An approved
-// report moves the job on to merging; changes requested send it back to its worker.
-//
-// The reviewers' focus comes from rotor.toml (config.Reviewers): rotor's five defaults, embedded
-// under prompts/, or a project's own prompt file or checks. rotor wraps every focus in its own
-// frame (prompts/frame.md) and writes the judge's prompt (prompts/judge.md); projects change
-// neither.
 package review
 
 import (
