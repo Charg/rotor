@@ -1,6 +1,7 @@
 package cost_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -136,5 +137,35 @@ func TestBuildReviewRoles(t *testing.T) {
 	}
 	if row := cost.Sum([]cost.Digest{d}, nil).Jobs[0]; !near(row.Review, 3*w.Dollars.Total) {
 		t.Errorf("stats row = %+v", row)
+	}
+}
+
+// A job's digest resolves every session through one listing of projects/ (reap passes an Index).
+func TestBuildThroughIndex(t *testing.T) {
+	dir := t.TempDir()
+	opus, err := os.ReadFile("testdata/opus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []cost.Ref
+	for i, project := range []string{"-home-x-wt-00007", "-home-x-wt-00007", "-home-x-wt-00007-review"} {
+		id := fmt.Sprintf("%d0000000-1111-4222-8333-444455556666", i)
+		p := filepath.Join(dir, "projects", project, id+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, opus, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, cost.Ref{Session: id, Role: cost.RoleWorker, Round: 1})
+	}
+	refs = append(refs, cost.Ref{Session: "90000000-1111-4222-8333-444455556666", Role: cost.RoleGrader, Round: 1})
+	x := cost.NewIndex(dir)
+	d := cost.Build(cost.Job{Serial: 7}, refs, x.Find)
+	if d.Totals.All.Sessions != 3 || d.Missing != 1 || !d.Sessions[3].Missing {
+		t.Fatalf("digest = %+v", d)
+	}
+	if n := x.Listings(); n != 1 {
+		t.Fatalf("Listings = %d, want 1", n)
 	}
 }

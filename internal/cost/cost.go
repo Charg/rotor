@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,8 +37,39 @@ func Find(id string) (string, error) {
 
 // FindIn is Find under config directory dir.
 func FindIn(dir, id string) (string, error) {
-	if id == "" || strings.ContainsAny(id, `/\*?[`) {
+	return FindHintedIn(dir, "", id)
+}
+
+// ProjectDir is the name of the directory under projects/ where Claude Code keeps the transcripts
+// of an agent started in cwd: cwd with every character but an ASCII letter or digit replaced by
+// "-" (so "/home/x/wt.1" is "-home-x-wt-1").
+func ProjectDir(cwd string) string {
+	b := []byte(cwd)
+	for i, c := range b {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			b[i] = '-'
+		}
+	}
+	return string(b)
+}
+
+// FindHinted is Find for a session whose agent was started in cwd: it tries cwd's project
+// directory (ProjectDir) first and globs every project directory only when the transcript isn't
+// there. cwd "" skips the hint.
+func FindHinted(cwd, id string) (string, error) {
+	return FindHintedIn(ConfigDir(), cwd, id)
+}
+
+// FindHintedIn is FindHinted under config directory dir.
+func FindHintedIn(dir, cwd, id string) (string, error) {
+	if !validID(id) {
 		return "", fmt.Errorf("session %q: %w", id, ErrNoTranscript)
+	}
+	if cwd != "" {
+		p := filepath.Join(dir, "projects", ProjectDir(cwd), id+".jsonl")
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return p, nil
+		}
 	}
 	matches, err := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
 	if err != nil {
@@ -47,6 +79,73 @@ func FindIn(dir, id string) (string, error) {
 		return "", fmt.Errorf("session %s: %w under %s", id, ErrNoTranscript, filepath.Join(dir, "projects"))
 	}
 	return matches[0], nil
+}
+
+// validID reports whether id can name a transcript file: not empty, no path separator or glob
+// metacharacter.
+func validID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `/\*?[`)
+}
+
+// Index finds the transcripts of many sessions with one listing of projects/: the first Find lists
+// every project directory and indexes their transcripts by file name, and later Finds look the
+// session up there. It finds what FindIn would (the first project directory in name order that
+// holds the session), except a transcript created after the listing, which it reports missing:
+// use it for a batch (a job's digest), not to wait for a transcript to appear. Not safe for
+// concurrent use.
+type Index struct {
+	dir      string
+	paths    map[string]string // file name → path
+	err      error
+	listings int
+}
+
+// NewIndex is an Index of config directory dir's transcripts (ConfigDir() for Claude Code's own).
+func NewIndex(dir string) *Index { return &Index{dir: dir} }
+
+// Find is FindIn through the index: the path of session id's transcript, wrapping ErrNoTranscript
+// when there is none.
+func (x *Index) Find(id string) (string, error) {
+	if !validID(id) {
+		return "", fmt.Errorf("session %q: %w", id, ErrNoTranscript)
+	}
+	if x.paths == nil && x.err == nil {
+		x.list()
+	}
+	if x.err != nil {
+		return "", x.err
+	}
+	if p, ok := x.paths[id+".jsonl"]; ok {
+		return p, nil
+	}
+	return "", fmt.Errorf("session %s: %w under %s", id, ErrNoTranscript, filepath.Join(x.dir, "projects"))
+}
+
+// list reads projects/ and each project directory once. A missing projects/ is an empty index.
+func (x *Index) list() {
+	x.listings++
+	x.paths = map[string]string{}
+	root := filepath.Join(x.dir, "projects")
+	projects, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		x.paths, x.err = nil, err
+		return
+	}
+	for _, p := range projects { // name order, as Glob's matches
+		files, err := os.ReadDir(filepath.Join(root, p.Name()))
+		if err != nil {
+			continue // a file, or a directory Glob couldn't read either
+		}
+		for _, f := range files {
+			name := f.Name()
+			if _, seen := x.paths[name]; !seen && strings.HasSuffix(name, ".jsonl") {
+				x.paths[name] = filepath.Join(root, p.Name(), name)
+			}
+		}
+	}
 }
 
 // Tokens counts a session's tokens by type.
