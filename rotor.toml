@@ -52,6 +52,13 @@ merge_policy = "auto"
 # Where feature worktrees go, relative to this file. {project} is replaced by the project name.
 # worktree_root = "../{project}-wt"
 
+# Numbered slots for worktree services ($ROTOR_SLOT in setup, teardown and agents), one per job and
+# review worktree; a job waits while every slot is taken. rotor's own tests need none. For example:
+# [slots]
+#   min = 1
+#   max = 8
+#   busy = "docker compose -p rotor-$ROTOR_SLOT ps -q | grep -q ."
+
 # Commands workers and graders run to check their work.
 verify = ["nix develop -c just lint", "nix develop -c just test"]
 

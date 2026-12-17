@@ -80,6 +80,9 @@ type Config struct {
 	// Tracker is the whole-project [tracker] section: what a job's refs and closes keys look like
 	// and how they open.
 	Tracker Tracker `toml:"tracker"`
+	// Slots is the whole-project [slots] section: the numbered slots rotor hands its worktrees
+	// (internal/slot). Zero hands out none.
+	Slots Slots `toml:"slots"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
 	// ReviewCommand, JudgeCommand), never its fields' raw values.
 	Review Review `toml:"review"`
@@ -310,6 +313,7 @@ func (c Config) validateProject() error {
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
 	errs = append(errs, c.Tracker.validate()...)
+	errs = append(errs, c.Slots.validate()...)
 	return errors.Join(errs...)
 }
 

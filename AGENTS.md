@@ -124,7 +124,7 @@ just test   # go test ./...
   `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
   the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
   `stall_after`, `usage_limit_backoff`, `throttle_backoff`, `[mgmt]`, `[planner]`,
-  `[tracker]`), which come from project.toml when there is one and
+  `[tracker]`, `[slots]`), which come from project.toml when there is one and
   are copied into every repo's `Config`. Every other key is per repo, from that repo's own
   `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
   `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
@@ -318,6 +318,13 @@ just test   # go test ./...
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- A worktree's slot is `internal/slot`: an integer from the whole-project `[slots]` range
+  (`config.Slots`, `min`..`max`, optional `busy` probe command; zero is off and nothing
+  changes). A slot is claimed only through `slot.Take` / `slot.Claim` (the record
+  `state/slots/<n>.json`, `slot.Path`, created exclusively: repo, worktree, job), freed only
+  through `slot.Release`, and found by worktree with `slot.Find` / `slot.Of` (symlink-safe).
+  `slot.Free` is the lowest slot neither claimed nor busy; a probe error counts as busy. The
+  package imports no rotor package but `home`: callers wire the busy probe.
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own
