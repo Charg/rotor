@@ -258,6 +258,58 @@ func Status(s PRSnapshot) PRStatus {
 	return PRStatus{Label: StatusChecking, Tone: ToneWorking}
 }
 
+// Auto-accept labels (AutoStatus): what the board shows for a merging job under local_accept auto.
+const (
+	AutoLabelLanding    = "auto-landing"
+	AutoLabelBusy       = "waiting: checkout busy"
+	AutoLabelVerifying  = "verifying"
+	AutoLabelRetrying   = "retrying push"
+	AutoLabelPushFailed = "push failed"
+)
+
+// AutoStatus is the status of a merging job under local_accept auto, from its auto-accept progress
+// (MergeRecord.Auto; nil before the watcher's first pass): auto-landing, waiting: checkout busy,
+// verifying (with "ended without a verdict" when the pre-push verify was lost), retrying push, or
+// push failed with the first line of git's error.
+func AutoStatus(a *AutoLand) PRStatus {
+	if a == nil {
+		return PRStatus{Label: AutoLabelLanding, Tone: ToneWorking}
+	}
+	switch a.State {
+	case AutoBusy:
+		return PRStatus{Label: AutoLabelBusy, Tone: ToneWaiting}
+	case AutoVerifying:
+		if a.Verify != nil && a.Verify.State == VerifyLost {
+			return PRStatus{Label: AutoLabelVerifying, Tone: ToneBad, Detail: "ended without a verdict"}
+		}
+		return PRStatus{Label: AutoLabelVerifying, Tone: ToneWorking}
+	case AutoRetrying:
+		return PRStatus{Label: AutoLabelRetrying, Tone: ToneWorking}
+	case AutoPushFailed:
+		return PRStatus{Label: AutoLabelPushFailed, Tone: ToneBad, Detail: firstLine(a.Detail)}
+	}
+	return PRStatus{Label: AutoLabelLanding, Tone: ToneWorking}
+}
+
+// LoadAutoLands reads the auto-accept progress (MergeRecord.Auto) of every job's merge record under
+// data, by job serial: only those with one. Unreadable records are skipped: the board shows what
+// it can.
+func LoadAutoLands(data string) map[int]AutoLand {
+	paths, _ := filepath.Glob(filepath.Join(data, home.State, "merge", "[0-9][0-9][0-9][0-9][0-9]-00.json"))
+	out := map[int]AutoLand{}
+	for _, p := range paths {
+		rec, err := loadRecord[MergeRecord](p)
+		if err != nil || rec.Auto == nil {
+			continue
+		}
+		var serial int
+		if _, err := fmt.Sscanf(filepath.Base(p), "%05d-00.json", &serial); err == nil {
+			out[serial] = *rec.Auto
+		}
+	}
+	return out
+}
+
 // CancelledLabel is the status of a PR whose cancelled checks rotor is rerunning for the n-th
 // time: "checks cancelled, rerunning (n/3)".
 func CancelledLabel(n int) string {

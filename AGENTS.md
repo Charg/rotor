@@ -474,7 +474,9 @@ just test   # go test ./...
   the local accept's own landing (`mergeLocal`, merge commits confirmed) with a push gate
   (`pushGate`, `prePush`) a person's accept never has. Its progress is the merge record's `Auto`
   (`merge.AutoLand`, per stay in merging, written only on change; `State` one of the `merge.Auto*`
-  states the board reads). A busy main checkout (`*merge.DirtyError`, `*merge.BranchError`,
+  states). The board shows `merge.AutoStatus` of it (`Files.Autos`, `merge.LoadAutoLands`; a record
+  of an earlier stay counts as none) as a merging card's state and on the status line
+  (`(*Model).autoStatus`), and `m` still offers a person's accept. A busy main checkout (`*merge.DirtyError`, `*merge.BranchError`,
   `*merge.BaseAheadError`) waits, logged once per stay, and after `stall_after` from `BusySince` logs
   one `stalled:` per branch tip; a `*merge.RemoteMovedError` retries next pass; any other refused
   push (`*merge.PushError`) logs one `stalled:` per target and that target is never pushed again

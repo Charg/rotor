@@ -58,6 +58,9 @@ type Files struct {
 	Decision *reconcile.Record
 	// PRs are the merge watcher's PR snapshots, by job serial.
 	PRs map[int]merge.PRSnapshot
+	// Autos are the auto-accept progress of jobs' merge records (local_accept auto), by job
+	// serial: only those with one.
+	Autos map[int]merge.AutoLand
 	// Reports are the reports of done jobs whose kind delivers one (a spike), by job
 	// serial: only those with a report.md.
 	Reports map[int]Report
@@ -137,6 +140,7 @@ func LoadFiles(data string) (Files, error) {
 		errs = append(errs, err)
 	}
 	f.PRs = merge.LoadPRSnapshots(data)
+	f.Autos = merge.LoadAutoLands(data)
 	for _, t := range store.Tickets {
 		if info, err := os.Stat(t.Path); err == nil {
 			f.Since[t.ID] = info.ModTime()

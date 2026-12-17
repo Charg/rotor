@@ -76,6 +76,8 @@ func (m *Model) statusLine(f *job.Job) string {
 	}
 	if pr := m.prStatus(f); pr != "" {
 		parts = append(parts, pr)
+	} else if st, ok := m.autoStatus(f); ok {
+		parts = append(parts, stDim.Render("auto-accept ")+toneStyles[st.Tone].Render(toneGlyph(st.Tone)+" "+st.Text()))
 	}
 	return strings.Join(parts, "   ")
 }
