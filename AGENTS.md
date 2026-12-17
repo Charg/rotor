@@ -225,7 +225,9 @@ No code path dispatches, grades or reviews a single ticket.
 - Writing Go source through a JavaScript template literal (a REPL or script tool) turns `"\n"`
   into a real newline and splits the string literal, including on the replacement side of an
   edit. Use `String.raw` on every literal piece: in `` String.raw`a` + `b` `` the
-  second literal isn't raw. Check generated Go for broken string literals before committing.
+  second literal isn't raw. A backtick ends a `String.raw` template too, so for a Go raw string
+  write a placeholder character and `replaceAll` it with a backtick. Check generated Go for broken
+  string literals before committing.
 - `rotor` run in a job's worktree reads the main checkout's `rotor.toml`, not the branch's, so
   `rotor doctor` there doesn't show a `rotor.toml` change the job makes. Check it with
   `config.Load` on the worktree's file (or a test) instead.
