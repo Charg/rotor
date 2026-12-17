@@ -466,7 +466,9 @@ just test   # go test ./...
   (`MergeRecord.LocalConflict`, with the stay in merging) and logs it once, and the merge
   watcher's next pass sends the job back through `prBounce` (a PR round, counted against
   `max_pr_rounds`) with `grade.JobConflictFeedback` of no URL. The CLI and board never send to
-  terminals themselves.
+  terminals themselves. Under `merge_policy = "local"` without `local_push`, dispatch cuts a new
+  branch from the local default branch (`refs/heads/<default>`, after the usual fetch and
+  fast-forward), since local merges never reach the remote; otherwise from `<remote>/<default>`.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
