@@ -259,10 +259,12 @@ just test   # go test ./...
   only when its content changes. The live `state/verdicts/` file is removed at the next launch;
   the round files never are, reap included. Code that measures grader quality reads past
   verdicts there, never from agent transcripts.
-- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
-  the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
-  `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
-  so any package may use them.
+- Import cycles: `reconcile` imports `grade`, `dispatch` and (through `dispatch`) `doctor`, and
+  `review` imports `dispatch`. So `grade` and `doctor` can't use reconcile's helpers, and
+  `dispatch` can't use `review`'s (e.g. the report path): compute the input where both are
+  importable (`cmd/rotor`, `reconcile.Live`) and pass it in, as a value or a function field. The
+  touches globs (`touches.Match`, `touches.Outside`, `touches.Overlap`) live in the leaf package
+  `internal/touches`, which imports no rotor package, so any package may use them.
 - Jobs are the unit of work. In `reconcile`, `merge`, `grade`, `action` and the
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).
@@ -786,6 +788,10 @@ just test   # go test ./...
   "app never showed".
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/merge/merge_test.go`) rather than canned git output; canned `GH` output is fine.
+- The `gh` fakes answer by the joined arguments, so a new `gh` call on an existing path (doctor's
+  `gh repo view --json url`, merge's `gh api ... compare/`) needs a canned reply in every test
+  that reaches it, or the call fails there: add it to the shared helpers (`compareCmd` in
+  `internal/merge/merge_test.go`), not test by test.
 - macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
   under test (`cfg.WorktreeRoot`, or `TMPDIR` for a whole run) at an `os.Symlink` to a real
   directory under `t.TempDir()`.
@@ -832,6 +838,12 @@ just test   # go test ./...
   "Outside touches" in `$ROTOR_RESULT`.
 - A job's branch is cut from `origin/<default>`, and the main checkout's local `main` can lag it.
   To list the job's own changes, diff against `git merge-base origin/main HEAD`, not `main`.
+- Writing Go source through a JavaScript template literal (a REPL or script tool) turns `"\n"`
+  into a real newline and splits the string literal. Use `String.raw` for such text, and check
+  generated Go for broken string literals before committing.
+- `rotor` run in a job's worktree reads the main checkout's `rotor.toml`, not the branch's, so
+  `rotor doctor` there doesn't show a `rotor.toml` change the job makes. Check it with
+  `config.Load` on the worktree's file (or a test) instead.
 - If the work creates or changes a convention future agents must follow (an interface to go
   through, a rule, a command), record it in this file in the commit that introduces it; graders
   send the work back when it's missing. One-off discoveries go in the result's notes for future
