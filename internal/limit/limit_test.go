@@ -262,3 +262,73 @@ func TestCheckOncePerTurn(t *testing.T) {
 		t.Errorf("terminals = %q", got)
 	}
 }
+
+// The resume bookkeeping: Check doesn't read a resumed agent's turn up to its note's, Lower waits
+// for every interrupted agent, and a refused resumed agent is interrupted again, not watched.
+func TestResumeBookkeeping(t *testing.T) {
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	fixture, err := os.ReadFile("../cost/testdata/refusal-limit.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(claude, "projects", "-wt", worker.Session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, fixture, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	raise(t, data, refused(cost.RefusalLimit, "five_hour"), worker, t0)
+	raise(t, data, refused(cost.RefusalLimit, "five_hour"), grader, t0)
+	if err := limit.Resumed(data, worker.Terminal, worker.Turn); err != nil {
+		t.Fatal(err)
+	}
+	evs := func() int { e, _ := events.Read(data); return len(e) }
+	before := evs()
+	// The grader is still owed its note: the hold stays up, nothing is logged.
+	if err := limit.Lower(data, 1, 0, t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if s := read(t, data); !s.Up() || evs() != before {
+		t.Fatalf("lowered with an agent left to tell: %+v", s)
+	}
+	if err := limit.Gone(data, grader.Terminal); err != nil {
+		t.Fatal(err)
+	}
+	if err := limit.Lower(data, 1, 1, t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if s := read(t, data); s.Up() || len(s.Resumed) != 1 {
+		t.Fatalf("after lowering: %+v", s)
+	}
+	// The turn the resume note went in at ended on the old refusal: it isn't read again.
+	if r, ok, err := limit.Check(data, worker, backoff, t0.Add(2*time.Hour)); err != nil || ok {
+		t.Fatalf("Check = %+v, %v, %v; want nothing", r, ok, err)
+	}
+	if s := read(t, data); s.Up() {
+		t.Fatalf("the old turn raised the hold again: %+v", s)
+	}
+	// The turn after it is read: refused again, the worker is interrupted, no longer watched.
+	next := worker
+	next.Turn++
+	if _, ok, err := limit.Check(data, next, backoff, t0.Add(2*time.Hour)); err != nil || !ok {
+		t.Fatalf("Check of the next turn = %v, %v", ok, err)
+	}
+	s := read(t, data)
+	if !s.Up() || len(s.Interrupted) != 1 || s.Interrupted[0].Terminal != worker.Terminal || len(s.Resumed) != 0 {
+		t.Errorf("after a refused resumed turn: %+v", s)
+	}
+
+	// Raise itself moves a resumed agent it is told of back to Interrupted.
+	data2 := t.TempDir()
+	raise(t, data2, refused(cost.RefusalLimit, "five_hour"), grader, t0)
+	if err := limit.Resumed(data2, grader.Terminal, grader.Turn); err != nil {
+		t.Fatal(err)
+	}
+	raise(t, data2, refused(cost.RefusalLimit, "five_hour"), grader, t0.Add(time.Minute))
+	if s := read(t, data2); len(s.Interrupted) != 1 || len(s.Resumed) != 0 {
+		t.Errorf("Raise of a resumed agent: %+v", s)
+	}
+}

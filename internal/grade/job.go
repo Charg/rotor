@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
@@ -465,36 +464,14 @@ func (g *Grader) held(agent bool) (bool, error) {
 	return held, err
 }
 
-// interrupted reports whether the grader of id in rec, which finished its turn with no usable
-// verdict, must be left as it is rather than counted unusable (wait): its idle turn ended on an API
-// refusal (limit.Check, which raises the hold), it is a replacement that broke after the hold too
-// (limit.State.GaveUp), or the hold stops its retry starting. bricked says it was told to carry on
-// after the hold and its session can't (limit.State.Bricked): it is replaced, not counted. found
-// says the core still has its terminal, term.
+// interrupted applies the account hold's rule (limit.Interrupted) to the grader of id in rec,
+// which finished its turn with no usable verdict: wait leaves it as it is, bricked replaces it.
+// found says the core still has its terminal, term.
 func (g *Grader) interrupted(id ticket.ID, rec Record, term hc.Terminal, found bool) (wait, bricked bool, err error) {
-	if found && term.Live() && term.LiveState().Phase == hc.PhaseIdle {
-		a := limit.Agent{Terminal: rec.Terminal, Role: hc.RoleGrader, Job: job.FormatSerial(id.Job), Subject: id.String(),
-			Session: rec.Session, Turn: term.Turn}
-		r, ok, err := limit.Check(g.data(), a, limit.BackoffFor(g.D.Config), time.Now())
-		if err != nil || (ok && limit.IsHold(r.Kind)) {
-			return true, false, err
-		}
-		if ok && r.Kind == cost.RefusalPoisoned {
-			l, err := limit.Read(g.data())
-			if err != nil || l.GaveUp(rec.Terminal) {
-				return true, false, err
-			}
-			if _, ok := l.Bricked(rec.Terminal); ok {
-				held, err := g.held(true)
-				return held, !held, err
-			}
-		}
-	}
-	if rec.Retries == 0 {
-		held, err := g.held(true)
-		return held, false, err
-	}
-	return false, false, nil
+	a := limit.Agent{Terminal: rec.Terminal, Role: hc.RoleGrader, Job: job.FormatSerial(id.Job), Subject: id.String(),
+		Session: rec.Session, Turn: term.Turn}
+	idle := found && term.Live() && term.LiveState().Phase == hc.PhaseIdle
+	return limit.Interrupted(g.data(), a, idle, rec.Retries, limit.BackoffFor(g.D.Config), time.Now())
 }
 
 // replace closes id's grader in rec, whose session can't carry on after the account hold, and
@@ -516,8 +493,10 @@ func (g *Grader) replace(ctx context.Context, id ticket.ID, rec Record, start fu
 	if err := limit.Replaced(data, rec.Terminal, next.Terminal, next.Session, next.Turn); err != nil {
 		return nil, "", err
 	}
-	return nil, fmt.Sprintf("%s: grader %s (session %s) can't carry on after the usage limit; replaced by grader %s%s",
-		id, rec.Terminal, rec.Session, addr, dispatch.SessionDetail(next.Session)), nil
+	// The note ends in a start note's form (grader <addr> for <id>, session <id>) so cost.Refs counts
+	// the replacement's session.
+	return nil, fmt.Sprintf("%s: grader %s (session %s) can't carry on after the usage limit; replaced by grader %s for %s%s",
+		id, rec.Terminal, rec.Session, addr, id, dispatch.SessionDetail(next.Session)), nil
 }
 
 // session is what the note on starting id's grader gains for its session (dispatch.SessionDetail),

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
@@ -695,42 +694,23 @@ func (s *Stage) held() (bool, error) {
 	return held, err
 }
 
-// interrupted reports whether reviewer name (or the judge, role telling which) of job f in rec,
-// which finished its turn with no usable output, must be left as it is rather than counted
-// unusable (wait): its idle turn ended on an API refusal (limit.Check, which raises the hold), it
-// is a replacement that broke after the hold too (limit.State.GaveUp), or the hold stops its retry
-// starting. bricked says it was told to carry on after the hold and its session can't
-// (limit.State.Bricked): it is replaced, not counted.
+// interrupted applies the account hold's rule (limit.Interrupted) to reviewer name (or the judge,
+// role telling which) of job f in rec, which finished its turn with no usable output: wait leaves
+// it as it is, bricked replaces it.
 func (s *Stage) interrupted(ctx context.Context, f *job.Job, role, name string, rec Record) (wait, bricked bool, err error) {
+	a := limit.Agent{Terminal: rec.Terminal, Role: role, Job: f.ID(), Subject: name, Session: rec.Session}
+	idle := false
 	if rec.Terminal != "" {
 		term, err := s.D.Core.Get(ctx, rec.Terminal)
 		switch {
 		case hc.IsKind(err, hc.KindNotFound):
 		case err != nil:
 			return false, false, err
-		case term.Live() && term.LiveState().Phase == hc.PhaseIdle:
-			a := limit.Agent{Terminal: rec.Terminal, Role: role, Job: f.ID(), Subject: name, Session: rec.Session, Turn: term.Turn}
-			r, ok, err := limit.Check(s.data(), a, limit.BackoffFor(s.cfg()), time.Now())
-			if err != nil || (ok && limit.IsHold(r.Kind)) {
-				return true, false, err
-			}
-			if ok && r.Kind == cost.RefusalPoisoned {
-				l, err := limit.Read(s.data())
-				if err != nil || l.GaveUp(rec.Terminal) {
-					return true, false, err
-				}
-				if _, ok := l.Bricked(rec.Terminal); ok {
-					held, err := s.held()
-					return held, !held, err
-				}
-			}
+		default:
+			idle, a.Turn = term.Live() && term.LiveState().Phase == hc.PhaseIdle, term.Turn
 		}
 	}
-	if rec.Retries == 0 {
-		held, err := s.held()
-		return held, false, err
-	}
-	return false, false, nil
+	return limit.Interrupted(s.data(), a, idle, rec.Retries, limit.BackoffFor(s.cfg()), time.Now())
 }
 
 // replace starts another agent name of job f in rec's place, for the same round with the same

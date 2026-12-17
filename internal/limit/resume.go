@@ -201,3 +201,33 @@ func Replaced(data, old, terminal, session string, turn uint64) error {
 	})
 	return err
 }
+
+// Interrupted is the hold's rule for a judging agent a (grader, reviewer or judge) that finished
+// its turn with no usable output, before it is counted unusable. idle says the core still has its
+// terminal live and idle at a.Turn; retries is how many times its round was retried. It waits
+// (left as it is, not counted) when its turn ended on a hold refusal (Check, which raises the
+// hold), when it is a replacement that broke after the hold too (State.GaveUp), or when the hold
+// stops its retry starting. bricked says it was told to carry on after the hold and its session
+// can't (State.Bricked), and no hold stops its replacement: replace it for the same round, uncounted.
+func Interrupted(data string, a Agent, idle bool, retries int, b Backoff, now time.Time) (wait, bricked bool, err error) {
+	if idle {
+		r, ok, err := Check(data, a, b, now)
+		if err != nil || (ok && IsHold(r.Kind)) {
+			return true, false, err
+		}
+		if ok && r.Kind == cost.RefusalPoisoned {
+			s, held, err := Held(data, now)
+			if err != nil || s.GaveUp(a.Terminal) {
+				return true, false, err
+			}
+			if _, ok := s.Bricked(a.Terminal); ok {
+				return held, !held, nil
+			}
+		}
+	}
+	if retries == 0 {
+		_, held, err := Held(data, now)
+		return held, false, err
+	}
+	return false, false, nil
+}

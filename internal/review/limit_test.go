@@ -1,8 +1,10 @@
 package review_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,5 +82,47 @@ func TestStageJudgeHeld(t *testing.T) {
 	}
 	if _, err := os.Stat(review.RoundPath(p.data, serial, "correctness", 1)); err != nil {
 		t.Errorf("correctness not collected: %v", err)
+	}
+}
+
+// A reviewer told to carry on after the hold whose session can't (poisoned) is relaunched for the
+// same round with a fresh session and the same retries, and watched in its place.
+func TestStageReviewerPoisonedAfterHoldRelaunched(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	p := newProject(t, "correctness")
+	p.step(t)
+	rec, err := review.LoadRecord(p.data, serial, "correctness")
+	if err != nil || rec.Session == "" {
+		t.Fatalf("record = %+v, %v", rec, err)
+	}
+	transcript(t, rec.Session, "poisoned")
+	term, err := p.core.Get(t.Context(), rec.Terminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(limit.State{Resumed: []limit.Agent{{Terminal: rec.Terminal, Role: hc.RoleReviewer, Job: "00002",
+		Subject: "correctness", Session: rec.Session, Turn: term.Turn}}})
+	if err := os.MkdirAll(filepath.Dir(limit.Path(p.data)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(limit.Path(p.data), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, "correctness", "")
+	detail := p.step(t)
+	if !strings.Contains(detail, "can't carry on after the usage limit; replaced by reviewer correctness") {
+		t.Errorf("step = %q", detail)
+	}
+	after, _ := review.LoadRecord(p.data, serial, "correctness")
+	if after.Round != rec.Round || after.Retries != 0 || after.State != review.Running ||
+		after.Terminal == rec.Terminal || after.Session == "" || after.Session == rec.Session {
+		t.Errorf("record = %+v, want a fresh reviewer for round %d", after, rec.Round)
+	}
+	if got := p.runs(); got["correctness"] != 2 {
+		t.Errorf("runs = %v", got)
+	}
+	l, err := limit.Read(p.data)
+	if err != nil || len(l.Resumed) != 1 || l.Resumed[0].Terminal != after.Terminal || !l.Resumed[0].Replaced {
+		t.Errorf("hold = %+v, %v", l, err)
 	}
 }

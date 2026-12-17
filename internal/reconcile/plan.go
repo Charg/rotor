@@ -53,7 +53,7 @@ const (
 	Redispatch Kind = "redispatch"
 	// Replace replaces an in-progress job's worker whose session can't carry on after the account
 	// hold (limit.State.Bricked), on the same branch and worktree, without counting a redispatch.
-	// Its Reason names the old worker's terminal and session.
+	// Its Replaces is the old worker's terminal; its Reason names it and its session.
 	Replace Kind = "replace"
 	// Fail moves an in-progress job whose worker died too often to failed.
 	Fail Kind = "fail"
@@ -74,6 +74,8 @@ type Action struct {
 	// Resume is set on a Dispatch of a retried job (State.Retries): it carries on on the job's
 	// branch and worktree ((*dispatch.Dispatcher).ResumeJob) rather than cutting fresh ones.
 	Resume bool
+	// Replaces is the terminal of the bricked worker a Replace replaces (limit.Replaced).
+	Replaces string
 }
 
 // mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
@@ -225,16 +227,19 @@ func Decide(s State) Decision {
 		}
 		return true
 	}
-	act := func(id ticket.ID, k Kind, reason string) {
+	// act plans an action of kind k on id, unless pause, the hold or a backoff holds it back; it
+	// reports whether it planned it.
+	act := func(id ticket.ID, k Kind, reason string) bool {
 		if (k == Dispatch || k == Redispatch || k == Replace) && hold(id, k, "a worker") {
-			return
+			return false
 		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
 			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitBackoff, Until: until,
 				Reason: fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
-			return
+			return false
 		}
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
+		return true
 	}
 
 	// 1. Reap done jobs that still have something running or checked out.
@@ -294,8 +299,8 @@ func Decide(s State) Decision {
 		dead := s.deadWorker(u)
 		if dead == "" {
 			// 4a. A worker whose session a usage limit bricked is replaced, not counted.
-			if b, ok := s.brickedWorker(u); ok {
-				act(u.id, Replace, b)
+			if b, ok := s.brickedWorker(u); ok && act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")") {
+				d.Actions[len(d.Actions)-1].Replaces = b.Terminal
 			}
 			continue
 		}
@@ -803,23 +808,16 @@ func (s State) reviewersBusy(f *job.Job) bool {
 	return n > 0
 }
 
-// deadWorker says how u's worker died, or "" if one is alive.
 // brickedWorker is, for an in-progress unit whose live worker the account hold left with a session
-// that can't carry on (limit.State.Bricked), the Replace reason naming the worker and session.
-func (s State) brickedWorker(u unit) (string, bool) {
+// that can't carry on (limit.State.Bricked), that worker.
+func (s State) brickedWorker(u unit) (limit.Agent, bool) {
 	if u.worker == "" {
-		return "", false
+		return limit.Agent{}, false
 	}
-	a, ok := s.Limit.Bricked(u.worker)
-	if !ok {
-		return "", false
-	}
-	return ReplacePrefix + a.Terminal + " (session " + a.Session + ")", true
+	return s.Limit.Bricked(u.worker)
 }
 
-// ReplacePrefix starts a Replace action's reason, followed by the bricked worker's terminal.
-const ReplacePrefix = "bricked by the usage limit: worker "
-
+// deadWorker says how u's worker died, or "" if one is alive.
 func (s State) deadWorker(u unit) string {
 	var last *hc.Terminal
 	for _, term := range s.terminals(u) {

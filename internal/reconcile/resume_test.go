@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"context"
+
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
@@ -28,6 +30,32 @@ type resumeEnv struct {
 	core         *hctest.Fake
 	worker       hc.Terminal
 	fx           *fakeEffects
+	effects      reconcile.Effects
+}
+
+// replacer is fakeEffects whose Replace starts a new worker terminal and records it with a new
+// session, as ReplaceJob does.
+type replacer struct {
+	*fakeEffects
+	e   *resumeEnv
+	t   *testing.T
+	new []hc.Terminal
+}
+
+func (r *replacer) Replace(ctx context.Context, id ticket.ID, reason string) error {
+	w, err := r.e.core.Run(ctx, hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001",
+	}})
+	if err != nil {
+		return err
+	}
+	if err := r.e.core.SetStatus(w.Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		return err
+	}
+	r.new = append(r.new, w)
+	testutil.WriteFile(r.t, r.e.root, "state/workers/00001.json", `{"terminal": "`+w.Address+`", "session": "s2"}`)
+	writeJob(r.t, r.e.root, 1, ticket.InProgress, "worker: "+w.Address)
+	return r.fakeEffects.Replace(ctx, id, reason)
 }
 
 func newResumeEnv(t *testing.T) *resumeEnv {
@@ -81,18 +109,35 @@ func (e *resumeEnv) turn(t *testing.T) {
 }
 
 // transcript makes session s1 end on the refusal fixture of kind.
-func (e *resumeEnv) transcript(t *testing.T, kind string) {
+func (e *resumeEnv) transcript(t *testing.T, kind string) { e.session(t, "s1", kind) }
+
+// session makes session end on the refusal fixture of kind.
+func (e *resumeEnv) session(t *testing.T, session, kind string) {
 	t.Helper()
 	fixture, err := os.ReadFile("../cost/testdata/refusal-" + kind + ".jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, e.claude, "projects/-wt-00001/s1.jsonl", string(fixture))
+	testutil.WriteFile(t, e.claude, "projects/-wt-00001/"+session+".jsonl", string(fixture))
+}
+
+// endTurn makes the terminal at addr work and go idle again.
+func (e *resumeEnv) endTurn(t *testing.T, addr string) {
+	t.Helper()
+	for _, st := range []string{hc.StatusWorking, hc.StatusIdle} {
+		if err := e.core.SetStatus(addr, &hc.Status{State: st}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (e *resumeEnv) pass(t *testing.T) reconcile.Pass {
 	t.Helper()
-	r := &reconcile.Reconciler{Config: newConfig(e.root, 3), Core: e.core, Effects: e.fx, Git: worktrees{e.root}}
+	fx := e.effects
+	if fx == nil {
+		fx = e.fx
+	}
+	r := &reconcile.Reconciler{Config: newConfig(e.root, 3), Core: e.core, Effects: fx, Git: worktrees{e.root}}
 	p := r.Pass(t.Context())
 	for _, o := range p.Done {
 		if o.Err != nil {
@@ -173,20 +218,25 @@ func TestResumedTurnRefusedRaisesHoldAgain(t *testing.T) {
 	}
 }
 
-// A resumed worker whose session can't carry on (poisoned) is replaced once, uncounted; when the
-// replacement breaks too, mgmt is told and nothing is replaced again.
+// A resumed worker whose session can't carry on (poisoned) is replaced once, uncounted, and the
+// replacement is watched in its place; when the replacement breaks too, mgmt is told and nothing
+// is replaced again.
 func TestResumedWorkerPoisonedReplacedOnceThenEscalates(t *testing.T) {
 	e := newResumeEnv(t)
+	rp := &replacer{fakeEffects: e.fx, e: e, t: t}
+	e.effects = rp
 	e.pass(t)
 	e.transcript(t, "poisoned")
 	e.turn(t)
 	e.pass(t)
-	if got := e.fx.Calls(); !slices.Equal(got, []string{"replace 00001"}) {
+	if got := e.fx.Calls(); !slices.Equal(got, []string{"replace 00001"}) || len(rp.new) != 1 {
 		t.Fatalf("calls = %q, want one replace", got)
 	}
+	next := rp.new[0]
 	s, _ := limit.Read(e.root)
-	if len(s.Resumed) != 1 || !s.Resumed[0].Replaced || s.Resumed[0].Watch != "" {
-		t.Fatalf("resumed = %+v", s.Resumed)
+	if len(s.Resumed) != 1 || !s.Resumed[0].Replaced || s.Resumed[0].Watch != "" ||
+		s.Resumed[0].Terminal != next.Address || s.Resumed[0].Session != "s2" {
+		t.Fatalf("resumed = %+v, want the new worker %s with session s2", s.Resumed, next.Address)
 	}
 	evs, _ := events.Read(e.root)
 	if n := reconcile.Redispatches(evs)[ticket.JobID(1)]; n != 0 {
@@ -197,8 +247,9 @@ func TestResumedWorkerPoisonedReplacedOnceThenEscalates(t *testing.T) {
 		t.Fatalf("calls = %q, want still one", got)
 	}
 
-	// The replacement (here the fake left the same terminal and session) breaks too.
-	e.turn(t)
+	// The replacement breaks too.
+	e.session(t, "s2", "poisoned")
+	e.endTurn(t, next.Address)
 	e.pass(t)
 	e.pass(t)
 	if got := e.fx.Calls(); len(got) != 1 {
@@ -218,7 +269,48 @@ func TestResumedWorkerPoisonedReplacedOnceThenEscalates(t *testing.T) {
 			lines = append(lines, esc.Line())
 		}
 	}
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "rotor: limited poisoned 00001 - worker "+e.worker.Address) {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "rotor: limited poisoned 00001 - worker "+next.Address) {
 		t.Errorf("limited escalations = %q", lines)
+	}
+}
+
+// An interrupted agent a person already set working again gets no note: it is watched from its
+// current turn, and the hold is lowered.
+func TestPassResumeWorkingAgentNotSent(t *testing.T) {
+	e := newResumeEnv(t)
+	if err := e.core.SetStatus(e.worker.Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	term, _ := e.core.Get(t.Context(), e.worker.Address)
+	e.pass(t)
+	if sent := e.core.Sent(e.worker.Address); len(sent) != 0 {
+		t.Errorf("sent = %q, want nothing", sent)
+	}
+	s, _ := limit.Read(e.root)
+	if s.Up() || len(s.Resumed) != 1 || s.Resumed[0].Turn != term.Turn {
+		t.Errorf("hold = %+v, want lowered with the worker resumed at turn %d", s, term.Turn)
+	}
+}
+
+// A busy agent's note is unmarked and tried again next pass; the hold stays up until it goes out.
+func TestPassResumeBusyRetries(t *testing.T) {
+	e := newResumeEnv(t)
+	e.core.Fail("terminal.send", hctest.ErrorKind("terminal.send", hc.KindStatusMismatch, "working, not idle"))
+	r := &reconcile.Reconciler{Config: newConfig(e.root, 3), Core: e.core, Effects: e.fx, Git: worktrees{e.root}}
+	p := r.Pass(t.Context())
+	if !slices.ContainsFunc(p.Done, func(o reconcile.Outcome) bool { return o.Kind == reconcile.ResumeAgents && o.Err != nil }) {
+		t.Errorf("outcomes = %+v, want a resume-agents error", p.Done)
+	}
+	s, _ := limit.Read(e.root)
+	if !s.Up() || len(s.Interrupted) != 1 || s.Interrupted[0].Sending {
+		t.Fatalf("hold = %+v, want it up with the worker unmarked", s)
+	}
+	e.core.Fail("terminal.send", nil)
+	e.pass(t)
+	if sent := e.core.Sent(e.worker.Address); len(sent) != 1 {
+		t.Errorf("sent = %q, want the note", sent)
+	}
+	if s, _ := limit.Read(e.root); s.Up() || len(s.Interrupted) != 0 {
+		t.Errorf("hold = %+v", s)
 	}
 }

@@ -101,3 +101,30 @@ func TestDecideLimitedAuth(t *testing.T) {
 		}
 	}
 }
+
+// A worker the hold left bricked is replaced, unless the hold or a pause holds the replacement.
+func TestDecideReplaceHeld(t *testing.T) {
+	bricked := limit.Agent{Terminal: "w2", Role: hc.RoleWorker, Job: "00002", Session: "s2", Turn: 3, Watch: limit.WatchBricked}
+	state := func() State {
+		s := fstate(9, ft(t, 2, ticket.InProgress, `worker: "w2"`))
+		s.Terminals = []hc.Terminal{jobWorker("w2", 2, true)}
+		s.Limit = limit.State{Resumed: []limit.Agent{bricked}}
+		return s
+	}
+	d := Decide(state())
+	if got := render(d.Actions); !slices.Equal(got, []string{"replace 00002"}) || d.Actions[0].Replaces != "w2" ||
+		d.Actions[0].Reason != "bricked by the usage limit: worker w2 (session s2)" {
+		t.Fatalf("actions = %q (%+v)", got, d.Actions)
+	}
+	s := state()
+	s.Limit.Kind, s.Limit.Seen, s.Limit.Lifts = cost.RefusalLimit, now, now.Add(time.Hour)
+	if d := Decide(s); len(d.Actions) != 0 || len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitLimited ||
+		!strings.HasPrefix(d.Waiting[0].Reason, "limited: replace would start a worker") {
+		t.Errorf("limited: %+v", d)
+	}
+	s = state()
+	s.Paused = true
+	if d := Decide(s); len(d.Actions) != 0 || len(d.Waiting) != 1 || d.Waiting[0].Kind != WaitPaused {
+		t.Errorf("paused: %+v", d)
+	}
+}

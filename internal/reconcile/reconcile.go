@@ -641,8 +641,7 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		err = r.Effects.Redispatch(ctx, a.ID, a.Reason)
 	case Replace:
 		if err = r.Effects.Replace(ctx, a.ID, a.Reason); err == nil {
-			old, _, _ := strings.Cut(strings.TrimPrefix(a.Reason, ReplacePrefix), " ")
-			err = r.replaced(ctx, a.ID, old)
+			err = r.replaced(ctx, a.ID, a.Replaces)
 		}
 	case Fail:
 		err = r.Effects.Fail(ctx, a.ID, "worker died: "+a.Reason)

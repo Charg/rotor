@@ -169,8 +169,8 @@ just test   # go test ./...
   once per terminal and turn (`state/limit-turns.json`, `limit.TurnsFile`), from the session in
   the agent's record, raising the hold (`limit.Raise`) for `limit`, `throttle` and `auth`. The
   reconciler checks every idle agent terminal at the start of a pass (`watchTurns`, before
-  `Plan`); grading (`Grader.interrupted`) and review (`Stage.interrupted`) call it before counting
-  an idle agent with no output as unusable, and leave a refused one as it is (no verdict, round
+  `Plan`); grading and review apply its one rule for an idle judging agent with no output,
+  `limit.Interrupted`, before counting it unusable, and leave a refused one as it is (no verdict, round
   file or retry; its terminal stays open). While `State.Holds(now)`, `Decide` holds every
   agent-starting action as `WaitLimited` beside `WaitPaused`, a pass skips one a hold raised
   mid-pass (`heldSince`), and grading and review start no agent themselves (`limit.Held`). A
@@ -189,10 +189,10 @@ just test   # go test ./...
   (`limit.Resumed`, with the turn the note went in at) and then lowers the hold (`limit.Lower`,
   `LoweredPrefix`). `limit.Check` watches a resumed agent's next idle turn: a hold refusal raises
   the hold again, a `poisoned` one marks it `WatchBricked`, anything else ends the watch. A
-  bricked worker is replaced by the plan's `Replace` action (`(*dispatch.Dispatcher).ReplaceJob`:
+  bricked worker is replaced by the plan's `Replace` action (its `Replaces` the old terminal; `(*dispatch.Dispatcher).ReplaceJob`:
   same branch and worktree, fresh session, `PromptRetry.Interrupted`, detail `ReplaceDetail`, which
   counts as no redispatch); a bricked grader, reviewer or judge is relaunched by its step for the
-  same round with the same retries (`Grader.replace`, `Stage.replace`). Every replacement goes
+  same round with the same retries when `limit.Interrupted` says `bricked` (`Grader.replace`, `Stage.replace`; a replacement's note keeps a start note's form so `cost.Refs` counts its session). Every replacement goes
   through `limit.Replaced`, and a replacement that is poisoned too is `WatchGaveUp`: left as it is,
   logged with `limit.BrickedAgainDetail` on the job, which `escalate` turns into
   `rotor: limited poisoned <NNNNN>`.

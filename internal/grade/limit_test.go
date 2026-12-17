@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/limit"
@@ -141,5 +143,32 @@ func TestJobGraderPoisonedAfterHoldRelaunched(t *testing.T) {
 	l, err := limit.Read(p.data)
 	if err != nil || len(l.Resumed) != 1 || l.Resumed[0].Terminal != after.Terminal || !l.Resumed[0].Replaced {
 		t.Errorf("hold = %+v, %v", l, err)
+	}
+	// The digest counts the replacement's session (cost.Refs reads the step's note).
+	refs := cost.Refs([]events.Event{{Ticket: "00002", Actor: "rotor", Detail: "grade: " + detail}}, 2)
+	if !slices.ContainsFunc(refs, func(r cost.Ref) bool { return r.Session == after.Session && r.Role == "grader" }) {
+		t.Errorf("refs = %+v, want the replacement's session %s", refs, after.Session)
+	}
+
+	// The replacement breaks too: it is left as it is, not replaced again or counted.
+	transcript(t, after.Session, string(poisoned))
+	if err := p.core.SetStatus(after.Terminal, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, 1, "")
+	for range 2 {
+		if d := p.step(t); d != "" {
+			t.Errorf("step = %q, want nothing", d)
+		}
+	}
+	last, _ := grade.LoadGraderRecord(p.data, ftid(1))
+	if last.Terminal != after.Terminal || last.Retries != 0 || last.Unusable != "" || last.Done {
+		t.Errorf("record = %+v, want it untouched", last)
+	}
+	if _, err := os.Stat(grade.RoundVerdictPath(p.data, ftid(1), rec.Round)); err == nil {
+		t.Errorf("round verdict written")
+	}
+	if l, _ := limit.Read(p.data); len(l.Resumed) != 1 || l.Resumed[0].Watch != limit.WatchGaveUp {
+		t.Errorf("resumed = %+v, want gave-up", l.Resumed)
 	}
 }
