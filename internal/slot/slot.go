@@ -5,7 +5,7 @@
 // ROTOR_SLOT in its setup and teardown hooks and its agents' environment. A slot belongs to a
 // worktree: it is claimed before the worktree's setup runs and released after its teardown. Each
 // claim is a record, state/slots/<n>.json, created exclusively so two claimants can never hold one
-// slot. The package imports no rotor package but home: callers wire the busy probe (hook.Run).
+// slot. The package imports only config and home: callers wire the busy probe (hook.Run).
 package slot
 
 import (
@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/home"
 )
 
@@ -200,7 +201,7 @@ func Numbers(recs []Record) []int {
 // Find returns the record of the slot worktree holds, compared symlink-resolved.
 func Find(recs []Record, worktree string) (Record, bool) {
 	for _, r := range recs {
-		if samePath(r.Worktree, worktree) {
+		if r.Worktree != "" && worktree != "" && config.SamePath(r.Worktree, worktree) {
 			return r, true
 		}
 	}
@@ -216,21 +217,4 @@ func Of(data, worktree string) int {
 	}
 	r, _ := Find(recs, worktree)
 	return r.Slot
-}
-
-// samePath reports whether a and b name the same path, compared absolute and symlink-resolved.
-func samePath(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	clean := func(p string) string {
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
-		}
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			p = real
-		}
-		return filepath.Clean(p)
-	}
-	return a == b || clean(a) == clean(b)
 }
