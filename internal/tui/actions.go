@@ -84,7 +84,8 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 }
 
 // jobKey handles an action key on job f's card, calling the same internal/action function
-// as the `rotor job` command: r readies the job and its draft tickets, a answers its
+// as the `rotor job` command: r readies the job and its draft tickets, P parks a ready one back
+// to draft with its ready tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
 // a failed job, W waives review for one in or failed at review (prompting for the reason), T tells
 // its worker a message (prompting for it), m accepts a merging job locally, o opens its PR in the browser, D reaps
@@ -100,6 +101,18 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			}
 			return res.String(), nil
 		})
+	case "P":
+		if f.Status != ticket.Ready {
+			m.fail(fmt.Errorf("park: job %s is %s: only a ready job can be parked", f.ID(), f.Status))
+			return nil
+		}
+		m.ask(fmt.Sprintf("park job %s (back to draft)?", f.ID()), m.run("park", func(context.Context) (string, error) {
+			res, err := action.ParkJob(data, ticket.Human, serial)
+			if err != nil {
+				return "", err
+			}
+			return res.String(), nil
+		}))
 	case "a":
 		if f.Status != ticket.NeedsInput {
 			m.fail(fmt.Errorf("answer: job %s is %s, not %s", f.ID(), f.Status, ticket.NeedsInput))
@@ -177,7 +190,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "a", "T", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
+	case "r", "P", "a", "T", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
 		return true
 	}
 	return false
@@ -433,6 +446,7 @@ func (m *Model) actionHints() []string {
 	if f := m.selectedJob(); f != nil {
 		_, hasWorker := m.jobWorker(f)
 		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
+		add(f.Status == ticket.Ready && job.Check(f.Kind, f.Status, ticket.Draft, ticket.Human) == nil, "P park")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(f.Status == ticket.InProgress, "T tell")
 		add(hasWorker || f.Worker != "", "f focus")

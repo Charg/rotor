@@ -3,11 +3,12 @@
 ─ keys (? or esc closes) ───────────────────────────────────────────────────────────────────────────────────────────────
 Job                       Board                     View                      App
 r      ready              ←→↑↓   move               v      kanban             p      pause
-a      answer             enter  open               tab    detail             g      go to
-T      tell               /      filter             s      screen             g m    mgmt
-f      focus              esc    clear filter       b      drafts             g p    planner
-B      brainstorm         i      inbox              d      done               ?      keys
-l      log                                          M      mouse on           q      quit
+P      park               enter  open               tab    detail             g      go to
+a      answer             /      filter             s      screen             g m    mgmt
+T      tell               esc    clear filter       b      drafts             g p    planner
+f      focus              i      inbox              d      done               ?      keys
+B      brainstorm                                   M      mouse on           q      quit
+l      log
 x      fail
 R      retry
 W      waive
@@ -16,7 +17,6 @@ o      open PR
 t      tracker
 D      reap
 e      report
-
 
 
 
