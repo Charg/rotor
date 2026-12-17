@@ -210,8 +210,9 @@ No code path dispatches, grades or reviews a single ticket.
 - A job's branch is cut from `origin/<default>`, and the main checkout's local `main` can lag it.
   To list the job's own changes, diff against `git merge-base origin/main HEAD`, not `main`.
 - Writing Go source through a JavaScript template literal (a REPL or script tool) turns `"\n"`
-  into a real newline and splits the string literal. Use `String.raw` for such text, and check
-  generated Go for broken string literals before committing.
+  into a real newline and splits the string literal, including on the replacement side of an
+  edit. Use `String.raw` on every literal piece: in `` String.raw`a` + `b` `` the
+  second literal isn't raw. Check generated Go for broken string literals before committing.
 - `rotor` run in a job's worktree reads the main checkout's `rotor.toml`, not the branch's, so
   `rotor doctor` there doesn't show a `rotor.toml` change the job makes. Check it with
   `config.Load` on the worktree's file (or a test) instead.
