@@ -555,6 +555,12 @@ just test   # go test ./...
   graders, reviewers), `resumeAgents`' resume note and the escalation relay to mgmt, all through
   `hc.SendWhenReady`, whose `terminal.send` `if` accepts only `idle` or `working` (a `done`
   terminal needs a status check first).
+- A person or mgmt steers a running worker with `rotor job tell <NNNNN> <message>` (board key `T`
+  on an in-progress job, `modeTell`), both through `action.TellJob`: `dispatch.Tell` of
+  `action.TellMessage`, or, with no live worker, waiting feedback after any already waiting; it
+  logs `tell: <outcome>: <text>` and refuses a draft, ready or done job (`action.Tellable`). The
+  command refuses a job's worker or judging agent (`action.TellerOnly`: `$ROTOR_JOB`,
+  `$ROTOR_GRADING`), but not mgmt.
 - Reconciler steps must be idempotent across restarts. Keep per-job progress in a record
   under `state/` (`workers/`, `graders/`, ...) and count rounds from the event log, so a restart
   never starts a second agent or sends a message twice.
