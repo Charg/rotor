@@ -63,7 +63,11 @@
   step can be its own script in `hack/lint.d/`);
   `copier update` merges template changes around those edits.
 - Only the text between the TEMPLATE markers in this file belongs to the template. Project rules go
-  under `## Project
+  under `## Project` below.
+
+<!-- END TEMPLATE -->
+
+## Project
 
 Ticket board and dispatcher for coding agents running in herdr. One Go binary: a Bubble Tea board
 TUI plus a CLI that runs a project's jobs through agents in herdr terminals and git worktrees.
@@ -79,8 +83,9 @@ No code path dispatches, grades or reviews a single ticket.
 
 ### Where rules go
 
-- A rule that holds only inside one package goes in that package's `doc.go` (its `// Package`
-  comment). Read the `doc.go` of every package you change.
+- A rule that holds only inside one package goes in that package's doc comment: its `doc.go`, or,
+  when adding one, move the package's existing `// Package` comment there (one per package). Read
+  the package doc of every package you change.
 - A rule that holds across packages goes in `### Conventions` below, short, with a pointer to the
   package doc that holds the detail. A reconciler-wide invariant also goes in the `checks` of the
   `rotor-invariants` reviewer in `rotor.toml`, so code review checks every change against it.
@@ -170,10 +175,12 @@ No code path dispatches, grades or reviews a single ticket.
   its `Data`.
 - Test git behaviour against a real repository with a bare `origin` rather than canned git output;
   canned `gh` output is fine (see `internal/merge`).
-- A test's own `terminal.run` hook must add the terminal to its tab and set the trust prompt, or
-  the launch times out at "app never showed". `hctest.Fake.After` replaces a hook, never adds one.
-- macOS path bugs (its `/tmp` is a symlink) reproduce on Linux: point the path under test at an
-  `os.Symlink` to a real directory under `t.TempDir()`.
+- A test's own `terminal.run` hook (`env.onWorkerRun`, a `core.Finish` for "exits before shown")
+  must add the terminal to its tab and set the trust prompt, or the launch times out at "app never
+  showed". `hctest.Fake.After` replaces a hook, never adds one.
+- macOS path bugs (its `/tmp` is a symlink) reproduce on Linux: point the path under test
+  (`cfg.WorktreeRoot`, or `TMPDIR` for a whole run) at an `os.Symlink` to a real directory under
+  `t.TempDir()`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded

@@ -7,6 +7,8 @@
 // answer to the worker; an answer that can't be relayed at once waits in ticket.AnswerPath until
 // DeliverAnswers (run by the reconciler) or a redispatch hands it over.
 //
+// The escalation line for a finished job is `rotor: job-done`.
+//
 // Files open in the editor through EditorCommand ($EDITOR, else vi); the board runs it through
 // tea.ExecProcess, a command runs it with the terminal attached.
 //
