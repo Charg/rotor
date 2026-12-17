@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: 87ef9df
+_commit: ba48a2f
 _src_path: gh:Charg/template
 description: Ticket board and dispatcher for coding agents running in herdr
 flavours:
