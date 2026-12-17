@@ -37,6 +37,8 @@ type PRChecks struct {
 	Passed      int      `json:"passed"`
 	Failed      int      `json:"failed"`
 	FailedNames []string `json:"failed_names,omitempty"`
+	// Cancelled is how many of Failed were cancelled rather than failed.
+	Cancelled int `json:"cancelled,omitempty"`
 }
 
 // PRSnapshot is what the merge watcher last learned about a job's PR, for the board and
@@ -54,6 +56,9 @@ type PRSnapshot struct {
 	Checks         PRChecks `json:"checks"`
 	// Rerun: a rerun of Head's failed checks is in flight (ChecksRecord).
 	Rerun bool `json:"rerun,omitempty"`
+	// CancelledReruns is how many reruns of Head's cancelled checks rotor has started
+	// (ChecksRecord.Cancelled, out of MaxCancelledReruns), while it still reruns them.
+	CancelledReruns int `json:"cancelled_reruns,omitempty"`
 	// Bounced is why the PR sent its job back to the worker (a Status label, e.g. "has
 	// conflicts"); "" while the job is still in merging. The next submit replaces the snapshot.
 	Bounced string `json:"bounced,omitempty"`
@@ -185,6 +190,7 @@ const (
 	StatusConflicts        = "has conflicts"
 	StatusTestsFailed      = "tests failed"
 	StatusRerunning        = "rerunning tests"
+	StatusCancelled        = "checks cancelled"
 	StatusRunning          = "running tests"
 	StatusBehind           = "behind base"
 	StatusChangesRequested = "changes requested"
@@ -214,8 +220,9 @@ func (p PRStatus) Text() string {
 }
 
 // Status derives a PR's status from its snapshot: the first of merged, closed, has conflicts,
-// tests failed (rerunning tests while a rerun is in flight), running tests, behind base, changes
-// requested, waiting for review, all green, else checking.
+// tests failed (rerunning tests while a rerun is in flight), checks cancelled (rerunning (n/3)
+// while rotor reruns them, see CancelledLabel), running tests, behind base, changes requested,
+// waiting for review, all green, else checking.
 func Status(s PRSnapshot) PRStatus {
 	failed := strings.Join(s.Checks.FailedNames, ", ")
 	switch {
@@ -227,8 +234,12 @@ func Status(s PRSnapshot) PRStatus {
 		return PRStatus{Label: StatusConflicts, Tone: ToneBad}
 	case s.Checks.Failed > 0 && s.Rerun:
 		return PRStatus{Label: StatusRerunning, Tone: ToneWorking, Detail: failed}
-	case s.Checks.Failed > 0:
+	case s.Checks.Failed > s.Checks.Cancelled:
 		return PRStatus{Label: StatusTestsFailed, Tone: ToneBad, Detail: failed}
+	case s.CancelledReruns > 0 && (s.Checks.Cancelled > 0 || s.Checks.Pending > 0):
+		return PRStatus{Label: CancelledLabel(s.CancelledReruns), Tone: ToneWorking, Detail: failed}
+	case s.Checks.Cancelled > 0:
+		return PRStatus{Label: StatusCancelled, Tone: ToneBad, Detail: failed}
 	case s.Checks.Pending > 0:
 		return PRStatus{Label: StatusRunning, Tone: ToneWorking}
 	case s.MergeState == MergeStateBehind:
@@ -247,7 +258,14 @@ func Status(s PRSnapshot) PRStatus {
 	return PRStatus{Label: StatusChecking, Tone: ToneWorking}
 }
 
-// countChecks counts checks by outcome: pending, failed (failed or cancelled) or passed (the rest).
+// CancelledLabel is the status of a PR whose cancelled checks rotor is rerunning for the n-th
+// time: "checks cancelled, rerunning (n/3)".
+func CancelledLabel(n int) string {
+	return fmt.Sprintf("%s, rerunning (%d/%d)", StatusCancelled, n, MaxCancelledReruns)
+}
+
+// countChecks counts checks by outcome: pending, failed (failed or cancelled, Cancelled counting
+// the latter) or passed (the rest).
 func countChecks(checks []prCheck) PRChecks {
 	var c PRChecks
 	for _, ch := range checks {
@@ -256,6 +274,9 @@ func countChecks(checks []prCheck) PRChecks {
 			c.Pending++
 		case ch.failed():
 			c.Failed++
+			if ch.Bucket == BucketCancel {
+				c.Cancelled++
+			}
 			c.FailedNames = append(c.FailedNames, ch.Name)
 		default:
 			c.Passed++

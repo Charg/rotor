@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
@@ -42,6 +43,10 @@ type prCheck struct {
 
 func (c prCheck) failed() bool { return c.Bucket == BucketFail || c.Bucket == BucketCancel }
 
+// MaxCancelledReruns is how many times rotor reruns a head's checks that only were cancelled
+// (none failed) before it stops and tells mgmt. None of them costs the worker an attempt.
+const MaxCancelledReruns = 3
+
 func (c prCheck) completed() time.Time {
 	ts, _ := time.Parse(time.RFC3339, c.CompletedAt)
 	return ts
@@ -69,12 +74,20 @@ func (c prCheck) runID() string {
 // reruns a head commit's checks twice nor sends one round's bounce twice. It lives at
 // ChecksRecordPath in the project's data directory.
 type ChecksRecord struct {
-	// Head is the PR head commit whose failed checks were rerun (or found not rerunnable).
+	// Head is the PR head commit the rest is about; a record of another head counts as none.
 	Head string `json:"head"`
-	// Rerun: a rerun was started for Head. Since is the latest completion among the checks that
-	// had failed then; a failure completed no later is the old result, not the rerun's.
+	// Rerun: a rerun of Head's failed checks was started. Since is the latest completion among
+	// the checks rerun last (failed or cancelled); a result completed no later is the old one, not
+	// the rerun's.
 	Rerun bool      `json:"rerun,omitempty"`
 	Since time.Time `json:"since,omitzero"`
+	// Failed: Head's failed checks were rerun, or found not rerunnable; the next failure bounces.
+	Failed bool `json:"failed,omitempty"`
+	// Cancelled counts the reruns of Head's checks started when they only were cancelled (at most
+	// MaxCancelledReruns). GaveUp: they were cancelled again past that, or couldn't be rerun, and
+	// rotor told mgmt (escalate.CancelledPrefix); it reruns no more of Head's cancelled checks.
+	Cancelled int  `json:"cancelled,omitempty"`
+	GaveUp    bool `json:"gave_up,omitempty"`
 	// Round is the stay in merging (see mergingRound) Sent is for. Sent: that round's bounce message
 	// reached the worker or was saved for the next one.
 	Round int  `json:"round,omitempty"`
@@ -96,11 +109,17 @@ func saveChecksRecord(data string, id ticket.ID, r ChecksRecord) error {
 
 // checkPR acts on the required checks of t's open PR at head:
 //
-//   - any pending, or none failed, or the job waits on its merges_after: nothing.
-//   - failed, and head's failed jobs not rerun yet: rerun them once, in case it was a flake.
+//   - any pending, or none failed or cancelled, or a rerun's result not in yet, or the job waits on
+//     its merges_after: nothing.
+//   - failed, and head's failures not rerun yet: rerun them once, in case it was a flake, with any
+//     cancelled ones beside them.
 //   - failed again after the rerun (or not rerunnable): bounce the job to in-progress with the
 //     failing checks and their log tail sent to the worker, counted against max_attempts; failed
 //     once attempts run out.
+//   - only cancelled (infrastructure, not the worker's code): rerun them, up to MaxCancelledReruns
+//     times per head, none costing an attempt. Cancelled again past that, or not rerunnable: log
+//     it once per head (escalate.CancelledPrefix), which tells mgmt, and leave the job in merging,
+//     where its stall timer still runs.
 func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head string) (string, error) {
 	data := w.data()
 	checks, err := w.requiredChecks(ctx, t.PR)
@@ -114,31 +133,89 @@ func (w *Watcher) checkPR(ctx context.Context, t subject, target Target, head st
 	if err != nil {
 		return "", err
 	}
-	var failed []prCheck
+	if rec.Head != head {
+		rec = ChecksRecord{Head: head}
+	}
+	var failed, cancelled []prCheck
 	for _, c := range checks {
 		switch {
 		case c.Bucket == BucketPending:
 			return "", nil
 		case !c.failed():
-		case rec.Head == head && rec.Rerun && !c.completed().After(rec.Since):
-			// The rerun hasn't reported yet: this is the failure it is rerunning.
+		case (rec.Rerun || rec.Cancelled > 0) && !c.completed().After(rec.Since):
+			// The rerun hasn't reported yet: this is the result it is rerunning.
 			return "", nil
+		case c.Bucket == BucketCancel:
+			cancelled = append(cancelled, c)
 		default:
 			failed = append(failed, c)
 		}
 	}
-	if len(failed) == 0 || len(t.waiting) > 0 {
+	if len(failed)+len(cancelled) == 0 || len(t.waiting) > 0 {
 		// Waiting on merges_after: failures are expected until those merge (trackWait reruns
 		// them once the wait ends).
 		return "", nil
 	}
-	if rec.Head != head {
-		detail, err := w.rerun(ctx, t, head, failed)
-		if detail != "" || err != nil {
-			return detail, err
+	if len(failed) == 0 {
+		return w.cancelledOnly(ctx, t, rec, cancelled)
+	}
+	if !rec.Failed {
+		rec.Failed = true
+		reran, detail, err := w.rerun(ctx, t, &rec, append(failed, cancelled...))
+		if err != nil {
+			return "", err
+		}
+		if reran {
+			rec.Rerun = true
+			if err := saveChecksRecord(data, t.ID, rec); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("PR checks failed on %s (%s): rerunning failed jobs once (%s)", short(head), labels(failed), detail), nil
+		}
+		if err := saveChecksRecord(data, t.ID, rec); err != nil {
+			return "", err
 		}
 	}
 	return "", w.bounce(ctx, t, target, failed)
+}
+
+// cancelledOnly acts on t's checks at rec.Head that were cancelled, with none failed: rerun them
+// while head's budget lasts (MaxCancelledReruns), else tell mgmt once and leave the job in merging.
+func (w *Watcher) cancelledOnly(ctx context.Context, t subject, rec ChecksRecord, cancelled []prCheck) (string, error) {
+	data := w.data()
+	if rec.GaveUp {
+		return "", nil
+	}
+	head := rec.Head
+	why := fmt.Sprintf("cancelled again after %d reruns", rec.Cancelled)
+	if rec.Cancelled < MaxCancelledReruns {
+		rec.Cancelled++
+		reran, detail, err := w.rerun(ctx, t, &rec, cancelled)
+		if err != nil {
+			return "", err
+		}
+		if reran || len(runIDs(cancelled)) > 0 {
+			// A rerun gh refused still spends a try, so a gh that keeps failing ends in mgmt's hands.
+			if err := saveChecksRecord(data, t.ID, rec); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("PR checks cancelled on %s (%s): rerunning cancelled jobs (%d/%d, %s)",
+				short(head), labels(cancelled), rec.Cancelled, MaxCancelledReruns, detail), nil
+		}
+		why = "not rerunnable (no Actions run)"
+	}
+	logged, err := stallLogged(data, t.ID, escalate.CancelledMarker(t.PR, head))
+	if err != nil {
+		return "", err
+	}
+	if !logged {
+		detail := escalate.CancelledDetail(t.PR, head, labels(cancelled), why)
+		if _, err := t.move(data, ticket.Merging, detail, change{}); err != nil {
+			return "", err
+		}
+	}
+	rec.GaveUp = true
+	return "", saveChecksRecord(data, t.ID, rec)
 }
 
 // requiredChecks reads the PR's required checks. A PR with none reported has none failing.
@@ -160,12 +237,12 @@ func (w *Watcher) requiredChecks(ctx context.Context, url string) ([]prCheck, er
 	return checks, nil
 }
 
-// rerun reruns the failed jobs of the failed checks' runs and records that it did, for head. It
-// returns "" when nothing could be rerun: the caller bounces the job straight away.
-func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []prCheck) (string, error) {
-	rec := ChecksRecord{Head: head}
+// rerun reruns the failed and cancelled jobs of the checks' runs and, when any started, moves
+// rec.Since to the latest of the checks' completions. It reports whether any started, and a
+// detail naming the runs and gh's problems with the others.
+func (w *Watcher) rerun(ctx context.Context, t subject, rec *ChecksRecord, checks []prCheck) (bool, string, error) {
 	var reran, problems []string
-	for _, id := range runIDs(failed) {
+	for _, id := range runIDs(checks) {
 		if _, err := w.GH.Run(ctx, w.Config.Root, "run", "rerun", id, "--failed"); err != nil {
 			problems = append(problems, firstLine(err.Error()))
 			continue
@@ -173,25 +250,20 @@ func (w *Watcher) rerun(ctx context.Context, t subject, head string, failed []pr
 		reran = append(reran, id)
 	}
 	if len(reran) > 0 {
-		rec.Rerun = true
-		for _, c := range failed {
+		for _, c := range checks {
 			if ts := c.completed(); ts.After(rec.Since) {
 				rec.Since = ts
 			}
 		}
 	}
-	if err := saveChecksRecord(w.Config.Data, t.ID, rec); err != nil {
-		return "", err
-	}
+	detail := "run " + strings.Join(reran, ", ")
 	if len(reran) == 0 {
-		return "", nil
+		detail = "no run rerun"
 	}
-	detail := fmt.Sprintf("PR checks failed on %s (%s): rerunning failed jobs once (run %s)",
-		short(head), labels(failed), strings.Join(reran, ", "))
 	if len(problems) > 0 {
 		detail += "; " + strings.Join(problems, "; ")
 	}
-	return detail, nil
+	return len(reran) > 0, detail, nil
 }
 
 // bounce sends t back to in-progress with the failing checks and their log tail sent to its worker,

@@ -45,6 +45,7 @@ func TestMgmtSkill(t *testing.T) {
 		"Rotor-Ticket", "kind: inbox",
 		"## `rotor: concern <id>`", "rotor concern ls",
 		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
+		"## `rotor: cancelled <NNNNN>`", "spent no worker attempt", "`checks cancelled:`",
 		"## `rotor: needs-input <NNNNN>`", "Don't answer on your own", "rotor job answer",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes jobs",

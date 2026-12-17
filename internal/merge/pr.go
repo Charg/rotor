@@ -307,13 +307,18 @@ func (w *Watcher) snapshot(t subject, p pr) (PRSnapshot, error) {
 	return s, nil
 }
 
-// saveSnapshot saves t's snapshot, noting whether a rerun of its head's failed checks is in flight.
+// saveSnapshot saves t's snapshot, noting whether a rerun of its head's failed checks is in flight
+// and how many reruns of its cancelled checks rotor has started while it still reruns them.
 func (w *Watcher) saveSnapshot(t subject) error {
 	rec, err := loadChecksRecord(w.Config.Data, t.ID)
 	if err != nil {
 		return err
 	}
 	t.snap.Rerun = rec.Rerun && rec.Head == t.snap.Head
+	t.snap.CancelledReruns = 0
+	if rec.Head == t.snap.Head && !rec.GaveUp {
+		t.snap.CancelledReruns = rec.Cancelled
+	}
 	_, err = SavePRSnapshot(w.Config.Data, t.ID, *t.snap, w.now())
 	return err
 }

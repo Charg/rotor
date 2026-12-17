@@ -632,6 +632,43 @@ func TestDetectStalled(t *testing.T) {
 	}
 }
 
+// Checks that keep being cancelled escalate once per log entry, only while that stay in merging
+// lasts, and a stall logged after doesn't hide them.
+func TestDetectCancelled(t *testing.T) {
+	root := t.TempDir()
+	writeSpec(t, root, "feat-00001", ticket.Merging)
+	writeTicket(t, root, "feat-00001", 1, ticket.Ready)
+	logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0)
+	logCancelled := func(at time.Time) {
+		t.Helper()
+		if err := events.Append(root, events.Event{TS: at, Ticket: "00001", From: "merging", To: "merging", Actor: "rotor",
+			Detail: escalate.CancelledDetail("https://github.com/o/r/pull/7", "abc1234def", "test (ci), lint (ci)",
+				"cancelled again after 3 reruns")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logCancelled(t0.Add(time.Hour))
+	logStall(t, root, "00001", t0.Add(2*time.Hour))
+	got := escalate.Detect(load(t, root))
+	if !slices.Equal(names(got), []string{"cancelled 00001", "stalled 00001"}) {
+		t.Fatalf("detected %v", names(got))
+	}
+	want := "rotor: cancelled 00001 - required checks keep being cancelled on abc1234: test (ci), lint (ci) - see rotor job show 00001"
+	if l := got[0].Line(); l != want {
+		t.Errorf("line %q, want %q", l, want)
+	}
+	logTransition(t, root, "00001", ticket.Merging, ticket.InProgress, t0.Add(3*time.Hour))
+	logTransition(t, root, "00001", ticket.Grading, ticket.Merging, t0.Add(4*time.Hour))
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v after a new stay in merging", names(got))
+	}
+	logCancelled(t0.Add(5 * time.Hour))
+	writeSpec(t, root, "feat-00001", ticket.InProgress)
+	if got := escalate.Detect(load(t, root)); len(got) != 0 {
+		t.Fatalf("detected %v for a job out of merging", names(got))
+	}
+}
+
 // A stay in review, the code review stage, is not a stay in merging: it never stalls, and a later
 // move into merging starts a fresh stay.
 func TestDetectStalledNotInReview(t *testing.T) {

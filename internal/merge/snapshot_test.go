@@ -14,6 +14,8 @@ func TestStatus(t *testing.T) {
 	green := merge.PRChecks{Passed: 4}
 	failing := merge.PRChecks{Passed: 3, Failed: 1, FailedNames: []string{"test"}}
 	pending := merge.PRChecks{Passed: 3, Pending: 1}
+	cancelled := merge.PRChecks{Passed: 3, Failed: 1, Cancelled: 1, FailedNames: []string{"test"}}
+	mixed := merge.PRChecks{Passed: 2, Failed: 2, Cancelled: 1, FailedNames: []string{"test", "lint"}}
 	open := func(s merge.PRSnapshot) merge.PRSnapshot {
 		s.State = merge.StateOpen
 		return s
@@ -35,6 +37,16 @@ func TestStatus(t *testing.T) {
 			merge.PRStatus{Label: "tests failed", Tone: merge.ToneBad, Detail: "test"}},
 		{"rerunning", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: failing, Rerun: true}),
 			merge.PRStatus{Label: "rerunning tests", Tone: merge.ToneWorking, Detail: "test"}},
+		{"cancelled, rerunning", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: cancelled, CancelledReruns: 2}),
+			merge.PRStatus{Label: "checks cancelled, rerunning (2/3)", Tone: merge.ToneWorking, Detail: "test"}},
+		{"cancelled rerun pending", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: pending, CancelledReruns: 1}),
+			merge.PRStatus{Label: "checks cancelled, rerunning (1/3)", Tone: merge.ToneWorking}},
+		{"cancelled rerun passed", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: green, CancelledReruns: 1}),
+			merge.PRStatus{Label: "all green", Tone: merge.ToneGood}},
+		{"cancelled, given up", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: cancelled}),
+			merge.PRStatus{Label: "checks cancelled", Tone: merge.ToneBad, Detail: "test"}},
+		{"failed beside cancelled", open(merge.PRSnapshot{Mergeable: "MERGEABLE", Checks: mixed, CancelledReruns: 1}),
+			merge.PRStatus{Label: "tests failed", Tone: merge.ToneBad, Detail: "test, lint"}},
 		{"running", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: pending}),
 			merge.PRStatus{Label: "running tests", Tone: merge.ToneWorking}},
 		{"behind", open(merge.PRSnapshot{Mergeable: "MERGEABLE", MergeState: "BEHIND", Checks: green,

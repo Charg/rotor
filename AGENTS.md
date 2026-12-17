@@ -395,6 +395,13 @@ just test   # go test ./...
   Readying checks `merges_after` with `job.CheckMergesAfter` (no self, missing job, job also in
   `blocked_by`, or cycle through both). The board's card shows `waiting on <NNNNN>` and a failed
   dependency is a `jobCallout` case (`(*Model).mergeWaiting`).
+- A merging PR's required checks that were only cancelled (none failed) are infrastructure, not
+  the worker's: `checkPR` reruns them up to `merge.MaxCancelledReruns` times per head
+  (`ChecksRecord.Cancelled`), never bounces the job and spends no attempt. Cancelled again past
+  that, or not rerunnable, it logs `escalate.CancelledDetail` once per head (`GaveUp`) and leaves
+  the job in merging, where its stall timer runs; escalate turns it into `rotor: cancelled
+  <NNNNN>`. A failure gets its one rerun (cancelled checks beside it rerun too), then bounces with
+  only the failed checks. The board shows `merge.CancelledLabel` while it reruns them.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

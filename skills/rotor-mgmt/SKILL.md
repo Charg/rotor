@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: needs-input', 'rotor: concern' or 'rotor: limited' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: needs-input', 'rotor: concern' or 'rotor: limited' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -201,6 +201,22 @@ from landing. You hear about each PR head once.
 
 Same rule as everywhere else: don't change state or touch the PR yourself. No reviews, comments,
 merges, closes, reruns or pushes.
+
+## `rotor: cancelled <NNNNN>`
+
+The job is in merging and its PR's required checks were cancelled (not failed) again after rotor
+reran them three times at the same head, or they can't be rerun (not GitHub Actions). A cancelled
+check is almost always infrastructure: a runner going away, a concurrency group pre-empting it, a
+platform timeout. rotor spent no worker attempt on it and keeps the job in merging; its stall timer
+still runs. You hear about each PR head once.
+
+1. `rotor job log <NNNNN>`: the `checks cancelled:` entry names the PR, the head and the checks.
+2. Read the runs: `gh pr checks <url>` and `gh run view <run>` for why they were cancelled.
+3. Tell the human in two or three lines what keeps cancelling them (a concurrency group, a runner
+   pool, a timeout) and propose the fix, or that a manual rerun is all it needs.
+
+Same rule as everywhere else: don't change state or touch the PR yourself. No reruns, comments,
+merges or pushes.
 
 ## `rotor: needs-input <NNNNN>`
 
