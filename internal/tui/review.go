@@ -111,14 +111,38 @@ func (m *Model) roundRecord(f *job.Job, name string) (review.Record, bool) {
 	return rec, true
 }
 
+// slotWait is why agent name of f's current round waits to start (no free slot for its review
+// worktree, review.Record.Waiting), "" when it doesn't.
+func (m *Model) slotWait(f *job.Job, name string) string {
+	rec, ok := m.files.Reviews[f.Serial].Records[name]
+	if !ok || rec.Round != m.reviewRound(f) || rec.State != "" {
+		return ""
+	}
+	return rec.Waiting
+}
+
+// reviewWait is the first wait of f's current round's agents (slotWait), "" when none waits.
+func (m *Model) reviewWait(f *job.Job) string {
+	for _, name := range append(m.reviewerNames(f), review.Judge) {
+		if w := m.slotWait(f, name); w != "" {
+			return w
+		}
+	}
+	return ""
+}
+
 // reviewState is the card state of job f in review: "judging" once the judge runs, else
-// "reviewing <finished>/<total>"; or, back in progress after a send-back, "changes requested
+// "reviewing <finished>/<total>", either followed by the wait when an agent waits for a slot; or, back in progress after a send-back, "changes requested
 // (round <n>/<max>)". It is "" otherwise.
 func (m *Model) reviewState(f *job.Job) string {
 	switch {
 	case f.Status == ticket.Review:
-		if _, ok := m.roundRecord(f, review.Judge); ok {
-			return stInfo.Render(glyphWorking + " judging")
+		wait := ""
+		if w := m.reviewWait(f); w != "" {
+			wait = stDim.Render(" · ") + stHeld.Render(glyphHeld+" "+w)
+		}
+		if _, ok := m.roundRecord(f, review.Judge); ok || m.slotWait(f, review.Judge) != "" {
+			return stInfo.Render(glyphWorking+" judging") + wait
 		}
 		names := m.reviewerNames(f)
 		done := 0
@@ -127,7 +151,7 @@ func (m *Model) reviewState(f *job.Job) string {
 				done++
 			}
 		}
-		return stInfo.Render(glyphWorking) + fmt.Sprintf(" reviewing %d/%d", done, len(names))
+		return stInfo.Render(glyphWorking) + fmt.Sprintf(" reviewing %d/%d", done, len(names)) + wait
 	case m.sentBackNow(f):
 		return stWarn.Render(glyphInput+" changes requested") + stDim.Render(" ("+m.sentBackText(f)+")")
 	}
@@ -178,6 +202,8 @@ func (m *Model) reviewLines(f *job.Job) []string {
 		for _, name := range append(m.reviewerNames(f), review.Judge) {
 			rec, ok := m.roundRecord(f, name)
 			switch {
+			case !ok && m.slotWait(f, name) != "":
+				out = append(out, "  "+stHeld.Render(glyphHeld+" "+name+" waits: "+m.slotWait(f, name)))
 			case !ok && name == review.Judge:
 				continue
 			case !ok:

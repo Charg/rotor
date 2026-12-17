@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -128,6 +129,37 @@ func TestReapStaleCmd(t *testing.T) {
 	out, _, err = run(t, "-C", repo, "reap", "--stale")
 	if err != nil || strings.TrimSpace(out) != "nothing stale" {
 		t.Errorf("after: %q, %v", out, err)
+	}
+}
+
+// An orphaned slot record (its worktree gone) is listed, always safe, and freed with --yes.
+func TestReapStaleSlot(t *testing.T) {
+	repo, _, _, _ := staleRepo(t)
+	fakeCore(t)
+	data := dataDir(t, repo)
+	gone := filepath.Join(t.TempDir(), "00007")
+	if err := slot.Claim(data, slot.Record{Slot: 2, Worktree: gone, Job: "00007"}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, "-C", repo, "reap", "--stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "orphaned slot (1):\n  slot 2: " + gone + " (gone) - safe\n"; !strings.Contains(out, want) {
+		t.Errorf("dry run lacks %q:\n%s", want, out)
+	}
+	if !exists(t, slot.Path(data, 2)) {
+		t.Fatal("the dry run freed the slot")
+	}
+	out, _, err = run(t, "-C", repo, "reap", "--stale", "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "slot 2: " + gone + " (gone): freed"; !strings.Contains(out, want) {
+		t.Errorf("--yes output lacks %q:\n%s", want, out)
+	}
+	if exists(t, slot.Path(data, 2)) {
+		t.Error("slot record kept")
 	}
 }
 

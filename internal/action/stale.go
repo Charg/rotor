@@ -10,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/slot"
 )
 
 // ReapStale removes what rep (reconcile.Stale) found with d (`rotor reap --stale --yes`): the
@@ -17,7 +18,8 @@ import (
 // `git worktree prune` per repo (teardown can't run there); a job's leftovers go through Reap
 // (teardown, its digest, its PR snapshot; it still refuses a job that has become active), a
 // stale review worktree through RemoveReviewWorktree and an orphan through
-// RemoveOrphanWorktree, each with teardown first. It returns one line per item, removed or
+// RemoveOrphanWorktree, each with teardown first, and an orphaned slot record is freed
+// (slot.Release). It returns one line per item, removed or
 // skipped with the reason, and the failures joined. The caller holds the board lock.
 func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleReport, force bool) ([]string, error) {
 	var lines []string
@@ -79,6 +81,12 @@ func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleR
 				line += "; branch " + it.Branch + " kept"
 			}
 			lines = append(lines, withNote(line, note))
+		case reconcile.StaleSlot:
+			if err := slot.Release(d.Config.Data, it.Slot); err != nil {
+				failed(it.String(), err)
+				continue
+			}
+			lines = append(lines, it.String()+": freed")
 		}
 	}
 	return lines, errors.Join(errs...)

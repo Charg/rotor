@@ -119,6 +119,8 @@ const (
 	// WaitLimited: the account hold is up (internal/limit), and the action would start an agent.
 	// Its reason says when the hold lifts.
 	WaitLimited WaitKind = "limited"
+	// WaitSlots: the project has [slots] and none is free for the job's worktree (SlotFacts).
+	WaitSlots WaitKind = "slots"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -190,6 +192,8 @@ type State struct {
 	Paused bool
 	// Limit is the account hold (internal/limit): while it holds at Now, Decide starts no agent.
 	Limit limit.State
+	// Slots is what the project's [slots] have free for dispatches (zero without [slots]).
+	Slots SlotFacts
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -313,6 +317,7 @@ func Decide(s State) Decision {
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
 	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
 	active := s.active()
+	freeSlots := s.Slots.Free
 	for _, u := range s.candidates() {
 		// A retried job resumes on its branch: its own leftovers (terminals, worktree, review
 		// worktrees, commits) are what it carries on with. With its branch gone it starts over,
@@ -344,14 +349,47 @@ func Decide(s State) Decision {
 				Reason: fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
+		needSlot := s.Slots.On && !s.Slots.Held[u.id]
+		// A job that will be reviewed leaves a slot free beside its own: job worktrees keep theirs
+		// until reap, so jobs holding every slot would leave review waiting for one for good.
+		keep := 0
+		if u.reviewed {
+			keep = 1
+		}
+		if needSlot && freeSlots <= keep {
+			reason := fmt.Sprintf("no free slot in %s", s.Slots.Range)
+			if freeSlots > 0 {
+				reason = fmt.Sprintf("the last free slot in %s is kept for code review", s.Slots.Range)
+			}
+			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitSlots, Reason: reason})
+			continue
+		}
 		n := len(d.Actions)
 		act(u.id, Dispatch, releasedDetail(released))
 		if len(d.Actions) > n {
 			d.Actions[n].Resume = retry
 			active = append(active, u)
+			if needSlot {
+				freeSlots--
+			}
 		}
 	}
 	return d
+}
+
+// SlotFacts is what Observe found of the project's [slots] (internal/slot): the records and the
+// busy probe, gathered there so the plan stays pure.
+type SlotFacts struct {
+	// On is set when the project has [slots]; without it the rest is zero and nothing waits.
+	On bool
+	// Range is the slots' range, "min..max", for the wait's reason.
+	Range string
+	// Free counts the slots neither claimed nor busy, counted up to the jobs that could need one
+	// and one more (a reviewed job's dispatch leaves one free for code review).
+	Free int
+	// Held are the jobs whose own worktree already holds a slot: a dispatch of one (a resume)
+	// needs no new one.
+	Held map[ticket.ID]bool
 }
 
 // unit is what one worker works on: a whole job (id is its ticket.JobID).
@@ -367,6 +405,9 @@ type unit struct {
 	shared []string
 	// diffHolds is its repo's diff_holds.
 	diffHolds bool
+	// reviewed says a satisfied job goes through code review in its repo: its review worktrees
+	// need slots beside its own (SlotFacts).
+	reviewed bool
 	// changed are the files its branch really changed (GitFacts.Changed), when diffed is set: an
 	// active unit that holds others by its diff (State.diff).
 	changed []string
@@ -379,7 +420,7 @@ func jobUnit(cfg config.Config, f *job.Job) unit {
 	rc := repoConfig(cfg, f)
 	return unit{id: ticket.JobID(f.Serial), status: f.Status, worker: f.Worker, touches: f.Touches(),
 		worktrees: []string{dispatch.JobPlanFor(rc, f).Worktree, f.Worktree}, repo: rc.Repo, shared: rc.SharedTouches,
-		diffHolds: rc.DiffHolds}
+		diffHolds: rc.DiffHolds, reviewed: f.Playbook().Satisfied(rc.Review.Enabled) == ticket.Review}
 }
 
 // diff returns the files u's branch really changed, and true, when u holds others by them: it is

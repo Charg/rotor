@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/inbox"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -51,6 +52,17 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
 			return err
 		}
+		*step = "slot"
+		n, err := d.claimSlot(ctx, plan.Worktree, plan.ID.String())
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			// Undo runs last-first: the slot goes free after teardown and the worktree's removal.
+			u.push(func(context.Context) error { return d.releaseSlot(plan.Worktree) })
+			plan.Slot, res.Slot = n, n
+		}
+		*step = "worktree"
 		base, err := d.base(ctx, plan)
 		if err != nil {
 			return err
@@ -90,6 +102,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		env = map[string]string{}
 	}
 	env[inbox.Env] = box
+	// The worktree's slot: claimed above, or the one a worktree carried on in keeps.
+	env = SlotEnv(env, data, plan.Worktree)
+	if res.Slot == 0 {
+		res.Slot = slot.Of(data, plan.Worktree)
+	}
 	settings, err := writeSettings(SettingsPath(d.data(), plan.ID), l.settings)
 	if err != nil {
 		return err

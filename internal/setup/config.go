@@ -123,6 +123,18 @@ project = %q
 #   url = "https://linear.app/acme/issue/{key}"
 [tracker]
 
+# Numbered slots for services: each job and review worktree gets the lowest free slot of min..max
+# (inclusive, from 1) before its setup runs, as $ROTOR_SLOT in setup, teardown and every agent
+# working in it, so ports, database names or Compose projects can be derived from it. A job waits
+# while every slot is taken; a job that will be code reviewed also keeps one free for its review
+# worktrees, so leave room for max_workers jobs plus their reviewers. busy, optional, is a shell command run with $ROTOR_SLOT set that exits
+# 0 when the slot is in use on this machine (rotor then skips it). Unset, there are no slots.
+# Whole-project: in a project with a project.toml, set it there. For example:
+#   min = 1
+#   max = 8
+#   busy = "docker compose -p myproj-$ROTOR_SLOT ps -q | grep -q ."
+[slots]
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.

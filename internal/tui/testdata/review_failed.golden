@@ -6,7 +6,7 @@
                                                             │ ┃ failed at review round 3: changes requested after 2 review rounds sent back
  ┃ Running  3                                               │ ┃ (max_review_rounds 2): B1 Off by one; see .rotor/reports/00014.json
  ┃ 00011  Reviewing two of five                             │ ┃                                                R retry · W waive · e report
- ┃ 30m · ● reviewing 2/5                                    │
+ ┃ 30m · ● reviewing 2/5 · ⚠ no free slot in 1..4           │
  ┃                                                          │ Tickets  none
  ┃ 00012  Judging                                           │ Recent   2h   grading → review
  ┃ 20m · ● judging                                          │          2h   review → in-progress   changes requested, review round 2 (2/2 s…
