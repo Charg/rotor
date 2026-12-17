@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -117,6 +119,58 @@ func TestReviewWorktree(t *testing.T) {
 	// Removing what is gone is not an error.
 	if _, err := e.d.RemoveReviewWorktree(t.Context(), f, path); err != nil {
 		t.Errorf("second remove: %v", err)
+	}
+}
+
+// A review worktree claims a slot its setup sees; removal frees it after teardown; a failed setup
+// frees it too; with none free, nothing is made.
+func TestReviewWorktreeSlot(t *testing.T) {
+	e, sha := reviewEnv(t)
+	data := e.d.Config.Data
+	out := t.TempDir()
+	e.d.Config.Slots = config.Slots{Min: 3, Max: 3}
+	e.d.Config.Setup = []string{`echo "$ROTOR_SLOT" > "` + out + `/setup"`}
+	e.d.Config.Teardown = []string{`test -e "` + slot.Path(data, 3) + `" && echo "$ROTOR_SLOT" > "` + out + `/torn"`}
+	f := e.job(t)
+	path := dispatch.ReviewWorktree(e.d.Config, 1, "tests")
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "setup")); string(b) != "3\n" {
+		t.Errorf("setup saw ROTOR_SLOT %q, want 3", b)
+	}
+	if recs := slotRecords(t, data); len(recs) != 1 || recs[0].Worktree != path || recs[0].Job != "00001" {
+		t.Errorf("records = %+v", recs)
+	}
+	if env := dispatch.SlotEnv(nil, data, path); env[dispatch.EnvSlot] != "3" {
+		t.Errorf("SlotEnv = %v", env)
+	}
+
+	// Another review worktree finds none free: it fails with ErrNone and makes nothing.
+	other := dispatch.ReviewWorktree(e.d.Config, 1, "design")
+	if err := e.d.AddReviewWorktree(t.Context(), f, other, sha); !errors.Is(err, slot.ErrNone) {
+		t.Errorf("second add = %v, want ErrNone", err)
+	}
+	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("worktree made without a slot (%v)", err)
+	}
+
+	if _, err := e.d.RemoveReviewWorktree(t.Context(), f, path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "torn")); string(b) != "3\n" {
+		t.Errorf("teardown saw %q, want slot 3 still claimed", b)
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after removal = %+v", recs)
+	}
+
+	e.d.Config.Setup = []string{"false"}
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err == nil {
+		t.Fatal("add with failing setup succeeded")
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after failed setup = %+v", recs)
 	}
 }
 

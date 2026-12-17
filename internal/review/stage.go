@@ -20,6 +20,7 @@ import (
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -202,7 +203,7 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		if held, err := s.held(); err != nil || held {
 			return "", false, err
 		}
-		note, err := start(Record{Round: round, SHA: sha})
+		note, err := start(rec.next(round, sha))
 		return note, false, err
 	}
 	if rec.State != Running {
@@ -283,7 +284,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		if held, err := s.held(); err != nil || held {
 			return "", err
 		}
-		return start(Record{Round: round, SHA: sha})
+		return start(rec.next(round, sha))
 	}
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", err
@@ -555,6 +556,9 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 		}
 	}
 	if err := s.D.AddReviewWorktree(ctx, f, path, rec.SHA); err != nil {
+		if errors.Is(err, slot.ErrNone) {
+			return s.waitSlot(f, name, what, rec)
+		}
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	undo := func(err error) (string, error) {
@@ -584,6 +588,25 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 		return "", err
 	}
 	return what + " " + addr + dispatch.SessionDetail(r.Session), nil
+}
+
+// waitSlot records that agent name of job f, about to start as rec, waits for a free slot: its
+// record keeps the round, retries and problem with the wait and no State, so the next step starts
+// it again. The record is written, and a note returned, only when the wait is new.
+func (s *Stage) waitSlot(f *job.Job, name, what string, rec Record) (string, error) {
+	rec.SHA, rec.State = "", ""
+	rec.Waiting = "no free slot in " + s.cfg().Slots.String()
+	old, err := LoadRecord(s.data(), f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	if old == rec {
+		return "", nil
+	}
+	if err := saveRecord(s.data(), f.Serial, name, rec); err != nil {
+		return "", err
+	}
+	return what + " waits: " + rec.Waiting, nil
 }
 
 // Tab is the name of the tab agent name of job serial runs in: r-<NNNNN>-<name> for a
@@ -630,9 +653,9 @@ func (s *Stage) launch(ctx context.Context, f *job.Job, name string, argv []stri
 	term, tab, err := app.OpenTerminalTab(ctx, s.D.App, s.D.Core, space, Tab(f.Serial, name), hc.RunParams{
 		Argv: argv,
 		Cwd:  rec.Worktree,
-		Env: dispatch.AgentEnv(map[string]string{
+		Env: dispatch.SlotEnv(dispatch.AgentEnv(map[string]string{
 			dispatch.EnvRoot: root, EnvFindings: out, grade.EnvGrading: f.ID(),
-		}),
+		}), data, rec.Worktree),
 		Labels: labels,
 	}, app.ShowTimeout(s.D.ShowTimeout), app.ShowPoll(s.D.Poll))
 	if err != nil {
@@ -724,8 +747,9 @@ func (s *Stage) replace(f *job.Job, name string, rec Record, start func(Record) 
 		return "", err
 	}
 	next, err := LoadRecord(s.data(), f.Serial, name)
-	if err != nil {
-		return "", err
+	if err != nil || next.Waiting != "" {
+		// Waiting for a slot: the next step starts it, closing the bricked one.
+		return note, err
 	}
 	if err := limit.Replaced(s.data(), rec.Terminal, next.Terminal, next.Session, next.Turn); err != nil {
 		return "", err

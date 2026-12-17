@@ -44,9 +44,22 @@ type Record struct {
 	// Problem is why the previous launch's output was unusable.
 	Problem string `json:"problem,omitempty"`
 	State   string `json:"state,omitempty"`
+	// Waiting says why the agent hasn't started (no free slot for its review worktree,
+	// internal/slot); the step tries again next pass. A waiting record has no State.
+	Waiting string `json:"waiting,omitempty"`
 	// Sent, on the judge's record, marks the changes requested as delivered to the worker (or
 	// parked for the next one).
 	Sent bool `json:"sent,omitempty"`
+}
+
+// next is the record an agent of round starts with, reviewing sha: a fresh one, or, when r waits
+// for a slot in that round, one that keeps its retries and problem.
+func (r Record) next(round int, sha string) Record {
+	n := Record{Round: round, SHA: sha}
+	if r.Round == round && r.Waiting != "" {
+		n.Retries, n.Problem = r.Retries, r.Problem
+	}
+	return n
 }
 
 // LoadRecord reads the record of reviewer name (or Judge) of job serial; a missing one is the zero

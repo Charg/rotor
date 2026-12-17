@@ -66,9 +66,10 @@ func reviewBoard(t *testing.T) *actionBoard {
 	}
 	record(11, "correctness", review.Record{Round: 1, SHA: "abc", State: review.Done})
 	record(11, "security", review.Record{Round: 1, SHA: "abc", State: review.GaveUp, Problem: "no findings written"})
-	for _, name := range []string{"tests", "design", "performance"} {
+	for _, name := range []string{"tests", "design"} {
 		record(11, name, review.Record{Round: 1, SHA: "abc", State: review.Running, Terminal: "t9"})
 	}
+	record(11, "performance", review.Record{Round: 1, Waiting: "no free slot in 1..4"})
 	for _, d := range config.DefaultReviewers {
 		record(12, d.Name, review.Record{Round: 1, SHA: "def", State: review.Done})
 	}
@@ -109,7 +110,7 @@ func TestGoldenReviewCards(t *testing.T) {
 	}
 	golden(t, "review_cards", out.String())
 	plain := ansi.Strip(out.String())
-	for _, w := range []string{"● reviewing 2/5", "● judging", "◆ changes requested (round 1/2)", "✗ failed"} {
+	for _, w := range []string{"● reviewing 2/5 · ⚠ no free slot in 1..4", "● judging", "◆ changes requested (round 1/2)", "✗ failed"} {
 		if !strings.Contains(plain, w) {
 			t.Errorf("cards lack %q:\n%s", w, plain)
 		}
@@ -182,7 +183,7 @@ func TestReviewExpandedInReview(t *testing.T) {
 	send(t, b.Model, tea.WindowSizeMsg{Width: 140, Height: 44}, key("tab"))
 	pane := strings.Join(paneLines(t, b.Render(), "─ 00011"), "\n")
 	for _, w := range []string{"Review   round 1 · ● reviewing 2/5", "✓ correctness reported", "✗ security failed: no findings written",
-		"● tests running", "● design running", "● performance running"} {
+		"● tests running", "● design running", "⚠ performance waits: no free slot in 1..4"} {
 		if !strings.Contains(pane, w) {
 			t.Errorf("pane lacks %q:\n%s", w, pane)
 		}
