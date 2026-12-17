@@ -365,7 +365,15 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 	var lines []string
 	var hits [][]hit
 	add := func(l string, h []hit) {
-		lines, hits = append(lines, l), append(hits, h)
+		if h != nil {
+			lines, hits = append(lines, l), append(hits, h)
+			return
+		}
+		// A line of plain text wraps to the pane rather than being cut, so it can be read and
+		// copied whole; a line with click targets keeps its layout.
+		for _, wl := range wrapHanging(l, w) {
+			lines, hits = append(lines, wl), append(hits, nil)
+		}
 	}
 	add(m.statusLine(f), nil)
 	held := m.heldInfo(f)
@@ -432,6 +440,29 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 		add(l, nil)
 	}
 	return lines, hits
+}
+
+// wrapHanging wraps a detail line to w cells, its continuation lines indented under its text: past
+// its own indent and a label (label), or two cells in from its start.
+func wrapHanging(l string, w int) []string {
+	if ansi.StringWidth(l) <= w {
+		return []string{l}
+	}
+	plain := []rune(ansi.Strip(l))
+	lead := 0
+	for lead < len(plain) && plain[lead] == ' ' {
+		lead++
+	}
+	ind := lead + 2
+	if lead == 0 && len(plain) > labelW && plain[labelW-1] == ' ' && plain[labelW-2] == ' ' {
+		ind = labelW
+	}
+	ind = min(ind, w/2)
+	out := strings.Split(ansi.Wrap(l, w-ind, ""), "\n")
+	for i := 1; i < len(out); i++ {
+		out[i] = strings.Repeat(" ", ind) + strings.TrimLeft(out[i], " ")
+	}
+	return out
 }
 
 // blockerLines name the unfinished jobs f waits on, one per line.

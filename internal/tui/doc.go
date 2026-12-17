@@ -46,7 +46,9 @@
 // ticket, every event) go in the expanded pane (m.expanded, tab). A card's second line has one
 // state (cardState, a glyph and a short phrase). On the attention list at NarrowWidth and wider the
 // pane sits right of the list (listWidth), full height, with the worker's screen (s) under its
-// body; narrower, and on the kanban, it sits under the board. detail takes the pane's x origin, so
+// body; narrower, and on the kanban, it sits under the board. A detail line of plain text wraps to
+// the pane with a hanging indent (wrapHanging) so none of it is cut; a line with hits keeps its
+// layout. The job view's content wraps to its viewport (TestJobViewWrapsWide). detail takes the pane's x origin, so
 // its hits land where it is drawn. The expanded pane names a live shaping session
 // ((*Model).jobShaper); B (brainstorm, offered when action.Shapeable is nil) runs action.ShapeJob
 // with the job's repo config, refuses a second B on a job while one is still opening
