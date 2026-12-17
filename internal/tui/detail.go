@@ -93,6 +93,8 @@ func statusGlyph(s ticket.Status) (string, lipgloss.Style) {
 		return glyphDone, stOK
 	case ticket.Failed:
 		return glyphFailed, stErrText
+	case ticket.Superseded:
+		return glyphDone, stDim
 	case ticket.Draft:
 		return glyphIdle, stDim
 	}
@@ -474,6 +476,10 @@ func (m *Model) blockerLines(f *job.Job) []string {
 		switch {
 		case bf == nil:
 			text = job.FormatSerial(b) + " missing"
+		case job.Resolved(b, m.job):
+			continue
+		case bf.Status == ticket.Superseded:
+			text = fmt.Sprintf("%s %s · superseded by %s", bf.ID(), bf.Title(), supersededText(bf))
 		case bf.Status != ticket.Done:
 			text = fmt.Sprintf("%s %s · %s", bf.ID(), bf.Title(), bf.Status)
 		default:

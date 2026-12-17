@@ -20,6 +20,17 @@ const Env = "ROTOR_ROLE"
 // Shaper is Env's value on a draft job's shaping session (hc.RoleShaper). ShapingEnv names the job.
 const Shaper = "shaper"
 
+// Director is Env's value on a goal director's tick: the CLI's caller is then ticket.Director
+// (unless $ROTOR_JOB is also set), and GoalEnv and TickEnv name the goal and the tick, which the
+// tick's commands log on every event they cause (internal/events) and stamp on the jobs it creates.
+const Director = "director"
+
+// GoalEnv is the slug of the goal a director's tick works toward.
+const GoalEnv = "ROTOR_GOAL"
+
+// TickEnv is the number of the director's tick, counted per goal from 1.
+const TickEnv = "ROTOR_TICK"
+
 // ShapingEnv is the serial (NNNNN) of the draft job a shaping session shapes.
 const ShapingEnv = "ROTOR_SHAPING"
 

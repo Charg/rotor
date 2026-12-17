@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobRelateCmd(a), newJobSupersedeCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a), newJobTellCmd(a))
 	return cmd
@@ -253,6 +253,51 @@ func newJobShowCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+func newJobNewCmd(a *app) *cobra.Command {
+	var kind, slug, title, repo string
+	cmd := &cobra.Command{
+		Use:   "new --kind <kind> --slug <slug>",
+		Short: "Create a draft job: pick the next serial under rotor's lock and write its spec.md skeleton",
+		Long: "Create a draft job: under rotor's lock, pick the next serial (one more than the highest job's)\n" +
+			"and write <slug>-<NNNNN>/spec.md in the project's jobs/, a draft skeleton with the sections the\n" +
+			"kind needs. It prints the serial and the spec's path; fill in the spec (and tickets) and ready\n" +
+			"it with rotor job ready. Run from a goal director's tick ($ROTOR_ROLE=director), the job gets\n" +
+			"goal: $ROTOR_GOAL and created_by: tick $ROTOR_TICK. A job's worker may not create jobs.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			if actor == ticket.Worker {
+				return errors.New("a job's worker may not create jobs: raise a concern with rotor concern instead")
+			}
+			g, tick, err := directorTick(actor)
+			if err != nil {
+				return err
+			}
+			cfg, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			f, err := action.NewJob(cfg.Data, cfg.ProjectOf().Names(), job.NewRequest{
+				Kind: kind, Slug: slug, Title: title, Repo: repo, Goal: g, Tick: tick, Actor: actor,
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s %s\n", f.ID(), f.Path)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&kind, "kind", job.KindFeature, "the job's kind: "+strings.Join(job.DispatchedKinds(), ", "))
+	cmd.Flags().StringVar(&slug, "slug", "", "the job's slug: a few lowercase words joined by - (required)")
+	cmd.Flags().StringVar(&title, "title", "", "the job's title, in the spec's heading")
+	cmd.Flags().StringVar(&repo, "repo", "", "the project's repo the job works in (default: the primary)")
+	_ = cmd.MarkFlagRequired("slug")
+	return cmd
+}
+
 func newJobReadyCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ready <NNNNN>",
@@ -269,6 +314,9 @@ func newJobReadyCmd(a *app) *cobra.Command {
 			}
 			cfg, err := a.open(cmd.Context())
 			if err != nil {
+				return err
+			}
+			if err := directorMay(cfg.Data, serial, action.VerbReady); err != nil {
 				return err
 			}
 			res, err := action.ReadyJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
@@ -302,11 +350,15 @@ func newJobRetryCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The director check comes first: a refused tick never needs the core or board lock.
+			cfg, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(cfg.Data, serial, action.VerbRetry); err != nil {
+				return err
+			}
 			if !fresh {
-				cfg, err := a.open(cmd.Context())
-				if err != nil {
-					return err
-				}
 				res, err := action.RetryJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
 				if err != nil {
 					return err
@@ -353,6 +405,9 @@ func newJobFailCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := directorMay(data, serial, action.VerbFail); err != nil {
+				return err
+			}
 			ev, err := action.FailJob(data, actor, serial, reason)
 			if err != nil {
 				return err
@@ -362,6 +417,127 @@ func newJobFailCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the job failed (recorded in the event log)")
+	return cmd
+}
+
+// directorMay refuses a goal director's tick verb on job serial unless the job is one it created
+// (action.DirectorMay). Anyone else passes without the job being read.
+func directorMay(data string, serial int, verb action.Verb) error {
+	if !action.IsDirector(os.Getenv) {
+		return nil
+	}
+	f, err := job.Find(data, serial)
+	if err != nil {
+		return err
+	}
+	return action.DirectorMay(os.Getenv, f, verb)
+}
+
+func newJobRelateCmd(a *app) *cobra.Command {
+	var blockedBy, mergesAfter []string
+	cmd := &cobra.Command{
+		Use:   "relate <NNNNN> --blocked-by|--merges-after <NNNNN>",
+		Short: "Add jobs to a draft (or never-dispatched ready) job's blocked_by or merges_after",
+		Long: "Add jobs to a job's blocked_by (it isn't dispatched until they are done) or merges_after (it\n" +
+			"doesn't merge before them). Only a draft job, or a ready one rotor hasn't dispatched yet, is\n" +
+			"related, and the result gets the readying checks (no self, no missing job, no job in both, no\n" +
+			"cycle). It is the one way a goal director's tick points a job it created at any other job.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			bb, err := parseSerials(blockedBy)
+			if err != nil {
+				return err
+			}
+			ma, err := parseSerials(mergesAfter)
+			if err != nil {
+				return err
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			if actor == ticket.Worker {
+				return errors.New("a job's worker may not relate jobs: raise a concern with rotor concern instead")
+			}
+			data, err := a.data(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbEdit); err != nil {
+				return err
+			}
+			res, err := action.RelateJob(data, actor, serial, bb, ma)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.stdout, res)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&blockedBy, "blocked-by", nil, "jobs that must be done before it is dispatched (repeat or comma-separate)")
+	cmd.Flags().StringSliceVar(&mergesAfter, "merges-after", nil, "jobs it doesn't merge before (repeat or comma-separate)")
+	return cmd
+}
+
+// parseSerials parses job serials.
+func parseSerials(args []string) ([]int, error) {
+	out := make([]int, 0, len(args))
+	for _, s := range args {
+		n, err := job.ParseSerial(strings.TrimSpace(s))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func newJobSupersedeCmd(a *app) *cobra.Command {
+	var by []string
+	cmd := &cobra.Command{
+		Use:   "supersede <NNNNN> --by <NNNNN>[,<NNNNN>...]",
+		Short: "Replace a failed job with others: it becomes superseded, and its dependents wait on them",
+		Long: "Supersede a failed job: it moves to superseded (final) with superseded_by set to the jobs\n" +
+			"given with --by, which must exist. A job blocked by it, or merging after it, then waits until\n" +
+			"all of them are done. rotor reaps it, backing up its branch to rotor/backup/<NNNNN>. A goal\n" +
+			"director's tick may supersede only jobs it created.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			ns, err := parseSerials(by)
+			if err != nil {
+				return err
+			}
+			if len(ns) == 0 {
+				return errors.New("--by is required: name the jobs that replace it")
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			data, err := a.data(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbSupersede); err != nil {
+				return err
+			}
+			ev, err := action.SupersedeJob(data, actor, serial, ns)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s (%s)\n", ev.Ticket, ev.From, ev.To, ev.Detail)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&by, "by", nil, "the jobs that replace it (repeat or comma-separate; required)")
 	return cmd
 }
 
@@ -384,6 +560,9 @@ func newJobParkCmd(a *app) *cobra.Command {
 			}
 			data, err := a.data(cmd.Context())
 			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbPark); err != nil {
 				return err
 			}
 			res, err := action.ParkJob(data, actor, serial)

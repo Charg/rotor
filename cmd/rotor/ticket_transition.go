@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -23,7 +24,8 @@ func addTransitionCmds(parent *cobra.Command, a *app) {
 }
 
 // caller returns who is running the command: with $ROTOR_JOB set (non-empty) a job's
-// worker (see jobScope), otherwise a human.
+// worker (see jobScope), with $ROTOR_ROLE=director a goal director's tick (role.Director),
+// otherwise a human.
 func caller() (ticket.Actor, error) {
 	serial, err := jobScope()
 	if err != nil {
@@ -32,7 +34,46 @@ func caller() (ticket.Actor, error) {
 	if serial != 0 {
 		return ticket.Worker, nil
 	}
+	if action.IsDirector(os.Getenv) {
+		return ticket.Director, nil
+	}
 	return ticket.Human, nil
+}
+
+// directorTick returns the goal and tick of a goal director's tick ($ROTOR_GOAL, $ROTOR_TICK)
+// when actor is ticket.Director, and "", 0 for anyone else. A director with either unset or
+// malformed is refused: everything it does is logged against them.
+func directorTick(actor ticket.Actor) (string, int, error) {
+	if actor != ticket.Director {
+		return "", 0, nil
+	}
+	g := os.Getenv(role.GoalEnv)
+	if g == "" {
+		return "", 0, fmt.Errorf("$%s is %s but $%s is not set", role.Env, role.Director, role.GoalEnv)
+	}
+	n, err := strconv.Atoi(os.Getenv(role.TickEnv))
+	if err != nil || n < 1 {
+		return "", 0, fmt.Errorf("$%s is %s but $%s is %q, not a tick number", role.Env, role.Director, role.TickEnv, os.Getenv(role.TickEnv))
+	}
+	return g, n, nil
+}
+
+// setEventSource stamps the director's goal and tick on every event this command appends
+// (events.SetSource) when the caller is a goal director's tick, and clears any stamp otherwise. A
+// director with $ROTOR_GOAL or $ROTOR_TICK unset or malformed is refused: nothing it does may go
+// unattributed. A malformed $ROTOR_JOB is left for the command to report.
+func setEventSource() error {
+	events.SetSource(events.Source{})
+	actor, err := caller()
+	if err != nil {
+		return nil
+	}
+	g, n, err := directorTick(actor)
+	if err != nil {
+		return err
+	}
+	events.SetSource(events.Source{Goal: g, Tick: n})
+	return nil
 }
 
 // act runs a human action on ticket id as the caller, refusing a job's worker that targets
@@ -49,6 +90,9 @@ func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(data string, actor t
 	}
 	data, err := a.data(cmd.Context())
 	if err != nil {
+		return err
+	}
+	if err := directorMay(data, id.Job, action.VerbEdit); err != nil {
 		return err
 	}
 	ev, err := do(data, actor)

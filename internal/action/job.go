@@ -63,6 +63,9 @@ func ReadyJob(data string, repos []string, tracker string, actor ticket.Actor, s
 	if err := job.CheckMergesAfter(f, store.Jobs); err != nil {
 		return ReadyJobResult{}, err
 	}
+	if err := job.CheckNotSuperseded(f, store.Jobs); err != nil {
+		return ReadyJobResult{}, err
+	}
 	var res ReadyJobResult
 	_, ev, err := job.Transition(data, job.Request{
 		Serial: serial, To: ticket.Ready, Actor: actor,
@@ -95,6 +98,18 @@ func ReadyJob(data string, repos []string, tracker string, actor ticket.Actor, s
 	})
 	res.Event = ev
 	return res, err
+}
+
+// NewJob creates a draft job (`rotor job new`, job.New): the next serial, picked under the
+// ticket lock, and a spec.md skeleton for the kind. repos are the project's repos' names: a repo
+// naming none of them is refused. A goal director's tick passes its goal and tick in req, which
+// stamps the job's goal and created_by.
+func NewJob(data string, repos []string, req job.NewRequest) (*job.Job, error) {
+	if req.Repo != "" && !slices.Contains(repos, req.Repo) {
+		return nil, fmt.Errorf("the project has no repo %q (repos: %s)", req.Repo, strings.Join(repos, ", "))
+	}
+	f, _, err := job.New(data, req)
+	return f, err
 }
 
 // readiable refuses a job ReadyJob must not move, saying why.
@@ -251,6 +266,29 @@ func ParkJob(data string, actor ticket.Actor, serial int) (ParkJobResult, error)
 // recording reason in the event log.
 func FailJob(data string, actor ticket.Actor, serial int, reason string) (events.Event, error) {
 	_, ev, err := job.Transition(data, job.Request{Serial: serial, To: ticket.Failed, Actor: actor, Detail: reason})
+	return ev, err
+}
+
+// SupersedeJob moves failed job serial to superseded (`rotor job supersede`), writing by as its
+// superseded_by in the same transition (repeats dropped): the jobs that replace it, which its dependents then wait
+// on instead (job.Resolved). It refuses an empty by, a job in by that doesn't exist or is serial
+// itself, and a cycle of supersessions (job.CheckSupersede); the rules allow it only from failed,
+// to a person or the director (on its own jobs: the caller checks DirectorMay). The reconciler then
+// reaps it, backing up its branch.
+func SupersedeJob(data string, actor ticket.Actor, serial int, by []int) (events.Event, error) {
+	store, err := job.Load(data)
+	if err != nil {
+		return events.Event{}, err
+	}
+	by = union(nil, by) // repeats dropped
+	if err := job.CheckSupersede(serial, by, store.Jobs); err != nil {
+		return events.Event{}, err
+	}
+	_, ev, err := job.Transition(data, job.Request{
+		Serial: serial, From: ticket.Failed, To: ticket.Superseded, Actor: actor,
+		Detail: "superseded by " + job.SerialsText(by),
+		Edit:   func(f *job.Job) error { f.SetSupersededBy(by); return nil },
+	})
 	return ev, err
 }
 

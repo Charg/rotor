@@ -25,6 +25,15 @@
 // reconciler resumes (reconcile.Retries, dispatch.ResumeJob). RetryFresh (`rotor job retry
 // --fresh`) reaps the job first, backing its branch up, then readies it.
 //
+// A goal director's tick (IsDirector: $ROTOR_ROLE=director, caller ticket.Director) acts only on
+// the jobs it created: every command that readies, retries, parks, supersedes, edits (a ticket
+// readied, rotor job relate) or tells a job (TellJob, from TellFromDirector) calls DirectorMay first, which allows it only on a job whose
+// goal is $ROTOR_GOAL and whose created_by is set (OwnJob), and refuses failing any job. On its
+// goal's other jobs it may only point its own at them with RelateJob (`rotor job relate`, the
+// readying checks on a draft or never-dispatched ready job) and raise concerns. The job and ticket
+// rules list Director only on draft → ready, ready → draft, failed → ready and failed →
+// superseded; a waive stays Human-only.
+//
 // Only a person waives review: WaiveJob (`rotor job waive <NNNNN> --reason "<why>"`, board key W)
 // moves a job in review, or failed at review, to merging as the human actor, with the transition's
 // detail `waived: <reason>` (WaivedDetail), records the reason on the last report (review.Waive,

@@ -414,16 +414,23 @@ func TestJobWaive(t *testing.T) {
 	}
 }
 
-// Only a person waives: mgmt, the planner and workers are refused, and nothing changes.
+// Only a person waives: mgmt, the planner, a director's tick and workers are refused, and
+// nothing changes.
 func TestJobWaiveRefusesAgents(t *testing.T) {
 	noCore(t)
-	for _, env := range []string{role.Env, envJob} {
-		t.Run(env, func(t *testing.T) {
+	for name, env := range map[string][2]string{
+		"mgmt": {role.Env, "mgmt"}, "director": {role.Env, role.Director}, "worker": {envJob, "00002"},
+	} {
+		t.Run(name, func(t *testing.T) {
 			repo := waiveProject(t)
 			spec := filepath.Join(dataDir(t, repo), "jobs/next-00002/spec.md")
 			before, _ := os.ReadFile(spec)
 			report, _ := os.ReadFile(filepath.Join(dataDir(t, repo), "state/reports/00002.json"))
-			t.Setenv(env, map[string]string{role.Env: "mgmt", envJob: "00002"}[env])
+			t.Setenv(env[0], env[1])
+			if name == "director" {
+				t.Setenv(role.GoalEnv, "port")
+				t.Setenv(role.TickEnv, "3")
+			}
 			_, _, err := run(t, "-C", repo, "job", "waive", "2", "--reason", "trust me")
 			if err == nil || !strings.Contains(err.Error(), "only a person may waive review") {
 				t.Fatalf("err = %v", err)

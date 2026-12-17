@@ -145,11 +145,25 @@ var Kinds = func() []string {
 	return kinds
 }()
 
+// DispatchedKinds lists the kinds rotor dispatches (Playbook.Dispatched), in Kinds' order: the
+// kinds a job can be created as (New).
+func DispatchedKinds() []string {
+	var kinds []string
+	for _, p := range playbooks {
+		if p.Dispatched {
+			kinds = append(kinds, p.Kind)
+		}
+	}
+	return kinds
+}
+
 // jobRules is a job's state machine.
 var jobRules = []ticket.Rule{
-	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human}},
-	// A person parks a ready job rotor hasn't dispatched yet (rotor job park, action.ParkJob).
-	{From: ticket.Ready, To: ticket.Draft, Actors: []ticket.Actor{ticket.Human}},
+	// A person readies a job; so does a goal director, on the jobs it created (action.DirectorMay).
+	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Director}},
+	// A person (or the director, on its own jobs) parks a ready job rotor hasn't dispatched yet
+	// (rotor job park, action.ParkJob).
+	{From: ticket.Ready, To: ticket.Draft, Actors: []ticket.Actor{ticket.Human, ticket.Director}},
 	{From: ticket.Ready, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.InProgress, To: ticket.NeedsInput, Actors: []ticket.Actor{ticket.Worker}},
 	{From: ticket.NeedsInput, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Human}},
@@ -170,8 +184,11 @@ var jobRules = []ticket.Rule{
 	{From: ticket.Grading, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Review, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
 	{From: ticket.Merging, To: ticket.Failed, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
-	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor}},
+	// A retry; the director retries only jobs it created. It never fails a job or waives review.
+	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor, ticket.Director}},
 	{From: ticket.Failed, To: ticket.Merging, Actors: []ticket.Actor{ticket.Human}},
+	// A failed job replaced by others (rotor job supersede, action.SupersedeJob): final.
+	{From: ticket.Failed, To: ticket.Superseded, Actors: []ticket.Actor{ticket.Human, ticket.Director}},
 }
 
 // spikeRules is a spike's state machine: a feature's without review and merging, and with

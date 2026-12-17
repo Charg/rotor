@@ -184,6 +184,32 @@ func TestPlan(t *testing.T) {
 			},
 			want: []string{"dispatch 00003"},
 		},
+		{
+			name: "a dependent of a superseded job waits until all its replacements are done",
+			state: func(t *testing.T) State {
+				return fstate(5,
+					ft(t, 1, ticket.Superseded, `superseded_by: ["00002", "00003"]`),
+					ft(t, 2, ticket.Done, ""),
+					ft(t, 3, ticket.Merging, `worker: "w3"`),
+					ready(t, 4, `blocked_by: ["00001"]`, ""),
+					ft(t, 5, ticket.Superseded, ""), // no replacements: never resolves
+					ready(t, 6, `blocked_by: ["00005"]`, ""),
+				)
+			},
+		},
+		{
+			name: "a dependent of a superseded job dispatches once its replacements are done, transitively",
+			state: func(t *testing.T) State {
+				return fstate(5,
+					ft(t, 1, ticket.Superseded, `superseded_by: ["00002", "00003"]`),
+					ft(t, 2, ticket.Done, ""),
+					ft(t, 3, ticket.Superseded, `superseded_by: ["00005"]`),
+					ready(t, 4, `blocked_by: ["00001"]`, ""),
+					ft(t, 5, ticket.Done, ""),
+				)
+			},
+			want: []string{"dispatch 00004"},
+		},
 
 		// Concurrency cap.
 		{
@@ -887,6 +913,19 @@ func TestPlanJobGradeMergeReap(t *testing.T) {
 				return s
 			},
 			want: []string{"reap 00001", "reap 00002"},
+		},
+		{
+			name: "a superseded job with its worktree left is reaped; a failed one waits for a person",
+			state: func(t *testing.T) State {
+				s := fstate(3,
+					ft(t, 1, ticket.Superseded, "superseded_by: [\"00003\"]\nworktree: \"/repo-wt/00001\"", ftk(t, 1, 1, ticket.Ready)),
+					ft(t, 2, ticket.Failed, `worktree: "/repo-wt/00002"`, ftk(t, 2, 1, ticket.Ready)),
+					ft(t, 3, ticket.Draft, "", ftk(t, 3, 1, ticket.Draft)),
+				)
+				s.Worktrees = []string{"/repo-wt/00001", "/repo-wt/00002"}
+				return s
+			},
+			want: []string{"reap 00001"},
 		},
 	}
 	for _, tt := range tests {

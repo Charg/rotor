@@ -22,7 +22,9 @@ type move struct {
 // package job).
 var allowed = []move{
 	{ticket.Draft, ticket.Ready, ticket.Human},
-	{ticket.Ready, ticket.Draft, ticket.Human}, // parked with its job
+	{ticket.Draft, ticket.Ready, ticket.Director}, // in a job the director created
+	{ticket.Ready, ticket.Draft, ticket.Human},    // parked with its job
+	{ticket.Ready, ticket.Draft, ticket.Director},
 	{ticket.Ready, ticket.Done, ticket.Worker}, // a job's worker checks off a ticket
 	{ticket.Done, ticket.Ready, ticket.Rotor},  // a job's graders reopen a ticket for revision
 }
@@ -101,7 +103,7 @@ func TestTransitionRejected(t *testing.T) {
 		wantErr  string
 	}{
 		{ticket.Draft, ticket.Done, ticket.Worker, "ticket 00001/01: cannot move from draft to done"},
-		{ticket.Draft, ticket.Ready, ticket.Worker, "draft → ready is for human, not worker"},
+		{ticket.Draft, ticket.Ready, ticket.Worker, "draft → ready is for human or director, not worker"},
 		{ticket.Ready, ticket.Done, ticket.Human, "ready → done is for worker, not human"},
 		{ticket.Ready, ticket.InProgress, ticket.Rotor, "cannot move from ready to in-progress"},
 		{ticket.Ready, ticket.Failed, ticket.Human, "cannot move from ready to failed"},

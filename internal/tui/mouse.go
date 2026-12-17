@@ -169,7 +169,7 @@ func (m *Model) jumpTo(id ticket.ID) {
 		return
 	}
 	switch f.Status {
-	case ticket.Done:
+	case ticket.Done, ticket.Superseded:
 		m.showDone = true
 	case ticket.Draft:
 		m.showDrafts = true

@@ -18,7 +18,8 @@ const (
 	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_JOB
 	Rotor  Actor = "rotor"  // the reconciler and rotor's own commands (dispatch, grade, reap)
 	// Director is a goal director's tick ($ROTOR_ROLE=director): it moves goals (internal/goal)
-	// and, later, the jobs it created.
+	// and readies, retries, parks, supersedes and tells the jobs it created (action.DirectorMay),
+	// with their tickets.
 	Director Actor = "director"
 )
 
@@ -32,10 +33,11 @@ type Rule struct {
 // A ticket is an item of its job's checklist; the job carries the lifecycle (see
 // internal/job).
 var Rules = []Rule{
-	// A person readies a draft ticket, alone or with its job.
-	{Draft, Ready, []Actor{Human}},
-	// A person takes a ready ticket back to draft with its job (rotor job park).
-	{Ready, Draft, []Actor{Human}},
+	// A person readies a draft ticket, alone or with its job; a goal director, in a job it created.
+	{Draft, Ready, []Actor{Human, Director}},
+	// A person (or a director, in its own job) takes a ready ticket back to draft with its job
+	// (rotor job park).
+	{Ready, Draft, []Actor{Human, Director}},
 	// The job's worker checks off one of its tickets (rotor ticket done).
 	{Ready, Done, []Actor{Worker}},
 	// The job's graders send a checked-off ticket back for revision.
@@ -85,6 +87,12 @@ type Request struct {
 	To     Status
 	Actor  Actor
 	Detail string // free text for the event log, e.g. a failure reason
+	// Goal and Tick name the goal director's tick that asks, logged on the event; empty, the
+	// process's events.SetSource applies. cmd/rotor leaves them empty and relies on SetSource; set
+	// them only for an in-process caller acting for a tick other than its process's Source (one
+	// process serving several ticks), where a process-wide Source would be wrong.
+	Goal string
+	Tick int
 	// Edit, if set, runs on the freshly read ticket after the transition is accepted and before it's
 	// written, under the same lock, e.g. to append to the body. An error aborts the transition and
 	// nothing is written.
@@ -131,7 +139,7 @@ func Transition(data string, req Request) (*Ticket, events.Event, error) {
 	}
 	ev := events.Event{
 		TS: time.Now().UTC(), Ticket: req.ID.String(), From: string(from), To: string(req.To),
-		Actor: string(req.Actor), Detail: req.Detail,
+		Actor: string(req.Actor), Detail: req.Detail, Goal: req.Goal, Tick: req.Tick,
 	}
 	if err := events.Append(data, ev); err != nil {
 		return t, ev, fmt.Errorf("ticket %s written but event not logged: %w", req.ID, err)

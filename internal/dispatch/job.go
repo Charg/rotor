@@ -438,15 +438,26 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res R
 	return res, err
 }
 
-// jobBlockersDone fails unless every job blocking f is done.
+// jobBlockersDone fails unless every job blocking f is done, a superseded one counting as its
+// replacements (job.Resolved).
 func jobBlockersDone(data string, f *job.Job) error {
+	if len(f.BlockedBy) == 0 {
+		return nil
+	}
+	store, err := job.Load(data)
+	if err != nil {
+		return err
+	}
 	var open []string
 	for _, b := range f.BlockedBy {
-		bf, err := job.Find(data, b)
-		if err != nil {
-			return fmt.Errorf("blocker %s: %w", job.FormatSerial(b), err)
-		}
-		if bf.Status != ticket.Done {
+		bf := store.Get(b)
+		switch {
+		case bf == nil:
+			return fmt.Errorf("blocker %s: no job %s", job.FormatSerial(b), job.FormatSerial(b))
+		case job.Resolved(b, store.Get):
+		case bf.Status == ticket.Superseded:
+			open = append(open, fmt.Sprintf("%s is superseded by unfinished %v", bf.ID(), job.Replacements(b, store.Get)))
+		default:
 			open = append(open, fmt.Sprintf("%s is %s", bf.ID(), bf.Status))
 		}
 	}

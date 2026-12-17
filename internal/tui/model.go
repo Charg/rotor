@@ -513,12 +513,13 @@ func (m *Model) columns() []column {
 	cards := m.cards()
 	var out []column
 	for _, s := range ticket.Statuses {
-		if s == ticket.Draft && !m.showDrafts {
+		if s == ticket.Draft && !m.showDrafts || s == ticket.Superseded {
 			continue
 		}
 		c := column{status: s, collapsed: s == ticket.Done && !m.showDone}
 		for _, f := range cards {
-			if f.Status == s && m.matches(f) {
+			// Superseded jobs show in Done.
+			if (f.Status == s || s == ticket.Done && f.Status == ticket.Superseded) && m.matches(f) {
 				c.cards = append(c.cards, f)
 			}
 		}
@@ -569,7 +570,7 @@ func (m *Model) sections() []group {
 			queued.cards = append(queued.cards, f)
 		case ticket.Draft:
 			drafts.cards = append(drafts.cards, f)
-		case ticket.Done:
+		case ticket.Done, ticket.Superseded:
 			done.cards = append(done.cards, f)
 		default:
 			running.cards = append(running.cards, f)
