@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/Charg/rotor/internal/app"
@@ -90,6 +89,20 @@ type Doctor struct {
 	// Stale finds the project's stale worktrees for the stale worktrees check (CheckStale); nil
 	// skips the check.
 	Stale StaleFinder
+
+	// Releases looks up each tool's latest release for the version checks (a Cache over a
+	// Fetcher); nil checks no versions.
+	Releases Releases
+	// Version is rotor's own version (main.Version).
+	Version string
+	// Executable is the running rotor's path (os.Executable), for how rotor was installed.
+	Executable func() (string, error)
+	// Exec runs a tool to read its version (ExecCommand); nil skips gh's and the agent CLI's.
+	Exec Exec
+	// EvalSymlinks resolves a binary's path (filepath.EvalSymlinks when nil).
+	EvalSymlinks func(string) (string, error)
+	// Getenv reads GOBIN, GOPATH and HOME (os.Getenv when nil).
+	Getenv func(string) string
 }
 
 // Run runs every check and returns the results in order.
@@ -97,10 +110,16 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	var rs []Result
 	add := func(r ...Result) { rs = append(rs, r...) }
 
-	coreRes, core := d.core(ctx)
+	look := d.startLookups(ctx)
+	coreRes, core, coreVer := d.core(ctx)
+	for i := range coreRes {
+		coreRes[i] = d.coreVersion(look, coreRes[i], coreVer)
+	}
 	add(coreRes...)
 	appRes, layout, windowOpen := d.app(ctx)
-	add(appRes)
+	add(d.appVersion(ctx, look, appRes, coreVer))
+	add(d.rotorVersion(look)...)
+	add(d.ghVersion(ctx, look)...)
 
 	root, err := d.Git.MainRoot(ctx, d.Dir)
 	if err != nil {
@@ -142,14 +161,26 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	}
 	add(CheckSlots(cfg, stale.OrphanSlots))
 
+	// The agent CLIs of every role of every repo, each distinct program once.
+	roles := agentRoles(cfg, true)
+	if p.Path != "" {
+		roles = []agentRole{{"mgmt", cfg.Mgmt.Command}, {"planner", cfg.Planner.Command}}
+		for _, r := range p.Repos {
+			roles = append(roles, agentRoles(r.Config, false)...)
+		}
+	}
+	agents := make(chan []Result, 1)
+	go func() { agents <- d.agentVersions(ctx, look, cfg.Root, roles) }()
+
 	if p.Path == "" {
-		add(d.repoChecks(ctx, cfg, true)...)
+		add(d.repoChecks(ctx, cfg, true, agents)...)
 		add(CheckSkills(ctx, cfg.Root, GitFiles(d.Git))...)
 		return rs
 	}
 	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command))
+	add(<-agents...)
 	for i, r := range p.Repos {
-		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false)...)
+		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false, nil)...)
 		if i == 0 {
 			// init installs the skills in the primary repo only.
 			repo = append(repo, CheckSkills(ctx, r.Config.Root, GitFiles(d.Git))...)
@@ -199,8 +230,9 @@ func projectDataDir(p *config.Project) Result {
 
 // repoChecks are the checks of one repo, cfg: git, gh and its merge policy, its agents' commands
 // (mgmt's and the planner's too when roles is set: a single-repo project's), code review, verify,
-// setup, teardown and shared touches.
-func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool) []Result {
+// setup, teardown and shared touches. The agent CLI results from agents, when not nil, follow the
+// command checks.
+func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, agents <-chan []Result) []Result {
 	var rs []Result
 	add := func(r ...Result) { rs = append(rs, r...) }
 	root := cfg.Root
@@ -218,18 +250,21 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool) 
 		add(Result{Name: "merge policy", Level: Pass, Detail: "local"})
 	}
 
-	agents := []struct {
+	roleAgents := []struct {
 		name string
 		config.Agent
 	}{{"worker", cfg.Worker}, {"grader", cfg.Grader}}
 	if roles {
-		agents = append(agents, []struct {
+		roleAgents = append(roleAgents, []struct {
 			name string
 			config.Agent
 		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}}...)
 	}
-	for _, a := range agents {
+	for _, a := range roleAgents {
 		add(d.command(a.name, a.Command))
+	}
+	if agents != nil {
+		add(<-agents...)
 	}
 	add(CheckGraderIndependence(cfg.Worker.Command, cfg.Grader.Command))
 	add(CheckReview(ctx, root, cfg, d.LookPath, d.Recipes))
@@ -288,22 +323,23 @@ func Print(w io.Writer, rs []Result) {
 	}
 }
 
-// core checks the core and returns a client for it, or nil when it can't be used.
-func (d *Doctor) core(ctx context.Context) ([]Result, Core) {
+// core checks the core and returns a client for it, or nil when it can't be used, and the core's
+// version ("" when it didn't say).
+func (d *Doctor) core(ctx context.Context) ([]Result, Core, string) {
 	const startHint = "open the herdr app, or start a core with `hc server start`"
 	path, err := d.Socket()
 	if err != nil {
-		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil, ""
 	}
 	fi, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return []Result{{Name: "core socket", Level: Fail, Detail: "no socket at " + path, Fix: startHint}}, nil
+		return []Result{{Name: "core socket", Level: Fail, Detail: "no socket at " + path, Fix: startHint}}, nil, ""
 	case err != nil:
-		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil
+		return []Result{{Name: "core socket", Level: Fail, Detail: err.Error(), Fix: startHint}}, nil, ""
 	case fi.Mode()&fs.ModeSocket == 0:
 		return []Result{{Name: "core socket", Level: Fail, Detail: path + " is not a socket",
-			Fix: "remove it and " + startHint}}, nil
+			Fix: "remove it and " + startHint}}, nil, ""
 	}
 	rs := []Result{{Name: "core socket", Level: Pass, Detail: path}}
 
@@ -311,59 +347,23 @@ func (d *Doctor) core(ctx context.Context) ([]Result, Core) {
 	hello, err := c.CheckCompat(ctx)
 	if ce, ok := errors.AsType[*hc.CompatError](err); ok {
 		return append(rs, Result{Name: "core version", Level: Fail, Detail: ce.Error(),
-			Fix: "update herdr (herdr-core " + MinTestedCore + " or newer)"}), nil
+			Fix: "update herdr (herdr-core " + MinTestedCore + " or newer)"}), nil, ""
 	}
 	if err != nil {
 		return append(rs, Result{Name: "core hello", Level: Fail, Detail: err.Error(),
-			Fix: "check the core is healthy: `hc server status`; restart it if it hangs"}), nil
+			Fix: "check the core is healthy: `hc server status`; restart it if it hangs"}), nil, ""
 	}
 	st, err := c.ServerStatus(ctx)
 	if err != nil {
 		return append(rs, Result{Name: "core status", Level: Fail, Detail: err.Error(),
-			Fix: "check the core is healthy: `hc server status`"}), nil
+			Fix: "check the core is healthy: `hc server status`"}), nil, ""
 	}
 	detail := fmt.Sprintf("herdr-core %s, %d live terminals", hello.Version, st.Live)
 	if older(hello.Version, MinTestedCore) {
 		return append(rs, Result{Name: "core version", Level: Warn,
-			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"}), c
+			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"}), c, hello.Version
 	}
-	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail}), c
-}
-
-// older reports whether dotted version v is before min. Unparseable versions are not older.
-func older(v, min string) bool {
-	a, b := parseVersion(v), parseVersion(min)
-	if a == nil || b == nil {
-		return false
-	}
-	for i := range max(len(a), len(b)) {
-		var x, y int
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if x != y {
-			return x < y
-		}
-	}
-	return false
-}
-
-func parseVersion(v string) []int {
-	v = strings.TrimPrefix(v, "v")
-	v, _, _ = strings.Cut(v, "-")
-	v, _, _ = strings.Cut(v, "+")
-	var out []int
-	for p := range strings.SplitSeq(v, ".") {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return nil
-		}
-		out = append(out, n)
-	}
-	return out
+	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail}), c, hello.Version
 }
 
 func (d *Doctor) app(ctx context.Context) (Result, app.Layout, bool) {

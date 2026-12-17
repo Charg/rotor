@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
@@ -131,7 +132,7 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return tui.Board(cmd.Context(), cfg, Version())
+			return tui.Board(cmd.Context(), cfg, Version(), cachedLatest())
 		},
 	}
 	cmd.SetVersionTemplate("rotor {{.Version}}\n")
@@ -142,4 +143,14 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	cmd.AddCommand(newInitCmd(a), newDoctorCmd(a), newStatsCmd(a), newMigrateCmd(a))
 	cmd.AddCommand(newDispatchCmd(a), newReapCmd(a), newGradeCmd(a), newPauseCmd(a), newResumeCmd(a), newLimitCmd(a))
 	return cmd
+}
+
+// cachedLatest is the latest rotor release in doctor's release cache, "" when there is none. It
+// reads the cache only, never the network: the board shows it beside rotor's version.
+func cachedLatest() string {
+	path, err := doctor.CachePath()
+	if err != nil {
+		return ""
+	}
+	return doctor.CachedRotor(path)
 }

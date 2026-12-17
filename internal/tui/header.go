@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -156,8 +157,9 @@ const minRecon = 20
 
 // statusBar renders the bottom line in w cells: the notice (or the open confirmation) on the left
 // and, on the right, muted, the reconciler's last pass and next on a board that hosts it, then
-// rotor's version. The version goes first when room runs out, then the reconciler's part is cut;
-// the version is not shown beside a confirmation.
+// rotor's version (with the newer release, "0.5.0 → 0.6.0", when Options.Latest is newer). The
+// version goes first when room runs out, then the reconciler's part is cut; the version is not
+// shown beside a confirmation.
 func (m *Model) statusBar(w int) string {
 	notice, st := m.notice, stDim
 	switch {
@@ -169,7 +171,7 @@ func (m *Model) statusBar(w int) string {
 	recon := m.reconStatus()
 	ver := ""
 	if m.opts.Version != "" && m.mode != modeConfirm {
-		ver = stDim.Render(m.opts.Version)
+		ver = m.versionPart()
 	}
 	nw := ansi.StringWidth(notice)
 	if notice != "" {
@@ -194,4 +196,17 @@ func (m *Model) statusBar(w int) string {
 		left = st.Render(notice) + "   "
 	}
 	return left + strings.Repeat(" ", room-ansi.StringWidth(right)) + right
+}
+
+// versionPart is rotor's version, muted, followed by the newer release in the warning tone
+// ("0.5.0 → 0.6.0") when the cached latest release is newer.
+func (m *Model) versionPart() string {
+	v, latest := m.opts.Version, m.opts.Latest
+	if !doctor.Newer(latest, v) {
+		return stDim.Render(v)
+	}
+	if !strings.HasPrefix(v, "v") {
+		latest = strings.TrimPrefix(latest, "v")
+	}
+	return stDim.Render(v) + stWarn.Render(" → "+latest)
 }

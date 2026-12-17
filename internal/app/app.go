@@ -218,6 +218,13 @@ func (c *CLI) run(ctx context.Context, command string, args ...string) ([]byte, 
 	return stdout.Bytes(), nil
 }
 
+// Version is the app's version as herdr-app --version prints it ("herdr-app 0.1.18"). A missing
+// herdr-app is app.ErrUnavailable.
+func (c *CLI) Version(ctx context.Context) (string, error) {
+	out, err := c.run(ctx, "--version", "--version")
+	return strings.TrimSpace(string(out)), err
+}
+
 // do runs one app command with its arguments as a JSON object and decodes the reply into out.
 func (c *CLI) do(ctx context.Context, command string, args, out any) error {
 	b, err := json.Marshal(args)

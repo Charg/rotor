@@ -824,7 +824,7 @@ func TestBoardRefusesLegacyTickets(t *testing.T) {
 	writeTicket(t, root, "jobs/rotor-00001/issues/02-two.md", "Two", "in-progress")
 	cfg := config.Default(root)
 	cfg.Data = root
-	err := Board(t.Context(), cfg, "dev")
+	err := Board(t.Context(), cfg, "dev", "")
 	legacy, ok := errors.AsType[*ticket.LegacyError](err)
 	if !ok {
 		t.Fatalf("Board = %v, want a *ticket.LegacyError", err)

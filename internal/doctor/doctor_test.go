@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Charg/rotor/internal/app/apptest"
@@ -124,6 +125,79 @@ type setup struct {
 	recipes []string
 	// stale is the stale worktrees finder; nil skips the check.
 	stale doctor.StaleFinder
+
+	// releases answers the version checks' lookups; nil is currentReleases (every tool current).
+	releases doctor.Releases
+	// version is rotor's version ("0.5.0" when empty); exe the running rotor's path.
+	version, exe string
+	// appVersion is what herdr-app --version prints ("herdr-app 0.1.18" when empty).
+	appVersion string
+	// exec answers the commands doctor runs, by joined argv, over defaultExec.
+	exec map[string]string
+	// resolved maps a binary's path to its symlink-resolved one (identity otherwise).
+	resolved map[string]string
+	// env is GOBIN, GOPATH and HOME.
+	env map[string]string
+}
+
+// versionedApp is the fake app with herdr-app --version.
+type versionedApp struct {
+	*apptest.Fake
+	version string
+}
+
+func (a versionedApp) Version(context.Context) (string, error) { return a.version, nil }
+
+// fakeReleases answers lookups by source key and counts them; a missing key is a failed lookup.
+type fakeReleases struct {
+	mu      sync.Mutex
+	answers map[string]doctor.Release
+	asked   []string
+	err     error
+}
+
+func (f *fakeReleases) Latest(_ context.Context, s doctor.Source) (doctor.Release, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, s.Key())
+	if f.err != nil {
+		return doctor.Release{}, f.err
+	}
+	r, ok := f.answers[s.Key()]
+	if !ok {
+		return doctor.Release{}, errors.New("no release for " + s.Key())
+	}
+	return r, nil
+}
+
+// currentReleases says every default tool is current.
+func currentReleases() *fakeReleases {
+	return &fakeReleases{answers: map[string]doctor.Release{
+		"github:github.com/Charg/rotor":        {Version: "v0.5.0"},
+		"github:github.com/cli/cli":            {Version: "v2.106.1"},
+		"herdr:core":                           {Version: "0.1.22"},
+		"herdr:app":                            {Version: "0.1.18", CoreMin: "0.1.20"},
+		"npm:@anthropic-ai/claude-code@latest": {Version: "2.1.332"},
+		"npm:@anthropic-ai/claude-code@stable": {Version: "2.1.330"},
+	}}
+}
+
+// behindReleases says every default tool is behind.
+func behindReleases() *fakeReleases {
+	return &fakeReleases{answers: map[string]doctor.Release{
+		"github:github.com/Charg/rotor":        {Version: "v0.6.0"},
+		"github:github.com/cli/cli":            {Version: "v2.108.0"},
+		"herdr:core":                           {Version: "0.1.23"},
+		"herdr:app":                            {Version: "0.1.21", CoreMin: "0.1.20"},
+		"npm:@anthropic-ai/claude-code@latest": {Version: "2.1.350"},
+		"npm:@anthropic-ai/claude-code@stable": {Version: "2.1.345"},
+	}}
+}
+
+var defaultExec = map[string]string{
+	"gh --version":              "gh version 2.106.1 (2026-12-03)\nhttps://github.com/cli/cli/releases/tag/v2.106.1\n",
+	"/usr/bin/claude --version": "2.1.332 (Claude Code)\n",
+	"/usr/bin/claude doctor":    "Claude Code doctor\n\nAuto-updates: enabled\nAuto-update channel: latest\n",
 }
 
 func run(t *testing.T, s setup) []doctor.Result {
@@ -155,6 +229,18 @@ func run(t *testing.T, s setup) []doctor.Result {
 	}
 	a := apptest.New()
 	a.SetUnavailable(s.headless)
+	if s.releases == nil {
+		s.releases = currentReleases()
+	}
+	if s.version == "" {
+		s.version = "0.5.0"
+	}
+	if s.exe == "" {
+		s.exe = "/usr/local/bin/rotor"
+	}
+	if s.appVersion == "" {
+		s.appVersion = "herdr-app 0.1.18"
+	}
 	if s.core.hello.Version == "" && s.core.helloErr == nil {
 		s.core.hello.Version = "0.1.22"
 	}
@@ -163,11 +249,31 @@ func run(t *testing.T, s setup) []doctor.Result {
 			Labels: map[string]string{hc.LabelProject: config.Default(repo).Project, hc.LabelRole: hc.RolePlanner}})
 	}
 	d := &doctor.Doctor{
-		Dir:    testutil.Mkdir(t, repo, "sub"),
-		Socket: func() (string, error) { return sock, nil },
-		Core:   func(string) doctor.Core { return s.core },
-		App:    a,
-		GH:     s.gh,
+		Dir:        testutil.Mkdir(t, repo, "sub"),
+		Socket:     func() (string, error) { return sock, nil },
+		Core:       func(string) doctor.Core { return s.core },
+		App:        versionedApp{Fake: a, version: s.appVersion},
+		GH:         s.gh,
+		Releases:   s.releases,
+		Version:    s.version,
+		Executable: func() (string, error) { return s.exe, nil },
+		Exec: func(_ context.Context, _ string, argv ...string) (string, error) {
+			k := strings.Join(argv, " ")
+			if out, ok := s.exec[k]; ok {
+				return out, nil
+			}
+			if out, ok := defaultExec[k]; ok {
+				return out, nil
+			}
+			return "", errors.New("unexpected command " + k)
+		},
+		EvalSymlinks: func(p string) (string, error) {
+			if r, ok := s.resolved[p]; ok {
+				return r, nil
+			}
+			return p, nil
+		},
+		Getenv: func(k string) string { return s.env[k] },
 		LookPath: func(p string) (string, error) {
 			if slices.Contains(s.missing, p) {
 				return "", errors.New("not found")
@@ -219,6 +325,7 @@ func TestDoctor(t *testing.T) {
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
 				"setup": doctor.Pass, "teardown": doctor.Pass,
+				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass,
 			},
 		},
 		{
@@ -296,7 +403,8 @@ func TestDoctor(t *testing.T) {
 		{
 			name:  "headless app and no rotor.toml only warn",
 			setup: setup{remote: true, headless: true, gh: ghOK},
-			want:  map[string]doctor.Level{"herdr app": doctor.Warn, "config": doctor.Warn, "merge policy": doctor.Pass},
+			want: map[string]doctor.Level{"herdr app": doctor.Warn, "config": doctor.Warn, "merge policy": doctor.Pass,
+				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass},
 		},
 		{
 			name:  "space recorded but closed",
@@ -306,7 +414,7 @@ func TestDoctor(t *testing.T) {
 		{
 			name:   "no core socket",
 			setup:  setup{noSocket: true},
-			want:   map[string]doctor.Level{"core socket": doctor.Fail},
+			want:   map[string]doctor.Level{"core socket": doctor.Fail, "rotor version": doctor.Pass, "gh version": doctor.Pass},
 			failed: true,
 		},
 		{
@@ -318,7 +426,7 @@ func TestDoctor(t *testing.T) {
 		{
 			name:  "core older than tested",
 			setup: setup{core: fakeCore{hello: hc.Hello{Version: "0.1.18"}}},
-			want:  map[string]doctor.Level{"core version": doctor.Warn},
+			want:  map[string]doctor.Level{"core version": doctor.Warn, "herdr app": doctor.Pass},
 		},
 		{
 			name:   "core not answering",
@@ -386,7 +494,7 @@ func TestDoctor(t *testing.T) {
 		{
 			name:   "invalid rotor.toml",
 			setup:  setup{toml: `merge_policy = "sometimes"`},
-			want:   map[string]doctor.Level{"config": doctor.Fail},
+			want:   map[string]doctor.Level{"config": doctor.Fail, "rotor version": doctor.Pass, "core version": doctor.Pass},
 			failed: true,
 		},
 	} {
