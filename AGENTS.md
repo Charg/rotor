@@ -698,6 +698,9 @@ just test   # go test ./...
   "Outside touches" in `$ROTOR_RESULT`.
 - A job's branch is cut from `origin/<default>`, and the main checkout's local `main` can lag it.
   To list the job's own changes, diff against `git merge-base origin/main HEAD`, not `main`.
+- `rotor` run in a job's worktree reads the main checkout's `rotor.toml`, not the branch's, so
+  `rotor doctor` there doesn't show a `rotor.toml` change the job makes. Check it with
+  `config.Load` on the worktree's file (or a test) instead.
 - If the work creates or changes a convention future agents must follow (an interface to go
   through, a rule, a command), record it in this file in the commit that introduces it; graders
   send the work back when it's missing. One-off discoveries go in the result's notes for future
