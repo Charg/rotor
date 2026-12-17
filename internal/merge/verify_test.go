@@ -10,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -21,9 +22,13 @@ type fakeVerifier struct {
 	verdict       string // the last Start's verdict path
 	dead          bool   // Alive says the run ended
 	live          map[merge.VerifyRun]bool
+	noSlot        bool // Start finds no free slot
 }
 
 func (f *fakeVerifier) Start(_ context.Context, _ *job.Job, target, verdict string) (merge.VerifyRun, error) {
+	if f.noSlot {
+		return merge.VerifyRun{}, slot.ErrNone
+	}
 	f.starts++
 	f.targets = append(f.targets, target)
 	f.verdict = verdict

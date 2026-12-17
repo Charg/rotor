@@ -93,3 +93,26 @@ func TestAutoAcceptVerdictWrittenAsRunExits(t *testing.T) {
 		}
 	}
 }
+
+// With no free slot the verify waits: nothing is pushed, the wait is logged once, and it starts
+// once a slot frees.
+func TestAutoAcceptVerifyWaitsForSlot(t *testing.T) {
+	w, v, data, origin := verifyProject(t, true)
+	v.noSlot = true
+	ctx := t.Context()
+	before := origin()
+	first, err := w.WatchMerge(ctx, id1)
+	if err != nil || !strings.Contains(first, "no free slot") {
+		t.Fatalf("first pass = %q, %v", first, err)
+	}
+	if again, err := w.WatchMerge(ctx, id1); err != nil || again != "" {
+		t.Fatalf("second pass = %q, %v; want the wait logged once", again, err)
+	}
+	if origin() != before || status(t, data).Status != ticket.Merging {
+		t.Fatal("pushed with no verify")
+	}
+	v.noSlot = false
+	if _, err := w.WatchMerge(ctx, id1); err != nil || v.starts != 1 {
+		t.Fatalf("starts %d (%v), want the verify started once a slot freed", v.starts, err)
+	}
+}
