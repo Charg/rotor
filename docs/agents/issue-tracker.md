@@ -9,7 +9,9 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
 `rotor migrate`.
 
 - One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
-- Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
+- Create a job with `rotor job new --kind <kind> --slug <slug>`: it allocates `<NNNNN>` (one more
+  than the highest existing serial, or `00001`) under rotor's lock and writes a draft `spec.md`
+  skeleton. Never pick a serial by hand: a goal director may be creating jobs at the same time.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
   `merges_after`, `kind`, `touches`, `repo`, `refs`, `closes`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.

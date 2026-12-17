@@ -40,6 +40,24 @@ func caller() (ticket.Actor, error) {
 	return ticket.Human, nil
 }
 
+// directorTick returns the goal and tick of a goal director's tick ($ROTOR_GOAL, $ROTOR_TICK)
+// when actor is ticket.Director, and "", 0 for anyone else. A director with either unset or
+// malformed is refused: everything it does is logged against them.
+func directorTick(actor ticket.Actor) (string, int, error) {
+	if actor != ticket.Director {
+		return "", 0, nil
+	}
+	g := os.Getenv(role.GoalEnv)
+	if g == "" {
+		return "", 0, fmt.Errorf("$%s is %s but $%s is not set", role.Env, role.Director, role.GoalEnv)
+	}
+	n, err := strconv.Atoi(os.Getenv(role.TickEnv))
+	if err != nil || n < 1 {
+		return "", 0, fmt.Errorf("$%s is %s but $%s is %q, not a tick number", role.Env, role.Director, role.TickEnv, os.Getenv(role.TickEnv))
+	}
+	return g, n, nil
+}
+
 // act runs a human action on ticket id as the caller, refusing a job's worker that targets
 // another job's ticket, and prints the transition it made.
 func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(data string, actor ticket.Actor) (events.Event, error)) error {

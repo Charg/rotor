@@ -107,6 +107,8 @@ No code path dispatches, grades or reviews a single ticket.
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
   jobs name their goal in their `goal` field. See `internal/goal`.
+- New jobs get their serial only from `job.New` (`rotor job new`), under the ticket lock; never
+  compute one with `ls` or by hand. See `internal/job`.
 - Behaviour that differs by kind comes from the playbook (`job.PlaybookFor`, `(*Job).Playbook()`);
   nothing outside `internal/job` compares `f.Kind`. Adding a kind: see `internal/job`.
 - External effects (core, app, git, gh) stay behind interfaces, with fakes (`internal/hc/hctest`,

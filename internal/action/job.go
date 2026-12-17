@@ -97,6 +97,18 @@ func ReadyJob(data string, repos []string, tracker string, actor ticket.Actor, s
 	return res, err
 }
 
+// NewJob creates a draft job (`rotor job new`, job.New): the next serial, picked under the
+// ticket lock, and a spec.md skeleton for the kind. repos are the project's repos' names: a repo
+// naming none of them is refused. A goal director's tick passes its goal and tick in req, which
+// stamps the job's goal and created_by.
+func NewJob(data string, repos []string, req job.NewRequest) (*job.Job, error) {
+	if req.Repo != "" && !slices.Contains(repos, req.Repo) {
+		return nil, fmt.Errorf("the project has no repo %q (repos: %s)", req.Repo, strings.Join(repos, ", "))
+	}
+	f, _, err := job.New(data, req)
+	return f, err
+}
+
 // readiable refuses a job ReadyJob must not move, saying why.
 // The actor is checked by Transition, under the lock.
 func readiable(f *job.Job, repos []string, actor ticket.Actor) error {

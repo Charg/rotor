@@ -145,6 +145,18 @@ var Kinds = func() []string {
 	return kinds
 }()
 
+// DispatchedKinds lists the kinds rotor dispatches (Playbook.Dispatched), in Kinds' order: the
+// kinds a job can be created as (New).
+func DispatchedKinds() []string {
+	var kinds []string
+	for _, p := range playbooks {
+		if p.Dispatched {
+			kinds = append(kinds, p.Kind)
+		}
+	}
+	return kinds
+}
+
 // jobRules is a job's state machine.
 var jobRules = []ticket.Rule{
 	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human}},

@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a), newJobTellCmd(a))
 	return cmd
@@ -250,6 +250,51 @@ func newJobShowCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	return cmd
+}
+
+func newJobNewCmd(a *app) *cobra.Command {
+	var kind, slug, title, repo string
+	cmd := &cobra.Command{
+		Use:   "new --kind <kind> --slug <slug>",
+		Short: "Create a draft job: pick the next serial under rotor's lock and write its spec.md skeleton",
+		Long: "Create a draft job: under rotor's lock, pick the next serial (one more than the highest job's)\n" +
+			"and write <slug>-<NNNNN>/spec.md in the project's jobs/, a draft skeleton with the sections the\n" +
+			"kind needs. It prints the serial and the spec's path; fill in the spec (and tickets) and ready\n" +
+			"it with rotor job ready. Run from a goal director's tick ($ROTOR_ROLE=director), the job gets\n" +
+			"goal: $ROTOR_GOAL and created_by: tick $ROTOR_TICK. A job's worker may not create jobs.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			if actor == ticket.Worker {
+				return errors.New("a job's worker may not create jobs: raise a concern with rotor concern instead")
+			}
+			g, tick, err := directorTick(actor)
+			if err != nil {
+				return err
+			}
+			cfg, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			f, err := action.NewJob(cfg.Data, cfg.ProjectOf().Names(), job.NewRequest{
+				Kind: kind, Slug: slug, Title: title, Repo: repo, Goal: g, Tick: tick, Actor: actor,
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s %s\n", f.ID(), f.Path)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&kind, "kind", job.KindFeature, "the job's kind: "+strings.Join(job.DispatchedKinds(), ", "))
+	cmd.Flags().StringVar(&slug, "slug", "", "the job's slug: a few lowercase words joined by - (required)")
+	cmd.Flags().StringVar(&title, "title", "", "the job's title, in the spec's heading")
+	cmd.Flags().StringVar(&repo, "repo", "", "the project's repo the job works in (default: the primary)")
+	_ = cmd.MarkFlagRequired("slug")
 	return cmd
 }
 

@@ -48,8 +48,12 @@
 // only through RefURL(ref, cfg.Tracker.URL). Tracker keys go in the branch name
 // (dispatch.JobPlanFor) and the PR body (merge.TrackerSection), never the PR title.
 //
+// Jobs are created only by New (`rotor job new`): it picks the next serial under the ticket lock
+// and writes a draft skeleton (Skeleton), so two creators never share a serial.
+//
 // A job may work toward a goal (internal/goal): its spec's goal field names the goal's slug and
-// created_by who wrote it ("tick <n>" for a director's tick), both omitted for an ad-hoc job.
+// created_by who wrote it ("tick <n>" for a director's tick, stamped by New), both omitted for an
+// ad-hoc job.
 // Readying refuses a goal that doesn't exist (CheckGoal, through action.ReadyJob).
 //
 // Readying checks merges_after with CheckMergesAfter: no self, no missing job, no job also in
