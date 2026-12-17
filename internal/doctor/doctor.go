@@ -249,6 +249,7 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, 
 	} else {
 		add(Result{Name: "merge policy", Level: Pass, Detail: "local"})
 	}
+	add(d.localMerge(ctx, cfg, remote)...)
 
 	roleAgents := []struct {
 		name string
@@ -579,6 +580,71 @@ func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config
 		r.Detail += "; auto-merge can land a PR tested against an old base: " + branch +
 			" doesn't require branches to be up to date"
 		r.Fix = StrictFix(branch)
+	}
+	return r
+}
+
+// MinSquashGit is the oldest git local_squash works with: it builds the squash with
+// `git merge-tree --write-tree`.
+const MinSquashGit = "2.38"
+
+// localMerge reports local_squash and local_push, when either is set: ignored (a Warn) under a
+// configured pr or auto with a remote; otherwise local_push needs a remote and local_squash a git
+// of MinSquashGit or newer.
+func (d *Doctor) localMerge(ctx context.Context, cfg config.Config, remote string) []Result {
+	if !cfg.LocalSquash && !cfg.LocalPush {
+		return nil
+	}
+	if cfg.MergePolicy != config.MergeLocal && remote != "" {
+		var set []string
+		if cfg.LocalSquash {
+			set = append(set, "local_squash")
+		}
+		if cfg.LocalPush {
+			set = append(set, "local_push")
+		}
+		return []Result{{Name: "local merge", Level: Warn,
+			Detail: fmt.Sprintf("%s set, but merge_policy is %s: ignored", strings.Join(set, " and "), cfg.MergePolicy),
+			Fix:    fmt.Sprintf("remove %s, or set merge_policy = \"local\"", strings.Join(set, " and "))}}
+	}
+	var rs []Result
+	if cfg.LocalSquash {
+		rs = append(rs, d.squashGit(ctx, cfg.Root))
+	}
+	if cfg.LocalPush {
+		if remote == "" {
+			rs = append(rs, Result{Name: "local push", Level: Fail, Detail: "local_push is on, but the repository has no remote",
+				Fix: "add a remote or turn off local_push"})
+		} else {
+			rs = append(rs, Result{Name: "local push", Level: Pass, Detail: "accepted jobs are pushed to " + remote})
+		}
+	}
+	return rs
+}
+
+// squashGit checks that git can build a squash (MinSquashGit).
+func (d *Doctor) squashGit(ctx context.Context, root string) Result {
+	r := Result{Name: "local squash"}
+	var out string
+	var err error
+	if d.Exec != nil {
+		out, err = d.Exec(ctx, root, "git", "--version")
+	} else {
+		out, err = d.Git.Run(ctx, root, "--version")
+	}
+	v, ok := ParseVersion(out)
+	switch {
+	case err != nil || !ok:
+		r.Level, r.Detail = Warn, "couldn't read git's version"
+		if err != nil {
+			r.Detail += ": " + firstLine(err.Error())
+		}
+		r.Fix = "check that git " + MinSquashGit + " or newer is on PATH"
+	case older(v.String(), MinSquashGit):
+		r.Level, r.Detail = Fail, fmt.Sprintf("git %s is older than %s, which local_squash needs (git merge-tree --write-tree)", v, MinSquashGit)
+		r.Fix = "update git to " + MinSquashGit + " or newer, or turn off local_squash"
+	default:
+		r.Level, r.Detail = Pass, "accepted jobs land as one commit (git "+v.String()+")"
 	}
 	return r
 }

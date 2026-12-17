@@ -27,6 +27,9 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	if cfg.Path != "" {
 		t.Fatalf("Path = %q, want empty for defaults", cfg.Path)
 	}
+	if cfg.LocalSquash || cfg.LocalPush {
+		t.Fatalf("local_squash, local_push = %v, %v; want both off by default", cfg.LocalSquash, cfg.LocalPush)
+	}
 	if got := cfg.WorktreeDir(); got != filepath.Join(filepath.Dir(root), "my-project-wt") {
 		t.Fatalf("WorktreeDir = %s", got)
 	}
@@ -38,6 +41,8 @@ func TestLoadOverlaysFile(t *testing.T) {
 project = "home"
 max_workers = 5
 merge_policy = "local"
+local_squash = true
+local_push = true
 stall_after = "90m"
 usage_limit_backoff = "2h"
 throttle_backoff = "1m"
@@ -52,6 +57,9 @@ command = ["claude", "--model", "sonnet"]
 	}
 	if cfg.Project != "home" || cfg.MaxWorkers != 5 || cfg.MaxAttempts != 3 || cfg.MergePolicy != "local" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if !cfg.LocalSquash || !cfg.LocalPush {
+		t.Fatalf("local_squash, local_push = %v, %v", cfg.LocalSquash, cfg.LocalPush)
 	}
 	if cfg.StallAfter != 90*time.Minute {
 		t.Fatalf("stall_after = %s", cfg.StallAfter)

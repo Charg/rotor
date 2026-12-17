@@ -196,6 +196,7 @@ func behindReleases() *fakeReleases {
 
 var defaultExec = map[string]string{
 	"gh --version":              "gh version 2.106.1 (2026-12-03)\nhttps://github.com/cli/cli/releases/tag/v2.106.1\n",
+	"git --version":             "git version 2.54.0\n",
 	"/usr/bin/claude --version": "2.1.332 (Claude Code)\n",
 	"/usr/bin/claude doctor":    "Claude Code doctor\n\nAuto-updates: enabled\nAuto-update channel: latest\n",
 }
@@ -443,6 +444,34 @@ func TestDoctor(t *testing.T) {
 			name:  "no remote with local",
 			setup: setup{toml: `merge_policy = "local"`},
 			want:  map[string]doctor.Level{"merge policy": doctor.Pass},
+		},
+		{
+			name:  "local squash and push with a remote",
+			setup: setup{remote: true, gh: ghOK, toml: "merge_policy = \"local\"\nlocal_squash = true\nlocal_push = true"},
+			want:  map[string]doctor.Level{"merge policy": doctor.Pass, "local squash": doctor.Pass, "local push": doctor.Pass},
+		},
+		{
+			name:   "local push without a remote",
+			setup:  setup{toml: "merge_policy = \"local\"\nlocal_push = true"},
+			want:   map[string]doctor.Level{"merge policy": doctor.Pass, "local push": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "local squash without a remote passes",
+			setup: setup{toml: "merge_policy = \"local\"\nlocal_squash = true"},
+			want:  map[string]doctor.Level{"local squash": doctor.Pass},
+		},
+		{
+			name:  "local keys under pr are ignored",
+			setup: setup{remote: true, gh: ghOK, toml: "merge_policy = \"pr\"\nlocal_squash = true\nlocal_push = true"},
+			want:  map[string]doctor.Level{"merge policy": doctor.Pass, "local merge": doctor.Warn},
+		},
+		{
+			name: "local squash with an old git",
+			setup: setup{toml: "merge_policy = \"local\"\nlocal_squash = true",
+				exec: map[string]string{"git --version": "git version 2.37.1\n"}},
+			want:   map[string]doctor.Level{"local squash": doctor.Fail},
+			failed: true,
 		},
 		{
 			name:   "gh not logged in",
