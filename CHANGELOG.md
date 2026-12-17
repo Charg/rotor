@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.0](https://github.com/Charg/rotor/compare/v0.5.0...v0.6.0) (2026-12-17)
+
+
+### Features
+
+* **agent-inbox:** Messages reach a working agent at its next tool call ([#128](https://github.com/Charg/rotor/issues/128)) ([4da0aad](https://github.com/Charg/rotor/commit/4da0aad4ed6b839c95c44a2a3c7354788a9e0740))
+* **behind-prs:** Bring every open PR up to date as soon as another job lands ([#129](https://github.com/Charg/rotor/issues/129)) ([6777579](https://github.com/Charg/rotor/commit/6777579a04cd2ba0471c41a2f0c944e1de1f6b9a))
+* **cancelled-checks:** Re-run cancelled checks without spending a worker attempt ([#125](https://github.com/Charg/rotor/issues/125)) ([5122db9](https://github.com/Charg/rotor/commit/5122db93d4ebcbc09ad2e18502349d3770b6dc96))
+* **doctor-versions:** doctor says which tools are behind their latest release ([#131](https://github.com/Charg/rotor/issues/131)) ([766c97a](https://github.com/Charg/rotor/commit/766c97ad38d5b3934698d22689a35a87bbbb9405))
+* **local-auto-accept:** Auto-accept for local squash-and-push ([#133](https://github.com/Charg/rotor/issues/133)) ([6528872](https://github.com/Charg/rotor/commit/65288729d3af34bfb2d4eee7ee0d02d1d0d12967))
+* **local-squash-push:** Squash-merge and push for merge_policy local ([#132](https://github.com/Charg/rotor/issues/132)) ([23835a3](https://github.com/Charg/rotor/commit/23835a38a33ac20b44bda4211c9cd34c6b417159))
+* **park-ready:** Park a ready job back to draft ([#135](https://github.com/Charg/rotor/issues/135)) ([044ccea](https://github.com/Charg/rotor/commit/044ccea43350922e27949f2a52ea865cede320d7))
+* **reap-delete-branch:** rotor reap --delete-branch, separate from --force ([#124](https://github.com/Charg/rotor/issues/124)) ([09a9850](https://github.com/Charg/rotor/commit/09a98507d3fa4eb4c18f32ae3d7dd1eeaf2089f8))
+* **retry-resume:** A retried job resumes on its own branch and worktree ([#120](https://github.com/Charg/rotor/issues/120)) ([bacb1fa](https://github.com/Charg/rotor/commit/bacb1faf81b29c9b716470e372217ea1cbf60cac))
+* **usage-limit-hold:** Hold every agent while the account is over its usage limit ([#122](https://github.com/Charg/rotor/issues/122)) ([30282d4](https://github.com/Charg/rotor/commit/30282d461be723541a24a36fd0c96880990ec41f))
+* **worktree-slots:** Give each worktree a numbered slot for its services ([#130](https://github.com/Charg/rotor/issues/130)) ([aaed1ad](https://github.com/Charg/rotor/commit/aaed1adf80372be908240a16f33244f74cb607a3))
+
+
+### Bug Fixes
+
+* **shaper-primary-checkout:** A shaping session for a job in a non-primary repo gets no SessionStart hook ([#134](https://github.com/Charg/rotor/issues/134)) ([c15dedc](https://github.com/Charg/rotor/commit/c15dedc0144073a5684c395db9b2161ea128859b))
+
 ## [0.5.0](https://github.com/Charg/rotor/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
