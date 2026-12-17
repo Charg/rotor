@@ -486,7 +486,12 @@ just test   # go test ./...
   satisfied (`grade.LoadGradedHead`, `state/graded/<NNNNN>.head`, written by the grader on every
   satisfied non-spike verdict; it covers review off and a waived review), or the job holds
   (`merge.AutoUnapproved`, `approvedTip`) with one `stalled:` per tip, since the worker stays
-  live in merging. Stays in merging are counted by `merge.MergingRound`, the board's and the
+  live in merging. The check runs before the fetch and again in `prePush` on the tip the landing
+  was built from (`Landing.BranchTip`), never only on a tip read earlier. The graded head is the
+  commit the graders judged: every grader record (ticket, whole-unit, verify gate) saves the
+  branch head at launch (`Record.Head`, `(*Grader).branchHead`), and `saveGradedHead` keeps it
+  only when all of the round's agree, else none; never the branch tip at collection. An unapproved
+  hold and a refused push are `jobCallout` cases (`(*Model).autoCallout`, `m merge`). Stays in merging are counted by `merge.MergingRound`, the board's and the
   watcher's one rule.
 - An auto-accept target built on a base the graded branch tip doesn't contain is pushed only after
   a satisfied pre-push verify (`verifyGate`, `AutoLand.Verify`, `merge.LandingVerify`, one run per

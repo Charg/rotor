@@ -77,3 +77,44 @@ func TestSatisfiedMovesToReview(t *testing.T) {
 		}
 	}
 }
+
+// The graded head is the commit the graders judged (their records' Head at launch), never a commit
+// the worker made while they judged it.
+func TestGradedHeadIsJudgedCommit(t *testing.T) {
+	for kind, tc := range map[string]struct {
+		project func(t *testing.T) *fproject
+		satisfy func(t *testing.T, p *fproject)
+	}{
+		"feature": {
+			project: func(t *testing.T) *fproject { return newJobProject(t, 3) },
+			satisfy: func(t *testing.T, p *fproject) {
+				for n := 1; n <= 3; n++ {
+					p.answer(t, n, satisfied)
+				}
+			},
+		},
+		"bug": {
+			project: func(t *testing.T) *fproject { return newBugProject(t, 3, false) },
+			satisfy: func(t *testing.T, p *fproject) { p.unitAnswer(t, satisfied) },
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			p := tc.project(t)
+			p.cfg.Review.Enabled = false
+			branch := dispatch.JobPlanFor(p.cfg, p.job(t)).Branch
+			p.step(t)
+			judged := testutil.Git(t, p.root, "rev-parse", branch)
+			// The worker commits while the graders judge.
+			late := testutil.Git(t, p.root, "commit-tree", "-p", judged, "-m", "late", judged+"^{tree}")
+			testutil.Git(t, p.root, "update-ref", "refs/heads/"+branch, late)
+			tc.satisfy(t, p)
+			p.step(t)
+			if got := p.job(t).Status; got != ticket.Merging {
+				t.Fatalf("status %s, want merging", got)
+			}
+			if head, err := grade.LoadGradedHead(p.data, p.job(t).Serial); err != nil || head != judged {
+				t.Fatalf("graded head %q (%v), want the judged %s, not the late %s", head, err, judged, late)
+			}
+		})
+	}
+}

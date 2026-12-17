@@ -71,7 +71,10 @@ func (e *heldError) Error() string { return "held: " + e.detail }
 //   - a moved remote (*RemoteMovedError): nothing landed, the next pass retries;
 //   - any other refused push (*PushError): one stall per target with git's error, and that target
 //     isn't pushed again (prePush);
-//   - a conflict: recorded by the landing, and the job goes back to its worker (localConflict).
+//   - a conflict: recorded by the landing, and the job goes back to its worker (localConflict);
+//   - a branch tip that isn't the approved commit (approvedTip, checked before the fetch and again
+//     at the push gate on the tip the landing was built from): it holds (AutoUnapproved) and logs
+//     one stall per tip; nothing lands until the job is approved again or a person accepts it.
 //
 // It returns a detail for the event log, "" when nothing new happened or the job moved (the
 // transition logs itself).
@@ -81,7 +84,13 @@ func (w *Watcher) autoLand(ctx context.Context, t subject, target Target) (strin
 	if err != nil {
 		return "", err
 	}
-	if ok, err := w.approvedTip(ctx, t, round); err != nil || !ok {
+	tip, err := w.Git.Rev(ctx, w.Config.Root, "refs/heads/"+t.Branch)
+	if err != nil {
+		return "", fmt.Errorf("find %s's tip: %w", t.Branch, err)
+	}
+	// Checked before the fetch to spare it, and again at the push gate (prePush) on the tip the
+	// landing was built from, since the worker may commit in between.
+	if ok, err := w.approvedTip(t, round, strings.TrimSpace(tip)); err != nil || !ok {
 		return "", errors.Join(err, w.notBusy(t.ID, round))
 	}
 	gate := func(ctx context.Context, t subject, m LocalMerge, l Landing) error {
@@ -125,12 +134,7 @@ func (w *Watcher) notBusy(id ticket.ID, round int) error {
 // satisfied (grade.LoadGradedHead), which covers a job not code reviewed and one whose review a
 // person waived. A worker stays live in merging, so a commit it adds after approval is never
 // pushed unattended: on a mismatch the job holds (AutoUnapproved) and logs one stall per tip.
-func (w *Watcher) approvedTip(ctx context.Context, t subject, round int) (bool, error) {
-	out, err := w.Git.Run(ctx, w.Config.Root, "rev-parse", "--verify", "refs/heads/"+t.Branch+"^{commit}")
-	if err != nil {
-		return false, fmt.Errorf("find %s's tip: %w", t.Branch, err)
-	}
-	tip := strings.TrimSpace(out)
+func (w *Watcher) approvedTip(t subject, round int, tip string) (bool, error) {
 	data := w.data()
 	rep, ok, err := review.LoadReport(data, t.ID.Job)
 	if err != nil {
@@ -246,6 +250,9 @@ func (w *Watcher) prePush(ctx context.Context, t subject, round int, _ LocalMerg
 	}
 	if a.PushFailed == l.Target {
 		return &heldError{}
+	}
+	if ok, err := w.approvedTip(t, round, l.BranchTip); err != nil || !ok {
+		return hold(err)
 	}
 	if err := w.verifyGate(ctx, t, round, a, l); err != nil {
 		return err

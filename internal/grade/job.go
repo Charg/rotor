@@ -531,11 +531,9 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 	if err != nil {
 		return "", fmt.Errorf("find the ticket's commits: %w", err)
 	}
-	head, err := g.D.Git.Run(ctx, root, "rev-parse", "--verify", branch+"^{commit}")
-	if err != nil {
-		return "", fmt.Errorf("find the branch's head: %w", err)
+	if rec.Head, err = g.branchHead(ctx, f); err != nil {
+		return "", err
 	}
-	rec.Head = strings.TrimSpace(head)
 	prompt, err := RenderJobPrompt(root, g.D.Config.Grader.Prompt, JobPromptData{
 		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path,
 		Job: f.ID(), JobTitle: f.Title(), SpecPath: f.Path,
@@ -595,6 +593,9 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	if err != nil {
 		return "", err
 	}
+	if rec.Head, err = g.branchHead(ctx, f); err != nil {
+		return "", err
+	}
 	return g.launch(ctx, launchSpec{
 		id: id, tab: UnitTab(f.Serial), worktree: worktree, prompt: prompt,
 		labels: map[string]string{hc.LabelJob: f.ID()},
@@ -621,6 +622,9 @@ func (g *Grader) startVerifyGrader(ctx context.Context, f *job.Job, rec Record) 
 		if bin, err = os.Executable(); err != nil {
 			return "", fmt.Errorf("find the rotor binary: %w", err)
 		}
+	}
+	if rec.Head, err = g.branchHead(ctx, f); err != nil {
+		return "", err
 	}
 	return g.launch(ctx, launchSpec{
 		id: ticket.JobID(f.Serial), tab: UnitTab(f.Serial), worktree: or(f.Worktree, plan.Worktree),
@@ -677,7 +681,7 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 				return g.keepPrototypes(ctx, f)
 			})
 		}
-		if err := g.saveGradedHead(ctx, f); err != nil {
+		if err := g.saveGradedHead(f, round, verdicts); err != nil {
 			return err
 		}
 		if whole {
@@ -811,24 +815,68 @@ func LoadGradedHead(data string, serial int) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
-// saveGradedHead keeps the head of job f's branch as graded satisfied (GradedHeadPath), writing
-// only when it changes.
-func (g *Grader) saveGradedHead(ctx context.Context, f *job.Job) error {
+// branchHead is the commit job f's branch is at now: what a grader started now judges
+// (Record.Head).
+func (g *Grader) branchHead(ctx context.Context, f *job.Job) (string, error) {
 	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
-	head, err := g.D.Git.Run(ctx, g.root(), "rev-parse", "--verify", branch+"^{commit}")
+	head, err := g.D.Git.Rev(ctx, g.root(), branch)
 	if err != nil {
-		return fmt.Errorf("find the graded head: %w", err)
+		return "", fmt.Errorf("find %s's head: %w", branch, err)
 	}
-	head = strings.TrimSpace(head)
+	return strings.TrimSpace(head), nil
+}
+
+// saveGradedHead keeps, as job f's graded head (GradedHeadPath), the commit this round's graders
+// judged: the Head each grader record of verdicts (and the round's verify gate, when it ran)
+// saved at launch, never the branch's tip now, since the worker may commit during grading. When
+// they disagree, or one is unknown, it keeps none (removes the file): auto-accept then needs an
+// approving report at the tip. A kept ticket's verdict adds no head of its own. Written only
+// when it changes.
+func (g *Grader) saveGradedHead(f *job.Job, round int, verdicts []judged) error {
 	data := g.data()
-	if old, err := LoadGradedHead(data, f.Serial); err != nil || old == head {
-		return err
+	ids := []ticket.ID{}
+	for _, j := range verdicts {
+		if j.keptFrom == 0 {
+			ids = append(ids, j.id)
+		}
+	}
+	if fid := ticket.JobID(f.Serial); !slices.Contains(ids, fid) {
+		if rec, err := LoadGraderRecord(data, fid); err == nil && rec.Round == round && rec.Head != "" {
+			ids = append(ids, fid)
+		}
+	}
+	head := ""
+	for i, id := range ids {
+		rec, err := LoadGraderRecord(data, id)
+		if err != nil {
+			return err
+		}
+		if rec.Head == "" || (i > 0 && rec.Head != head) {
+			head = ""
+			break
+		}
+		head = rec.Head
 	}
 	path := GradedHeadPath(data, f.Serial)
+	old, err := LoadGradedHead(data, f.Serial)
+	if err != nil || old == head {
+		return err
+	}
+	if head == "" {
+		return removeVerdictFile(path)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(path, []byte(head+"\n"), 0o644)
+}
+
+// removeVerdictFile removes path, missing or not.
+func removeVerdictFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // keepPrototypes copies the files spike f's branch changed against the base, at the branch tip,
