@@ -1,5 +1,11 @@
 // Package events reads and appends rotor's event log, <data>/state/events.jsonl: one JSON object
 // per line, oldest first.
+//
+// An event a goal director's tick causes names the goal and the tick (Goal, Tick; omitted
+// otherwise). A request may set them (job.Request, ticket.Request); cmd/rotor sets the process's
+// Source before every command, which Append stamps on any event that names no goal, so every
+// line a tick's command writes carries them. Readers match a tick's events by (Goal, Tick), never
+// by reading its transcript.
 package events
 
 import (
@@ -11,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,16 +33,45 @@ type Event struct {
 	To     string    `json:"to"`
 	Actor  string    `json:"actor"`
 	Detail string    `json:"detail"`
+	// Goal and Tick name the goal director's tick that caused the event; both are empty for
+	// anything else, and in lines written before they existed.
+	Goal string `json:"goal,omitempty"`
+	Tick int    `json:"tick,omitempty"`
+}
+
+// Source is the goal director's tick a process acts for: SetSource stamps it on what Append
+// writes.
+type Source struct {
+	Goal string
+	Tick int
+}
+
+var source atomic.Pointer[Source]
+
+// SetSource makes Append stamp s's Goal and Tick on every event that names no goal, until it is
+// set again; the zero Source stops it. cmd/rotor sets it before every command, from
+// $ROTOR_GOAL and $ROTOR_TICK when the caller is a director's tick, so every event the tick causes
+// (transitions, concerns, log lines) carries them without each caller passing them on.
+func SetSource(s Source) {
+	if s == (Source{}) {
+		source.Store(nil)
+		return
+	}
+	source.Store(&s)
 }
 
 // Path returns the event log's path under the main checkout root.
 func Path(data string) string { return filepath.Join(data, File) }
 
-// Append writes e as one line to root's event log, creating it if needed. A zero TS is set to now.
+// Append writes e as one line to root's event log, creating it if needed. A zero TS is set to now,
+// and an event with no Goal gets the process's Source (SetSource), if any.
 // The line goes out in a single O_APPEND write, so concurrent appenders don't interleave.
 func Append(data string, e Event) error {
 	if e.TS.IsZero() {
 		e.TS = time.Now().UTC()
+	}
+	if s := source.Load(); s != nil && e.Goal == "" {
+		e.Goal, e.Tick = s.Goal, s.Tick
 	}
 	line, err := json.Marshal(e)
 	if err != nil {

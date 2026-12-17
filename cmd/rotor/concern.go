@@ -85,8 +85,8 @@ func readBody(stdin io.Reader, path string) (string, error) {
 // raiser returns a concern request filled in with who is raising it, taken from the environment:
 // a job's worker ($ROTOR_JOB, plus --ticket within that job) or a grader
 // ($ROTOR_GRADING), each with its job's branch from the record in root. A grader may repeat
-// its own ticket with --ticket but not name another. Anyone else is a person, who may name any
-// job or ticket.
+// its own ticket with --ticket but not name another. Anyone else is a person or a goal director's
+// tick (caller), who may name any job or ticket.
 func raiser(data, on string) (concern.Request, error) {
 	serial, err := jobScope()
 	if err != nil {
@@ -122,7 +122,11 @@ func raiser(data, on string) (concern.Request, error) {
 		}
 		return graded(data, id, on)
 	}
-	req := concern.Request{Actor: ticket.Human}
+	actor, err := caller() // a person, or a goal director's tick
+	if err != nil {
+		return concern.Request{}, err
+	}
+	req := concern.Request{Actor: actor}
 	if on != "" {
 		if id, err := ticket.ParseID(on); err == nil {
 			req.RaisedBy = id.String()

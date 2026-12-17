@@ -109,7 +109,7 @@ func New(data string, req NewRequest) (*Job, events.Event, error) {
 	}
 	ev := events.Event{
 		TS: time.Now().UTC(), Ticket: f.ID(), To: string(ticket.Draft), Actor: string(req.Actor),
-		Detail: CreatedDetail + " (" + p.Kind + ")",
+		Detail: CreatedDetail + " (" + p.Kind + ")", Goal: req.Goal, Tick: req.Tick,
 	}
 	if err := events.Append(data, ev); err != nil {
 		return f, ev, fmt.Errorf("job %s created but event not logged: %w", f.ID(), err)

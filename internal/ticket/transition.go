@@ -86,6 +86,10 @@ type Request struct {
 	To     Status
 	Actor  Actor
 	Detail string // free text for the event log, e.g. a failure reason
+	// Goal and Tick name the goal director's tick that asks, logged on the event; empty, the
+	// process's events.SetSource applies.
+	Goal string
+	Tick int
 	// Edit, if set, runs on the freshly read ticket after the transition is accepted and before it's
 	// written, under the same lock, e.g. to append to the body. An error aborts the transition and
 	// nothing is written.
@@ -132,7 +136,7 @@ func Transition(data string, req Request) (*Ticket, events.Event, error) {
 	}
 	ev := events.Event{
 		TS: time.Now().UTC(), Ticket: req.ID.String(), From: string(from), To: string(req.To),
-		Actor: string(req.Actor), Detail: req.Detail,
+		Actor: string(req.Actor), Detail: req.Detail, Goal: req.Goal, Tick: req.Tick,
 	}
 	if err := events.Append(data, ev); err != nil {
 		return t, ev, fmt.Errorf("ticket %s written but event not logged: %w", req.ID, err)

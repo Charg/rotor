@@ -58,6 +58,24 @@ func directorTick(actor ticket.Actor) (string, int, error) {
 	return g, n, nil
 }
 
+// setEventSource stamps the director's goal and tick on every event this command appends
+// (events.SetSource) when the caller is a goal director's tick, and clears any stamp otherwise. A
+// director with $ROTOR_GOAL or $ROTOR_TICK unset or malformed is refused: nothing it does may go
+// unattributed. A malformed $ROTOR_JOB is left for the command to report.
+func setEventSource() error {
+	events.SetSource(events.Source{})
+	actor, err := caller()
+	if err != nil {
+		return nil
+	}
+	g, n, err := directorTick(actor)
+	if err != nil {
+		return err
+	}
+	events.SetSource(events.Source{Goal: g, Tick: n})
+	return nil
+}
+
 // act runs a human action on ticket id as the caller, refusing a job's worker that targets
 // another job's ticket, and prints the transition it made.
 func (a *app) act(cmd *cobra.Command, id ticket.ID, do func(data string, actor ticket.Actor) (events.Event, error)) error {

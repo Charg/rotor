@@ -17,6 +17,10 @@ type Request struct {
 	To     ticket.Status
 	Actor  ticket.Actor
 	Detail string // free text for the event log
+	// Goal and Tick name the goal director's tick that asks, logged on the event; empty, the
+	// process's events.SetSource applies.
+	Goal string
+	Tick int
 	// Edit, if set, runs on the freshly read job after the transition is accepted and before
 	// it's written, under the same lock. An error aborts the transition and nothing is written.
 	Edit func(*Job) error
@@ -63,7 +67,7 @@ func Transition(data string, req Request) (*Job, events.Event, error) {
 			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
-	return write(data, f, from, req.To, req.Actor, req.Detail)
+	return write(data, f, from, req.To, req.Actor, req.Detail, events.Source{Goal: req.Goal, Tick: req.Tick})
 }
 
 // FailedFrom is the status job serial's last move into failed came from in evs (its raw string:
@@ -131,16 +135,16 @@ func Update(data string, serial int, from ticket.Status, actor ticket.Actor, det
 			return nil, events.Event{}, fmt.Errorf("job %s: %w", id, err)
 		}
 	}
-	return write(data, f, from, from, actor, detail)
+	return write(data, f, from, from, actor, detail, events.Source{})
 }
 
-func write(data string, f *Job, from, to ticket.Status, actor ticket.Actor, detail string) (*Job, events.Event, error) {
+func write(data string, f *Job, from, to ticket.Status, actor ticket.Actor, detail string, src events.Source) (*Job, events.Event, error) {
 	if err := WriteFile(f); err != nil {
 		return nil, events.Event{}, err
 	}
 	ev := events.Event{
 		TS: time.Now().UTC(), Ticket: f.ID(), From: string(from), To: string(to),
-		Actor: string(actor), Detail: detail,
+		Actor: string(actor), Detail: detail, Goal: src.Goal, Tick: src.Tick,
 	}
 	if err := events.Append(data, ev); err != nil {
 		return f, ev, fmt.Errorf("job %s written but event not logged: %w", f.ID(), err)

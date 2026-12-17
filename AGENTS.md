@@ -112,6 +112,8 @@ No code path dispatches, grades or reviews a single ticket.
 - A goal director's tick (`ticket.Director`) acts only on jobs it created: a command that moves or
   edits a job calls `action.DirectorMay` before it, and `rotor job relate` is how it points its
   own jobs at others. See `internal/action`.
+- Every event a director's tick causes carries its goal and tick: cmd/rotor sets `events.SetSource`
+  from `ROTOR_GOAL`/`ROTOR_TICK` before each command. See `internal/events`.
 - Behaviour that differs by kind comes from the playbook (`job.PlaybookFor`, `(*Job).Playbook()`);
   nothing outside `internal/job` compares `f.Kind`. Adding a kind: see `internal/job`.
 - External effects (core, app, git, gh) stay behind interfaces, with fakes (`internal/hc/hctest`,
