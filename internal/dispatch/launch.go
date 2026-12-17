@@ -54,7 +54,7 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 			return err
 		}
 		*step = "slot"
-		n, err := d.claimSlot(ctx, plan.Worktree, plan.ID.String())
+		n, err := d.claimSlot(ctx, plan.Worktree, plan.ID.String(), "")
 		if err != nil {
 			return err
 		}

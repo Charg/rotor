@@ -156,6 +156,10 @@ No code path dispatches, grades or reviews a single ticket.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
 - Every `gh api` call passes `--hostname` (`doctor.RepoHost`, or a PR URL's host).
+- Make and remove detached worktrees (review, landing, a goal's measure) only with
+  `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers
+  `AddReviewWorktree` / `RemoveReviewWorktree`): setup, teardown, rollback and slots come with
+  them. See `internal/dispatch`.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job

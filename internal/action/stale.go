@@ -17,8 +17,8 @@ import (
 // safe items, and the unsafe ones too when force. Missing directories go first, one
 // `git worktree prune` per repo (teardown can't run there); a job's leftovers go through Reap
 // (teardown, its digest, its PR snapshot; it still refuses a job that has become active), a
-// stale review worktree through RemoveReviewWorktree and an orphan through
-// RemoveOrphanWorktree, each with teardown first, and an orphaned slot record is freed
+// stale review worktree through RemoveReviewWorktree, a stale measure worktree through
+// RemoveDetached and an orphan through RemoveOrphanWorktree, each with teardown first, and an orphaned slot record is freed
 // (slot.Release). It returns one line per item, removed or
 // skipped with the reason, and the failures joined. The caller holds the board lock.
 func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleReport, force bool) ([]string, error) {
@@ -81,6 +81,13 @@ func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleR
 				line += "; branch " + it.Branch + " kept"
 			}
 			lines = append(lines, withNote(line, note))
+		case reconcile.StaleMeasure:
+			note, err := removeMeasure(ctx, d, it)
+			if err != nil {
+				failed(it.String(), err)
+				continue
+			}
+			lines = append(lines, withNote(it.String()+": removed", note))
 		case reconcile.StaleSlot:
 			if err := slot.Release(d.Config.Data, it.Slot); err != nil {
 				failed(it.String(), err)
@@ -90,6 +97,16 @@ func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleR
 		}
 	}
 	return lines, errors.Join(errs...)
+}
+
+// removeMeasure removes a stale measure worktree in its repo (dispatch.RemoveDetached, owned by
+// its goal; teardown first).
+func removeMeasure(ctx context.Context, d *dispatch.Dispatcher, it reconcile.StaleItem) (string, error) {
+	rc, err := d.Config.ForRepo(it.Repo)
+	if err != nil {
+		return "", err
+	}
+	return d.RemoveDetached(ctx, rc, it.Path, dispatch.GoalOwner(it.Goal))
 }
 
 // withNote is line with note, a teardown's failure, after it when there is one.

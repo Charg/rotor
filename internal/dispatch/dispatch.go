@@ -162,6 +162,9 @@ func HookEnv(root string, plan Plan) map[string]string {
 		EnvWorktree: plan.Worktree,
 		EnvBranch:   plan.Branch,
 	}
+	if plan.ID.Job == 0 {
+		env[EnvJob] = "" // a goal's measure worktree: no job
+	}
 	if plan.Slot > 0 {
 		env[EnvSlot] = strconv.Itoa(plan.Slot)
 	}

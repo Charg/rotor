@@ -8,7 +8,7 @@
 // imports only config and home: callers wire the busy probe (hook.Run).
 //
 // A zero range is off and nothing changes. A slot is claimed only through Take or Claim (the record
-// Path: repo, worktree, job), freed only through Release, and found by worktree with Find or Of
+// Path: repo, worktree, and the job or, for a goal's measure worktree, the goal that owns it), freed only through Release, and found by worktree with Find or Of
 // (symlink-safe, config.SamePath). Free is the lowest slot neither claimed nor busy; a probe error
 // counts as busy. The real probe is dispatch.SlotBusy: busy through hook.Run with ROTOR_SLOT and
 // dispatch.SlotBusyTimeout; exit 0 is busy.
@@ -27,7 +27,7 @@
 // while a slot stays free beside it for its review worktrees (unit.reviewed); otherwise jobs in
 // review could hold every slot and wait for good.
 //
-// A new review worktree (dispatch's AddReviewWorktree) claims one before `worktree add` and fails
+// A new detached worktree (dispatch's AddDetached: review, landing, a goal's measure) claims one before `worktree add` and fails
 // with ErrNone when none is free; RemoveReviewWorktree frees it after teardown. On ErrNone
 // review.Stage starts nothing for that agent and keeps the wait on its record (internal/review).
 // The board shows the wait on the card's review state and in the expanded pane ((*Model).slotWait).

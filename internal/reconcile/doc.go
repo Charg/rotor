@@ -89,7 +89,9 @@
 // WorktreeDir whose name dispatch.NamedSerial reads and no job of that repo has; a job directory
 // whose spec doesn't parse still counts as its job in every repo; unsafe with a live terminal
 // labelled with its serial, when dirty, when its branch has commits or when git fails) and entries
-// whose directory is gone (StaleMissing), then slot records whose worktree is gone (StaleSlot,
+// whose directory is gone (StaleMissing), a goal's measure worktree (dispatch.NamedGoal) while no
+// live terminal measures that goal (StaleMeasure, hc.Terminal.Measures; unsafe without a core),
+// then slot records whose worktree is gone (StaleSlot,
 // always safe, freed by slot.Release). An active job's own worktree, a review worktree of a job in
 // review, or a merging job's landing worktree is never an item, even with its directory gone.
 // Whether a path git lists sits right under a repo's worktree_root is dispatch.UnderWorktreeDir.

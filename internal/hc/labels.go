@@ -14,7 +14,8 @@ const (
 	// LabelReviewer names the reviewer a code review terminal runs (config.Reviewer.Name), or
 	// "judge" on the judge.
 	LabelReviewer = "rotor.reviewer"
-	// LabelGoal names the goal (its slug) a goal's shaping session shapes (rotor goal shape).
+	// LabelGoal names the goal (its slug) a goal's shaping session shapes (rotor goal shape), or
+	// whose measure a measurer runs (rotor goal measure).
 	LabelGoal = "rotor.goal"
 )
 
@@ -36,13 +37,17 @@ const (
 	// RoleVerifier runs a job's verify commands on the commit an auto-accept would push
 	// (local_accept auto, merge.Verifier), labelled with LabelJob, in its landing worktree.
 	RoleVerifier = "verifier"
+	// RoleMeasurer runs a goal's measure (rotor goal measure --run) in its measure worktree,
+	// labelled with LabelGoal, never LabelJob.
+	RoleMeasurer = "measurer"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
-// reviewer, a judge or a landing verifier. A job's other terminals are its worker's.
+// reviewer, a judge, a landing verifier or a goal's measurer. A job's other terminals are its
+// worker's.
 func (t Terminal) Judges() bool {
 	switch t.Label(LabelRole) {
-	case RoleGrader, RoleReviewer, RoleJudge, RoleVerifier:
+	case RoleGrader, RoleReviewer, RoleJudge, RoleVerifier, RoleMeasurer:
 		return true
 	}
 	return false
@@ -52,6 +57,12 @@ func (t Terminal) Judges() bool {
 // It carries LabelJob but is neither the job's worker nor one of its judges: code that finds a
 // job's worker or leftovers among its terminals skips it.
 func (t Terminal) Shapes() bool { return t.Label(LabelRole) == RoleShaper }
+
+// Measures reports whether the terminal is live and runs goal slug's measure (RoleMeasurer,
+// LabelGoal).
+func (t Terminal) Measures(slug string) bool {
+	return t.Label(LabelRole) == RoleMeasurer && t.Label(LabelGoal) == slug && t.Live()
+}
 
 // Job returns the job serial the terminal is labelled with (LabelJob).
 func (t Terminal) Job() string { return t.Label(LabelJob) }

@@ -59,7 +59,12 @@
 // (*Dispatcher).AddReviewWorktree (setup with HookEnv, ROTOR_WORKTREE the review worktree,
 // ROTOR_BRANCH the job's branch; a failed setup removes it on app.Rollback; it claims a slot and
 // fails with slot.ErrNone when none is free) and RemoveReviewWorktree (teardown first, never
-// keeping it, then the slot is freed). Find them among git's worktrees with ReviewWorktrees
+// keeping it, then the slot is freed). Both are wrappers over AddDetached and RemoveDetached
+// (detached.go), which make every detached worktree in a repo's config for an Owner: a job
+// (JobOwner) or a goal (GoalOwner). A goal's measure worktree is MeasureWorktree
+// (<worktree_root>/<project>-goal-<slug>-measure, which NamedGoal reads back and NamedSerial
+// never does), detached at DefaultHead (the remote default branch's head, fetched first); its hooks
+// see ROTOR_JOB and ROTOR_BRANCH empty, and its slot record names the goal (slot.Record.Goal). Find them among git's worktrees with ReviewWorktrees
 // (symlink-safe); they count in a job's leftovers (Leftovers.Reviews, always safe) and reap removes
 // them. The job's own worktree is never touched during review.
 //
