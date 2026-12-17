@@ -363,6 +363,12 @@ func (c Config) validateRepo() error {
 	return errors.Join(errs...)
 }
 
+// AutoAccept reports whether the merge watcher lands this repo's merging jobs itself:
+// local_accept auto under merge_policy local with local_push (validation allows auto only so).
+func (c Config) AutoAccept() bool {
+	return c.LocalAccept == AcceptAuto && c.MergePolicy == MergeLocal && c.LocalPush
+}
+
 // validateLocalAccept checks local_accept: human or auto, and auto only with merge_policy local
 // and local_push, since without a push there is nothing for rotor to land on its own.
 func (c Config) validateLocalAccept() []error {
