@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -197,6 +199,9 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		})
 	}
 	if rec.Round != round || rec.State == "" {
+		if held, err := s.held(); err != nil || held {
+			return "", false, err
+		}
 		note, err := start(Record{Round: round, SHA: sha})
 		return note, false, err
 	}
@@ -207,6 +212,16 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		return "", false, err
 	}
 	fs, ferr := ReadFindings(FindingsPath(data, f.Serial, r.Name), r.Blocking)
+	if ferr != nil {
+		wait, bricked, err := s.interrupted(ctx, f, hc.RoleReviewer, r.Name, rec)
+		if err != nil || wait {
+			return "", false, err
+		}
+		if bricked {
+			note, err := s.replace(f, r.Name, rec, start)
+			return note, false, err
+		}
+	}
 	if err := s.clear(ctx, f, r.Name, rec); err != nil {
 		return "", false, err
 	}
@@ -265,12 +280,24 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		})
 	}
 	if rec.Round != round || rec.State == "" {
+		if held, err := s.held(); err != nil || held {
+			return "", err
+		}
 		return start(Record{Round: round, SHA: sha})
 	}
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", err
 	}
 	rep, rerr := ReadReport(FindingsPath(data, f.Serial, Judge), blocking)
+	if rerr != nil {
+		wait, bricked, err := s.interrupted(ctx, f, hc.RoleJudge, Judge, rec)
+		if err != nil || wait {
+			return "", err
+		}
+		if bricked {
+			return s.replace(f, Judge, rec, start)
+		}
+	}
 	if err := s.clear(ctx, f, Judge, rec); err != nil {
 		return "", err
 	}
@@ -659,6 +686,50 @@ func (s *Stage) clear(ctx context.Context, f *job.Job, name string, rec Record) 
 		errs = append(errs, app.CloseTerminalTab(ctx, s.D.App, s.D.Core, addr, tabOf[addr]))
 	}
 	return errors.Join(errs...)
+}
+
+// held reports whether the account hold (internal/limit) stops an agent starting now.
+func (s *Stage) held() (bool, error) {
+	_, held, err := limit.Held(s.data(), time.Now())
+	return held, err
+}
+
+// interrupted applies the account hold's rule (limit.Interrupted) to reviewer name (or the judge,
+// role telling which) of job f in rec, which finished its turn with no usable output: wait leaves
+// it as it is, bricked replaces it.
+func (s *Stage) interrupted(ctx context.Context, f *job.Job, role, name string, rec Record) (wait, bricked bool, err error) {
+	a := limit.Agent{Terminal: rec.Terminal, Role: role, Job: f.ID(), Subject: name, Session: rec.Session}
+	idle := false
+	if rec.Terminal != "" {
+		term, err := s.D.Core.Get(ctx, rec.Terminal)
+		switch {
+		case hc.IsKind(err, hc.KindNotFound):
+		case err != nil:
+			return false, false, err
+		default:
+			idle, a.Turn = term.Live() && term.LiveState().Phase == hc.PhaseIdle, term.Turn
+		}
+	}
+	return limit.Interrupted(s.data(), a, idle, rec.Retries, limit.BackoffFor(s.cfg()), time.Now())
+}
+
+// replace starts another agent name of job f in rec's place, for the same round with the same
+// retries, once rec's session can't carry on after the account hold: the bricked turn isn't
+// counted (start's launch closes the old one). The new agent is watched in its place
+// (limit.Replaced). The note names both sessions.
+func (s *Stage) replace(f *job.Job, name string, rec Record, start func(Record) (string, error)) (string, error) {
+	note, err := start(Record{Round: rec.Round, SHA: rec.SHA, Retries: rec.Retries, Problem: rec.Problem})
+	if err != nil {
+		return "", err
+	}
+	next, err := LoadRecord(s.data(), f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	if err := limit.Replaced(s.data(), rec.Terminal, next.Terminal, next.Session, next.Turn); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s: %s (session %s) can't carry on after the usage limit; replaced by %s", name, rec.Terminal, rec.Session, note), nil
 }
 
 // finished reports whether the agent in rec is done with its turn: gone, exited, errored, or idle

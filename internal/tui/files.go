@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -50,6 +51,8 @@ type Files struct {
 	Escalations []escalate.Pending
 	// Paused is who paused rotor and when (internal/pause), nil when it isn't paused.
 	Paused *pause.State
+	// Limit is the account hold (internal/limit), nil when none is up.
+	Limit *limit.State
 	// Decision is the reconciler's last decision (reconcile.Record), whichever board hosts it; nil
 	// when there is none.
 	Decision *reconcile.Record
@@ -122,6 +125,11 @@ func LoadFiles(data string) (Files, error) {
 	}
 	if s, ok, err := pause.Read(data); ok {
 		f.Paused = &s
+	} else if err != nil {
+		errs = append(errs, err)
+	}
+	if s, err := limit.Read(data); s.Up() {
+		f.Limit = &s
 	} else if err != nil {
 		errs = append(errs, err)
 	}

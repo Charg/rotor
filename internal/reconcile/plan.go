@@ -22,6 +22,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/touches"
 )
@@ -50,6 +51,10 @@ const (
 	Review Kind = "review"
 	// Redispatch replaces an in-progress job's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
+	// Replace replaces an in-progress job's worker whose session can't carry on after the account
+	// hold (limit.State.Bricked), on the same branch and worktree, without counting a redispatch.
+	// Its Replaces is the old worker's terminal; its Reason names it and its session.
+	Replace Kind = "replace"
 	// Fail moves an in-progress job whose worker died too often to failed.
 	Fail Kind = "fail"
 	// Dispatch starts a worker on a ready job.
@@ -69,13 +74,16 @@ type Action struct {
 	// Resume is set on a Dispatch of a retried job (State.Retries): it carries on on the job's
 	// branch and worktree ((*dispatch.Dispatcher).ResumeJob) rather than cutting fresh ones.
 	Resume bool
+	// Replaces is the terminal of the bricked worker a Replace replaces (limit.Replaced).
+	Replaces string
 }
 
-// mayStartAgent reports whether an action of kind k can start an agent, which a pause holds back.
+// mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
+// account hold holds back.
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
-	case Dispatch, Redispatch, Grade, Review:
+	case Dispatch, Redispatch, Replace, Grade, Review:
 		return true
 	}
 	return false
@@ -108,6 +116,9 @@ const (
 	WaitBackoff WaitKind = "backoff"
 	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
 	WaitPaused WaitKind = "paused"
+	// WaitLimited: the account hold is up (internal/limit), and the action would start an agent.
+	// Its reason says when the hold lifts.
+	WaitLimited WaitKind = "limited"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -118,7 +129,8 @@ type Wait struct {
 	On []ticket.ID `json:"on,omitempty"`
 	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
 	Paths []string `json:"paths,omitempty"`
-	// Until is when it retries (WaitBackoff only).
+	// Until is when it retries (WaitBackoff), or when the account hold lifts (WaitLimited; zero
+	// for a hold only rotor resume clears).
 	Until time.Time `json:"until,omitzero"`
 	// Reason says why, for people. A leftover hold's names its first unsafe leftover and the fix
 	// (Leftovers.HoldReason).
@@ -176,6 +188,8 @@ type State struct {
 	Collided map[string]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
+	// Limit is the account hold (internal/limit): while it holds at Now, Decide starts no agent.
+	Limit limit.State
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -199,17 +213,33 @@ func Decide(s State) Decision {
 	if s.CoreErr != nil {
 		return d
 	}
-	act := func(id ticket.ID, k Kind, reason string) {
-		if s.Paused && (k == Dispatch || k == Redispatch) {
-			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start a worker"})
-			return
+	limited := s.Limit.Holds(s.Now)
+	// hold holds back an action of kind k on id that would start what: paused, or limited.
+	hold := func(id ticket.ID, k Kind, what string) bool {
+		switch {
+		case s.Paused:
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start " + what})
+		case limited:
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitLimited, Until: s.Limit.Lifts,
+				Reason: "limited: " + string(k) + " would start " + what + "; " + s.Limit.What() + ", " + s.Limit.Until()})
+		default:
+			return false
+		}
+		return true
+	}
+	// act plans an action of kind k on id, unless pause, the hold or a backoff holds it back; it
+	// reports whether it planned it.
+	act := func(id ticket.ID, k Kind, reason string) bool {
+		if (k == Dispatch || k == Redispatch || k == Replace) && hold(id, k, "a worker") {
+			return false
 		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
 			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitBackoff, Until: until,
 				Reason: fmt.Sprintf("%s failed; retrying at %s", k, until.Format(time.TimeOnly))})
-			return
+			return false
 		}
 		d.Actions = append(d.Actions, Action{Kind: k, ID: id, Reason: reason})
+		return true
 	}
 
 	// 1. Reap done jobs that still have something running or checked out.
@@ -239,12 +269,12 @@ func Decide(s State) Decision {
 			if f.Status != ticket.Grading || s.gradersBusy(f) {
 				continue
 			}
-			// A verify-only grade starts no agent, so pause doesn't hold it back.
-			if id := ticket.JobID(f.Serial); s.Paused && f.Playbook().Grading.Agent() && !s.gradersStarted(f) {
-				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
-			} else {
-				act(id, Grade, "")
+			// A verify-only grade starts no agent, so neither pause nor the hold holds it back.
+			id := ticket.JobID(f.Serial)
+			if f.Playbook().Grading.Agent() && !s.gradersStarted(f) && hold(id, Grade, "a grader") {
+				continue
 			}
+			act(id, Grade, "")
 		}
 	}
 	// 3b. Take the next code review step for jobs in review unless every reviewer (or the judge)
@@ -254,11 +284,11 @@ func Decide(s State) Decision {
 			if f.Status != ticket.Review || s.reviewersBusy(f) {
 				continue
 			}
-			if id := ticket.JobID(f.Serial); s.Paused && !s.ReviewStarted[id] {
-				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: review would start a reviewer or the judge"})
-			} else {
-				act(id, Review, "")
+			id := ticket.JobID(f.Serial)
+			if !s.ReviewStarted[id] && hold(id, Review, "a reviewer or the judge") {
+				continue
 			}
+			act(id, Review, "")
 		}
 	}
 	// 4. Replace dead workers once, then fail the job.
@@ -268,6 +298,10 @@ func Decide(s State) Decision {
 		}
 		dead := s.deadWorker(u)
 		if dead == "" {
+			// 4a. A worker whose session a usage limit bricked is replaced, not counted.
+			if b, ok := s.brickedWorker(u); ok && act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")") {
+				d.Actions[len(d.Actions)-1].Replaces = b.Terminal
+			}
 			continue
 		}
 		if n := s.Redispatches[u.id]; n < MaxRedispatches {
@@ -772,6 +806,15 @@ func (s State) reviewersBusy(f *job.Job) bool {
 		n++
 	}
 	return n > 0
+}
+
+// brickedWorker is, for an in-progress unit whose live worker the account hold left with a session
+// that can't carry on (limit.State.Bricked), that worker.
+func (s State) brickedWorker(u unit) (limit.Agent, bool) {
+	if u.worker == "" {
+		return limit.Agent{}, false
+	}
+	return s.Limit.Bricked(u.worker)
 }
 
 // deadWorker says how u's worker died, or "" if one is alive.

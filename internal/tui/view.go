@@ -147,6 +147,9 @@ func (m *Model) banners(w int) []string {
 	if m.files.Paused != nil {
 		band(stWarnBand, "PAUSED", m.pausedBand())
 	}
+	if m.files.Limit != nil {
+		band(stWarnBand, "LIMITED", m.files.Limit.String()+" · no agent starts; rotor resume clears it")
+	}
 	if m.core == coreDown {
 		msg := "herdr-core is not reachable"
 		if m.coreErr != nil {

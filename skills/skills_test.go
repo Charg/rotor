@@ -157,6 +157,8 @@ func TestMgmtSkillMatchesLines(t *testing.T) {
 	for _, e := range []escalate.Escalation{{Event: escalate.Failed, Subject: "<NNNNN>"}, {Event: escalate.JobDone, Subject: "<job>"},
 		{Event: escalate.Concern, Subject: "<id>"}, {Event: escalate.Stalled, Subject: "<NNNNN>"},
 		{Event: escalate.NeedsInput, Subject: "<NNNNN>"},
+		{Event: escalate.Limited, Subject: "limit", RateLimitType: "<type>"}, {Event: escalate.Limited, Subject: "auth"},
+		{Event: escalate.Limited, Subject: "poisoned", Job: "<NNNNN>", Agent: "worker w1 of <NNNNN>"},
 		{Event: escalate.Failed, Subject: "<NNNNN>", Stage: "review", Report: "/data/state/reports/<NNNNN>.json"},
 	} {
 		head, _, _ := strings.Cut(e.Line(), " - ")

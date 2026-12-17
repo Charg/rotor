@@ -22,7 +22,7 @@ const ProjectFileName = "project.toml"
 // ProjectKeys are the whole-project settings: one value for the project, whatever repo a job is
 // in. In a project with a project.toml they come from it, and a repo's rotor.toml setting one is
 // ignored (Project.Ignored). Every other key of rotor.toml is per repo.
-var ProjectKeys = []string{"project", "max_workers", "stall_after", "mgmt", "planner", "tracker"}
+var ProjectKeys = []string{"project", "max_workers", "stall_after", "usage_limit_backoff", "throttle_backoff", "mgmt", "planner", "tracker"}
 
 // Project is a project: its data directory, its whole-project settings and its repositories, each
 // with its own resolved rotor.toml. Without a project.toml a project is the one repo it was
@@ -39,11 +39,13 @@ type Project struct {
 
 	// The whole-project settings (ProjectKeys besides project), also copied into every repo's
 	// Config.
-	MaxWorkers int
-	StallAfter time.Duration
-	Mgmt       Agent
-	Planner    Agent
-	Tracker    Tracker
+	MaxWorkers        int
+	StallAfter        time.Duration
+	UsageLimitBackoff time.Duration
+	ThrottleBackoff   time.Duration
+	Mgmt              Agent
+	Planner           Agent
+	Tracker           Tracker
 
 	// Repos are the project's repositories in project.toml's order; the first is the primary.
 	Repos []Repo
@@ -142,19 +144,21 @@ func (c Config) MultiRepo() bool { return c.project != nil && c.project.Multi() 
 // Repo set to its name. It is how LoadProject links a project; tests build one with it.
 func NewProject(whole Config, repos ...Repo) *Project {
 	p := &Project{
-		Name:       whole.Project,
-		Data:       whole.Data,
-		Path:       whole.Path,
-		MaxWorkers: whole.MaxWorkers,
-		StallAfter: whole.StallAfter,
-		Mgmt:       whole.Mgmt,
-		Planner:    whole.Planner,
-		Tracker:    whole.Tracker,
+		Name:              whole.Project,
+		Data:              whole.Data,
+		Path:              whole.Path,
+		MaxWorkers:        whole.MaxWorkers,
+		StallAfter:        whole.StallAfter,
+		UsageLimitBackoff: whole.UsageLimitBackoff,
+		ThrottleBackoff:   whole.ThrottleBackoff,
+		Mgmt:              whole.Mgmt,
+		Planner:           whole.Planner,
+		Tracker:           whole.Tracker,
 	}
 	for _, r := range repos {
 		c := r.Config
 		c.Project, c.MaxWorkers, c.StallAfter, c.Mgmt, c.Planner = p.Name, p.MaxWorkers, p.StallAfter, p.Mgmt, p.Planner
-		c.Tracker = p.Tracker
+		c.Tracker, c.UsageLimitBackoff, c.ThrottleBackoff = p.Tracker, p.UsageLimitBackoff, p.ThrottleBackoff
 		c.Data, c.Repo, c.project = p.Data, r.Name, p
 		p.Repos = append(p.Repos, Repo{Name: r.Name, Config: c})
 	}
@@ -164,13 +168,15 @@ func NewProject(whole Config, repos ...Repo) *Project {
 // single is the project of one repo, cfg, without a project.toml.
 func single(cfg Config) *Project {
 	p := &Project{
-		Name:       cfg.Project,
-		Data:       cfg.Data,
-		MaxWorkers: cfg.MaxWorkers,
-		StallAfter: cfg.StallAfter,
-		Mgmt:       cfg.Mgmt,
-		Planner:    cfg.Planner,
-		Tracker:    cfg.Tracker,
+		Name:              cfg.Project,
+		Data:              cfg.Data,
+		MaxWorkers:        cfg.MaxWorkers,
+		StallAfter:        cfg.StallAfter,
+		UsageLimitBackoff: cfg.UsageLimitBackoff,
+		ThrottleBackoff:   cfg.ThrottleBackoff,
+		Mgmt:              cfg.Mgmt,
+		Planner:           cfg.Planner,
+		Tracker:           cfg.Tracker,
 	}
 	if cfg.Repo == "" {
 		cfg.Repo = projectName(filepath.Base(cfg.Root))
@@ -201,12 +207,14 @@ func ProjectPath(name string) (string, error) {
 
 // projectFile is project.toml as written.
 type projectFile struct {
-	MaxWorkers int           `toml:"max_workers"`
-	StallAfter time.Duration `toml:"stall_after"`
-	Mgmt       Agent         `toml:"mgmt"`
-	Planner    Agent         `toml:"planner"`
-	Tracker    Tracker       `toml:"tracker"`
-	Repo       []repoEntry   `toml:"repo"`
+	MaxWorkers        int           `toml:"max_workers"`
+	StallAfter        time.Duration `toml:"stall_after"`
+	UsageLimitBackoff time.Duration `toml:"usage_limit_backoff"`
+	ThrottleBackoff   time.Duration `toml:"throttle_backoff"`
+	Mgmt              Agent         `toml:"mgmt"`
+	Planner           Agent         `toml:"planner"`
+	Tracker           Tracker       `toml:"tracker"`
+	Repo              []repoEntry   `toml:"repo"`
 }
 
 type repoEntry struct {
@@ -286,7 +294,8 @@ func findProject(dir string) (string, error) {
 // decodeProject reads a project.toml over the whole-project defaults.
 func decodeProject(path string) (projectFile, toml.MetaData, error) {
 	def := Default("")
-	f := projectFile{MaxWorkers: def.MaxWorkers, StallAfter: def.StallAfter, Mgmt: def.Mgmt, Planner: def.Planner}
+	f := projectFile{MaxWorkers: def.MaxWorkers, StallAfter: def.StallAfter, UsageLimitBackoff: def.UsageLimitBackoff,
+		ThrottleBackoff: def.ThrottleBackoff, Mgmt: def.Mgmt, Planner: def.Planner}
 	md, err := toml.DecodeFile(path, &f)
 	if err != nil {
 		return projectFile{}, md, fileError(path, err)
@@ -319,7 +328,8 @@ func readProject(path string) (*Project, error) {
 	}
 	roleResume(md, &f.Mgmt, &f.Planner)
 	name := filepath.Base(filepath.Dir(path))
-	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter, Mgmt: f.Mgmt, Planner: f.Planner, Tracker: f.Tracker}
+	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter,
+		UsageLimitBackoff: f.UsageLimitBackoff, ThrottleBackoff: f.ThrottleBackoff, Mgmt: f.Mgmt, Planner: f.Planner, Tracker: f.Tracker}
 	var errs []error
 	if err := whole.validateProject(); err != nil {
 		errs = append(errs, err)

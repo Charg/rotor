@@ -21,9 +21,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -58,6 +60,10 @@ const (
 	// mgmt puts the question to the human and records their decision with `rotor job answer`;
 	// it never answers on its own.
 	NeedsInput Event = "needs-input"
+	// Limited: the account hold went up (internal/limit): a usage limit whose rateLimitType mgmt
+	// hasn't heard of since the last rotor resume, or an expired login. No agent starts until it
+	// lifts (limit) or a person logs in and runs rotor resume (auth). mgmt tells the human.
+	Limited Event = "limited"
 )
 
 // StallPrefix starts the event-log detail the merge watcher writes (a merging → merging update) when
@@ -81,6 +87,15 @@ type Escalation struct {
 	Kind   string `json:"kind,omitempty"`
 	Report string `json:"report,omitempty"`
 	Stage  string `json:"stage,omitempty"`
+	// RateLimitType and Lifts are set on a limited escalation of a usage limit: the limit's
+	// rateLimitType, when Claude Code named one, and when the hold lifts. Its Subject is the
+	// hold's kind (limit or auth).
+	RateLimitType string    `json:"rate_limit_type,omitempty"`
+	Lifts         time.Time `json:"lifts,omitzero"`
+	// Job and Agent are set on a limited poisoned escalation: the job whose agent's replacement
+	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain).
+	Job   string `json:"job,omitempty"`
+	Agent string `json:"agent,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
@@ -110,8 +125,28 @@ func (e Escalation) Line() string {
 			filepath.Join(e.Data, home.State, "results") + "/"
 	case Concern:
 		see = "rotor ticket show " + e.Subject
+	case Limited:
+		return e.limitedLine()
 	}
 	return fmt.Sprintf("rotor: %s %s - see %s", e.Event, e.Subject, see)
+}
+
+// limitedLine is a limited escalation's line.
+func (e Escalation) limitedLine() string {
+	if e.Subject == string(cost.RefusalPoisoned) {
+		return fmt.Sprintf("rotor: %s %s %s - %s's session broke after the usage limit, and so did its replacement's; "+
+			"rotor left it as it is - see rotor job log %s", e.Event, e.Subject, e.Job, e.Agent, e.Job)
+	}
+	if e.Subject == string(cost.RefusalAuth) {
+		return fmt.Sprintf("rotor: %s %s - Claude Code's login expired and no agent starts: log in with claude, then "+
+			"`rotor resume` - see rotor limit", e.Event, e.Subject)
+	}
+	what := e.Subject
+	if e.RateLimitType != "" {
+		what += " (" + e.RateLimitType + ")"
+	}
+	return fmt.Sprintf("rotor: %s %s - the account hit its usage limit; no agent starts until %s, then rotor resumes "+
+		"the interrupted ones - see rotor limit", e.Event, what, e.Lifts.Local().Format("2006-01-02 15:04"))
 }
 
 func (e Escalation) String() string { return string(e.Event) + " " + e.Subject }
@@ -138,7 +173,11 @@ func key(ev Event, subject string, at time.Time) string {
 //   - stalled, for each merging job with a stall logged since it went to merging, keyed by the
 //     last such log entry;
 //   - needs-input, for each job waiting in needs-input, keyed by its last transition into
-//     needs-input, so asking again after an answer makes a new key.
+//     needs-input, so asking again after an answer makes a new key;
+//   - limited, for each raise of the account hold that tells mgmt (limit.ParseEscalation), keyed
+//     by its log entry, until the hold is cleared or lowered (limit.Ended); and limited poisoned,
+//     for each agent given up on because its replacement broke after the hold too
+//     (limit.ParseBrickedAgain), keyed by its log entry.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
 func Detect(store *job.Store, evs []events.Event) []Escalation {
@@ -146,7 +185,27 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 	left := map[string]time.Time{}    // job -> last time it left done
 	since := map[string]time.Time{}   // job -> when it last left done before its last done
 	stalled := map[string]time.Time{} // job -> last stall logged in its current stay in merging
+	type raise struct {
+		e  Escalation
+		at time.Time
+	}
+	var limited []raise // raises of the account hold that tell mgmt, since it last ended
+	var bricked []raise // replacements that broke after the hold too
 	for _, e := range evs {
+		if a, ok := limit.ParseBrickedAgain(e.Detail); ok && e.Ticket != "" && e.Actor == string(ticket.Rotor) {
+			s := string(cost.RefusalPoisoned)
+			bricked = append(bricked, raise{Escalation{Key: key(Limited, s+" "+e.Ticket, e.TS), Event: Limited, Subject: s,
+				Job: e.Ticket, Agent: a}, e.TS})
+		}
+		if e.Ticket == "" {
+			if l, ok := limit.ParseEscalation(e.Detail); ok && e.Actor == string(ticket.Rotor) {
+				s := string(l.Kind)
+				limited = append(limited, raise{Escalation{Key: key(Limited, s+" "+l.RateLimitType, e.TS), Event: Limited, Subject: s,
+					RateLimitType: l.RateLimitType, Lifts: l.Lifts}, e.TS})
+			} else if limit.Ended(e.Detail) {
+				limited = nil
+			}
+		}
 		if e.To == string(ticket.Failed) || e.To == string(ticket.Done) || e.To == string(ticket.NeedsInput) || (e.From == "" && e.To == string(ticket.Draft)) {
 			last[e.Ticket+" "+e.To] = e.TS
 		}
@@ -228,6 +287,9 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		if done {
 			out = append(out, found{Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data}, at})
 		}
+	}
+	for _, r := range append(limited, bricked...) {
+		out = append(out, found{r.e, r.at})
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.at.Compare(b.at) })
 	res := make([]Escalation, len(out))

@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/review"
@@ -30,6 +31,9 @@ type Effects interface {
 	// Dispatch starts a worker on a ready job; resume carries on a retried job on its branch.
 	Dispatch(ctx context.Context, id ticket.ID, resume bool) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
+	// Replace replaces a job's live worker whose session can't carry on after the account hold,
+	// on the same branch and worktree, without counting a redispatch.
+	Replace(ctx context.Context, id ticket.ID, reason string) error
 	// Reap removes what a done job left behind and describes it ("" if nothing was there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
 	Fail(ctx context.Context, id ticket.ID, reason string) error
@@ -115,6 +119,12 @@ func (l Live) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
 // Redispatch replaces a job's dead worker on the same branch.
 func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error {
 	_, err := l.D.RedispatchJob(ctx, id.Job, reason)
+	return err
+}
+
+// Replace replaces a job's bricked worker ((*dispatch.Dispatcher).ReplaceJob).
+func (l Live) Replace(ctx context.Context, id ticket.ID, reason string) error {
+	_, err := l.D.ReplaceJob(ctx, id.Job, reason)
 	return err
 }
 
@@ -314,6 +324,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Collided = Collided(evs)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
+		return State{}, err
+	}
+	if s.Limit, err = limit.Read(data); err != nil && !s.Limit.Up() {
 		return State{}, err
 	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
@@ -556,16 +569,26 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		p.Err = fmt.Errorf("core: %w", s.CoreErr)
 		return p
 	}
+	// An agent that went idle on an API refusal raises the account hold before anything is
+	// planned, so this pass already starts no agent into it.
+	if err := r.resumeAgents(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: ResumeAgents, Err: err})
+	}
+	if err := r.watchTurns(s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: WatchTurns, Err: err})
+	}
+	if l, err := limit.Read(r.data()); err == nil || l.Up() {
+		s.Limit = l
+	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
 			break
 		}
-		// A pause that lands mid-pass holds back what this pass planned unpaused and hasn't
-		// started yet, if it can start an agent; the next pass plans what a pause allows.
-		if !s.Paused && a.Kind.mayStartAgent() {
-			if _, paused, _ := pause.Read(r.Config.Data); paused {
-				continue
-			}
+		// A pause or a hold that lands mid-pass (a grading step's refused grader raises one)
+		// holds back what this pass planned without it and hasn't started yet, if it can start an
+		// agent; the next pass plans what they allow.
+		if a.Kind.mayStartAgent() && r.heldSince(s) {
+			continue
 		}
 		if r.Progress != nil {
 			r.Progress(a, true)
@@ -594,6 +617,16 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	return p
 }
 
+// heldSince reports whether a pause or the account hold that s, the state a pass planned from,
+// didn't have now stops agents starting.
+func (r *Reconciler) heldSince(s State) bool {
+	if _, paused, _ := pause.Read(r.data()); paused && !s.Paused {
+		return true
+	}
+	_, held, _ := limit.Held(r.data(), r.now())
+	return held && !s.Limit.Holds(s.Now)
+}
+
 // execute carries out one action and logs it to the event log with actor rotor. Transitions log
 // themselves; other actions are logged here, and a failure is logged and backs the job off.
 func (r *Reconciler) execute(ctx context.Context, a Action) error {
@@ -606,6 +639,10 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		}
 	case Redispatch:
 		err = r.Effects.Redispatch(ctx, a.ID, a.Reason)
+	case Replace:
+		if err = r.Effects.Replace(ctx, a.ID, a.Reason); err == nil {
+			err = r.replaced(ctx, a.ID, a.Replaces)
+		}
 	case Fail:
 		err = r.Effects.Fail(ctx, a.ID, "worker died: "+a.Reason)
 	case Reap:

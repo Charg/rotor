@@ -38,7 +38,7 @@ func TestPauseResumeWhileBoardHoldsLock(t *testing.T) {
 	if _, ok, _ := pause.Read(dataDir(t, repo)); ok {
 		t.Error("still paused")
 	}
-	if out, _, _ := run(t, "-C", wt, "resume"); !strings.HasPrefix(out, "not paused") {
+	if out, _, _ := run(t, "-C", wt, "resume"); !strings.HasPrefix(out, "not paused, and no account hold") {
 		t.Errorf("second resume: %q", out)
 	}
 

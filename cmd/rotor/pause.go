@@ -28,7 +28,7 @@ func newPauseCmd(a *app) *cobra.Command {
 func newResumeCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "resume",
-		Short: "Let the reconciler start agents again after rotor pause",
+		Short: "Let the reconciler start agents again after rotor pause or an account hold (rotor limit)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.pauseOrResume(cmd, action.Resume)

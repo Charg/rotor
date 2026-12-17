@@ -48,10 +48,14 @@ type Config struct {
 	MaxReviewRounds int `toml:"max_review_rounds"`
 	// StallAfter is how long an open PR may sit with the same head and merge state before rotor
 	// tells mgmt it has stalled.
-	StallAfter   time.Duration `toml:"stall_after"`
-	MergePolicy  string        `toml:"merge_policy"`
-	WorktreeRoot string        `toml:"worktree_root"`
-	Verify       []string      `toml:"verify"`
+	StallAfter time.Duration `toml:"stall_after"`
+	// UsageLimitBackoff is how long the account hold (internal/limit) for a usage limit lasts
+	// after the refusal that raised it; ThrottleBackoff the same for server throttling.
+	UsageLimitBackoff time.Duration `toml:"usage_limit_backoff"`
+	ThrottleBackoff   time.Duration `toml:"throttle_backoff"`
+	MergePolicy       string        `toml:"merge_policy"`
+	WorktreeRoot      string        `toml:"worktree_root"`
+	Verify            []string      `toml:"verify"`
 	// Setup are commands run in order, each through sh -c, in a job's freshly created worktree
 	// before its worker starts. The first failure fails the dispatch.
 	Setup []string `toml:"setup"`
@@ -131,21 +135,23 @@ var projectRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,22}$`)
 // Default returns the defaults for a project rooted at root.
 func Default(root string) Config {
 	cfg := Config{
-		Project:          projectName(filepath.Base(root)),
-		MaxWorkers:       3,
-		MaxAttempts:      3,
-		MaxPRRounds:      3,
-		RespondToReviews: true,
-		MaxReviewRounds:  2,
-		StallAfter:       6 * time.Hour,
-		MergePolicy:      MergePR,
-		WorktreeRoot:     "../{project}-wt",
-		Worker:           Agent{Command: []string{"claude"}},
-		Grader:           Agent{Command: []string{"claude"}},
-		Mgmt:             Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Planner:          Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
-		Review:           Review{Enabled: true, Isolate: true},
-		Root:             root,
+		Project:           projectName(filepath.Base(root)),
+		MaxWorkers:        3,
+		MaxAttempts:       3,
+		MaxPRRounds:       3,
+		RespondToReviews:  true,
+		MaxReviewRounds:   2,
+		StallAfter:        6 * time.Hour,
+		UsageLimitBackoff: time.Hour,
+		ThrottleBackoff:   5 * time.Minute,
+		MergePolicy:       MergePR,
+		WorktreeRoot:      "../{project}-wt",
+		Worker:            Agent{Command: []string{"claude"}},
+		Grader:            Agent{Command: []string{"claude"}},
+		Mgmt:              Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Planner:           Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
+		Review:            Review{Enabled: true, Isolate: true},
+		Root:              root,
 	}
 	cfg.Data, _ = home.Project(cfg.DataName())
 	return cfg
@@ -295,6 +301,12 @@ func (c Config) validateProject() error {
 	}
 	if c.StallAfter <= 0 {
 		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
+	}
+	if c.UsageLimitBackoff <= 0 {
+		errs = append(errs, fmt.Errorf("usage_limit_backoff %s: must be positive", c.UsageLimitBackoff))
+	}
+	if c.ThrottleBackoff <= 0 {
+		errs = append(errs, fmt.Errorf("throttle_backoff %s: must be positive", c.ThrottleBackoff))
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
 	errs = append(errs, c.Tracker.validate()...)
