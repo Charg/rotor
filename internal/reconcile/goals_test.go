@@ -1,6 +1,9 @@
 package reconcile_test
 
 import (
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -243,5 +246,64 @@ func TestPassParkedFeedbackRestart(t *testing.T) {
 	}
 	if fb, _ := ticket.PendingFeedback(root, id(1)); fb != "" || len(core.Sent(worker)) != 0 {
 		t.Errorf("own mark: feedback %q, sent %q; want cleared, nothing sent again", fb, core.Sent(worker))
+	}
+}
+
+// Observe fills each running goal's live spend: its jobs' sessions and its ticks', a running one
+// read again once it grew. A draft goal gets none.
+func TestObserveGoalSpend(t *testing.T) {
+	root, claude := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	opus, err := os.ReadFile("../cost/testdata/opus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, claude, "projects/-wt/w1.jsonl", string(opus))
+	testutil.WriteFile(t, claude, "projects/-wt/t1.jsonl", string(opus))
+	writeGoal(t, root, "port", "active")
+	writeGoal(t, root, "idea", "draft")
+	writeJob(t, root, 1, ticket.InProgress, "goal: port")
+	for _, ev := range []events.Event{
+		{Ticket: "00001", From: "ready", To: "in-progress", Detail: "worker t1, session w1"},
+		{Ticket: "goal:port", Detail: "director tick 1 t2, session t1"},
+	} {
+		if err := events.Append(root, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &reconcile.Reconciler{Config: newConfig(root, 2), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root}}
+	s, err := r.Observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const one = 0.02186 // opus.jsonl
+	sp := s.Goals.Spend["port"]
+	if math.Abs(sp.Dollars()-2*one) > 1e-9 || sp.Jobs.Sessions != 1 || sp.Ticks.Sessions != 1 {
+		t.Fatalf("port's spend = %+v, want $%v over a job's and a tick's session", sp, 2*one)
+	}
+	if _, ok := s.Goals.Spend["idea"]; ok {
+		t.Errorf("a draft goal has a spend: %+v", s.Goals.Spend)
+	}
+	f, err := os.OpenFile(filepath.Join(claude, "projects/-wt/w1.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"type":"assistant","message":{"id":"msg_9","model":"claude-opus-5-5","usage":{"output_tokens":1000}}}
+`)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(filepath.Join(claude, "projects/-wt/w1.jsonl"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = r.Observe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Goals.Spend["port"].Dollars(); math.Abs(got-(2*one+0.02)) > 1e-9 {
+		t.Errorf("after the worker spent more: $%v, want $%v", got, 2*one+0.02)
 	}
 }

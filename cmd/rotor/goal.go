@@ -227,6 +227,39 @@ func goalJobCounts(st action.GoalStatus) string {
 	return strings.Join(parts, ", ")
 }
 
+// goalBudgetText is "<spend> spent of <total>", with the share of the budget spent and where the
+// warning is: "$42.50 spent of $100 (43%; warns at 80%)".
+func goalBudgetText(st action.GoalStatus) string {
+	b := st.Goal.Budget
+	s := action.Dollars(st.Spend) + " spent of " + action.Dollars(b.Total)
+	if b.Total <= 0 {
+		return s
+	}
+	warn := b.Warn
+	if warn <= 0 {
+		warn = 0.8
+	}
+	return fmt.Sprintf("%s (%.0f%%; warns at %.0f%%)", s, 100*st.Spend/b.Total, 100*warn)
+}
+
+// goalSpendText is the spend by jobs and ticks, and the sessions that count in neither:
+// "$40 on jobs (6 sessions), $2.50 on ticks (3 sessions); 1 session without a transcript".
+func goalSpendText(sp cost.Spend) string {
+	plural := func(n int) string {
+		if n == 1 {
+			return ""
+		}
+		return "s"
+	}
+	s := fmt.Sprintf("%s on jobs (%d session%s), %s on ticks (%d session%s)",
+		action.Dollars(sp.Jobs.Dollars.Total), sp.Jobs.Sessions, plural(sp.Jobs.Sessions),
+		action.Dollars(sp.Ticks.Dollars.Total), sp.Ticks.Sessions, plural(sp.Ticks.Sessions))
+	if sp.Missing > 0 {
+		s += fmt.Sprintf("; %d session%s without a transcript", sp.Missing, plural(sp.Missing))
+	}
+	return s
+}
+
 func newGoalStatusCmd(a *app) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -258,7 +291,10 @@ func newGoalStatusCmd(a *app) *cobra.Command {
 				done = goal.DoneConfirm
 			}
 			fmt.Fprintf(w, "done by:\t%s\n", done)
-			fmt.Fprintf(w, "budget:\t%s spent of %s\n", action.Dollars(st.Spend), action.Dollars(st.Goal.Budget.Total))
+			fmt.Fprintf(w, "budget:\t%s\n", goalBudgetText(st))
+			if st.Spend > 0 || st.Spent.Missing > 0 {
+				fmt.Fprintf(w, "spend:\t%s\n", goalSpendText(st.Spent))
+			}
 			if st.Goal.Measure != nil {
 				m := "none yet"
 				if st.Measure != nil {

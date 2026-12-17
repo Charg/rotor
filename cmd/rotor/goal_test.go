@@ -263,3 +263,47 @@ func TestGoalStatusAndLs(t *testing.T) {
 		t.Error("status of a missing goal succeeded")
 	}
 }
+
+// status shows the live spend of a goal's jobs and ticks against its budget, and resume of a
+// budget hold refuses while the budget isn't above it.
+func TestGoalSpendLive(t *testing.T) {
+	repo, data := goalProject(t)
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	opus, err := os.ReadFile("../../internal/cost/testdata/opus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, claude, "projects/-wt/w1.jsonl", string(opus))
+	testutil.WriteFile(t, claude, "projects/-wt/t1.jsonl", string(opus))
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: held\nhold: budget\ndone_when: \"all ported\"\nbudget:\n  total: 0.04\n---\n# parser - Port the parser\n")
+	for _, ev := range []events.Event{
+		{Ticket: "00003", From: "ready", To: "in-progress", Detail: "worker t1, session w1"},
+		{Ticket: "00003", Detail: "grade: grader t3 for 00003, session gone"},
+		{Ticket: "goal:parser", Detail: "director tick 1 t2, session t1"},
+	} {
+		if err := events.Append(data, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, err := run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"budget: $0.04 spent of $0.04 (109%; warns at 80%)",
+		"spend: $0.02 on jobs (1 session), $0.02 on ticks (1 session); 1 session without a transcript"} {
+		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if _, _, err := run(t, "-C", repo, "goal", "resume", "parser"); err == nil || !strings.Contains(err.Error(), "spent $0.04 of $0.04") {
+		t.Fatalf("resume over budget: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "goal", "budget", "parser", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, "-C", repo, "goal", "resume", "parser"); err != nil || out != "goal:parser: held → active\n" {
+		t.Errorf("resume once raised = %q, %v", out, err)
+	}
+}

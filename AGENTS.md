@@ -170,7 +170,7 @@ No code path dispatches, grades or reviews a single ticket.
 - Code review settings are read only through `cfg.Reviewers()`, `cfg.ReviewCommand()` and
   `cfg.JudgeCommand()` (`internal/config/review.go`).
 - Read Claude Code transcripts only through `internal/cost`; a new agent role's start note must
-  match a `cost.Refs` pattern. Past grading verdicts come from `state/rounds/`, never transcripts.
+  match a `cost.Refs` pattern (a goal director's tick or fork, `cost.GoalRefs`). Past grading verdicts come from `state/rounds/`, never transcripts.
 - rotor never calls an issue tracker's API: a job's refs are references only (`internal/job`).
 - Import cycles: `reconcile` imports `grade`, `dispatch` and (through it) `doctor`; `review`
   imports `dispatch`. Compute an input where both are importable (`cmd/rotor`, `reconcile.Live`)

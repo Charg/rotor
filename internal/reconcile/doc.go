@@ -79,6 +79,10 @@
 // ParkedDeliveredDetail); a dead one's replacement gets it in its first prompt. A goal whose goal.md
 // can't be read (goal.List's problems) counts as held, as it might be.
 //
+// Observe also fills each sharing goal's live spend (GoalFacts.Spend, goalSpend: cost.GoalSpend
+// through the Reconciler's cost.SpendCache, kept across passes); a goal whose spend can't be read
+// gets a GoalFacts.SpendErr and never fails the pass.
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's
