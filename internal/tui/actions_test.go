@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -242,12 +243,15 @@ func TestActionAnswerJobBusyWorker(t *testing.T) {
 	b.keys(t, "a")
 	b.typeText(t, "Use flock.")
 	b.keys(t, "ctrl+s")
-	b.wantNotice(t, "answer saved for the worker (worker "+b.w+" is busy)", false)
+	b.wantNotice(t, "answer queued in worker "+b.w+"'s inbox: it is working", false)
 	if len(b.core.Sent(b.w)) != 0 {
-		t.Error("sent to a busy worker")
+		t.Error("typed into a busy worker")
 	}
-	if waiting, _ := ticket.PendingAnswer(b.root, ticket.JobID(1)); waiting != "Use flock." {
+	if waiting, _ := ticket.PendingAnswer(b.root, ticket.JobID(1)); waiting != "" {
 		t.Errorf("waiting %q", waiting)
+	}
+	if queued, _ := inbox.Pending(inbox.Dir(b.root, 1)); len(queued) != 1 {
+		t.Errorf("queued %v", queued)
 	}
 }
 

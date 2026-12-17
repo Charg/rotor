@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/home"
@@ -211,15 +212,18 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 	detail := fmt.Sprintf("%s%d/%d: %s", prRoundPrefix, n, limit, what)
 	if rec.Round != round || rec.Reason != reason || !rec.Sent {
 		msg := text(n, limit) + w.syncNote(ctx, t, target) + w.releasedNote(t)
-		sent, err := w.send(ctx, t, msg)
+		told, err := w.send(ctx, t, msg)
 		if err != nil {
 			return err
 		}
-		if !sent {
+		switch told {
+		case dispatch.Gone:
 			if err := ticket.SaveFeedback(data, t.ID, msg); err != nil {
 				return err
 			}
 			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
+		case dispatch.Queued:
+			detail += "; " + dispatch.QueuedDetail(t.Worker, "feedback")
 		}
 		rec.Round, rec.Reason, rec.Sent = round, reason, true
 		if mark != nil {
