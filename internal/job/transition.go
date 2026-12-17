@@ -18,7 +18,9 @@ type Request struct {
 	Actor  ticket.Actor
 	Detail string // free text for the event log
 	// Goal and Tick name the goal director's tick that asks, logged on the event; empty, the
-	// process's events.SetSource applies.
+	// process's events.SetSource applies. cmd/rotor leaves them empty and relies on SetSource; set
+	// them only for an in-process caller acting for a tick other than its process's Source (one
+	// process serving several ticks), where a process-wide Source would be wrong.
 	Goal string
 	Tick int
 	// Edit, if set, runs on the freshly read job after the transition is accepted and before

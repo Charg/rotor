@@ -2,9 +2,11 @@
 // per line, oldest first.
 //
 // An event a goal director's tick causes names the goal and the tick (Goal, Tick; omitted
-// otherwise). A request may set them (job.Request, ticket.Request); cmd/rotor sets the process's
-// Source before every command, which Append stamps on any event that names no goal, so every
-// line a tick's command writes carries them. Readers match a tick's events by (Goal, Tick), never
+// otherwise). cmd/rotor sets the process's Source before every command, which Append stamps on
+// any event that names no goal, so every line a tick's command writes carries them: that is the
+// one mechanism commands use. A request's own Goal and Tick (job.Request, ticket.Request,
+// job.NewRequest) win over the Source; they are for an in-process caller acting for a tick that
+// isn't its process's Source, and job.New's created_by stamp. Readers match a tick's events by (Goal, Tick), never
 // by reading its transcript.
 package events
 
