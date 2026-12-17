@@ -87,7 +87,7 @@ func TestWorkerPromptGoldens(t *testing.T) {
 }
 
 // agentInstructionsStep is the worker prompt's step on recording conventions.
-const agentInstructionsStep = "4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents."
+const agentInstructionsStep = "4. If the work creates or changes a convention future agents must follow (an interface to go through, a rule, a command), update the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses), or wherever they say conventions go, in the commit that introduces it. One-off discoveries don't go there: put them in the result's notes for future agents."
 
 // TestWorkerPromptAgentInstructions checks that workers whose commits merge are told to record the
 // conventions their work creates in the agent instructions, and a spike's worker isn't.

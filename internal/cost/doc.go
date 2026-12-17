@@ -1,0 +1,19 @@
+// Package cost reads Claude Code transcripts into a session's token and dollar totals, and keeps
+// the per-job cost digests rotor writes at reap (state/costs/<NNNNN>.json).
+//
+// Transcripts are read only through this package (Find honours $CLAUDE_CONFIG_DIR). Prices are
+// Prices; a model not in it counts tokens and no dollars. Refusal classifies an agent's API refusal
+// by the one ordered list RefusalKinds, pinned by testdata/refusal-*.jsonl (internal/limit acts on
+// it).
+//
+// Reap writes a job's digest (DigestPath, Digest) before removing anything: the job's serial, slug,
+// kind and ticket count; each worker and grader session the event log's start events record (Refs:
+// id, role (worker, grader, reviewer, judge), the ticket or unit a grader judged or the reviewer's
+// name, round) with its transcript totals (Summarize), or missing when Claude Code's transcript is
+// gone; and totals by role (totals.roles) and overall (totals.all), in tokens and dollars by token
+// type. Missing sessions count in no total. It is rewritten only when its content changes (Write),
+// a job whose log records no session gets none, and a failure goes into the reap's detail
+// (dispatch.ReapResult.Digest) without stopping the reap. A new agent role's start note must match
+// a Refs pattern, or its cost goes uncounted. `rotor stats` sums the digests (Load, Sum), with
+// review (reviewers and judge) as its own column.
+package cost

@@ -1,7 +1,3 @@
-// Package home resolves rotor's directories in the user's home, following the XDG base directory
-// spec on Linux and macOS alike: the user config directory and each project's data directory,
-// which holds its jobs (Jobs) and its runtime state (State) outside the repository. It imports no
-// rotor package.
 package home
 
 import (

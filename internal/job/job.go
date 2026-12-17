@@ -1,6 +1,3 @@
-// Package job parses, edits and stores rotor jobs: the jobs/<slug>-<NNNNN>/ directories
-// whose spec.md carries the job's state in YAML frontmatter. Jobs use the ticket statuses
-// and a state machine per kind (Playbook, Check).
 package job
 
 import (

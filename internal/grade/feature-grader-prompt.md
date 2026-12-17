@@ -25,7 +25,7 @@ A previous grader's verdict could not be used: {{.Problem}}. Write a valid one t
 
 Judge every acceptance criterion in the ticket: met or not, with concrete evidence (a test name, a file and line, command output).
 
-Then check the agent instructions. If this ticket creates or changes a convention future agents must follow (an interface to go through, a rule, a command) and the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) don't record it at HEAD, add that as an unmet criterion: the verdict is `needs_revision`, and the feedback names the missing rule. A one-off gotcha left out of the agent instructions is not a reason to revise.
+Then check the agent instructions. If this ticket creates or changes a convention future agents must follow (an interface to go through, a rule, a command) and neither the repo's agent instructions (`AGENTS.md`, or whichever file the repo uses) nor wherever they say conventions go record it at HEAD, add that as an unmet criterion: the verdict is `needs_revision`, and the feedback names the missing rule. A one-off gotcha left out of the agent instructions is not a reason to revise.
 
 Then write exactly one JSON object to {{.Verdict}}:
 

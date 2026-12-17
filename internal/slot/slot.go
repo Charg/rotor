@@ -1,11 +1,3 @@
-// Package slot hands out numbered slots to worktrees.
-//
-// A slot is an integer from the project's [slots] range (config.Slots) and nothing more: what it
-// means (a port block, a database, a Compose project) is the project's business, through
-// ROTOR_SLOT in its setup and teardown hooks and its agents' environment. A slot belongs to a
-// worktree: it is claimed before the worktree's setup runs and released after its teardown. Each
-// claim is a record, state/slots/<n>.json, created exclusively so two claimants can never hold one
-// slot. The package imports only config and home: callers wire the busy probe (hook.Run).
 package slot
 
 import (
