@@ -10,7 +10,11 @@ require_tools git yamllint shellcheck nixfmt actionlint zizmor
 cd "${REPO_ROOT}"
 
 log "yamllint"
-yamllint --strict .
+# The repo's YAML only: gitignored files (tool output, caches) are not ours to lint.
+mapfile -d '' yaml_files < <(repo_files '*.yaml' '*.yml')
+if ((${#yaml_files[@]} > 0)); then
+  yamllint --strict "${yaml_files[@]}"
+fi
 
 log "shellcheck"
 mapfile -d '' shell_files < <(repo_files '*.sh')
