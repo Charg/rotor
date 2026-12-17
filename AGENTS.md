@@ -360,6 +360,11 @@ just test   # go test ./...
   `rotor doctor` reports slots once per project (`doctor.CheckSlots`: the range, each slot in use,
   a `Warn` for the orphaned records `reconcile.Stale` names, `Stale.OrphanSlots`, which
   `CheckStale` leaves out, and for one slot while code review is on).
+- A ready job goes back to draft only through `action.ParkJob` (`rotor job park <NNNNN>`, board
+  key `P`), and only before its first dispatch (`job.Dispatched`: no `ready → in-progress` event
+  for it); a person only. It moves the job `ready → draft` with its ready tickets in one
+  `job.Transition` (`From: ready`), so a parked job is exactly a draft: readying it again is no
+  retry and raises no escalation. A dispatched job is failed instead, never parked.
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own

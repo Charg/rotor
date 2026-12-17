@@ -1,12 +1,14 @@
 package action
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -319,6 +321,100 @@ func TestFailJob(t *testing.T) {
 	}
 	if _, err := FailJob(root, ticket.Human, 4, ""); err == nil || !strings.Contains(err.Error(), "cannot move from failed to failed") {
 		t.Errorf("failing a failed feature: %v", err)
+	}
+}
+
+// TestParkJob: a ready, never-dispatched job goes back to draft with its ready tickets, and
+// readying it again is an ordinary ready, not a retry.
+func TestParkJob(t *testing.T) {
+	root := jobProject(t, "status: draft\n")
+	if _, err := ReadyJob(root, nil, "", ticket.Human, 4); err != nil {
+		t.Fatal(err)
+	}
+	before := len(readEvents(t, root))
+	res, err := ParkJob(root, ticket.Human, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := job.Find(root, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Draft {
+		t.Errorf("job is %s, want draft", f.Status)
+	}
+	want := map[int]ticket.Status{1: ticket.Draft, 2: ticket.Draft, 3: ticket.Done, 4: ticket.Draft}
+	for _, tk := range f.Tickets {
+		if tk.Status != want[tk.ID.Number] {
+			t.Errorf("ticket %s is %s, want %s", tk.ID, tk.Status, want[tk.ID.Number])
+		}
+	}
+	if got := res.String(); got != "00004: ready → draft (3 ready tickets parked)" {
+		t.Errorf("result = %q", got)
+	}
+	var log []string
+	for _, e := range readEvents(t, root)[before:] {
+		log = append(log, e.Ticket+" "+e.From+"→"+e.To+" "+e.Actor+" "+e.Detail)
+	}
+	wantLog := []string{
+		"00004/01 ready→draft human parked with job 00004", "00004/02 ready→draft human parked with job 00004",
+		"00004/04 ready→draft human parked with job 00004", "00004 ready→draft human ",
+	}
+	if strings.Join(log, "\n") != strings.Join(wantLog, "\n") {
+		t.Errorf("events:\n%s\nwant:\n%s", strings.Join(log, "\n"), strings.Join(wantLog, "\n"))
+	}
+	if _, err := ReadyJob(root, nil, "", ticket.Human, 4); err != nil {
+		t.Fatalf("readying a parked job: %v", err)
+	}
+	if retries := reconcile.Retries(readEvents(t, root)); retries[ticket.JobID(4)] {
+		t.Error("a parked job readied again counts as a retry")
+	}
+}
+
+func TestParkJobRejects(t *testing.T) {
+	for _, tt := range []struct {
+		name, fm   string
+		dispatched bool
+		actor      ticket.Actor
+		want       string
+	}{
+		{"draft", "status: draft\n", false, ticket.Human, "job 00004 is draft: only a ready job can be parked"},
+		{"in progress", "status: in-progress\n", false, ticket.Human, "job 00004 is in-progress: only a ready job can be parked"},
+		{"failed", "status: failed\n", false, ticket.Human, "job 00004 is failed: only a ready job can be parked"},
+		{"dispatched before", "status: ready\n", true, ticket.Human, "rotor job fail 00004"},
+		{"worker", "status: ready\n", false, ticket.Worker, "ready → draft is for human, not worker"},
+		{"inbox", "status: ready\nkind: inbox\n", false, ticket.Human, "is the concern inbox"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := jobProject(t, tt.fm)
+			if tt.dispatched {
+				for _, e := range []events.Event{
+					{Ticket: "00004", From: "ready", To: "in-progress", Actor: "rotor"},
+					{Ticket: "00004", From: "in-progress", To: "failed", Actor: "human"},
+					{Ticket: "00004", From: "failed", To: "ready", Actor: "human"},
+				} {
+					if err := events.Append(root, e); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			specPath := root + "/jobs/four-00004/spec.md"
+			spec, _ := os.ReadFile(specPath)
+			before := len(readEvents(t, root))
+			_, err := ParkJob(root, tt.actor, 4)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			if after, _ := os.ReadFile(specPath); string(after) != string(spec) {
+				t.Errorf("spec changed: %q", after)
+			}
+			if f, _ := job.Find(root, 4); f.Tickets[1].Status != ticket.Ready {
+				t.Errorf("ready ticket is %s", f.Tickets[1].Status)
+			}
+			if n := len(readEvents(t, root)); n != before {
+				t.Errorf("%d events logged", n-before)
+			}
+		})
 	}
 }
 

@@ -148,6 +148,8 @@ var Kinds = func() []string {
 // jobRules is a job's state machine.
 var jobRules = []ticket.Rule{
 	{From: ticket.Draft, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human}},
+	// A person parks a ready job rotor hasn't dispatched yet (rotor job park, action.ParkJob).
+	{From: ticket.Ready, To: ticket.Draft, Actors: []ticket.Actor{ticket.Human}},
 	{From: ticket.Ready, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Rotor}},
 	{From: ticket.InProgress, To: ticket.NeedsInput, Actors: []ticket.Actor{ticket.Worker}},
 	{From: ticket.NeedsInput, To: ticket.InProgress, Actors: []ticket.Actor{ticket.Human}},

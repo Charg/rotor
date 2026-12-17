@@ -1,6 +1,7 @@
 package job_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -174,6 +175,7 @@ func TestParseKind(t *testing.T) {
 // exactly these moves.
 var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.Draft, ticket.Ready}:           {ticket.Human},
+	{ticket.Ready, ticket.Draft}:           {ticket.Human},
 	{ticket.Ready, ticket.InProgress}:      {ticket.Rotor},
 	{ticket.InProgress, ticket.NeedsInput}: {ticket.Worker},
 	{ticket.NeedsInput, ticket.InProgress}: {ticket.Human},
@@ -218,6 +220,37 @@ func TestCheckByKind(t *testing.T) {
 	}
 	if job.Check("other", ticket.Draft, ticket.Ready, ticket.Human) == nil {
 		t.Error("unknown kind draft → ready allowed")
+	}
+}
+
+// Only a person parks a ready job back to draft, whatever its kind; the inbox never moves.
+func TestCheckPark(t *testing.T) {
+	for _, kind := range []string{"", "feature", "bug", "chore", "spike"} {
+		if err := job.Check(kind, ticket.Ready, ticket.Draft, ticket.Human); err != nil {
+			t.Errorf("kind %q: human ready → draft: %v", kind, err)
+		}
+		for _, a := range []ticket.Actor{ticket.Worker, ticket.Rotor} {
+			if job.Check(kind, ticket.Ready, ticket.Draft, a) == nil {
+				t.Errorf("kind %q: %s ready → draft allowed", kind, a)
+			}
+		}
+	}
+	if err := job.Check("inbox", ticket.Ready, ticket.Draft, ticket.Human); !errors.Is(err, job.ErrNeverMoves) {
+		t.Errorf("inbox ready → draft: %v", err)
+	}
+}
+
+func TestDispatched(t *testing.T) {
+	evs := []events.Event{
+		{Ticket: "00004", From: "draft", To: "ready"},
+		{Ticket: "00005", From: "ready", To: "in-progress"},
+		{Ticket: "00004/01", From: "ready", To: "in-progress"},
+	}
+	if job.Dispatched(evs, 4) {
+		t.Error("00004 dispatched")
+	}
+	if !job.Dispatched(evs, 5) {
+		t.Error("00005 not dispatched")
 	}
 }
 

@@ -79,6 +79,18 @@ func FailedFrom(evs []events.Event, serial int) ticket.Status {
 	return from
 }
 
+// Dispatched reports whether job serial has ever been dispatched in evs: any ready → in-progress
+// event for it.
+func Dispatched(evs []events.Event, serial int) bool {
+	id := FormatSerial(serial)
+	for _, e := range evs {
+		if e.Ticket == id && e.From == string(ticket.Ready) && e.To == string(ticket.InProgress) {
+			return true
+		}
+	}
+	return false
+}
+
 // failedAtReview refuses failed → merging for a job that didn't fail at review: only a review
 // failure can be waived.
 func failedAtReview(data string, serial int) error {

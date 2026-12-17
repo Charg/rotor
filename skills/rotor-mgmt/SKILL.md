@@ -42,6 +42,7 @@ The commands you use:
 | `rotor job tell <NNNNN> "<message>"` | steer a running job's worker: typed when it is idle, else queued in its inbox for its next tool call |
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
+| `rotor job park <NNNNN>` | ready → draft for a job rotor hasn't dispatched yet: hold it without failing it |
 | `rotor job waive <NNNNN> --reason "<why>"` | person only: move a job in or failed at code review to merging; never run it, suggest it |
 | `rotor job merge <NNNNN>` | accept a merging job: merge (or squash and push, per config) its branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |

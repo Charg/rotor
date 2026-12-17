@@ -31,6 +31,8 @@ type Rule struct {
 var Rules = []Rule{
 	// A person readies a draft ticket, alone or with its job.
 	{Draft, Ready, []Actor{Human}},
+	// A person takes a ready ticket back to draft with its job (rotor job park).
+	{Ready, Draft, []Actor{Human}},
 	// The job's worker checks off one of its tickets (rotor ticket done).
 	{Ready, Done, []Actor{Worker}},
 	// The job's graders send a checked-off ticket back for revision.

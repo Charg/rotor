@@ -143,7 +143,7 @@ func TestActionReadyJob(t *testing.T) {
 	}
 	b.reload(t)
 	b.pickJob(t, 1)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"l log", "x fail"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"P park", "l log", "x fail"}) {
 		t.Errorf("ready feature hints %v", hints)
 	}
 	b.keys(t, "r")
@@ -595,10 +595,66 @@ func TestActionJobFailAndRetry(t *testing.T) {
 	b.wantNotice(t, "merge: 00001 is ready, not merging", true)
 }
 
+// P parks a ready job back to draft with its ready tickets, after a confirmation.
+func TestActionJobPark(t *testing.T) {
+	b, _ := jobBoard(t, Options{}, "ready")
+	if hints := b.actionHints(); !slices.Contains(hints, "P park") {
+		t.Errorf("ready hints %v", hints)
+	}
+	b.keys(t, "P")
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "park job 00001 (back to draft)?") {
+		t.Fatalf("P: no confirmation:\n%s", b.screen())
+	}
+	b.keys(t, "n")
+	if f := b.job(t); f.Status != ticket.Ready || b.status(t, 2) != ticket.Ready {
+		t.Fatalf("declined park moved the job to %s", f.Status)
+	}
+	b.keys(t, "P", "y")
+	b.wantNotice(t, "00001: ready → draft (1 ready ticket parked)", false)
+	if f := b.job(t); f.Status != ticket.Draft {
+		t.Errorf("job is %s, want draft", f.Status)
+	}
+	for n, want := range map[int]ticket.Status{1: ticket.Draft, 2: ticket.Draft, 3: ticket.Done} {
+		if s := b.status(t, n); s != want {
+			t.Errorf("00001/%02d is %s, want %s", n, s, want)
+		}
+	}
+	b.reload(t)
+	b.pickJob(t, 1)
+	if hints := b.actionHints(); slices.Contains(hints, "P park") {
+		t.Errorf("draft hints %v", hints)
+	}
+	b.keys(t, "P")
+	if b.mode != modeBoard {
+		t.Error("confirmation to park a draft")
+	}
+	b.wantNotice(t, "park: job 00001 is draft: only a ready job can be parked", true)
+
+	for _, status := range []string{"in-progress", "failed"} {
+		b, _ := jobBoard(t, Options{}, status)
+		if hints := b.actionHints(); slices.Contains(hints, "P park") {
+			t.Errorf("%s hints %v", status, hints)
+		}
+	}
+}
+
+// P on a ready job dispatched before shows ParkJob's refusal and changes nothing.
+func TestActionJobParkDispatched(t *testing.T) {
+	b, _ := jobBoard(t, Options{}, "ready")
+	if err := events.Append(b.root, events.Event{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"}); err != nil {
+		t.Fatal(err)
+	}
+	b.keys(t, "P", "y")
+	b.wantNotice(t, "rotor job fail 00001", true)
+	if f := b.job(t); f.Status != ticket.Ready || b.status(t, 2) != ticket.Ready {
+		t.Errorf("refused park moved the job to %s", f.Status)
+	}
+}
+
 func TestActionJobReadOnly(t *testing.T) {
-	for _, status := range []string{"draft", "needs-input", "in-progress", "failed", "merging"} {
+	for _, status := range []string{"draft", "ready", "needs-input", "in-progress", "failed", "merging"} {
 		b, w := jobBoard(t, Options{ReadOnly: true}, status)
-		for _, k := range []string{"r", "a", "x", "R", "m", "D"} {
+		for _, k := range []string{"r", "P", "a", "x", "R", "m", "D"} {
 			b.keys(t, k)
 			if b.mode != modeBoard {
 				t.Errorf("%s: %s opened a form on a read-only board", status, k)
