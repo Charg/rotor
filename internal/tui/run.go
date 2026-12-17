@@ -64,7 +64,7 @@ func WatchCore(api hc.API, project string) Loop {
 const FileDebounce = 100 * time.Millisecond
 
 // WatchFiles sends a FilesMsg at once and again after every change to the job files under
-// data/jobs, the event log, the escalation queue, the pause flag, the verdicts, the reconciler's
+// data/jobs, the goals under data/goals, the event log, the escalation queue, the pause flag, the verdicts, the reconciler's
 // decision or the PR snapshots in data/state.
 func WatchFiles(data string) Loop {
 	return func(ctx context.Context, send func(tea.Msg)) {
@@ -73,8 +73,8 @@ func WatchFiles(data string) Loop {
 			send(NoticeMsg{Err: fmt.Errorf("watch files: %w (changes won't show until restart)", err)})
 		} else {
 			defer func() { _ = w.Close() }()
-			// A new project has no jobs/ or state/ yet: make them, so what appears in them is seen.
-			for _, d := range []string{home.Jobs, home.State} {
+			// A new project has no jobs/, goals/ or state/ yet: make them, so what appears in them is seen.
+			for _, d := range []string{home.Jobs, home.Goals, home.State} {
 				_ = os.MkdirAll(filepath.Join(data, d), 0o755)
 			}
 			watchDirs(w, data)
@@ -119,14 +119,15 @@ func WatchFiles(data string) Loop {
 	}
 }
 
-// watchDirs adds every directory the board reads to w: the data directory (to see jobs/ and
-// state/ appear), jobs/, each job and its issues, state/, its verdicts, the reconciler's record and
+// watchDirs adds every directory the board reads to w: the data directory (to see jobs/, goals/
+// and state/ appear), jobs/, each job and its issues, goals/ and each goal, state/, its verdicts, the reconciler's record and
 // the PR snapshots.
 // Adding is idempotent, so it runs again whenever something is created.
 func watchDirs(w *fsnotify.Watcher, data string) {
 	dirs := []string{
 		data,
 		filepath.Join(data, home.Jobs),
+		filepath.Join(data, home.Goals),
 		filepath.Join(data, home.State),
 		filepath.Join(data, VerdictDir),
 		filepath.Join(data, reconcile.RecordDir),
@@ -136,6 +137,8 @@ func watchDirs(w *fsnotify.Watcher, data string) {
 	for _, f := range jobs {
 		dirs = append(dirs, f, filepath.Join(f, "issues"))
 	}
+	goals, _ := filepath.Glob(filepath.Join(data, home.Goals, "*"))
+	dirs = append(dirs, goals...)
 	for _, d := range dirs {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
 			_ = w.Add(d)
@@ -151,7 +154,7 @@ func relevant(data, name string) bool {
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	switch parts[0] {
-	case home.Jobs:
+	case home.Jobs, home.Goals:
 		return true
 	case home.State:
 		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||

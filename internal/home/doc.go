@@ -1,11 +1,11 @@
 // Package home resolves rotor's directories in the user's home, following the XDG base directory
 // spec on Linux and macOS alike: the user config directory and each project's data directory, which
-// holds its jobs (Jobs) and its runtime state (State) outside the repository. It imports no rotor
+// holds its jobs (Jobs), its goals (Goals) and its runtime state (State) outside the repository. It imports no rotor
 // package.
 //
 // A project's data directory (Project) is $XDG_DATA_HOME/rotor/projects/<project>/, else
 // ~/.local/share/rotor/projects/<project>/, <project> being $ROTOR_PROJECT or the config's project
-// key. It holds jobs/ (Jobs) and state/ (State). config.Config.Data is this directory and
+// key. It holds jobs/ (Jobs), goals/ (Goals) and state/ (State). config.Config.Data is this directory and
 // config.Config.Root is the main checkout, for git, worktrees and the repo's own files: state and
 // tracker paths are built from Data, never Root. A function that needs only state takes the data
 // directory (data); one that needs both takes both. The old in-repository directory names are

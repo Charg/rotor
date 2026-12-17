@@ -14,6 +14,8 @@ const (
 	// LabelReviewer names the reviewer a code review terminal runs (config.Reviewer.Name), or
 	// "judge" on the judge.
 	LabelReviewer = "rotor.reviewer"
+	// LabelGoal names the goal (its slug) a goal's shaping session shapes (rotor goal shape).
+	LabelGoal = "rotor.goal"
 )
 
 // Values of LabelRole.
@@ -28,7 +30,8 @@ const (
 	RoleReviewer = "reviewer"
 	RoleJudge    = "judge"
 	// RoleShaper is a person's session shaping one draft job (rotor job shape), labelled with
-	// LabelJob. It works no job and judges none.
+	// LabelJob, or one draft goal (rotor goal shape), labelled with LabelGoal. It works no job and
+	// judges none.
 	RoleShaper = "shaper"
 	// RoleVerifier runs a job's verify commands on the commit an auto-accept would push
 	// (local_accept auto, merge.Verifier), labelled with LabelJob, in its landing worktree.

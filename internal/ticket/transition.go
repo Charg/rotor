@@ -17,6 +17,9 @@ const (
 	Human  Actor = "human"  // a person, at the CLI or in the board
 	Worker Actor = "worker" // a feature's worker, scoped to $ROTOR_JOB
 	Rotor  Actor = "rotor"  // the reconciler and rotor's own commands (dispatch, grade, reap)
+	// Director is a goal director's tick ($ROTOR_ROLE=director): it moves goals (internal/goal)
+	// and, later, the jobs it created.
+	Director Actor = "director"
 )
 
 // Rule allows the listed actors to move from one status to another.

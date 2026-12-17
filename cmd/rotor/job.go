@@ -84,8 +84,11 @@ type jobJSON struct {
 	PR       string   `json:"pr"`
 	Path     string   `json:"path"`
 	// Repo is the repo the job works in, its repo field or else the project's primary.
-	Repo    string       `json:"repo"`
-	Tickets []ticketJSON `json:"tickets"`
+	Repo string `json:"repo"`
+	// Goal is the goal the job works toward and CreatedBy who wrote it, both omitted when unset.
+	Goal      string       `json:"goal,omitempty"`
+	CreatedBy string       `json:"created_by,omitempty"`
+	Tickets   []ticketJSON `json:"tickets"`
 }
 
 func jobToJSON(p *config.Project, f *job.Job) jobJSON {
@@ -97,7 +100,8 @@ func jobToJSON(p *config.Project, f *job.Job) jobJSON {
 		ID: f.ID(), Slug: f.Slug, Title: f.Title(), Status: f.Status, Derived: f.Derived, Kind: f.Kind,
 		BlockedBy: blockers(f), MergesAfter: serials(f.MergesAfter),
 		Refs: nonNil(f.Refs), Closes: nonNil(f.Closes), Attempts: f.Attempts, Worker: f.Worker, Branch: f.Branch,
-		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Repo: repoOf(p, f), Tickets: tickets,
+		Worktree: f.Worktree, PR: f.PR, Path: f.Path, Repo: repoOf(p, f), Goal: f.Goal, CreatedBy: f.CreatedBy,
+		Tickets: tickets,
 	}
 }
 
@@ -216,6 +220,7 @@ func newJobShowCmd(a *app) *cobra.Command {
 				fmt.Fprintf(w, "repo:\t%s\n", repoOf(p, f))
 			}
 			for _, kv := range [][2]string{
+				{"goal", f.Goal}, {"created by", f.CreatedBy},
 				{"blocked by", strings.Join(blockers(f), ",")},
 				{"merges after", strings.Join(serials(f.MergesAfter), ",")},
 				{"closes", strings.Join(f.Closes, " ")}, {"refs", strings.Join(f.Refs, " ")},

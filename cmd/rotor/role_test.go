@@ -158,6 +158,27 @@ func TestRoleSessionShaper(t *testing.T) {
 	}
 }
 
+// A goal's shaping session records under goal-<slug> and is told the goal, not a job.
+func TestRoleSessionGoalShaper(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "shaper")
+	t.Setenv(role.ShapingEnv, "")
+	t.Setenv(role.ShapingGoalEnv, "parser")
+	out, errOut, err := runStdin(t, hookInput("gs1", repo), "role", "session")
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+	}
+	checkRoleContext(t, out, "shaper", "rotor-planner")
+	for _, w := range []string{"draft goal parser", "rotor goal status parser", "never run rotor goal start"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("goal shaper context lacks %q: %s", w, out)
+		}
+	}
+	if r, err := role.LoadShaper(dataDir(t, repo), role.GoalShaper("parser")); err != nil || r.Session != "gs1" {
+		t.Errorf("goal shaper record = %+v, %v; want gs1", r, err)
+	}
+}
+
 func TestRoleSessionShaperOtherRepo(t *testing.T) {
 	repo, _ := project(t)
 	t.Setenv(role.Env, "shaper")

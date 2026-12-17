@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/role"
@@ -39,7 +40,8 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 		Long: "Record the role's live Claude Code session: Claude Code's SessionStart hook, which rotor init\n" +
 			"installs in .claude/settings.local.json. It reads the hook's JSON from stdin and, when $" + role.Env + "\n" +
 			"is mgmt or planner, writes the session id to state/roles/<role>.json in the project's data\n" +
-			"directory (for shaper, to state/shapers/<NNNNN>.json, $" + role.ShapingEnv + " naming the job) and\n" +
+			"directory (for shaper, to state/shapers/<NNNNN>.json, $" + role.ShapingEnv + " naming the job, or\n" +
+			"state/shapers/goal-<slug>.json, $" + role.ShapingGoalEnv + " naming the goal) and\n" +
 			"prints the hook's JSON output, whose additionalContext tells the session its role and skill\n" +
 			"(stdout goes into the agent's context). It prints that even when recording fails. For those\n" +
 			"roles it also brings the skills installed in the main checkout up to date with this rotor, as\n" +
@@ -50,8 +52,12 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 			if err := recordRoleSession(cmd, a); err != nil {
 				fmt.Fprintln(a.stderr, "rotor role session:", err)
 			}
-			if out := role.HookOutput(os.Getenv(role.Env), shapingJob(),
-				os.Getenv(role.ShapingRepoEnv), os.Getenv(role.ShapingCheckoutEnv)); out != nil {
+			out := role.HookOutput(os.Getenv(role.Env), shapingJob(),
+				os.Getenv(role.ShapingRepoEnv), os.Getenv(role.ShapingCheckoutEnv))
+			if os.Getenv(role.Env) == role.Shaper && shapingGoal() != "" {
+				out = role.GoalHookOutput(shapingGoal())
+			}
+			if out != nil {
 				if _, err := a.stdout.Write(out); err != nil {
 					fmt.Fprintln(a.stderr, "rotor role session:", err)
 				}
@@ -71,14 +77,28 @@ func shapingJob() string {
 	return job.FormatSerial(n)
 }
 
+// shapingGoal is the goal a goal's shaping session shapes, $ROTOR_SHAPING_GOAL, or "" when it isn't
+// a goal slug.
+func shapingGoal() string {
+	slug := os.Getenv(role.ShapingGoalEnv)
+	if goal.CheckSlug(slug) != nil {
+		return ""
+	}
+	return slug
+}
+
 func recordRoleSession(cmd *cobra.Command, a *app) error {
 	r := os.Getenv(role.Env)
 	if r != hc.RoleMgmt && r != hc.RolePlanner && r != hc.RoleShaper {
 		return nil
 	}
+	// A shaper's record is per job (its serial) or per goal (role.GoalShaper).
 	shaping := shapingJob()
+	if g := shapingGoal(); g != "" {
+		shaping = role.GoalShaper(g)
+	}
 	if r == hc.RoleShaper && shaping == "" {
-		return fmt.Errorf("$%s is %q, not a job serial", role.ShapingEnv, os.Getenv(role.ShapingEnv))
+		return fmt.Errorf("$%s is %q, not a job serial, and $%s names no goal", role.ShapingEnv, os.Getenv(role.ShapingEnv), role.ShapingGoalEnv)
 	}
 	b, err := io.ReadAll(cmd.InOrStdin())
 	if err != nil {

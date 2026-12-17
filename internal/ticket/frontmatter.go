@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"go.yaml.in/yaml/v3"
@@ -103,6 +104,26 @@ func (f *Frontmatter) SetPlain(key, value string) { f.setScalar(key, "!!str", va
 
 // SetInt sets key to an integer.
 func (f *Frontmatter) SetInt(key string, n int) { f.setScalar(key, "!!int", strconv.Itoa(n), 0) }
+
+// SetFloat sets key to a number, written without a trailing ".0" when it is whole.
+func (f *Frontmatter) SetFloat(key string, v float64) {
+	tag := "!!float"
+	if v == math.Trunc(v) && math.Abs(v) < 1<<53 {
+		tag = "!!int"
+	}
+	f.setScalar(key, tag, strconv.FormatFloat(v, 'f', -1, 64), 0)
+}
+
+// Sub returns the mapping under key as a Frontmatter whose setters edit it in place, making key a
+// block mapping first when it is missing or not a mapping.
+func (f *Frontmatter) Sub(key string) *Frontmatter {
+	n := f.valueNode(key)
+	if n.Kind != yaml.MappingNode {
+		*n = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map",
+			HeadComment: n.HeadComment, LineComment: n.LineComment, FootComment: n.FootComment}
+	}
+	return &Frontmatter{doc: &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{n}}}
+}
 
 // SetBool sets key to a boolean.
 func (f *Frontmatter) SetBool(key string, b bool) {

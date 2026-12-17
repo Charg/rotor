@@ -50,6 +50,59 @@ func TestRoundTripUnedited(t *testing.T) {
 	}
 }
 
+// Specs with and without goal and created_by round-trip unchanged, and the setters add them.
+func TestGoalFieldsRoundTrip(t *testing.T) {
+	for _, fm := range []string{
+		"status: draft\n",
+		"status: draft\ngoal: parser # the goal\ncreated_by: \"tick 14\"\n",
+	} {
+		data := "---\n" + fm + "---\n" + body
+		f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := f.Marshal(); err != nil || string(out) != data {
+			t.Errorf("unedited marshal changed:\n%s", out)
+		}
+		if strings.Contains(fm, "goal") && (f.Goal != "parser" || f.CreatedBy != "tick 14") {
+			t.Errorf("goal = %q, created_by = %q", f.Goal, f.CreatedBy)
+		}
+		if !strings.Contains(fm, "goal") && (f.Goal != "" || f.CreatedBy != "") {
+			t.Errorf("goal = %q, created_by = %q", f.Goal, f.CreatedBy)
+		}
+	}
+	f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\n---\n"+body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.SetGoal("parser")
+	f.SetCreatedBy("tick 2")
+	out, _ := f.Marshal()
+	if want := "---\nstatus: draft\ngoal: \"parser\"\ncreated_by: \"tick 2\"\n---\n" + body; string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestCheckGoal(t *testing.T) {
+	data := t.TempDir()
+	testutil.WriteFile(t, data, "goals/parser/goal.md", "---\nstatus: draft\n---\n# parser\n")
+	for fm, want := range map[string]string{
+		"":                    "",
+		"goal: parser\n":      "",
+		"goal: missing\n":     "names goal \"missing\", which doesn't exist",
+		"goal: \"Bad One\"\n": "invalid goal slug",
+	} {
+		f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte("---\nstatus: draft\n"+fm+"---\n"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = job.CheckGoal(data, f)
+		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckGoal(%q) = %v, want %q", fm, err, want)
+		}
+	}
+}
+
 func TestEditKeepsBodyAndComments(t *testing.T) {
 	data := "---\n# state\nstatus: ready # live\nattempts: 0\n---\n" + body
 	f, err := job.Parse(7, "demo", "/d", "/d/spec.md", []byte(data), nil)

@@ -37,7 +37,7 @@ func TestCheckMatchesTable(t *testing.T) {
 	for _, from := range ticket.Statuses {
 		for _, to := range ticket.Statuses {
 			// Every status, not only TicketStatuses: the job statuses are never a ticket's.
-			for _, actor := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor} {
+			for _, actor := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor, ticket.Director} {
 				err := ticket.Check(from, to, actor)
 				m := move{from, to, actor}
 				var te *ticket.TransitionError
