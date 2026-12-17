@@ -105,4 +105,9 @@ Then:
 4. When rotor needs you, it tells mgmt. Answer there, or with `rotor job answer`.
 5. The job is done when its PR merges.
 
+A **goal** is an outcome that takes many jobs ("port the parser"). The planner writes it with
+`rotor goal new <slug>`; a person starts it (`rotor goal start <slug>`), and `rotor goal status`,
+`pause`, `resume`, `budget` and `note` inspect and steer it. Goals live beside the jobs in
+rotor's data directory.
+
 For everything else, see `rotor --help` and `rotor doctor`.

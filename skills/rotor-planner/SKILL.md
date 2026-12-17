@@ -282,6 +282,32 @@ What we need to know, and why now.
 - Its follow-ups arrive as concerns in the inbox, like any other: shape them into features,
   bugs or chores with the human, as in **Concerns**. Read the report (`rotor job report <NNNNN>`) alongside them.
 
+## Writing a goal
+
+A goal is a long-running objective a goal director works toward by writing and readying jobs
+until it is met: "port the parser", "get the flaky tests to zero". Write one when the human wants
+an outcome that takes many jobs, not one change. A goal is not a job: it lives in
+`$ROTOR_JOBS/../goals/<slug>/goal.md` and has its own commands, `rotor goal`.
+
+Create it with `rotor goal new <slug> --title "<title>"`, which writes a draft goal.md skeleton,
+then fill it in with the human (`rotor goal shape <slug>` opens a shaping session for it). Its
+fields:
+
+- `done_when`: when the goal is met. With a `measure` it is an expression over `passing` and
+  `total` (`passing == total`, `passing >= 0.95 * total`); without one it is prose the director and
+  the human judge.
+- `measure` (optional): `command` prints `{"passing":N,"total":M}` or a bare number; `timeout`.
+- `budget`: `total` in dollars and `warn` (a fraction). Only the human changes the total
+  (`rotor goal budget`).
+- `done`: `confirm` (the default: the director proposes done and the human accepts) or `director`.
+- `weight`, `max_jobs`, `stop`, `checkpoints` (gates the director stops at for the human), `model`.
+- The body: `## Objective`, `## Done when`, `## Constraints`.
+
+Never write `status` or `hold`: they change only through `rotor goal` commands.
+**Only a person starts a goal (`rotor goal start`); never run it, even when the goal is agreed.**
+Tell the human it is ready to start instead. `rotor goal status <slug>` shows it and its jobs;
+`rotor goal note <slug> "<text>"` steers a running one.
+
 ## Sizing
 
 - One ticket is one commit a worker can finish and verify on its own. If it needs a "first ...,

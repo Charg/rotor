@@ -103,6 +103,10 @@ No code path dispatches, grades or reviews a single ticket.
 - Job and ticket state change only through `internal/job` and `internal/ticket` transitions; never
   edit frontmatter ad hoc. Jobs are the unit of work: `reconcile`, `merge`, `grade`, `action` and
   the answer/feedback files take `ticket.JobID(serial)` and reject ticket IDs (`id.IsJob()`).
+- Goals (what a goal director works toward) live in the data directory's `goals/<slug>/`
+  (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
+  `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
+  jobs name their goal in their `goal` field. See `internal/goal`.
 - Behaviour that differs by kind comes from the playbook (`job.PlaybookFor`, `(*Job).Playbook()`);
   nothing outside `internal/job` compares `f.Kind`. Adding a kind: see `internal/job`.
 - External effects (core, app, git, gh) stay behind interfaces, with fakes (`internal/hc/hctest`,
@@ -137,7 +141,9 @@ No code path dispatches, grades or reviews a single ticket.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
-  commands to `rotor job` and write `rotor job` in prompts, messages and docs.
+  commands to `rotor job` and write `rotor job` in prompts, messages and docs. `rotor goal`
+  commands likewise go through `internal/action` (`action/goal*.go`); starting or resuming a
+  goal and changing its budget are a person's (`action.PersonOnly`).
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.

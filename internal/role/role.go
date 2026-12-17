@@ -23,6 +23,14 @@ const Shaper = "shaper"
 // ShapingEnv is the serial (NNNNN) of the draft job a shaping session shapes.
 const ShapingEnv = "ROTOR_SHAPING"
 
+// ShapingGoalEnv is the slug of the draft goal a goal's shaping session shapes (rotor goal shape),
+// set instead of ShapingEnv.
+const ShapingGoalEnv = "ROTOR_SHAPING_GOAL"
+
+// GoalShaper is the key of goal slug's shaping session record (ShaperPath, LoadShaper,
+// SaveShaper): goal-<slug>, which no job serial can be.
+func GoalShaper(slug string) string { return "goal-" + slug }
+
 // ShapingRepoEnv and ShapingCheckoutEnv name the repo of the job a shaping session shapes and that
 // repo's main checkout, set only when it isn't the project's primary repo: the session runs in the
 // primary's checkout, where rotor init installs the hook, so it is told where the job's code is.
@@ -145,7 +153,26 @@ type hookOutput struct {
 // HookOutput is the SessionStart hook output that gives role's session its Context, as one line
 // of JSON, or nil when role has none.
 func HookOutput(role, job, repo, checkout string) []byte {
-	c := Context(role, job, repo, checkout)
+	return hook(Context(role, job, repo, checkout))
+}
+
+// GoalContext is what a goal's shaping session ($ROTOR_SHAPING_GOAL) is told it is, as Context is
+// for a job's; empty for no slug.
+func GoalContext(slug string) string {
+	if slug == "" {
+		return ""
+	}
+	return "This terminal is a rotor shaping session for draft goal " + slug + ", and works on that " +
+		"one goal only. Read it with `rotor goal status " + slug + "`, and use the rotor-planner skill " +
+		"(Writing a goal) to shape its goal.md with the human; it lives in rotor's data directory " +
+		"beside $ROTOR_JOBS (outside the repository). Only a person starts a goal: never run rotor goal start."
+}
+
+// GoalHookOutput is the SessionStart hook output that gives a goal's shaping session its
+// GoalContext, or nil for no slug.
+func GoalHookOutput(slug string) []byte { return hook(GoalContext(slug)) }
+
+func hook(c string) []byte {
 	if c == "" {
 		return nil
 	}

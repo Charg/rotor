@@ -54,4 +54,13 @@
 // that finds a job's worker or leftovers among its terminals skips Terminal.Shapes(). rotor never
 // closes a live shaper's tab: the human does. Whether a job can be shaped is Shapeable, for the
 // command and the board alike.
+//
+// Goals (goal*.go) are worked the same way: each `rotor goal` command calls one function here
+// (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal),
+// which moves the goal only through goal.Transition or goal.Update. The caller guards who may run
+// it: PersonOnly for start, resume and budget, PersonOrMgmt for pause, NotMgmt for new. GoalStatus
+// is the read model (`rotor goal status --json`) the director and the board share; GoalSpend is 0
+// until live spend exists. ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
+// hc.LabelGoal (never hc.LabelJob), env ROTOR_SHAPING_GOAL (role.ShapingGoalEnv), its session
+// recorded under role.GoalShaper(slug).
 package action

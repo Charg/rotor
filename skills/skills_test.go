@@ -114,6 +114,11 @@ func TestPlannerSkill(t *testing.T) {
 		"Fill `refs` and `closes` when the human names an external issue",
 		"`refs` on all but the last job and `closes` on it",
 		"Use `merges_after: [\"<NNNNN>\"]` rather than `blocked_by` when the downstream change can be written and reviewed before the upstream one merges",
+		// Goals: written with rotor goal new, started only by a person.
+		"## Writing a goal", "`rotor goal new <slug> --title \"<title>\"`", "`rotor goal shape <slug>`",
+		"`done_when`", "`measure`", "`budget`", "Never write `status` or `hold`",
+		"**Only a person starts a goal (`rotor goal start`); never run it, even when the goal is agreed.**",
+		"`rotor goal status <slug>`", "`rotor goal note <slug> \"<text>\"`",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
