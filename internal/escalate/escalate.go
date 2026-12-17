@@ -64,12 +64,50 @@ const (
 	// hasn't heard of since the last rotor resume, or an expired login. No agent starts until it
 	// lifts (limit) or a person logs in and runs rotor resume (auth). mgmt tells the human.
 	Limited Event = "limited"
+	// Cancelled: a merging job's PR's required checks were cancelled again after rotor reran them
+	// merge.MaxCancelledReruns times at one head (or couldn't be rerun). The job stays in merging
+	// and costs no attempt; mgmt finds out what keeps cancelling them and tells the human.
+	Cancelled Event = "cancelled"
 )
 
 // StallPrefix starts the event-log detail the merge watcher writes (a merging → merging update) when
 // a job's PR has stalled. Detect turns the last one since the job went to merging into a
 // stalled escalation.
 const StallPrefix = "stalled: "
+
+// CancelledPrefix starts the event-log detail the merge watcher writes (a merging → merging update)
+// when a job's PR's required checks keep being cancelled at one head (CancelledDetail). Detect turns
+// the last one since the job went to merging into a cancelled escalation.
+const CancelledPrefix = "checks cancelled: "
+
+// CancelledMarker starts the cancelled detail of the PR at url and head; it is logged once per head.
+func CancelledMarker(url, head string) string {
+	return CancelledPrefix + "PR " + url + " at " + head + " "
+}
+
+// CancelledDetail is the event-log detail for the PR at url whose required checks (their labels,
+// "test (ci), lint (ci)") keep being cancelled at head, and why rotor stopped rerunning them.
+func CancelledDetail(url, head, checks, why string) string {
+	return CancelledMarker(url, head) + "(" + checks + "): " + why + "; the job stays in merging"
+}
+
+// parseCancelled reads the head and the checks back from a CancelledDetail.
+func parseCancelled(detail string) (head, checks string, ok bool) {
+	rest, ok := strings.CutPrefix(detail, CancelledPrefix)
+	if !ok {
+		return "", "", false
+	}
+	_, rest, ok = strings.Cut(rest, " at ")
+	if !ok {
+		return "", "", false
+	}
+	head, rest, ok = strings.Cut(rest, " (")
+	if !ok {
+		return "", "", false
+	}
+	checks, _, ok = strings.Cut(rest, "): ")
+	return head, checks, ok
+}
 
 // Escalation is one message for mgmt.
 type Escalation struct {
@@ -96,6 +134,10 @@ type Escalation struct {
 	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain).
 	Job   string `json:"job,omitempty"`
 	Agent string `json:"agent,omitempty"`
+	// Head and Checks are set on a cancelled escalation: the PR head and the labels of the
+	// checks that keep being cancelled there.
+	Head   string `json:"head,omitempty"`
+	Checks string `json:"checks,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
@@ -127,6 +169,12 @@ func (e Escalation) Line() string {
 		see = "rotor ticket show " + e.Subject
 	case Limited:
 		return e.limitedLine()
+	case Cancelled:
+		head := e.Head
+		if len(head) > 7 {
+			head = head[:7]
+		}
+		return fmt.Sprintf("rotor: %s %s - required checks keep being cancelled on %s: %s - see %s", e.Event, e.Subject, head, e.Checks, see)
 	}
 	return fmt.Sprintf("rotor: %s %s - see %s", e.Event, e.Subject, see)
 }
@@ -172,6 +220,8 @@ func key(ev Event, subject string, at time.Time) string {
 //   - concern, for each unresolved ticket of the concern inbox, keyed by its creation in the log;
 //   - stalled, for each merging job with a stall logged since it went to merging, keyed by the
 //     last such log entry;
+//   - cancelled, for each merging job with checks that keep being cancelled (CancelledPrefix)
+//     logged since it went to merging, keyed by the last such log entry;
 //   - needs-input, for each job waiting in needs-input, keyed by its last transition into
 //     needs-input, so asking again after an answer makes a new key;
 //   - limited, for each raise of the account hold that tells mgmt (limit.ParseEscalation), keyed
@@ -185,6 +235,11 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 	left := map[string]time.Time{}    // job -> last time it left done
 	since := map[string]time.Time{}   // job -> when it last left done before its last done
 	stalled := map[string]time.Time{} // job -> last stall logged in its current stay in merging
+	type cancel struct {
+		at           time.Time
+		head, checks string
+	}
+	cancelled := map[string]cancel{} // job -> last cancellation logged in its current stay in merging
 	type raise struct {
 		e  Escalation
 		at time.Time
@@ -218,8 +273,15 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		switch {
 		case e.From == string(ticket.Merging) && e.To == string(ticket.Merging) && strings.HasPrefix(e.Detail, StallPrefix):
 			stalled[e.Ticket] = e.TS
+		case e.From == string(ticket.Merging) && e.To == string(ticket.Merging) && strings.HasPrefix(e.Detail, CancelledPrefix):
+			if head, checks, ok := parseCancelled(e.Detail); ok {
+				cancelled[e.Ticket] = cancel{e.TS, head, checks}
+			}
 		case e.To == string(ticket.Merging):
 			delete(stalled, e.Ticket)
+			if e.From != string(ticket.Merging) {
+				delete(cancelled, e.Ticket)
+			}
 		}
 	}
 	type found struct {
@@ -254,6 +316,10 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		}
 		if at, ok := stalled[f.ID()]; ok && f.Status == ticket.Merging {
 			out = append(out, found{Escalation{Key: key(Stalled, f.ID(), at), Event: Stalled, Subject: f.ID()}, at})
+		}
+		if c, ok := cancelled[f.ID()]; ok && f.Status == ticket.Merging {
+			out = append(out, found{Escalation{Key: key(Cancelled, f.ID(), c.at), Event: Cancelled, Subject: f.ID(),
+				Head: c.head, Checks: c.checks}, c.at})
 		}
 		dir := filepath.Base(f.Dir)
 		if !f.Derived {

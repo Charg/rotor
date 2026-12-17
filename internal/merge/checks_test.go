@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
@@ -309,5 +311,136 @@ func TestChecksBounceEachRound(t *testing.T) {
 	}
 	if tk := status(t, p.cfg.Data); tk.Attempts != 2 || tk.Status != ticket.InProgress {
 		t.Fatalf("status %s attempts %d", tk.Status, tk.Attempts)
+	}
+}
+
+const (
+	otherRun   = "https://github.com/o/r/actions/runs/333/job/444"
+	rerunOther = "run rerun 333 --failed"
+)
+
+// checkIn is check for a check of the Actions run behind link.
+func checkIn(name, bucket, completed, link string) string {
+	return fmt.Sprintf(`{"name": %q, "state": %q, "bucket": %q, "link": %q, "completedAt": %q, "workflow": "ci"}`,
+		name, strings.ToUpper(bucket), bucket, link, completed)
+}
+
+// cancelledAt is the n-th result of a check cancelled again and again.
+func cancelledAt(n int) string { return fmt.Sprintf("2026-12-01T1%d:00:00Z", n) }
+
+// cancelledLogged counts the log's cancellations of id1's checks.
+func cancelledLogged(t *testing.T, p *checksProject) int {
+	t.Helper()
+	evs, err := events.Read(p.cfg.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range evs {
+		if strings.HasPrefix(e.Detail, escalate.CancelledPrefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// Checks that were only cancelled are rerun up to three times at one head, every run of them each
+// time, and never bounce the job or spend an attempt; the fourth cancellation is logged once for
+// mgmt and rerun no more.
+func TestChecksCancelledRerunsThenEscalates(t *testing.T) {
+	p := newChecksProject(t, 1)
+	p.gh.replies[rerunOther] = ghReply{}
+	for n := 1; n <= merge.MaxCancelledReruns; n++ {
+		p.checks(list(check("test", "cancel", cancelledAt(n)), checkIn("lint", "cancel", cancelledAt(n), otherRun),
+			check("build", "pass", firstFail)))
+		d := p.watch(t)
+		if want := fmt.Sprintf("rerunning cancelled jobs (%d/3", n); !strings.Contains(d, want) || !strings.Contains(d, head[:7]) {
+			t.Fatalf("try %d: detail %q, want %q", n, d, want)
+		}
+		if p.count(rerunCmd) != n || p.count(rerunOther) != n {
+			t.Fatalf("try %d: reruns %d and %d", n, p.count(rerunCmd), p.count(rerunOther))
+		}
+		snap, ok, err := merge.LoadPRSnapshot(p.cfg.Data, id1)
+		if err != nil || !ok {
+			t.Fatalf("snapshot: %v %v", ok, err)
+		}
+		if got := merge.Status(snap); got.Label != merge.CancelledLabel(n) || got.Tone != merge.ToneWorking {
+			t.Fatalf("try %d: status %+v", n, got)
+		}
+	}
+	for range 2 {
+		n := merge.MaxCancelledReruns + 1
+		p.checks(list(check("test", "cancel", cancelledAt(n)), checkIn("lint", "cancel", cancelledAt(n), otherRun)))
+		if d := p.watch(t); d != "" {
+			t.Fatalf("detail %q past the budget", d)
+		}
+	}
+	if p.count("run rerun") != 2*merge.MaxCancelledReruns {
+		t.Fatalf("reruns %d past the budget", p.count("run rerun"))
+	}
+	if n := cancelledLogged(t, p); n != 1 {
+		t.Fatalf("cancellation logged %d times, want once", n)
+	}
+	ev := lastEvent(t, p.cfg.Data)
+	if ev.From != "merging" || ev.To != "merging" || !strings.Contains(ev.Detail, head) ||
+		!strings.Contains(ev.Detail, "test (ci), lint (ci)") || !strings.Contains(ev.Detail, "after 3 reruns") {
+		t.Fatalf("event %+v", ev)
+	}
+	tk := status(t, p.cfg.Data)
+	if tk.Status != ticket.Merging || tk.Attempts != 1 {
+		t.Fatalf("status %s attempts %d, want merging 1", tk.Status, tk.Attempts)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Fatalf("worker sent %q", got)
+	}
+	snap, _, _ := merge.LoadPRSnapshot(p.cfg.Data, id1)
+	if got := merge.Status(snap); got.Label != merge.StatusCancelled || got.Tone != merge.ToneBad {
+		t.Fatalf("status past the budget %+v", got)
+	}
+}
+
+// A failed check with a cancelled one beside it reruns both once, then bounces as ever.
+func TestChecksFailedAndCancelledRerunTogether(t *testing.T) {
+	p := newChecksProject(t, 0)
+	p.gh.replies[rerunOther] = ghReply{}
+	p.checks(list(check("test", "fail", firstFail), checkIn("lint", "cancel", firstFail, otherRun)))
+	if d := p.watch(t); !strings.Contains(d, "rerunning failed jobs once") {
+		t.Fatalf("detail %q", d)
+	}
+	if p.count(rerunCmd) != 1 || p.count(rerunOther) != 1 {
+		t.Fatalf("reruns %d and %d, want both once", p.count(rerunCmd), p.count(rerunOther))
+	}
+	p.checks(list(check("test", "fail", laterFail), checkIn("lint", "cancel", laterFail, otherRun)))
+	p.watch(t)
+	if p.count("run rerun") != 2 {
+		t.Fatalf("reruns %d, want 2", p.count("run rerun"))
+	}
+	if tk := status(t, p.cfg.Data); tk.Status != ticket.InProgress || tk.Attempts != 1 {
+		t.Fatalf("status %s attempts %d, want in-progress 1", tk.Status, tk.Attempts)
+	}
+}
+
+// A restarted watcher doesn't rerun a cancelled head again while its rerun hasn't reported.
+func TestChecksCancelledRestartReranOnce(t *testing.T) {
+	p := newChecksProject(t, 0)
+	p.checks(list(check("test", "cancel", firstFail)))
+	p.watch(t)
+	for _, out := range []string{list(check("test", "cancel", firstFail)), list(check("test", "pending", ""))} {
+		p.checks(out)
+		if d := p.watch(t); d != "" {
+			t.Fatalf("detail %q", d)
+		}
+	}
+	if p.count("run rerun") != 1 {
+		t.Fatalf("reruns %d, want 1", p.count("run rerun"))
+	}
+	snap, _, _ := merge.LoadPRSnapshot(p.cfg.Data, id1)
+	if got := merge.Status(snap); got.Label != merge.CancelledLabel(1) {
+		t.Fatalf("status while the rerun runs %+v", got)
+	}
+	// Its result is in, and cancelled again: the second try.
+	p.checks(list(check("test", "cancel", laterFail)))
+	if d := p.watch(t); !strings.Contains(d, "(2/3") {
+		t.Fatalf("detail %q", d)
 	}
 }
