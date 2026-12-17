@@ -56,9 +56,12 @@
 // command and the board alike.
 //
 // Goals (goal*.go) are worked the same way: each `rotor goal` command calls one function here
-// (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal),
-// which moves the goal only through goal.Transition or goal.Update. The caller guards who may run
-// it: PersonOnly for start, resume and budget, PersonOrMgmt for pause, NotMgmt for new. GoalStatus
+// (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal,
+// DoneGoal, AcceptGoal, ReopenGoal, AbandonGoal), which moves the goal only through goal.Transition
+// or goal.Update. The caller guards who may run it: PersonOnly for start, resume, budget, accept,
+// reopen and abandon, PersonOrMgmt for pause, NotMgmt for new; done is the director's, which the
+// rules enforce. AbandonGoal parks the goal's never-dispatched ready jobs (ParkJob) and fails those
+// dispatched before (FailJob, AbandonDetail); its draft, running and merging jobs are left alone. GoalStatus
 // is the read model (`rotor goal status --json`) the director and the board share; GoalSpend is 0
 // until live spend exists. ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
 // hc.LabelGoal (never hc.LabelJob), env ROTOR_SHAPING_GOAL (role.ShapingGoalEnv), its session

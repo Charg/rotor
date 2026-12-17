@@ -159,6 +159,48 @@ func TestGoalBudgetAndResume(t *testing.T) {
 	}
 }
 
+// done is the director's: a person running it is refused by the rules. accept, reopen and abandon
+// are a person's.
+func TestGoalDoneAcceptReopenAbandon(t *testing.T) {
+	repo, data := goalProject(t)
+	if _, _, err := run(t, "-C", repo, "goal", "done", "parser"); err == nil || !strings.Contains(err.Error(), "is for director, not human") {
+		t.Errorf("done by a person: %v", err)
+	}
+	testutil.WriteFile(t, data, "goals/proposed/goal.md", "---\nstatus: confirm\ndone_when: \"x\"\n---\n# proposed\n")
+	testutil.WriteFile(t, data, "goals/again/goal.md", "---\nstatus: confirm\ndone_when: \"x\"\n---\n# again\n")
+	for _, env := range []struct{ k, v string }{{role.Env, "mgmt"}, {envJob, "00002"}} {
+		t.Run(env.k, func(t *testing.T) {
+			t.Setenv(env.k, env.v)
+			for _, args := range [][]string{{"accept", "proposed"}, {"reopen", "again", "--note", "x"}, {"abandon", "parser"}} {
+				if _, _, err := run(t, append([]string{"-C", repo, "goal"}, args...)...); err == nil || !strings.Contains(err.Error(), "only a person may") {
+					t.Errorf("goal %v: err = %v", args, err)
+				}
+			}
+		})
+	}
+	out, _, err := run(t, "-C", repo, "goal", "accept", "proposed")
+	if err != nil || out != "goal:proposed: confirm → done\n" {
+		t.Errorf("accept = %q, %v", out, err)
+	}
+	if _, _, err := run(t, "-C", repo, "goal", "reopen", "again"); err == nil || !strings.Contains(err.Error(), "--note") {
+		t.Errorf("reopen without a note: %v", err)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "reopen", "again", "--note", "the CLI is missing")
+	if err != nil || out != "goal:again: confirm → active\n" {
+		t.Errorf("reopen = %q, %v", out, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(goal.Dir(data, "again"), goal.SteeringFile)); !strings.Contains(string(b), "the CLI is missing") {
+		t.Errorf("steering.md:\n%s", b)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "abandon", "parser")
+	if err != nil || out != "goal:parser: active → abandoned; parked 00002\n" {
+		t.Errorf("abandon = %q, %v", out, err)
+	}
+	if s, _ := goalStatus(t, data, "parser"); s != goal.Abandoned {
+		t.Errorf("parser = %s", s)
+	}
+}
+
 func TestGoalNote(t *testing.T) {
 	repo, data := goalProject(t)
 	for _, want := range []string{"n1", "n2"} {

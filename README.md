@@ -107,7 +107,7 @@ Then:
 
 A **goal** is an outcome that takes many jobs ("port the parser"). The planner writes it with
 `rotor goal new <slug>`; a person starts it (`rotor goal start <slug>`), and `rotor goal status`,
-`pause`, `resume`, `budget` and `note` inspect and steer it. Goals live beside the jobs in
-rotor's data directory.
+`pause`, `resume`, `budget` and `note` inspect and steer it, and `accept`, `reopen` or `abandon`
+close it. Goals live beside the jobs in rotor's data directory.
 
 For everything else, see `rotor --help` and `rotor doctor`.

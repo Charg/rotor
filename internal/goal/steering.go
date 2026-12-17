@@ -35,6 +35,16 @@ func AppendNote(data, slug, text string, now time.Time) (string, error) {
 	if g.Status.Final() {
 		return "", fmt.Errorf("goal %s is %s: it takes no more notes", slug, g.Status)
 	}
+	return WriteNote(g, text, now)
+}
+
+// WriteNote is AppendNote for a goal already read under the ticket lock, such as in a
+// Transition's Edit (rotor goal reopen --note): it takes no lock and doesn't check the status.
+func WriteNote(g *Goal, text string, now time.Time) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", errors.New("empty note")
+	}
 	path := filepath.Join(g.Dir, SteeringFile)
 	old, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -50,7 +60,7 @@ func AppendNote(data, slug, text string, now time.Time) (string, error) {
 	var b strings.Builder
 	b.Write(old)
 	if len(old) == 0 {
-		b.WriteString("# Steering notes for " + slug + "\n")
+		b.WriteString("# Steering notes for " + g.Slug + "\n")
 	}
 	fmt.Fprintf(&b, "\n## %s %s\n\n%s\n", id, now.UTC().Format(time.RFC3339), text)
 	return id, ticket.WriteAtomic(path, []byte(b.String()))

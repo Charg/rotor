@@ -142,8 +142,8 @@ No code path dispatches, grades or reviews a single ticket.
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
   commands to `rotor job` and write `rotor job` in prompts, messages and docs. `rotor goal`
-  commands likewise go through `internal/action` (`action/goal*.go`); starting or resuming a
-  goal and changing its budget are a person's (`action.PersonOnly`).
+  commands likewise go through `internal/action` (`action/goal*.go`); starting, resuming,
+  accepting, reopening or abandoning a goal and changing its budget are a person's (`action.PersonOnly`).
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.

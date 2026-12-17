@@ -23,7 +23,8 @@ func newGoalCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "goal", Short: "Write, start, steer and inspect goals a director works toward"}
 	group(cmd)
 	cmd.AddCommand(newGoalNewCmd(a), newGoalShapeCmd(a), newGoalStartCmd(a), newGoalPauseCmd(a), newGoalResumeCmd(a),
-		newGoalBudgetCmd(a), newGoalNoteCmd(a), newGoalStatusCmd(a), newGoalLsCmd(a))
+		newGoalBudgetCmd(a), newGoalNoteCmd(a), newGoalStatusCmd(a), newGoalLsCmd(a),
+		newGoalDoneCmd(a), newGoalAcceptCmd(a), newGoalReopenCmd(a), newGoalAbandonCmd(a))
 	return cmd
 }
 

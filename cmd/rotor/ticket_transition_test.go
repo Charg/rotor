@@ -119,7 +119,7 @@ func TestTicketCommands(t *testing.T) {
 	for parent, want := range map[string][]string{
 		"ticket": {"done", "log", "ls", "ready", "show"},
 		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "park", "ready", "refs", "report", "retry", "shape", "show", "submit", "tell", "waive"},
-		"goal":   {"budget", "ls", "new", "note", "pause", "resume", "shape", "start", "status"},
+		"goal":   {"abandon", "accept", "budget", "done", "ls", "new", "note", "pause", "reopen", "resume", "shape", "start", "status"},
 	} {
 		cmd, _, err := root.Find([]string{parent})
 		if err != nil {
