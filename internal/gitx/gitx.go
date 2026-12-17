@@ -237,30 +237,132 @@ func (g Git) Fetch(ctx context.Context, dir, remote, branch string) error {
 // Conflicts lists the files that conflict when commits a and b are merged, without touching the
 // work tree or index (`git merge-tree --write-tree`). None means they merge cleanly.
 func (g Git) Conflicts(ctx context.Context, dir, a, b string) ([]string, error) {
+	_, files, err := g.mergeTree(ctx, dir, a, b)
+	return files, err
+}
+
+// ConflictError is a merge that conflicts: merging Branch into Onto stops on Files.
+type ConflictError struct {
+	Onto, Branch string
+	Files        []string
+}
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("merging %s into %s conflicts on %s", e.Branch, e.Onto, strings.Join(e.Files, ", "))
+}
+
+// MergeTree writes the tree of merging branch into onto and returns it, without touching the work
+// tree or index of dir (`git merge-tree --write-tree`, git 2.38 or newer). A conflict returns a
+// *ConflictError naming the conflicting files, and no tree.
+func (g Git) MergeTree(ctx context.Context, dir, onto, branch string) (string, error) {
+	tree, files, err := g.mergeTree(ctx, dir, onto, branch)
+	if err != nil {
+		return "", err
+	}
+	if len(files) > 0 {
+		return "", &ConflictError{Onto: onto, Branch: branch, Files: files}
+	}
+	return tree, nil
+}
+
+// mergeTree runs `git merge-tree --write-tree` of a and b: the tree it wrote, and the conflicting
+// files (none when the merge is clean).
+func (g Git) mergeTree(ctx context.Context, dir, a, b string) (tree string, files []string, err error) {
 	args := []string{"merge-tree", "--write-tree", "--name-only", "--no-messages", a, b}
 	cmd := exec.CommandContext(ctx, g.bin(), append([]string{"-C", dir}, args...)...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
 		if err != nil {
-			return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
+			return "", nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
 		}
-		return nil, nil
+		return strings.TrimSpace(lines[0]), nil, nil
 	}
 	// Exit 1: the first line is the tree, then one conflicted path per line. git also exits 1 for
 	// a ref it can't resolve, with nothing on stdout.
 	if strings.TrimSpace(stdout.String()) == "" {
-		return nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
+		return "", nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
 	}
-	var files []string
-	for _, l := range strings.Split(strings.TrimSpace(stdout.String()), "\n")[1:] {
+	for _, l := range lines[1:] {
 		if l = strings.TrimSpace(l); l != "" && !slices.Contains(files, l) {
 			files = append(files, l)
 		}
 	}
-	return files, nil
+	return strings.TrimSpace(lines[0]), files, nil
+}
+
+// CommitTree creates a commit of tree with parents (in order) and message msg, and returns it. It
+// moves no ref and touches no work tree or index (`git commit-tree`).
+func (g Git) CommitTree(ctx context.Context, dir, tree string, parents []string, msg string) (string, error) {
+	args := []string{"-C", dir, "commit-tree", tree}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	cmd := exec.CommandContext(ctx, g.bin(), append(args, "-F", "-")...)
+	cmd.Stdin = strings.NewReader(msg)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git commit-tree %s: %s", tree, strings.TrimSpace(stderr.String()+" "+err.Error()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// PushRejectedError is a push the remote refused because its branch has commits the pushed one
+// lacks (non-fast-forward, or "fetch first"): the remote moved.
+type PushRejectedError struct {
+	Remote, Branch string
+	// Reason is git's word for it ("non-fast-forward", "fetch first").
+	Reason string
+}
+
+func (e *PushRejectedError) Error() string {
+	return fmt.Sprintf("push to %s/%s rejected (%s): the remote has commits the pushed one lacks", e.Remote, e.Branch, e.Reason)
+}
+
+// PushCommit pushes commit sha to branch on remote (`git push <remote> <sha>:refs/heads/<branch>`),
+// never forced. A rejection because the remote moved returns a *PushRejectedError; any other
+// failure (a hook, auth, a protected branch) an error with git's own words.
+func (g Git) PushCommit(ctx context.Context, dir, remote, sha, branch string) error {
+	ref := sha + ":refs/heads/" + branch
+	cmd := exec.CommandContext(ctx, g.bin(), "-C", dir, "push", "--quiet", "--porcelain", remote, ref)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	// --porcelain: a refused ref is "!\t<src>:<dst>\t[rejected] (<reason>)" on stdout; the
+	// remote's own refusals are "[remote rejected]".
+	for l := range strings.SplitSeq(stdout.String(), "\n") {
+		f := strings.Split(l, "\t")
+		if len(f) == 3 && f[0] == "!" && strings.HasPrefix(f[2], "[rejected]") {
+			reason := strings.Trim(strings.TrimSpace(strings.TrimPrefix(f[2], "[rejected]")), "()")
+			return &PushRejectedError{Remote: remote, Branch: branch, Reason: reason}
+		}
+	}
+	return fmt.Errorf("git push %s %s: %s", remote, ref, pushProblem(stdout.String(), stderr.String(), err))
+}
+
+// pushProblem is the first telling line of a failed push: the remote's own message (a hook's
+// output), else a refused ref's reason, else git's error.
+func pushProblem(stdout, stderr string, err error) string {
+	for l := range strings.SplitSeq(stderr, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "To ") && !strings.HasPrefix(l, "error: failed to push") {
+			return l
+		}
+	}
+	for l := range strings.SplitSeq(stdout, "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 3 && f[0] == "!" {
+			return strings.TrimSpace(f[2])
+		}
+	}
+	return err.Error()
 }
 
 // FastForwardResult is what FastForward did to a local branch.
