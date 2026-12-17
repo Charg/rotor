@@ -143,6 +143,32 @@ func TestShapeJobStarts(t *testing.T) {
 	}
 }
 
+// A job of a project's non-primary repo is shaped in the primary repo's main checkout, where
+// rotor init installs the SessionStart hook, the skills and the data directory's access entry.
+func TestShapeJobNonPrimaryRepo(t *testing.T) {
+	e := newShapeEnv(t)
+	testutil.WriteFile(t, e.data, "jobs/api-idea-00011/spec.md", "---\nstatus: draft\nrepo: api\n---\n# An api idea\n")
+	whole := config.Default("/src/app")
+	whole.Project, whole.Data = "proj", e.data
+	api := config.Default("/src/api")
+	p := config.NewProject(whole, config.Repo{Name: "app", Config: whole}, config.Repo{Name: "api", Config: api})
+	cfg, err := p.Primary().Config.ForRepo("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Config = cfg
+	if _, err := ShapeJob(t.Context(), e.s, 11); err != nil {
+		t.Fatal(err)
+	}
+	runs := e.shapers()
+	if len(runs) != 1 {
+		t.Fatalf("%d shaping sessions started, want 1", len(runs))
+	}
+	if runs[0].Cwd != "/src/app" {
+		t.Errorf("shaping session runs in %s; want the primary repo's main checkout /src/app", runs[0].Cwd)
+	}
+}
+
 func TestShapeJobResumes(t *testing.T) {
 	for name, c := range map[string]struct {
 		have   bool
