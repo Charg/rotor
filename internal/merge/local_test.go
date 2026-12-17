@@ -3,6 +3,8 @@ package merge_test
 import (
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -392,5 +394,212 @@ func TestMergeLocalLandingRecord(t *testing.T) {
 	}
 	if !strings.Contains(string(before), `"target": "`+res.Commit+`"`) {
 		t.Fatalf("landed %s, not the recorded target: %s", res.Commit, before)
+	}
+}
+
+// pushProject is squashProject with local_push and an origin; it returns the bare origin too.
+func pushProject(t *testing.T) (config.Config, string) {
+	t.Helper()
+	cfg := squashProject(t)
+	cfg.LocalPush = true
+	return cfg, withRemote(t, cfg.Root)
+}
+
+// pushFromClone commits file to origin's main from a fresh clone, as someone else would.
+func pushFromClone(t *testing.T, bare, file string) string {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, t.TempDir(), "clone", "-q", "-b", "main", bare, other)
+	testutil.WriteFile(t, other, file, file+" from elsewhere\n")
+	testutil.Git(t, other, "add", file)
+	testutil.Git(t, other, "commit", "-q", "-m", "add "+file)
+	testutil.Git(t, other, "push", "-q", "origin", "main")
+	return testutil.Git(t, other, "rev-parse", "HEAD")
+}
+
+func TestMergeLocalSquashPush(t *testing.T) {
+	cfg, bare := pushProject(t)
+	ctx := t.Context()
+	remote := pushFromClone(t, bare, "remote.txt") // local main is behind: fetched and fast-forwarded first
+
+	m, err := merge.PrepareLocal(ctx, gitx.Git{}, cfg, id1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Push != "origin/main" || m.Prompt() != "squash 00001 (3 commits) onto main as one commit and push to origin?" {
+		t.Fatalf("PrepareLocal = %+v, prompt %q", m, m.Prompt())
+	}
+	res, err := merge.MergeLocal(ctx, gitx.Git{}, cfg, id1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Git(t, bare, "rev-parse", "main"); got != res.Commit {
+		t.Fatalf("origin's main at %s, want the squash %s", got, res.Commit)
+	}
+	if head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); head != res.Commit {
+		t.Fatalf("local main at %s, want %s", head, res.Commit)
+	}
+	if p := testutil.Git(t, cfg.Root, "rev-list", "--parents", "-n1", "HEAD"); p != res.Commit+" "+remote {
+		t.Fatalf("parents line %q, want the remote's tip %s", p, remote)
+	}
+	if got, want := res.String(), "00001 → done: squashed "+res.Commit[:7]+" onto main, pushed to origin"; got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+	if ev := lastEvent(t, cfg.Data); !strings.Contains(ev.Detail, "pushed to origin/main") {
+		t.Errorf("event %+v", ev)
+	}
+}
+
+func TestMergeLocalPushFastForward(t *testing.T) {
+	cfg, bare := pushProject(t)
+	cfg.LocalSquash = false
+	res, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := testutil.Git(t, cfg.Root, "rev-parse", branch)
+	if got := testutil.Git(t, bare, "rev-parse", "main"); got != tip || res.Commit != tip {
+		t.Fatalf("origin's main at %s, want the branch tip %s", got, tip)
+	}
+	if !strings.HasSuffix(res.String(), ", pushed to origin") {
+		t.Errorf("String = %q", res)
+	}
+}
+
+func TestMergeLocalPushRefusals(t *testing.T) {
+	t.Run("local main ahead", func(t *testing.T) {
+		cfg, bare := pushProject(t)
+		before := testutil.Git(t, bare, "rev-parse", "main")
+		commitOn(t, cfg.Root, "main", "local.txt")
+		head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
+		_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false)
+		if e, ok := errors.AsType[*merge.BaseAheadError](err); !ok || e.Ahead != 1 || !strings.Contains(err.Error(), "push or drop them first") {
+			t.Fatalf("MergeLocal = %v, want a BaseAheadError", err)
+		}
+		if got := testutil.Git(t, bare, "rev-parse", "main"); got != before {
+			t.Fatal("pushed anyway")
+		}
+		if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
+			t.Fatal("local main moved")
+		}
+	})
+	t.Run("diverged", func(t *testing.T) {
+		cfg, bare := pushProject(t)
+		commitOn(t, cfg.Root, "main", "local.txt")
+		pushFromClone(t, bare, "remote.txt")
+		_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false)
+		if e, ok := errors.AsType[*merge.BaseAheadError](err); !ok || e.Behind != 1 || !strings.Contains(err.Error(), "diverged") {
+			t.Fatalf("MergeLocal = %v, want a diverged BaseAheadError", err)
+		}
+	})
+	t.Run("no remote", func(t *testing.T) {
+		cfg := squashProject(t)
+		cfg.LocalPush = true
+		if _, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err == nil || !strings.Contains(err.Error(), "turn off local_push") {
+			t.Fatalf("MergeLocal = %v", err)
+		}
+	})
+	t.Run("hook refuses", func(t *testing.T) {
+		cfg, bare := pushProject(t)
+		hook := filepath.Join(bare, "hooks", "pre-receive")
+		testutil.WriteFile(t, bare, filepath.Join("hooks", "pre-receive"), "#!/bin/sh\necho 'main is frozen' >&2\nexit 1\n")
+		if err := os.Chmod(hook, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
+		_, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false)
+		if err == nil || !strings.Contains(err.Error(), "main is frozen") {
+			t.Fatalf("MergeLocal = %v, want the hook's refusal", err)
+		}
+		if _, ok := errors.AsType[*merge.RemoteMovedError](err); ok {
+			t.Fatal("a hook's refusal is not a moved remote")
+		}
+		if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
+			t.Fatal("local main moved")
+		}
+		if s := status(t, cfg.Data).Status; s != ticket.Merging {
+			t.Fatalf("status %s, want merging", s)
+		}
+	})
+}
+
+// movingGit is a git that, after every fetch, has someone else push file to origin's main: the
+// remote moves between rotor's fetch and its push.
+func movingGit(t *testing.T, bare string) gitx.Git {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, t.TempDir(), "clone", "-q", "-b", "main", bare, other)
+	testutil.WriteFile(t, other, "moved.txt", "moved\n")
+	testutil.Git(t, other, "add", "moved.txt")
+	testutil.Git(t, other, "commit", "-q", "-m", "moved")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n" + real + " \"$@\"\nrc=$?\n" +
+		"case \" $* \" in *\" fetch \"*) " + real + " -C '" + other + "' push -q origin main ;; esac\nexit $rc\n"
+	path := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return gitx.Git{Bin: path}
+}
+
+func TestMergeLocalPushRemoteMoved(t *testing.T) {
+	cfg, bare := pushProject(t)
+	head := testutil.Git(t, cfg.Root, "rev-parse", "HEAD")
+	_, err := merge.MergeLocal(t.Context(), movingGit(t, bare), cfg, id1, false)
+	if _, ok := errors.AsType[*merge.RemoteMovedError](err); !ok || err.Error() != "origin/main moved: run it again" {
+		t.Fatalf("MergeLocal = %v, want a RemoteMovedError", err)
+	}
+	if got := testutil.Git(t, cfg.Root, "rev-parse", "HEAD"); got != head {
+		t.Fatal("local main moved")
+	}
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
+		t.Fatalf("status %s, want merging", s)
+	}
+	// Run again: it builds on the moved remote and lands.
+	res, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.Git(t, bare, "rev-parse", "main"); got != res.Commit {
+		t.Fatalf("origin's main at %s, want %s", got, res.Commit)
+	}
+	if files := testutil.Git(t, cfg.Root, "ls-tree", "--name-only", "HEAD"); !strings.Contains(files, "moved.txt") {
+		t.Fatalf("main lacks the remote's commit: %q", files)
+	}
+}
+
+// A rerun after the push landed but before the checkout moved fast-forwards and finishes, pushing
+// nothing new.
+func TestMergeLocalPushRerunAfterPush(t *testing.T) {
+	cfg, bare := pushProject(t)
+	ctx := t.Context()
+	testutil.WriteFile(t, cfg.Root, "two.txt", "in the way\n") // stops the checkout's fast-forward
+	if _, err := merge.MergeLocal(ctx, gitx.Git{}, cfg, id1, false); err == nil {
+		t.Fatal("MergeLocal over an untracked file: want an error")
+	}
+	pushed := testutil.Git(t, bare, "rev-parse", "main")
+	rec, err := os.ReadFile(merge.MergeRecordPath(cfg.Data, id1))
+	if err != nil || !strings.Contains(string(rec), `"target": "`+pushed+`"`) {
+		t.Fatalf("origin's main %s, record %s (%v)", pushed, rec, err)
+	}
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
+		t.Fatalf("status %s, want merging", s)
+	}
+
+	if err := os.Remove(filepath.Join(cfg.Root, "two.txt")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := merge.MergeLocal(ctx, gitx.Git{}, cfg, id1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Commit != pushed || !res.Merged || testutil.Git(t, bare, "rev-parse", "main") != pushed {
+		t.Fatalf("rerun landed %s (merged %v), want only the pushed %s", res.Commit, res.Merged, pushed)
+	}
+	if s := status(t, cfg.Data).Status; s != ticket.Done {
+		t.Fatalf("status %s, want done", s)
 	}
 }

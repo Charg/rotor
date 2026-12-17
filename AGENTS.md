@@ -458,7 +458,11 @@ just test   # go test ./...
   main checkout, saved in the merge record (`MergeRecord.Landing`) before anything moves, and
   only then is the checkout fast-forwarded to it (`git merge --ff-only <target>`): never
   `git merge` into the checkout itself. A rerun whose recorded target is in HEAD only finishes
-  the done transition; a new branch tip gets a new target.
+  the done transition; a new branch tip gets a new target. With `local_push` it first fetches
+  and fast-forwards the default branch (`syncBase`; local commits the remote lacks are a
+  `*merge.BaseAheadError`), then pushes the target (`gitx.Git.PushCommit`, never forced; a
+  rejection is `*merge.RemoteMovedError`) before the checkout moves, so a crash after the push is
+  finished by the next run's fetch.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

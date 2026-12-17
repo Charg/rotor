@@ -33,6 +33,11 @@ type LocalMerge struct {
 	Squash bool
 	// Commits counts the branch's commits Into lacks.
 	Commits int
+	// Push is where the landed commit is pushed with local_push, as <remote>/<branch>
+	// ("origin/main"), or "".
+	Push string
+	// remote is Push's remote.
+	remote string
 	// Warning is the merge-policy fallback warning, if any.
 	Warning string
 }
@@ -43,11 +48,19 @@ func (m LocalMerge) Prompt() string {
 	case m.Merged:
 		return fmt.Sprintf("%s is already in %s: mark %s done?", m.Branch, m.Into, m.ID)
 	case m.Squash:
-		return fmt.Sprintf("squash %s (%s) onto %s as one commit?", m.ID, fmt.Sprintf("%d commit%s", m.Commits, plural(m.Commits)), m.Into)
+		return fmt.Sprintf("squash %s (%d commit%s) onto %s as one commit%s?", m.ID, m.Commits, plural(m.Commits), m.Into, m.pushing())
 	case m.FastForward:
-		return fmt.Sprintf("merge %s: fast-forward %s to %s?", m.ID, m.Into, m.Branch)
+		return fmt.Sprintf("merge %s: fast-forward %s to %s%s?", m.ID, m.Into, m.Branch, m.pushing())
 	}
-	return fmt.Sprintf("%s has diverged from %s: create a merge commit for %s?", m.Branch, m.Into, m.ID)
+	return fmt.Sprintf("%s has diverged from %s: create a merge commit for %s%s?", m.Branch, m.Into, m.ID, m.pushing())
+}
+
+// pushing is the prompt's " and push to <remote>" with local_push, else "".
+func (m LocalMerge) pushing() string {
+	if m.Push == "" {
+		return ""
+	}
+	return " and push to " + m.remote
 }
 
 // DivergedError refuses a local merge that needs a merge commit nobody confirmed.
@@ -82,11 +95,13 @@ func (e *DirtyError) Error() string {
 // checkout must be clean and on the default branch, and its branch must exist. A job whose
 // merges_after aren't all done is refused with a *WaitError.
 func PrepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, error) {
-	m, _, err := prepareLocal(ctx, git, cfg, id)
+	m, _, err := prepareLocal(ctx, git, cfg, id, false)
 	return m, err
 }
 
-func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID) (LocalMerge, subject, error) {
+// prepareLocal is PrepareLocal. With sync and local_push it first brings the default branch up to
+// date with the remote's (syncBase), so what it reports is what MergeLocal would land.
+func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, sync bool) (LocalMerge, subject, error) {
 	t, err := find(cfg, id)
 	if err != nil {
 		return LocalMerge{}, t, err
@@ -130,6 +145,17 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	} else if !ok {
 		return m, t, fmt.Errorf("branch %s doesn't exist", m.Branch)
 	}
+	if cfg.LocalPush {
+		if target.Remote == "" {
+			return m, t, errors.New("local_push is on, but the repository has no remote: add one or turn off local_push")
+		}
+		m.Push, m.remote = target.Remote+"/"+target.Base, target.Remote
+		if sync {
+			if err := syncBase(ctx, git, root, target.Remote, target.Base); err != nil {
+				return m, t, err
+			}
+		}
+	}
 	m.Squash = cfg.LocalSquash
 	if m.Merged, err = git.IsAncestor(ctx, root, m.Branch, "HEAD"); err != nil {
 		return m, t, err
@@ -167,6 +193,67 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	return m, t, nil
 }
 
+// syncBase fetches <remote>/<base> and fast-forwards the checked-out base to it. A base with
+// commits the remote lacks is refused with a *BaseAheadError: rotor never force-pushes, so a
+// person pushes or drops them first.
+func syncBase(ctx context.Context, git gitx.Git, root, remote, base string) error {
+	if err := git.Fetch(ctx, root, remote, base); err != nil {
+		return fmt.Errorf("fetch %s/%s: %w", remote, base, err)
+	}
+	upstream := "refs/remotes/" + remote + "/" + base
+	count := func(rng string) (int, error) {
+		n, err := git.Run(ctx, root, "rev-list", "--count", rng)
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(n)
+	}
+	ahead, err := count(upstream + "..HEAD")
+	if err != nil {
+		return err
+	}
+	behind, err := count("HEAD.." + upstream)
+	if err != nil {
+		return err
+	}
+	if ahead > 0 {
+		return &BaseAheadError{Base: base, Upstream: remote + "/" + base, Ahead: ahead, Behind: behind}
+	}
+	if behind > 0 {
+		if _, err := git.Run(ctx, root, "merge", "--ff-only", "--quiet", upstream); err != nil {
+			return fmt.Errorf("fast-forward %s to %s/%s: %w", base, remote, base, err)
+		}
+	}
+	return nil
+}
+
+// BaseAheadError refuses a local accept with local_push while the default branch has commits its
+// remote lacks: pushing the landed commit would push them too, and rotor never force-pushes.
+type BaseAheadError struct {
+	Base, Upstream string
+	// Ahead counts the local commits Upstream lacks, Behind Upstream's commits Base lacks.
+	Ahead, Behind int
+}
+
+func (e *BaseAheadError) Error() string {
+	if e.Behind > 0 {
+		return fmt.Sprintf("%s has diverged from %s (%d local commit%s, %d on the remote): reconcile them by hand, then accept again; rotor never force-pushes",
+			e.Base, e.Upstream, e.Ahead, plural(e.Ahead), e.Behind)
+	}
+	return fmt.Sprintf("%s has %d commit%s %s lacks: push or drop them first, then accept again; rotor pushes only the job's commit",
+		e.Base, e.Ahead, plural(e.Ahead), e.Upstream)
+}
+
+// RemoteMovedError is a local_push the remote refused because its default branch moved after
+// rotor fetched it. Nothing landed: accepting again builds on the new tip.
+type RemoteMovedError struct {
+	Remote, Base string
+}
+
+func (e *RemoteMovedError) Error() string {
+	return fmt.Sprintf("%s/%s moved: run it again", e.Remote, e.Base)
+}
+
 // landing is the merge record's landing of job id, or nil.
 func landing(data string, id ticket.ID) (*Landing, error) {
 	rec, err := loadRecord[MergeRecord](MergeRecordPath(data, id))
@@ -183,8 +270,12 @@ type LocalResult struct {
 }
 
 func (r LocalResult) String() string {
+	pushed := ""
+	if r.Push != "" && !r.Merged {
+		pushed = ", pushed to " + r.remote
+	}
 	if r.Squash && !r.Merged {
-		return fmt.Sprintf("%s → done: squashed %s onto %s", r.ID, short(r.Commit), r.Into)
+		return fmt.Sprintf("%s → done: squashed %s onto %s%s", r.ID, short(r.Commit), r.Into, pushed)
 	}
 	how := "fast-forwarded"
 	switch {
@@ -193,7 +284,7 @@ func (r LocalResult) String() string {
 	case !r.FastForward:
 		how = "merge commit " + short(r.Commit) + " on"
 	}
-	return fmt.Sprintf("%s → done: %s %s %s", r.ID, how, r.Into, r.Branch)
+	return fmt.Sprintf("%s → done: %s %s %s%s", r.ID, how, r.Into, r.Branch, pushed)
 }
 
 // MergeLocal accepts the merging job (its ticket.JobID) id: it lands the job's branch on the
@@ -204,12 +295,20 @@ func (r LocalResult) String() string {
 // (CommitTitle, a blank line, the PR body and a Rotor-Job trailer); otherwise the branch tip when
 // HEAD can fast-forward to it, or, when the branch has diverged and mergeCommit is set (the person
 // confirmed it), a merge commit of the two; unconfirmed, it refuses with a *DivergedError. A merge
-// that conflicts returns an error naming the files and changes nothing. The target is saved in the
-// job's merge record (Landing) before the checkout fast-forwards to it, so a rerun after a crash
-// lands nothing twice: a target already in HEAD only finishes the transition, and a branch whose
+// that conflicts returns an error naming the files and changes nothing.
+//
+// With local_push it first fetches the remote's default branch and fast-forwards the checkout to
+// it (refusing a default branch with commits the remote lacks, *BaseAheadError), and pushes the
+// target to it, never forced, before the checkout moves: a remote that moved in between is a
+// *RemoteMovedError, any other refusal is returned as git gave it, and nothing has landed in
+// either case.
+//
+// The target is saved in the job's merge record (Landing) before it is pushed or the checkout
+// fast-forwards to it, so a rerun after a crash lands nothing twice: a target already in HEAD
+// (after the fetch, so one already pushed too) only finishes the transition, and a branch whose
 // tip moved since gets a new target.
 func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, mergeCommit bool) (LocalResult, error) {
-	m, t, err := prepareLocal(ctx, git, cfg, id)
+	m, t, err := prepareLocal(ctx, git, cfg, id, true)
 	if err != nil {
 		return LocalResult{}, err
 	}
@@ -222,6 +321,15 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 		l, err := buildLanding(ctx, git, t, m, mergeCommit)
 		if err != nil {
 			return res, err
+		}
+		if m.Push != "" {
+			err := git.PushCommit(ctx, root, m.remote, l.Target, m.Into)
+			if _, ok := errors.AsType[*gitx.PushRejectedError](err); ok {
+				return res, &RemoteMovedError{Remote: m.remote, Base: m.Into}
+			}
+			if err != nil {
+				return res, err
+			}
 		}
 		if _, err := git.Run(ctx, root, "merge", "--ff-only", "--quiet", l.Target); err != nil {
 			return res, err
@@ -240,6 +348,9 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	}
 	if !m.Merged {
 		detail += " (" + short(res.Commit) + ")"
+		if m.Push != "" {
+			detail += ", pushed to " + m.Push
+		}
 	}
 	res.Event, err = t.move(data, ticket.Done, detail, change{})
 	return res, err
