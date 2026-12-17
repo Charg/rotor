@@ -93,6 +93,9 @@ type Options struct {
 	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
 	// follows the terminal's background.
 	Theme Theme
+	// Clipboard is the local clipboard a copy writes beside OSC 52 (SystemClipboard); nil means
+	// OSC 52 only.
+	Clipboard Clipboard
 }
 
 type coreState int
@@ -169,6 +172,13 @@ type Model struct {
 	// the terminal can select text.
 	hits     []hit
 	mouseOff bool
+
+	// pick is the text selection in the right-hand pane, press0 the last press that started
+	// one (double and triple clicks), and regions the text regions the last Render drew
+	// (select.go).
+	pick    selection
+	press0  lastPress
+	regions map[selRegion]textRegion
 
 	// mode is the open form, if any, and target the job it is about.
 	mode      mode
@@ -266,7 +276,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.light = !msg.IsDark()
 		m.setTheme()
 	case tea.MouseClickMsg:
-		return m.click(msg)
+		return m.press(msg)
+	case tea.MouseMotionMsg:
+		return m.drag(msg)
+	case tea.MouseReleaseMsg:
+		return m.release(msg)
 	case tea.MouseWheelMsg:
 		return m.wheel(msg)
 	case NoticeMsg:
@@ -337,6 +351,11 @@ func (m *Model) applyCore(ev hc.Event) tea.Cmd {
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if key == "esc" && m.pick.region != 0 {
+		// esc drops a text selection before it does anything else.
+		m.clearSelection()
+		return m, nil
+	}
 	if m.filtering {
 		switch key {
 		case "esc":

@@ -163,7 +163,7 @@ func TestGoldenReviewExpanded(t *testing.T) {
 	golden(t, "review_expanded", out)
 	pane := strings.Join(paneLines(t, out, "─ 00014"), "\n")
 	for _, w := range []string{"Review   ✓ correctness reported", "✗ tests failed: invalid findings: not JSON",
-		"Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-existing", "state/reports/00014.json",
+		"Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-", "         existing, 2 rejected; failed: tests", "state/reports/00014.json",
 		"Blocking", "B1 Off by one in the pager (correctness, pager.go:41)", "Advisory", "A1 Name the pager's state (design, pager.go)",
 		"Pre-existing", "P1 Token logged at debug (security)", "2 rejected"} {
 		if !strings.Contains(pane, w) {

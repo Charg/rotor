@@ -141,6 +141,8 @@ No code path dispatches, grades or reviews a single ticket.
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.
+- The board copies to the clipboard only through `(*Model).copyText` (OSC 52 plus the local
+  `Options.Clipboard`, a fake in tests). See `internal/tui`.
 - Code review settings are read only through `cfg.Reviewers()`, `cfg.ReviewCommand()` and
   `cfg.JudgeCommand()` (`internal/config/review.go`).
 - Read Claude Code transcripts only through `internal/cost`; a new agent role's start note must

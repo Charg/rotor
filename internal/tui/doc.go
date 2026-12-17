@@ -46,12 +46,24 @@
 // ticket, every event) go in the expanded pane (m.expanded, tab). A card's second line has one
 // state (cardState, a glyph and a short phrase). On the attention list at NarrowWidth and wider the
 // pane sits right of the list (listWidth), full height, with the worker's screen (s) under its
-// body; narrower, and on the kanban, it sits under the board. detail takes the pane's x origin, so
+// body; narrower, and on the kanban, it sits under the board. A detail line of plain text wraps to
+// the pane with a hanging indent (wrapHanging) so none of it is cut; a line with hits keeps its
+// layout. The job view's content wraps to its viewport (TestJobViewWrapsWide). detail takes the pane's x origin, so
 // its hits land where it is drawn. The expanded pane names a live shaping session
 // ((*Model).jobShaper); B (brainstorm, offered when action.Shapeable is nil) runs action.ShapeJob
 // with the job's repo config, refuses a second B on a job while one is still opening
 // (Model.shaping, cleared by shapedMsg), attaches as f does when headless, and works on a read-only
 // board (mutates).
+//
+// Text in the right-hand pane (the job view's viewport, the detail pane's body) is selectable with
+// the mouse still captured (select.go): Render records each text region it draws (addRegion) and
+// the selection is held in that region's content coordinates, so it survives re-renders and
+// scrolling. A press on a region's own hit (hitViewport, hitDetail) starts a selection; a press on
+// anything drawn over it (a ticket, a ref) is a click as before. A new text region in the right-hand
+// pane records itself with addRegion and draws through highlight. Releasing a drag copies the
+// selection, and y in the job view the open entry's markdown, through copyText (clipboard.go):
+// OSC 52 (tea.SetClipboard) and Options.Clipboard, the local clipboard (SystemClipboard), which
+// tests replace with a fake. Every copy goes through copyText, which also sets the notice.
 //
 // Code review on the board (review.go) reads Files.Reviews (the last report, and the reviewers'
 // records while in review, loaded through internal/review). A job in review's card state is
