@@ -58,8 +58,10 @@ func JobChecksFeedback(attempt, limit int, feedback string) string {
 		attempt, limit, job.TrailerKey+": <NNNNN>/<NN>", feedback)
 }
 
-// PRConflict is what a job's worker is told when its PR conflicts with the default branch.
+// PRConflict is what a job's worker is told when its PR conflicts with the default branch, or,
+// with no URL, when a local accept (merge_policy local) found its branch conflicts with it.
 type PRConflict struct {
+	// URL is the PR's; "" for a local accept. Remote is "" when the worker merges the local Base.
 	URL, Remote, Base, Branch string
 	// Files are the conflicting files, or a note saying why rotor couldn't list them.
 	Files string
@@ -68,14 +70,23 @@ type PRConflict struct {
 	Round, Limit int
 }
 
-// JobConflictFeedback is the message a job's worker gets when its PR conflicts with the
-// default branch: how to merge it in, keeping both sides' intent, and resubmit.
+// JobConflictFeedback is the message a job's worker gets when its PR (or, with no URL, its local
+// accept) conflicts with the default branch: how to merge it in, keeping both sides' intent, and
+// resubmit.
 func JobConflictFeedback(c PRConflict) string {
-	upstream := c.Remote + "/" + c.Base
-	return fmt.Sprintf(`rotor: PR %s conflicts with %s and can't merge (PR round %d/%d).
+	upstream, fetch := c.Base, ""
+	if c.Remote != "" {
+		upstream, fetch = c.Remote+"/"+c.Base, "`git fetch "+c.Remote+"` and "
+	}
+	head := fmt.Sprintf("rotor: PR %s conflicts with %s and can't merge (PR round %d/%d).", c.URL, c.Base, c.Round, c.Limit)
+	if c.URL == "" {
+		head = fmt.Sprintf("rotor: merging %s into %s conflicts, so the job couldn't be accepted (round %d/%d of max_pr_rounds).",
+			c.Branch, c.Base, c.Round, c.Limit)
+	}
+	return fmt.Sprintf(`%s
 Main moved under the job; conflicting files: %s.
 
-1. `+"`git fetch %s`"+` and `+"`git merge %s`"+` into %s. Merge, don't rebase, and
+1. %s`+"`git merge %s`"+` into %s. Merge, don't rebase, and
    never force-push: the per-ticket commits must keep their hashes and trailers.
 2. For each conflict, find out what %s changed and why
    (`+"`git log -p %s..%s -- <file>`"+`) and keep both intents. Don't just take your
@@ -86,8 +97,8 @@ Main moved under the job; conflicting files: %s.
 4. Run the verify commands until they pass: %s.
 5. Add a "Merged %s" note to $ROTOR_RESULT listing what conflicted and how you resolved it,
    then run `+"`rotor job submit`"+`.`,
-		c.URL, c.Base, c.Round, c.Limit, c.Files,
-		c.Remote, upstream, c.Branch,
+		head, c.Files,
+		fetch, upstream, c.Branch,
 		c.Base, c.Branch, upstream,
 		VerifyList(c.Verify), c.Base)
 }

@@ -95,6 +95,25 @@ func TestJobConflictFeedback(t *testing.T) {
 			t.Errorf("message lacks %q:\n%s", want, got)
 		}
 	}
+	local := grade.JobConflictFeedback(grade.PRConflict{
+		Base: "main", Branch: "rotor/00003-x", Files: "a.go", Verify: []string{"just test"}, Round: 2, Limit: 3,
+	})
+	for _, want := range []string{
+		"rotor: merging rotor/00003-x into main conflicts, so the job couldn't be accepted (round 2/3 of max_pr_rounds).",
+		"conflicting files: a.go.",
+		"1. `git merge main` into rotor/00003-x.",
+		"`git log -p rotor/00003-x..main -- <file>`",
+		"`rotor job submit`",
+	} {
+		if !strings.Contains(local, want) {
+			t.Errorf("local message lacks %q:\n%s", want, local)
+		}
+	}
+	for _, gone := range []string{"PR ", "git fetch"} {
+		if strings.Contains(local, gone) {
+			t.Errorf("local message has %q:\n%s", gone, local)
+		}
+	}
 	if got := grade.VerifyList(nil); got != "the project's tests and linters" {
 		t.Errorf("VerifyList(nil) = %q", got)
 	}

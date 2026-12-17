@@ -462,7 +462,11 @@ just test   # go test ./...
   and fast-forwards the default branch (`syncBase`; local commits the remote lacks are a
   `*merge.BaseAheadError`), then pushes the target (`gitx.Git.PushCommit`, never forced; a
   rejection is `*merge.RemoteMovedError`) before the checkout moves, so a crash after the push is
-  finished by the next run's fetch.
+  finished by the next run's fetch. A conflict changes nothing: `MergeLocal` records it
+  (`MergeRecord.LocalConflict`, with the stay in merging) and logs it once, and the merge
+  watcher's next pass sends the job back through `prBounce` (a PR round, counted against
+  `max_pr_rounds`) with `grade.JobConflictFeedback` of no URL. The CLI and board never send to
+  terminals themselves.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

@@ -319,6 +319,9 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 		detail = fmt.Sprintf("local merge: %s already in %s", m.Branch, m.Into)
 	} else {
 		l, err := buildLanding(ctx, git, t, m, mergeCommit)
+		if ce, ok := errors.AsType[*LocalConflictError](err); ok {
+			return res, errors.Join(err, recordConflict(t, ce))
+		}
 		if err != nil {
 			return res, err
 		}
@@ -402,12 +405,38 @@ func buildLanding(ctx context.Context, git gitx.Git, t subject, m LocalMerge, me
 	return l, saveRecord(path, rec)
 }
 
+// recordConflict keeps conflict c of t in its merge record and logs it, once per branch tip, base
+// tip and stay in merging, for the merge watcher to send the job back to its worker
+// (localConflict).
+func recordConflict(t subject, c *LocalConflictError) error {
+	data := t.cfg.Data
+	round, err := mergingRound(data, t.ID)
+	if err != nil {
+		return err
+	}
+	path := MergeRecordPath(data, t.ID)
+	rec, err := loadRecord[MergeRecord](path)
+	if err != nil {
+		return err
+	}
+	lc := LocalConflict{Files: c.Files, BranchTip: c.BranchTip, BaseTip: c.BaseTip, Round: round}
+	if old := rec.LocalConflict; old != nil && old.BranchTip == lc.BranchTip && old.BaseTip == lc.BaseTip && old.Round == lc.Round {
+		return nil
+	}
+	rec.LocalConflict = &lc
+	if err := saveRecord(path, rec); err != nil {
+		return err
+	}
+	return events.Append(data, events.Event{Ticket: t.ID.String(), Actor: string(ticket.Rotor),
+		Detail: fmt.Sprintf("local merge: %s; it goes back to its worker", c.Error())})
+}
+
 // commitMerge creates the commit of merging tip into head with parents and msg, touching no
 // checkout. A conflict returns a *LocalConflictError.
 func commitMerge(ctx context.Context, git gitx.Git, root string, m LocalMerge, head, tip string, parents []string, msg string) (string, error) {
 	tree, err := git.MergeTree(ctx, root, head, tip)
 	if ce, ok := errors.AsType[*gitx.ConflictError](err); ok {
-		return "", &LocalConflictError{Branch: m.Branch, Into: m.Into, Files: ce.Files}
+		return "", &LocalConflictError{Branch: m.Branch, Into: m.Into, Files: ce.Files, BranchTip: tip, BaseTip: head}
 	}
 	if err != nil {
 		return "", err
@@ -416,10 +445,12 @@ func commitMerge(ctx context.Context, git gitx.Git, root string, m LocalMerge, h
 }
 
 // LocalConflictError refuses a local merge whose branch conflicts with the default branch. Nothing
-// changed.
+// changed; MergeLocal records it, and the merge watcher sends the job back to its worker.
 type LocalConflictError struct {
 	Branch, Into string
 	Files        []string
+	// BranchTip and BaseTip are the commits that conflict.
+	BranchTip, BaseTip string
 }
 
 func (e *LocalConflictError) Error() string {
