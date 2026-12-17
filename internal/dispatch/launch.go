@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
@@ -174,9 +175,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 const FetchTimeout = 30 * time.Second
 
 // base is what plan's branch starts from if it doesn't exist yet: d.Base when set, else the
-// remote's default branch, fetched first, so a new branch has every PR merged so far. An existing
-// branch is checked out as it is, so base doesn't matter (and nothing is fetched). With no remote
-// it is HEAD; when the fetch fails (offline) it is HEAD too, with a warning in the job's log.
+// remote's default branch, fetched first, so a new branch has every PR merged so far. Under
+// merge_policy local without local_push, local merges never reach the remote, so it is the local
+// default branch instead (still fetched and fast-forwarded first). An existing branch is checked
+// out as it is, so base doesn't matter (and nothing is fetched). With no remote it is HEAD; when
+// the fetch fails (offline) it is HEAD too, with a warning in the job's log.
 func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 	if d.Base != "" {
 		return d.Base, nil
@@ -196,7 +199,11 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 		err = d.Git.Fetch(fctx, root, remote, def)
 		cancel()
 		if err == nil {
-			return "refs/remotes/" + remote + "/" + def, d.fastForward(ctx, plan, remote, def)
+			ref := "refs/remotes/" + remote + "/" + def
+			if d.Config.MergePolicy == config.MergeLocal && !d.Config.LocalPush {
+				ref = "refs/heads/" + def
+			}
+			return ref, d.fastForward(ctx, plan, remote, def)
 		}
 		err = fmt.Errorf("fetch %s %s failed: %w", remote, def, err)
 	} else {

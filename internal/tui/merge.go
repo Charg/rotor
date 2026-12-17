@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -39,17 +40,21 @@ func (m *Model) merge(id ticket.ID, status ticket.Status) tea.Cmd {
 	}
 }
 
-// confirmMerge asks to confirm plan: a fast-forward, or a merge commit when the branch has
-// diverged. Only y merges, and only as confirmed: a merge commit is never made for a fast-forward
-// the user was asked about.
+// confirmMerge asks to confirm plan with its Prompt: a squash (local_squash), a fast-forward, or a
+// merge commit when the branch has diverged, each pushed with local_push. Only y merges, and only
+// as confirmed: a merge commit is never made for a fast-forward or squash the user was asked
+// about. A remote that moved before the push is a notice to press m again.
 func (m *Model) confirmMerge(plan merge.LocalMerge) {
 	prompt := plan.Prompt()
 	if plan.Warning != "" {
 		prompt = plan.Warning + ". " + prompt
 	}
-	cfg, mergeCommit := m.opts.Config, !plan.FastForward && !plan.Merged
+	cfg, mergeCommit := m.opts.Config, !plan.FastForward && !plan.Merged && !plan.Squash
 	m.ask(prompt, m.run("merge", func(ctx context.Context) (string, error) {
 		res, err := action.Merge(ctx, gitx.Git{}, cfg, plan.ID, mergeCommit)
+		if _, ok := errors.AsType[*merge.RemoteMovedError](err); ok {
+			return "", fmt.Errorf("%w: nothing landed, press m to accept on the new tip", err)
+		}
 		if err != nil {
 			return "", err
 		}

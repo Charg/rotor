@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -128,5 +129,47 @@ func (b *actionBoard) press(t *testing.T, keys ...string) {
 				cmd = nil
 			}
 		}
+	}
+}
+
+// Under local_squash m asks to squash, even a diverged branch, with no merge commit to confirm.
+func TestActionMergeSquash(t *testing.T) {
+	b := mergeBoard(t, true)
+	b.opts.Config.LocalSquash = true
+	head := testutil.Git(t, b.root, "rev-parse", "main")
+	b.press(t, "m")
+	if b.mode != modeConfirm || b.confirm.prompt != "squash 00001 (1 commit) onto main as one commit?" {
+		t.Fatalf("mode %v, prompt %q", b.mode, b.confirm.prompt)
+	}
+	b.press(t, "y")
+	b.wantNotice(t, "00001 → done: squashed", false)
+	if f := b.job(t); f.Status != ticket.Done {
+		t.Errorf("job %s", f.Status)
+	}
+	if n := testutil.Git(t, b.root, "rev-list", "--count", "--merges", "main"); n != "0" {
+		t.Errorf("merge commits %s, want none", n)
+	}
+	if p := testutil.Git(t, b.root, "rev-parse", "main^"); p != head {
+		t.Errorf("squash's parent %s, want %s", p, head)
+	}
+}
+
+// With local_push the prompt and the notice say where it goes.
+func TestActionMergeSquashPush(t *testing.T) {
+	b := mergeBoard(t, false)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	testutil.Git(t, b.root, "init", "-q", "--bare", bare)
+	testutil.Git(t, b.root, "remote", "add", "origin", bare)
+	testutil.Git(t, b.root, "push", "-q", "origin", "main")
+	testutil.Git(t, b.root, "remote", "set-head", "origin", "main")
+	b.opts.Config.LocalSquash, b.opts.Config.LocalPush = true, true
+	b.press(t, "m")
+	if b.confirm.prompt != "squash 00001 (1 commit) onto main as one commit and push to origin?" {
+		t.Fatalf("prompt %q", b.confirm.prompt)
+	}
+	b.press(t, "y")
+	b.wantNotice(t, "onto main, pushed to origin", false)
+	if got, want := testutil.Git(t, bare, "rev-parse", "main"), testutil.Git(t, b.root, "rev-parse", "main"); got != want {
+		t.Errorf("origin's main %s, local %s", got, want)
 	}
 }

@@ -451,6 +451,24 @@ just test   # go test ./...
   once per (head, base tip) pair (`MergeRecord.Updated`, `UpdatedBase`): a landing moves the base,
   and the next pass updates every other behind PR of the repo. A failed compare counts as not
   behind and is logged once per head (`MergeRecord.CompareFailed`).
+- A local accept (`merge.MergeLocal`, board key `m`, `rotor job merge`) lands one target
+  commit: with `local_squash` a new commit on HEAD (`gitx.Git.MergeTree` + `CommitTree`, message
+  `CommitTitle`, the PR body from `jobBody` and a `Rotor-Job: <NNNNN>` trailer), otherwise the
+  branch tip or a confirmed two-parent merge commit. The target is built without touching the
+  main checkout, saved in the merge record (`MergeRecord.Landing`) before anything moves, and
+  only then is the checkout fast-forwarded to it (`git merge --ff-only <target>`): never
+  `git merge` into the checkout itself. A rerun whose recorded target is in HEAD only finishes
+  the done transition; a new branch tip gets a new target. With `local_push` it first fetches
+  and fast-forwards the default branch (`syncBase`; local commits the remote lacks are a
+  `*merge.BaseAheadError`), then pushes the target (`gitx.Git.PushCommit`, never forced; a
+  rejection is `*merge.RemoteMovedError`) before the checkout moves, so a crash after the push is
+  finished by the next run's fetch. A conflict changes nothing: `MergeLocal` records it
+  (`MergeRecord.LocalConflict`, with the stay in merging) and logs it once, and the merge
+  watcher's next pass sends the job back through `prBounce` (a PR round, counted against
+  `max_pr_rounds`) with `grade.JobConflictFeedback` of no URL. The CLI and board never send to
+  terminals themselves. Under `merge_policy = "local"` without `local_push`, dispatch cuts a new
+  branch from the local default branch (`refs/heads/<default>`, after the usual fetch and
+  fast-forward), since local merges never reach the remote; otherwise from `<remote>/<default>`.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

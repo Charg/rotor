@@ -9,6 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/testutil"
@@ -406,5 +411,111 @@ func writeRecord(t *testing.T, root, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// localConflictProject is a merge_policy local project whose job's branch conflicts with main on
+// work.txt, its worker idle in a fake core.
+func localConflictProject(t *testing.T) (config.Config, *hctest.Fake, string) {
+	t.Helper()
+	core := hctest.New()
+	w, err := core.Run(t.Context(), hc.RunParams{Labels: map[string]string{hc.LabelRole: hc.RoleWorker}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SetStatus(w.Address, &hc.Status{State: hc.StatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := project(t, config.MergeLocal, ticket.Merging, `worker: "`+w.Address+`"`)
+	testutil.WriteFile(t, cfg.Root, "work.txt", "main's own\n")
+	testutil.Git(t, cfg.Root, "add", "work.txt")
+	testutil.Git(t, cfg.Root, "commit", "-q", "-m", "main's work")
+	return cfg, core, w.Address
+}
+
+// A conflicting local accept leaves the job in merging; the merge watcher's next pass sends it
+// back to its worker, once, as a PR round.
+func TestLocalConflictBouncesToWorker(t *testing.T) {
+	cfg, core, worker := localConflictProject(t)
+	ctx := t.Context()
+	for range 2 {
+		_, err := merge.MergeLocal(ctx, gitx.Git{}, cfg, id1, true)
+		if _, ok := errors.AsType[*merge.LocalConflictError](err); !ok {
+			t.Fatalf("MergeLocal = %v, want a conflict", err)
+		}
+	}
+	if s := status(t, cfg.Data).Status; s != ticket.Merging {
+		t.Fatalf("status %s, want merging", s)
+	}
+	evs, err := events.Read(cfg.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 || !strings.Contains(evs[0].Detail, "conflicts with main on work.txt") {
+		t.Fatalf("events %+v, want the conflict logged once", evs)
+	}
+
+	w := &merge.Watcher{Config: cfg, Git: gitx.Git{}, Core: core}
+	if _, err := w.WatchMerge(ctx, id1); err != nil {
+		t.Fatal(err)
+	}
+	f := status(t, cfg.Data)
+	if f.Status != ticket.InProgress {
+		t.Fatalf("status %s, want in-progress", f.Status)
+	}
+	sent := core.Sent(worker)
+	if len(sent) != 1 {
+		t.Fatalf("worker got %d messages", len(sent))
+	}
+	for _, want := range []string{
+		"rotor: merging " + branch + " into main conflicts, so the job couldn't be accepted (round 1/3 of max_pr_rounds).",
+		"conflicting files: work.txt.",
+		"`git merge main` into " + branch,
+	} {
+		if !strings.Contains(sent[0], want) {
+			t.Errorf("message lacks %q:\n%s", want, sent[0])
+		}
+	}
+	if ev := lastEvent(t, cfg.Data); ev.From != "merging" || ev.To != "in-progress" ||
+		ev.Detail != "PR round 1/3: merging "+branch+" into main conflicts on work.txt" {
+		t.Fatalf("event %+v", ev)
+	}
+
+	// Back in merging with the same branch: the old conflict sends nothing more.
+	if _, _, err := job.Transition(cfg.Data, job.Request{Serial: id1.Job, To: ticket.Grading, Actor: ticket.Worker}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := job.Transition(cfg.Data, job.Request{Serial: id1.Job, To: ticket.Merging, Actor: ticket.Rotor}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := w.WatchMerge(ctx, id1)
+	if err != nil || !strings.Contains(detail, merge.AwaitingLocal) {
+		t.Fatalf("WatchMerge = %q, %v; want the awaiting notice", detail, err)
+	}
+	if got := core.Sent(worker); len(got) != 1 || status(t, cfg.Data).Status != ticket.Merging {
+		t.Fatalf("worker got %d messages, status %s", len(got), status(t, cfg.Data).Status)
+	}
+}
+
+// A conflict with max_pr_rounds used up fails the job.
+func TestLocalConflictFailsPastMaxPRRounds(t *testing.T) {
+	cfg, core, worker := localConflictProject(t)
+	cfg.MaxPRRounds = 1
+	if err := events.Append(cfg.Data, events.Event{Ticket: id1.String(), From: "merging", To: "in-progress", Actor: "rotor",
+		Detail: "PR round 1/1: an earlier conflict"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg.LocalSquash = true // a squash conflicts the same way, with nothing to confirm
+	if _, err := merge.MergeLocal(t.Context(), gitx.Git{}, cfg, id1, false); err == nil {
+		t.Fatal("MergeLocal: want a conflict")
+	}
+	if _, err := (&merge.Watcher{Config: cfg, Git: gitx.Git{}, Core: core}).WatchMerge(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	if s := status(t, cfg.Data).Status; s != ticket.Failed {
+		t.Fatalf("status %s, want failed", s)
+	}
+	if got := core.Sent(worker); len(got) != 0 {
+		t.Fatalf("worker got %q", got)
 	}
 }

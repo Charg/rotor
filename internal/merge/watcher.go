@@ -10,8 +10,8 @@
 // max_attempts, and a conflict with the base or a review requesting changes sends it back as a PR
 // round, counted against max_pr_rounds.
 // With merge_policy local, or pr/auto in a repository with no remote, the job waits in merging
-// until a person accepts it, and MergeLocal merges its branch into the default branch in the main
-// checkout. The reconciler reaps done jobs afterwards.
+// until a person accepts it, and MergeLocal lands its branch on the default branch in the main
+// checkout (one squashed commit with local_squash). The reconciler reaps done jobs afterwards.
 package merge
 
 import (

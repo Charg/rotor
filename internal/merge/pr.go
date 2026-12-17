@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/review"
@@ -49,7 +50,9 @@ type Watcher struct {
 // ("" when nothing changed, or the step was a transition or job update, which log themselves).
 //
 //   - local (configured, or pr/auto with no remote): once per stay in merging, a notice that the
-//     job waits for a person to accept it (board key m, `rotor job merge`).
+//     job waits for a person to accept it (board key m, `rotor job merge`); when an accept in
+//     this stay found the branch conflicting with the default branch, the job goes back to its
+//     worker instead (localConflict, a PR round like a PR's conflict).
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto, once the PR is recorded again after a review PR round: post the worker's replies
@@ -79,6 +82,9 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 	}
 	switch {
 	case target.Policy == config.MergeLocal:
+		if bounced, err := w.localConflict(ctx, t, target); bounced || err != nil {
+			return wait, err
+		}
 		if len(t.waiting) > 0 {
 			return wait, nil
 		}
@@ -107,6 +113,31 @@ func (w *Watcher) forJob(t subject) *Watcher {
 	c := *w
 	c.Config = t.cfg
 	return &c
+}
+
+// localConflict sends t back to its worker when a local accept in this stay in merging found its
+// branch, at its current tip, conflicting with the default branch (MergeRecord.LocalConflict): a
+// PR round for a conflict (prBounce), with feedback naming the files.
+func (w *Watcher) localConflict(ctx context.Context, t subject, target Target) (bool, error) {
+	rec, err := loadRecord[MergeRecord](MergeRecordPath(w.data(), t.ID))
+	if err != nil || rec.LocalConflict == nil {
+		return false, err
+	}
+	c := *rec.LocalConflict
+	round, err := mergingRound(w.data(), t.ID)
+	if err != nil || c.Round != round {
+		return false, err
+	}
+	if tip, err := w.Git.Rev(ctx, w.Config.Root, "refs/heads/"+t.Branch); err != nil || tip != c.BranchTip {
+		return false, err
+	}
+	files := strings.Join(c.Files, ", ")
+	what := fmt.Sprintf("merging %s into %s conflicts on %s", t.Branch, target.Base, files)
+	return true, w.prBounce(ctx, t, target, reasonConflict, StatusConflicts, what, nil, func(n, limit int) string {
+		return grade.JobConflictFeedback(grade.PRConflict{
+			Base: target.Base, Branch: t.Branch, Files: files, Verify: w.Config.Verify, Round: n, Limit: limit,
+		})
+	})
 }
 
 // notifyLocal returns the awaiting-local-merge notice unless it was logged since t went to merging.
@@ -336,15 +367,20 @@ func (w *Watcher) markBounced(t subject, why string) error {
 
 // body is t's PR body (JobBody).
 func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
-	data := w.data()
-	root := w.Config.Root
+	return jobBody(ctx, w.Git, w.data(), w.Config.Root, t)
+}
+
+// jobBody is t's PR body (JobBody), from the result notes and review report in the data directory
+// data and the branch's commits in the main checkout root: a PR's body and a local squash's
+// message alike.
+func jobBody(ctx context.Context, git gitx.Git, data, root string, t subject) (string, error) {
 	result, err := os.ReadFile(job.ResultPath(data, t.ID.Job))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	commits := map[int][]string{}
 	for _, tk := range t.Job.Tickets {
-		shas, err := job.TicketCommits(ctx, w.Git, root, t.Branch, tk.ID)
+		shas, err := job.TicketCommits(ctx, git, root, t.Branch, tk.ID)
 		if err != nil {
 			return "", fmt.Errorf("find %s's commits: %w", tk.ID, err)
 		}

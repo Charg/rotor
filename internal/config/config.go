@@ -54,8 +54,13 @@ type Config struct {
 	UsageLimitBackoff time.Duration `toml:"usage_limit_backoff"`
 	ThrottleBackoff   time.Duration `toml:"throttle_backoff"`
 	MergePolicy       string        `toml:"merge_policy"`
-	WorktreeRoot      string        `toml:"worktree_root"`
-	Verify            []string      `toml:"verify"`
+	// LocalSquash and LocalPush apply only under an effective merge_policy of local (merge.MergeLocal).
+	// LocalSquash lands an accepted job on the default branch as one commit; LocalPush pushes what
+	// landed to the remote's default branch (never forced) before the main checkout moves.
+	LocalSquash  bool     `toml:"local_squash"`
+	LocalPush    bool     `toml:"local_push"`
+	WorktreeRoot string   `toml:"worktree_root"`
+	Verify       []string `toml:"verify"`
 	// Setup are commands run in order, each through sh -c, in a job's freshly created worktree
 	// before its worker starts. The first failure fails the dispatch.
 	Setup []string `toml:"setup"`

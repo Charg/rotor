@@ -68,6 +68,32 @@ type MergeRecord struct {
 	StallRound int       `json:"stall_round,omitempty"`
 	StallState string    `json:"stall_state,omitempty"`
 	StallSince time.Time `json:"stall_since,omitzero"`
+	// Landing is the commit a local accept lands (MergeLocal), saved before the main checkout or
+	// the remote moves, so a rerun lands nothing twice.
+	Landing *Landing `json:"landing,omitempty"`
+	// LocalConflict is the conflict a local accept last found (MergeLocal): the merge watcher sends
+	// the job back to its worker for it (localConflict).
+	LocalConflict *LocalConflict `json:"local_conflict,omitempty"`
+}
+
+// LocalConflict is a local accept's conflict between a job's branch and the default branch.
+type LocalConflict struct {
+	Files []string `json:"files"`
+	// BranchTip and BaseTip are the commits that conflict.
+	BranchTip string `json:"branch_tip"`
+	BaseTip   string `json:"base_tip"`
+	// Round is the stay in merging (mergingRound) it was found in: only that stay bounces for it.
+	Round int `json:"round"`
+}
+
+// Landing is the commit MergeLocal moves the default branch to.
+type Landing struct {
+	// Target is the commit the default branch ends at: a squash, a merge commit or the branch tip.
+	Target string `json:"target"`
+	// BranchTip is the job's branch tip Target was built from: a new tip needs a new target.
+	BranchTip string `json:"branch_tip"`
+	// BaseBefore is the default branch's tip Target was built on.
+	BaseBefore string `json:"base_before"`
 }
 
 // MergeRecordPath is <data>/state/merge/<NNNNN>-<NN>.json.
