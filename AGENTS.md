@@ -681,6 +681,10 @@ just test   # go test ./...
   "app never showed".
 - Test git behaviour against a real repository with a bare `origin` (see
   `internal/merge/merge_test.go`) rather than canned git output; canned `GH` output is fine.
+- The `gh` fakes answer by the joined arguments, so a new `gh` call on an existing path (doctor's
+  `gh repo view --json url`, merge's `gh api ... compare/`) needs a canned reply in every test
+  that reaches it, or the call fails there: add it to the shared helpers (`compareCmd` in
+  `internal/merge/merge_test.go`), not test by test.
 - macOS path bugs (its `/tmp` is a symlink to `/private/tmp`) reproduce on Linux: point the path
   under test (`cfg.WorktreeRoot`, or `TMPDIR` for a whole run) at an `os.Symlink` to a real
   directory under `t.TempDir()`.
