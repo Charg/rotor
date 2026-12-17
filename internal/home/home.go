@@ -15,6 +15,8 @@ const (
 	Jobs = "jobs"
 	// State holds rotor's runtime state: records, the event log, rounds, reports, costs, locks.
 	State = "state"
+	// Goals holds the project's goals, one <slug>/ per goal (see internal/goal).
+	Goals = "goals"
 )
 
 // CheckoutFile, in a project's data directory, names the main checkout the directory belongs to.
