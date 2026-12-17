@@ -4,6 +4,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/limit"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
@@ -141,8 +145,103 @@ func TestPassHeldGoalDeadWorkerWaits(t *testing.T) {
 		t.Errorf("waiting = %+v", p.Waiting)
 	}
 	writeGoal(t, root, "port", "active")
-	r.Pass(t.Context())
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
 	if got := fx.Calls(); !slices.Equal(got, []string{"redispatch 00001"}) {
 		t.Errorf("calls = %q, want the redispatch", got)
+	}
+}
+
+// parkedJob is a project with job 00001 of goal port, held, in progress with a live idle worker
+// and parked feedback.
+func parkedJob(t *testing.T) (root string, core *hctest.Fake, worker string, r *reconcile.Reconciler) {
+	t.Helper()
+	root = t.TempDir()
+	core = hctest.New()
+	term, err := core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleWorker, hc.LabelJob: "00001",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SetStatus(term.Address, &hc.Status{State: hc.StatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	writeGoal(t, root, "port", "held", "hold: paused")
+	writeJob(t, root, 1, ticket.InProgress, "goal: port", "worker: "+term.Address)
+	if err := ticket.SaveFeedback(root, id(1), "rotor: fix it"); err != nil {
+		t.Fatal(err)
+	}
+	r = &reconcile.Reconciler{Config: newConfig(root, 2), Core: core, Effects: &fakeEffects{}, Git: worktrees{root}}
+	return root, core, term.Address, r
+}
+
+// A goal abandoned while held no longer shares max_workers, but its job's parked feedback still
+// reaches the live worker.
+func TestPassDeliversParkedFeedbackAfterAbandon(t *testing.T) {
+	root, core, worker, r := parkedJob(t)
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	writeGoal(t, root, "port", "abandoned")
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if sent := core.Sent(worker); !slices.Equal(sent, []string{"rotor: fix it"}) {
+		t.Errorf("worker was told %q, want the parked feedback", sent)
+	}
+	if fb, _ := ticket.PendingFeedback(root, id(1)); fb != "" {
+		t.Errorf("feedback still parked: %q", fb)
+	}
+}
+
+// While the account hold holds, parked feedback waits; once it lifts it is told.
+func TestPassParkedFeedbackWaitsForAccountHold(t *testing.T) {
+	root, core, worker, r := parkedJob(t)
+	writeGoal(t, root, "port", "active")
+	start := time.Now()
+	if _, err := limit.Raise(root, cost.Refused{Kind: cost.RefusalLimit}, limit.Agent{Terminal: "other", Role: hc.RoleGrader},
+		limit.Backoff{Limit: time.Hour}, start); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return start.Add(time.Minute) }
+	r.Pass(t.Context())
+	if sent := core.Sent(worker); len(sent) != 0 {
+		t.Errorf("told %q under the account hold", sent)
+	}
+	r.Now = func() time.Time { return start.Add(2 * time.Hour) }
+	r.Pass(t.Context())
+	if sent := core.Sent(worker); !slices.Equal(sent, []string{"rotor: fix it"}) {
+		t.Errorf("worker was told %q after the hold, want the parked feedback", sent)
+	}
+}
+
+// A restart after the send but before the clear: the mark names the worker, so the feedback is
+// cleared without telling it again. A mark for another terminal is a dispatch's: left alone.
+func TestPassParkedFeedbackRestart(t *testing.T) {
+	root, core, worker, r := parkedJob(t)
+	writeGoal(t, root, "port", "active")
+	path := ticket.FeedbackPath(root, id(1))
+	if err := ticket.MarkSending(path, "t-new"); err != nil {
+		t.Fatal(err)
+	}
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if fb, _ := ticket.PendingFeedback(root, id(1)); fb != "rotor: fix it" || len(core.Sent(worker)) != 0 {
+		t.Errorf("another terminal's mark: feedback %q, sent %q", fb, core.Sent(worker))
+	}
+	if err := ticket.UnmarkSending(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := ticket.MarkSending(path, worker); err != nil {
+		t.Fatal(err)
+	}
+	if p := r.Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if fb, _ := ticket.PendingFeedback(root, id(1)); fb != "" || len(core.Sent(worker)) != 0 {
+		t.Errorf("own mark: feedback %q, sent %q; want cleared, nothing sent again", fb, core.Sent(worker))
 	}
 }

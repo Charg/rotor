@@ -275,6 +275,8 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+	// parkedFail backs off a job whose parked feedback failed to send (deliverParked).
+	parkedFail map[ticket.ID]time.Time
 
 	// last is the last Record written (or read back at the first pass, when loaded is set).
 	last   *Record

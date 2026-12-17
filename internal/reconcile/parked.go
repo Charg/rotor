@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -21,17 +23,17 @@ func ParkedDeliveredDetail(slug, worker string) string {
 	return "goal " + slug + " active again: parked feedback told to worker " + worker
 }
 
-// deliverParked tells each in-progress job of a goal that is no longer held, whose live recorded
-// worker never got a send-back's feedback because the goal was held then (dispatch.Parked parks it
-// as the job's waiting feedback, ticket.SaveFeedback), that feedback through dispatch.Tell, then
-// clears it. A job whose worker is gone keeps it for its replacement's first prompt, as for any
-// lost feedback. The send is marked first (ticket.MarkSending), so a restart never tells it twice;
-// a mark for another terminal is a dispatch's, which settles it. While the account hold holds it
-// tells nothing.
+// deliverParked tells each in-progress job of a goal that is not held now (goal.Holding: active
+// again, confirm, done or abandoned), whose live recorded worker never got a send-back's feedback
+// because the goal was held then (dispatch.Parked parks it as the job's waiting feedback,
+// ticket.SaveFeedback), that feedback through dispatch.Tell, then clears it. It asks the goal
+// itself rather than GoalFacts, which names only goals that share max_workers, so a goal abandoned
+// while held still gets its parked feedback told. A job whose worker is gone keeps it for its
+// replacement's first prompt, as for any lost feedback. The send is marked first
+// (ticket.MarkSending), so a restart never tells it twice; a mark for another terminal is a
+// dispatch's, which settles it. A failed send backs the job off (backoffBase) so it isn't retried
+// every pass. While the account hold holds it tells nothing.
 func (r *Reconciler) deliverParked(ctx context.Context, s State) error {
-	if !s.Goals.On {
-		return nil
-	}
 	data := r.data()
 	if _, held, _ := limit.Held(data, r.now()); held {
 		return nil
@@ -44,26 +46,48 @@ func (r *Reconciler) deliverParked(ctx context.Context, s State) error {
 	}
 	var errs []error
 	for _, f := range s.jobs() {
+		if f.Status != ticket.InProgress || f.Goal == "" || f.Worker == "" || !live[f.Worker] {
+			continue
+		}
 		id := ticket.JobID(f.Serial)
-		slug := s.Goals.of(id)
-		if f.Status != ticket.InProgress || slug == "" || f.Worker == "" || !live[f.Worker] {
+		if r.parkedBackedOff(id) {
 			continue
 		}
-		if _, _, held := s.Goals.held(id); held {
-			continue
-		}
-		if err := r.tellParked(ctx, id, slug, f.Worker); err != nil {
+		if err := r.tellParked(ctx, id, f.Goal, f.Worker); err != nil {
+			r.parkedFailed(id)
 			errs = append(errs, fmt.Errorf("tell %s its parked feedback: %w", id, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// tellParked tells worker job id's waiting feedback, if any, and clears it once told.
+// parkedBackedOff reports whether a parked send to job id failed less than backoffBase ago.
+func (r *Reconciler) parkedBackedOff(id ticket.ID) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	until, ok := r.parkedFail[id]
+	return ok && r.now().Before(until)
+}
+
+// parkedFailed backs job id's parked send off for backoffBase.
+func (r *Reconciler) parkedFailed(id ticket.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.parkedFail == nil {
+		r.parkedFail = map[ticket.ID]time.Time{}
+	}
+	r.parkedFail[id] = r.now().Add(backoffBase)
+}
+
+// tellParked tells worker job id's waiting feedback, if any and goal slug isn't held, and clears
+// it once told.
 func (r *Reconciler) tellParked(ctx context.Context, id ticket.ID, slug, worker string) error {
 	data := r.data()
 	text, err := ticket.PendingFeedback(data, id)
 	if err != nil || text == "" {
+		return err
+	}
+	if _, held, err := goal.Holding(data, slug); err != nil || held {
 		return err
 	}
 	path := ticket.FeedbackPath(data, id)
