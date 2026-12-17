@@ -43,7 +43,7 @@ The commands you use:
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
 | `rotor job waive <NNNNN> --reason "<why>"` | person only: move a job in or failed at code review to merging; never run it, suggest it |
-| `rotor job merge <NNNNN>` | accept a merging job's branch (merge_policy local) |
+| `rotor job merge <NNNNN>` | accept a merging job: merge (or squash and push, per config) its branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
 | `rotor concern ls [--all] [--json]` | the open concerns in the inbox (`--all`: resolved ones too) |

@@ -56,7 +56,7 @@ func TestMgmtSkill(t *testing.T) {
 		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
 		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
 		// The PR stage is merging; "review" is the code review stage's word.
-		"stalled in merging", "accept a merging job", "The job is in merging",
+		"stalled in merging", "accept a merging job", "The job is in merging", "squash and push, per config",
 		// Code review: what it is, the report, and that only the person waives.
 		"### `rotor: failed <NNNNN> at review`", "**Code review** is the stage between grading and merging",
 		"`state/reports/<NNNNN>.json`", "`blocking` ones", "`rejected` ones", "max_review_rounds",
