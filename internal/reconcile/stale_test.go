@@ -151,6 +151,8 @@ func TestStaleSlots(t *testing.T) {
 	}
 	gone := filepath.Join(t.TempDir(), "00007")
 	for _, rec := range []slot.Record{
+		// A review worktree of job 00004, in review, not made yet: never stale.
+		{Slot: 4, Worktree: filepath.Join(p.cfg.WorktreeDir(), "proj-00004-review-tests"), Job: "00004"},
 		{Slot: 1, Worktree: dispatch.JobPlanFor(p.cfg, f1).Worktree, Job: "00001"},
 		{Slot: 2, Worktree: gone, Job: "00007"},
 		{Slot: 3, Worktree: dispatch.JobPlanFor(p.cfg, f5).Worktree, Job: "00005"},

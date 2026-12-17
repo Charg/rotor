@@ -133,11 +133,14 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	if core != nil {
 		add(planner(ctx, core, cfg))
 	}
+	var stale Stale
 	if d.Stale != nil {
 		// One look covers every repo of the project.
-		add(CheckStale(d.Stale(ctx, cfg, core)))
+		var err error
+		stale, err = d.Stale(ctx, cfg, core)
+		add(CheckStale(stale, err))
 	}
-	add(CheckSlots(cfg))
+	add(CheckSlots(cfg, stale.OrphanSlots))
 
 	if p.Path == "" {
 		add(d.repoChecks(ctx, cfg, true)...)

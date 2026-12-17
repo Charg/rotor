@@ -71,7 +71,15 @@ func (a *app) doctorStale(ctx context.Context, cfg config.Config, core doctor.Co
 		return doctor.Stale{}, err
 	}
 	s := doctor.Stale{NoTerminals: rep.NoTerminals}
+	for _, it := range rep.Items {
+		if it.Kind == reconcile.StaleSlot {
+			s.OrphanSlots = append(s.OrphanSlots, it.Slot)
+		}
+	}
 	for _, k := range reconcile.StaleKinds {
+		if k == reconcile.StaleSlot {
+			continue // the slots check reports them
+		}
 		if n, unsafe := rep.Count(k); n > 0 {
 			s.Counts = append(s.Counts, doctor.StaleCount{Noun: k.Noun(n), N: n, Unsafe: unsafe})
 		}
