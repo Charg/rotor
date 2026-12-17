@@ -2,6 +2,7 @@ package cost_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -116,4 +117,124 @@ func TestFind(t *testing.T) {
 	if _, err := cost.Find("*"); !errors.Is(err, cost.ErrNoTranscript) {
 		t.Fatalf("Find(*) = %v, want ErrNoTranscript", err)
 	}
+}
+
+// transcript writes an empty transcript for session id under dir's project directory project and
+// returns its path.
+func transcript(t testing.TB, dir, project, id string) string {
+	t.Helper()
+	p := filepath.Join(dir, "projects", project, id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestProjectDir(t *testing.T) {
+	if got := cost.ProjectDir("/home/x/code/rotor-wt.d/00_89"); got != "-home-x-code-rotor-wt-d-00-89" {
+		t.Fatalf("ProjectDir = %q", got)
+	}
+}
+
+func TestFindHinted(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	cwd := "/home/x/wt/00001"
+	hinted := transcript(t, dir, cost.ProjectDir(cwd), "0b8e5f3c-1111-4222-8333-444455556666")
+	// A copy in a directory the glob would reach first loses to the hinted one.
+	transcript(t, dir, "-a-first", "0b8e5f3c-1111-4222-8333-444455556666")
+	elsewhere := transcript(t, dir, "-home-x-other", "1b8e5f3c-1111-4222-8333-444455556666")
+
+	if got, err := cost.FindHinted(cwd, "0b8e5f3c-1111-4222-8333-444455556666"); err != nil || got != hinted {
+		t.Fatalf("FindHinted(hinted) = %q, %v; want %q", got, err, hinted)
+	}
+	if got, err := cost.FindHinted(cwd, "1b8e5f3c-1111-4222-8333-444455556666"); err != nil || got != elsewhere {
+		t.Fatalf("FindHinted(fallback) = %q, %v; want %q", got, err, elsewhere)
+	}
+	if _, err := cost.FindHinted(cwd, "9b8e5f3c-1111-4222-8333-444455556666"); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("FindHinted(missing) = %v, want ErrNoTranscript", err)
+	}
+	if _, err := cost.FindHinted(cwd, "../x"); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("FindHinted(../x) = %v, want ErrNoTranscript", err)
+	}
+	// $CLAUDE_CONFIG_DIR is honoured: another config directory has none of them.
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	if _, err := cost.FindHinted(cwd, "0b8e5f3c-1111-4222-8333-444455556666"); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("FindHinted(other config dir) = %v, want ErrNoTranscript", err)
+	}
+}
+
+func TestIndexListsOnce(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{
+		"0b8e5f3c-1111-4222-8333-444455556666",
+		"1b8e5f3c-1111-4222-8333-444455556666",
+		"2b8e5f3c-1111-4222-8333-444455556666",
+	}
+	transcript(t, dir, "-home-x-wt-00001", ids[0])
+	transcript(t, dir, "-home-x-wt-00002", ids[1])
+	transcript(t, dir, "-home-x-wt-00002", ids[2])
+	transcript(t, dir, "-home-x-wt-00003", ids[2]) // FindIn takes the first in name order
+	if err := os.WriteFile(filepath.Join(dir, "projects", "stray"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x := cost.NewIndex(dir)
+	for _, id := range ids {
+		want, err := cost.FindIn(dir, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := x.Find(id); err != nil || got != want {
+			t.Fatalf("Index.Find(%s) = %q, %v; want %q", id, got, err, want)
+		}
+	}
+	if _, err := x.Find("9b8e5f3c-1111-4222-8333-444455556666"); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("Index.Find(missing) = %v, want ErrNoTranscript", err)
+	}
+	if _, err := x.Find("*"); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("Index.Find(*) = %v, want ErrNoTranscript", err)
+	}
+	if n := x.Listings(); n != 1 {
+		t.Fatalf("Listings = %d, want 1", n)
+	}
+	// No projects/ at all: every session is missing.
+	if _, err := cost.NewIndex(t.TempDir()).Find(ids[0]); !errors.Is(err, cost.ErrNoTranscript) {
+		t.Fatalf("Index.Find(no projects) = %v, want ErrNoTranscript", err)
+	}
+}
+
+// BenchmarkFind resolves 50 sessions among 500 project directories with a glob per session (FindIn)
+// and through one listing (Index).
+func BenchmarkFind(b *testing.B) {
+	dir := b.TempDir()
+	var ids []string
+	for i := range 500 {
+		id := fmt.Sprintf("%08d-1111-4222-8333-444455556666", i)
+		transcript(b, dir, fmt.Sprintf("-home-x-wt-%05d", i), id)
+		if i%10 == 0 {
+			ids = append(ids, id)
+		}
+	}
+	b.Run("glob", func(b *testing.B) {
+		for b.Loop() {
+			for _, id := range ids {
+				if _, err := cost.FindIn(dir, id); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
+	b.Run("index", func(b *testing.B) {
+		for b.Loop() {
+			x := cost.NewIndex(dir)
+			for _, id := range ids {
+				if _, err := x.Find(id); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	})
 }

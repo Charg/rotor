@@ -284,7 +284,7 @@ func writeDigest(data string, f *job.Job) string {
 		if len(refs) == 0 {
 			return ""
 		}
-		d := cost.Build(cost.Job{Serial: f.Serial, Slug: f.Slug, Kind: f.Playbook().Kind, Tickets: len(f.Tickets)}, refs, cost.Find)
+		d := cost.Build(cost.Job{Serial: f.Serial, Slug: f.Slug, Kind: f.Playbook().Kind, Tickets: len(f.Tickets)}, refs, cost.NewIndex(cost.ConfigDir()).Find)
 		_, err = cost.Write(data, d)
 	}
 	if err != nil {
