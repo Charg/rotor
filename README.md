@@ -20,6 +20,7 @@ stateDiagram-v2
 
     [*] --> draft
     draft --> ready : rotor job ready
+    ready --> draft : rotor job park (never dispatched)
     ready --> in_progress : rotor dispatches a worker
     in_progress --> needs_input : rotor job ask
     needs_input --> in_progress : rotor job answer

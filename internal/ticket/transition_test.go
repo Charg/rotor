@@ -22,6 +22,7 @@ type move struct {
 // package job).
 var allowed = []move{
 	{ticket.Draft, ticket.Ready, ticket.Human},
+	{ticket.Ready, ticket.Draft, ticket.Human}, // parked with its job
 	{ticket.Ready, ticket.Done, ticket.Worker}, // a job's worker checks off a ticket
 	{ticket.Done, ticket.Ready, ticket.Rotor},  // a job's graders reopen a ticket for revision
 }
