@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // staleRepo is a project with a failed job's clean worktree, a dirty orphan worktree and a
@@ -186,4 +187,95 @@ func TestReapStaleKeepsUnreadJob(t *testing.T) {
 	if !exists(t, live) {
 		t.Errorf("--yes removed the unread job's worktree:\n%s", out)
 	}
+}
+
+// branches is the repo's local rotor/* branches, one per line.
+func branches(t *testing.T, repo string) string {
+	t.Helper()
+	return strings.TrimSpace(testutil.Git(t, repo, "branch", "--list", "--format=%(refname:short)", "rotor/*"))
+}
+
+// --force reaps an active job and backs its branch up; --delete-branch deletes a branch with
+// commits instead; the two combine; --delete-branch alone never reaps an active job.
+func TestReapDeleteBranchCmd(t *testing.T) {
+	// dispatched is a project whose job 00001 is dispatched (in progress) with a commit on its branch.
+	dispatched := func(t *testing.T) (repo, wt string, f *job.Job) {
+		t.Helper()
+		repo, wt = readyProject(t)
+		fakeCore(t)
+		if _, _, err := run(t, "-C", wt, "dispatch", "00001"); err != nil {
+			t.Fatal(err)
+		}
+		f, err := job.Find(dataDir(t, repo), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, f.Worktree, "a.txt", "a\n")
+		testutil.Git(t, f.Worktree, "add", "a.txt")
+		testutil.Git(t, f.Worktree, "commit", "-q", "-m", "a")
+		return repo, wt, f
+	}
+
+	t.Run("force backs the branch up", func(t *testing.T) {
+		repo, wt, f := dispatched(t)
+		out, _, err := run(t, "-C", wt, "reap", "--force", "00001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := branches(t, repo); got != "rotor/backup/00001" {
+			t.Errorf("branches = %q, want the backup only\n%s", got, out)
+		}
+		if exists(t, f.Worktree) {
+			t.Error("worktree kept")
+		}
+	})
+
+	t.Run("delete-branch alone refuses an active job", func(t *testing.T) {
+		repo, wt, f := dispatched(t)
+		if _, _, err := run(t, "-C", wt, "reap", "--delete-branch", "00001"); err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Fatalf("err = %v", err)
+		}
+		if !exists(t, f.Worktree) || branches(t, repo) != f.Branch {
+			t.Errorf("refused reap touched the job: branches %q", branches(t, repo))
+		}
+	})
+
+	t.Run("force and delete-branch do both", func(t *testing.T) {
+		repo, wt, f := dispatched(t)
+		out, _, err := run(t, "-C", wt, "reap", "--force", "--delete-branch", "00001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := branches(t, repo); got != "" {
+			t.Errorf("branches = %q, want none\n%s", got, out)
+		}
+		if exists(t, f.Worktree) {
+			t.Error("worktree kept")
+		}
+	})
+
+	t.Run("delete-branch deletes a failed job's branch", func(t *testing.T) {
+		repo, wt, f := dispatched(t)
+		if _, _, err := job.Transition(dataDir(t, repo), job.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Human}); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := run(t, "-C", wt, "reap", "--delete-branch", "00001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := branches(t, repo); got != "" {
+			t.Errorf("branches = %q, want none\n%s", got, out)
+		}
+		if exists(t, f.Worktree) {
+			t.Error("worktree kept")
+		}
+	})
+
+	t.Run("stale takes no delete-branch", func(t *testing.T) {
+		repo, _ := readyProject(t)
+		fakeCore(t)
+		if _, _, err := run(t, "-C", repo, "reap", "--stale", "--delete-branch"); err == nil {
+			t.Error("--stale --delete-branch: no error")
+		}
+	})
 }

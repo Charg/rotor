@@ -72,9 +72,9 @@ func BackupBranch(serial int, sha string, taken bool) string {
 }
 
 // Reap removes job serial's terminals, tabs, worktree and branch as ReapWith does: force reaps an
-// active job and deletes a branch with commits of its own (rotor reap --force).
+// active job (rotor reap --force). A branch with commits of its own is backed up, never deleted.
 func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResult, error) {
-	return d.ReapWith(ctx, serial, ReapOptions{Active: force, DropBranch: force})
+	return d.ReapWith(ctx, serial, ReapOptions{Active: force})
 }
 
 // ReapWith removes job serial's terminals (its worker, graders, reviewers and judge), their tabs, its
