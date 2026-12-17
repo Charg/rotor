@@ -340,6 +340,8 @@ just test   # go test ./...
   its round's retries and problem kept, `Record.next`; written and logged only when new): not a
   failure, no retry; reviewers and the judge get `ROTOR_SLOT` through `dispatch.SlotEnv`. The
   board shows the wait on the card's review state and in the expanded pane (`(*Model).slotWait`).
+  `rotor doctor` reports slots once per project (`doctor.CheckSlots`: the range, each slot in use,
+  a `Warn` for records whose worktree is gone).
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own
@@ -364,7 +366,8 @@ just test   # go test ./...
   reads, `<NNNNN>` or `<project>-<NNNNN>-review[-<name>]`, and no job of that repo has; a job
   directory whose spec doesn't parse still counts as its job in every repo; unsafe with a live
   terminal labelled with its serial, when dirty, when its branch has commits or when git fails) and entries whose directory is gone
-  (`StaleMissing`). An active job's own worktree, or a review worktree of a job in review, is
+  (`StaleMissing`), then slot records whose worktree is gone (`StaleSlot`, always safe, freed by
+  `slot.Release`). An active job's own worktree, or a review worktree of a job in review, is
   never an item, even with its directory gone. Whether a path git lists sits right under a repo's
   worktree_root, and its spelling there, is `dispatch.UnderWorktreeDir`. Removal is `action.ReapStale` only: prune first
   (`(*Dispatcher).PruneWorktrees`), then `action.Reap` for a job, `RemoveReviewWorktree` for a

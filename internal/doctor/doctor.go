@@ -137,6 +137,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		// One look covers every repo of the project.
 		add(CheckStale(d.Stale(ctx, cfg, core)))
 	}
+	add(CheckSlots(cfg))
 
 	if p.Path == "" {
 		add(d.repoChecks(ctx, cfg, true)...)

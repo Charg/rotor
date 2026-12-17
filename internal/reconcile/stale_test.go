@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -132,6 +133,57 @@ func TestStale(t *testing.T) {
 				t.Errorf("orphans %d (%d unsafe), want 3 (1)", n, unsafe)
 			}
 		})
+	}
+}
+
+// A slot record whose worktree is gone is an orphaned slot, always safe; a slot of a worktree
+// that exists, or of an active job's own worktree even with its directory gone, is not.
+func TestStaleSlots(t *testing.T) {
+	p := staleProject(t, false)
+	data := p.cfg.Data
+	f5, err := job.Find(data, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f1, err := job.Find(data, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "00007")
+	for _, rec := range []slot.Record{
+		{Slot: 1, Worktree: dispatch.JobPlanFor(p.cfg, f1).Worktree, Job: "00001"},
+		{Slot: 2, Worktree: gone, Job: "00007"},
+		{Slot: 3, Worktree: dispatch.JobPlanFor(p.cfg, f5).Worktree, Job: "00005"},
+	} {
+		if err := slot.Claim(data, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := job.Load(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slots []reconcile.StaleItem
+	for _, it := range rep.Items {
+		if it.Kind == reconcile.StaleSlot {
+			slots = append(slots, it)
+		}
+	}
+	if len(slots) != 1 || slots[0].Slot != 2 || slots[0].Path != gone || slots[0].Serial != 7 || len(slots[0].Unsafe()) != 0 {
+		t.Fatalf("slot items = %+v", slots)
+	}
+	if got := slots[0].String(); got != "slot 2: "+gone+" (gone)" {
+		t.Errorf("String = %q", got)
+	}
+	if n, _ := rep.Count(reconcile.StaleSlot); n != 1 || reconcile.StaleSlot.Noun(n) != "orphaned slot" {
+		t.Errorf("count %d, noun %q", n, reconcile.StaleSlot.Noun(n))
+	}
+	if rep.Items[len(rep.Items)-1].Kind != reconcile.StaleSlot {
+		t.Errorf("slots aren't listed last: %v", rep.Items)
 	}
 }
 
