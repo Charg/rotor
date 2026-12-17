@@ -56,6 +56,9 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 	card := []hit{{x0: 0, x1: w, t: target{kind: hitCard, id: id}}}
 
 	title := stText.Render(f.ID() + "  " + f.Title())
+	if f.Status == ticket.Superseded {
+		title = stStruck.Render(f.ID() + "  " + f.Title())
+	}
 	if k := kindSuffix(f); k != "" {
 		title += stDim.Render(" · " + k)
 	}
@@ -211,6 +214,14 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 	if f.Status == ticket.Failed {
 		return stErrText.Render(glyphFailed + " failed"), nil
 	}
+	if f.Status == ticket.Superseded {
+		ids := make([]ticket.ID, len(f.SupersededBy))
+		for i, n := range f.SupersededBy {
+			ids[i] = ticket.JobID(n)
+		}
+		prefix := "superseded by "
+		return stDim.Render(prefix + supersededText(f)), refs(ansi.StringWidth(prefix), ids)
+	}
 	if h := m.heldLine(f); h != "" {
 		var on []ticket.ID
 		if wt, _ := m.held(f); wt.Kind == reconcile.WaitOverlap {
@@ -332,12 +343,18 @@ func phaseCounts(terms []hc.Terminal) string {
 func (m *Model) jobBlockers(f *job.Job) string {
 	var out []string
 	for _, b := range f.BlockedBy {
-		if bf := m.files.Jobs[b]; bf == nil || bf.Status != ticket.Done {
+		if !job.Resolved(b, m.job) {
 			out = append(out, job.FormatSerial(b))
 		}
 	}
 	return strings.Join(out, " ")
 }
+
+// job is the job with serial n, nil when there is none: the getter for job.Resolved.
+func (m *Model) job(n int) *job.Job { return m.files.Jobs[n] }
+
+// supersededText lists the jobs that replace superseded job f: "00119, 00120".
+func supersededText(f *job.Job) string { return job.SerialsText(f.SupersededBy) }
 
 // mergeWaiting lists the jobs in a merging f's merges_after that aren't done (a missing one
 // counts), which hold it from merging (merge.WaitingOn); nil for a job not in merging.
@@ -347,7 +364,7 @@ func (m *Model) mergeWaiting(f *job.Job) []int {
 	}
 	var out []int
 	for _, n := range f.MergesAfter {
-		if d := m.files.Jobs[n]; d == nil || d.Status != ticket.Done {
+		if !job.Resolved(n, m.job) {
 			out = append(out, n)
 		}
 	}
@@ -365,6 +382,12 @@ func (m *Model) mergesAfterLines(f *job.Job) []string {
 			out = append(out, stErrText.Render(job.FormatSerial(n)+" missing"))
 		case d.Status == ticket.Done:
 			out = append(out, stDim.Render(fmt.Sprintf("%s %s %s", d.ID(), d.Status, d.Title())))
+		case d.Status == ticket.Superseded:
+			st := stDim
+			if !job.Resolved(n, m.job) {
+				st = stText
+			}
+			out = append(out, st.Render(fmt.Sprintf("%s %s by %s %s", d.ID(), d.Status, supersededText(d), d.Title())))
 		case d.Status == ticket.Failed:
 			out = append(out, stErrText.Render(fmt.Sprintf("%s %s %s", d.ID(), d.Status, d.Title())))
 		default:
@@ -423,11 +446,16 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	if len(f.BlockedBy) > 0 && m.jobBlockers(f) != "" {
 		facts = append(facts, stBlocker.Render("blocked by"))
 		for _, b := range f.BlockedBy {
+			if job.Resolved(b, m.job) {
+				continue
+			}
 			bf := m.files.Jobs[b]
 			switch {
 			case bf == nil:
 				facts = append(facts, "  "+stBlocker.Render(job.FormatSerial(b)+" missing"))
-			case bf.Status != ticket.Done:
+			case bf.Status == ticket.Superseded:
+				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s superseded by %s %s", bf.ID(), supersededText(bf), bf.Title())))
+			default:
 				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s %s %s", bf.ID(), bf.Status, bf.Title())))
 			}
 		}

@@ -220,3 +220,18 @@ func TestWaitingOn(t *testing.T) {
 		t.Fatalf("WaitingOn = %v, %v; want 00003 and the missing 00004", got, err)
 	}
 }
+
+// A superseded job in merges_after holds the merge until all its replacements are done.
+func TestWaitingOnSuperseded(t *testing.T) {
+	cfg := project(t, config.MergeLocal, ticket.Merging, `merges_after: ["00002"]`)
+	testutil.WriteFile(t, cfg.Data, "jobs/two-00002/spec.md", "---\nstatus: superseded\nsuperseded_by: [\"00005\", \"00006\"]\n---\n# Two\n")
+	testutil.WriteFile(t, cfg.Data, "jobs/five-00005/spec.md", "---\nstatus: done\n---\n# Five\n")
+	testutil.WriteFile(t, cfg.Data, "jobs/six-00006/spec.md", "---\nstatus: merging\n---\n# Six\n")
+	if got, err := merge.WaitingOn(cfg.Data, status(t, cfg.Data)); err != nil || merge.WaitingText(got) != "00002" {
+		t.Fatalf("WaitingOn = %v, %v; want 00002 while 00006 isn't done", got, err)
+	}
+	testutil.WriteFile(t, cfg.Data, "jobs/six-00006/spec.md", "---\nstatus: done\n---\n# Six\n")
+	if got, err := merge.WaitingOn(cfg.Data, status(t, cfg.Data)); err != nil || len(got) != 0 {
+		t.Fatalf("WaitingOn = %v, %v; want nothing once its replacements are done", got, err)
+	}
+}

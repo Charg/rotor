@@ -90,7 +90,7 @@ func TestPlannerSkill(t *testing.T) {
 		"issues/<NN>-<slug>.md", "**What to build:**", "**Acceptance criteria:**",
 		"rotor job ls", "rotor job show", "rotor job ready", "rotor ticket ls", "rotor ticket show",
 		"rotor ticket ready", "rotor concern ls", "rotor concern resolve",
-		"`ls -d \"$ROTOR_JOBS\"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null", "`$ROTOR_JOBS` is outside the repository", "cut from `<remote>/<default>`, fetched just before",
+		"`rotor job new --kind <kind> --slug <slug> --title \"<title>\"`", "Never pick a serial yourself", "`$ROTOR_JOBS` is outside the repository", "cut from `<remote>/<default>`, fetched just before",
 		"run `rotor job ready <NNNNN>` straight away", "the human said it is draft work",
 		"the planner never edits state fields",
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",

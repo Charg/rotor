@@ -78,9 +78,11 @@ never write a lone ticket file outside a job.
 ## Writing a feature
 
 Jobs live in `$ROTOR_JOBS/<slug>-<NNNNN>/`, the jobs/ of the project's data directory, outside the
-repository (`$ROTOR_JOBS` is set in this terminal). `<NNNNN>` is the next serial: one more than the
-highest existing one, or `00001` for the first,
-`ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`.
+repository (`$ROTOR_JOBS` is set in this terminal). Create each job with
+`rotor job new --kind <kind> --slug <slug> --title "<title>"` (add `--repo <name>` for another repo):
+it picks the next serial `<NNNNN>` under rotor's lock, writes a draft `spec.md` skeleton for the kind
+and prints the serial and the spec's path. Then fill in that spec as in the templates below.
+Never pick a serial yourself: a goal director may be creating jobs at the same time.
 `<slug>` is a few lowercase words joined by `-`.
 
 Write every spec and ticket with `status: draft`, as in the templates below, and ready the

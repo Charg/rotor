@@ -48,12 +48,25 @@
 // only through RefURL(ref, cfg.Tracker.URL). Tracker keys go in the branch name
 // (dispatch.JobPlanFor) and the PR body (merge.TrackerSection), never the PR title.
 //
+// Jobs are created only by New (`rotor job new`): it picks the next serial under the ticket lock
+// and writes a draft skeleton (Skeleton), so two creators never share a serial.
+//
 // A job may work toward a goal (internal/goal): its spec's goal field names the goal's slug and
-// created_by who wrote it ("tick <n>" for a director's tick), both omitted for an ad-hoc job.
+// created_by who wrote it ("tick <n>" for a director's tick, stamped by New), both omitted for an
+// ad-hoc job.
 // Readying refuses a goal that doesn't exist (CheckGoal, through action.ReadyJob).
 //
 // Readying checks merges_after with CheckMergesAfter: no self, no missing job, no job also in
 // blocked_by, no cycle through both. Dispatched says whether a job ever moved ready → in-progress.
+//
+// A failed job may be superseded (failed → superseded, final; action.SupersedeJob, `rotor job
+// supersede`): its superseded_by names the jobs that replace it (CheckSupersede: they exist, and
+// no cycle). Whoever waits on it, through blocked_by or merges_after, waits instead until every
+// replacement resolves: Resolved is the one test of "done enough to wait on" (done, or superseded
+// with every replacement resolved), used by the reconciler, dispatch, merge.WaitingOn and the
+// board. A new blocked_by or merges_after must name the replacements, not the superseded job
+// (CheckNotSuperseded, on readying and relate). The reconciler reaps a superseded job as it does a
+// done one, backing up its branch.
 // FailedFrom reads, from the event log's raw strings, the stage a failed job last failed at; failed
 // → merging is a human-only rule Transition allows only when that stage was review (a waive,
 // action.WaiveJob).

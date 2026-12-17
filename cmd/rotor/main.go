@@ -126,6 +126,9 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		Version:       Version(),
+		// Every command, the board too, logs its events with the director's goal and tick when a
+		// goal director's tick runs it, and with neither otherwise.
+		PersistentPreRunE: func(*cobra.Command, []string) error { return setEventSource() },
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := a.open(cmd.Context())
 			if err != nil {

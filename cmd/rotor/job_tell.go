@@ -22,7 +22,7 @@ idle, or put in the job's inbox when it is working, which the worker's hooks han
 tool call (or when it tries to end its turn). A job with no live worker gets it as waiting feedback
 for the next worker. It prints typed, queued or gone, and logs the message in the job's log.
 
-For a person or mgmt: a job's worker or grader can't run it.`,
+For a person, mgmt or a goal director (on jobs it created): a job's worker or grader can't run it.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := action.TellerOnly(os.Getenv); err != nil {
@@ -32,8 +32,15 @@ For a person or mgmt: a job's worker or grader can't run it.`,
 			if err != nil {
 				return err
 			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
 			data, err := a.data(cmd.Context())
 			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbTell); err != nil {
 				return err
 			}
 			core, err := newCore(cmd.Context())
@@ -41,10 +48,13 @@ For a person or mgmt: a job's worker or grader can't run it.`,
 				return err
 			}
 			from := action.TellFromPerson
-			if os.Getenv(role.Env) == hc.RoleMgmt {
+			switch {
+			case actor == ticket.Director:
+				from = action.TellFromDirector
+			case os.Getenv(role.Env) == hc.RoleMgmt:
 				from = action.TellFromMgmt
 			}
-			res, err := action.TellJob(cmd.Context(), data, core, ticket.Human, serial, from, args[1])
+			res, err := action.TellJob(cmd.Context(), data, core, actor, serial, from, args[1])
 			if err != nil {
 				return err
 			}

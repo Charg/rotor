@@ -13,7 +13,8 @@ import (
 )
 
 // WaitingOn lists the jobs in f's merges_after that aren't done, in order: while there are any, f
-// doesn't merge. A job that no longer exists counts as not done, so a person sees it.
+// doesn't merge. A job that no longer exists counts as not done, so a person sees it; a
+// superseded one counts as done once all its replacements are (job.Resolved).
 func WaitingOn(data string, f *job.Job) ([]int, error) {
 	if len(f.MergesAfter) == 0 {
 		return nil, nil
@@ -24,7 +25,7 @@ func WaitingOn(data string, f *job.Job) ([]int, error) {
 	}
 	var out []int
 	for _, n := range f.MergesAfter {
-		if d := store.Get(n); d == nil || d.Status != ticket.Done {
+		if !job.Resolved(n, store.Get) {
 			out = append(out, n)
 		}
 	}

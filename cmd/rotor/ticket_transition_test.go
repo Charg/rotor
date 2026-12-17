@@ -12,7 +12,9 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // stateProject creates a repo with a draft (01), a ready (02) and a done (03) ticket and a linked
@@ -59,7 +61,7 @@ func TestTicketTransitionCommands(t *testing.T) {
 		{name: "ready from done", args: []string{"ready", "00001/03"}, file: "03-done",
 			wantErr: "ticket 00001/03 is done, not draft"},
 		{name: "worker readies its own feature's ticket", worker: "00001", args: []string{"ready", "00001/01"}, file: "01-draft",
-			wantErr: "draft → ready is for human, not worker"},
+			wantErr: "draft → ready is for human or director, not worker"},
 		{name: "bad worker env", worker: "nope", args: []string{"ready", "00001/01"}, file: "01-draft",
 			wantErr: "$ROTOR_JOB: "},
 		{name: "unknown ticket", args: []string{"ready", "00001/09"}, file: "01-draft",
@@ -113,12 +115,32 @@ func TestTicketTransitionCommands(t *testing.T) {
 	}
 }
 
+// caller tells a job's worker, a goal director's tick and a person apart; $ROTOR_JOB wins.
+func TestCaller(t *testing.T) {
+	for _, c := range []struct {
+		job, role string
+		want      ticket.Actor
+	}{
+		{"", "", ticket.Human},
+		{"", "mgmt", ticket.Human},
+		{"", "director", ticket.Director},
+		{"00002", "", ticket.Worker},
+		{"00002", "director", ticket.Worker},
+	} {
+		t.Setenv(envJob, c.job)
+		t.Setenv(role.Env, c.role)
+		if got, err := caller(); err != nil || got != c.want {
+			t.Errorf("caller() with %s=%q %s=%q = %q, %v; want %q", envJob, c.job, role.Env, c.role, got, err, c.want)
+		}
+	}
+}
+
 // The per-ticket lifecycle's commands are gone: jobs carry it now.
 func TestTicketCommands(t *testing.T) {
 	root := newRootCmd(io.Discard, io.Discard)
 	for parent, want := range map[string][]string{
 		"ticket": {"done", "log", "ls", "ready", "show"},
-		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "park", "ready", "refs", "report", "retry", "shape", "show", "submit", "tell", "waive"},
+		"job":    {"answer", "ask", "fail", "focus", "log", "ls", "merge", "new", "park", "ready", "refs", "relate", "report", "retry", "shape", "show", "submit", "supersede", "tell", "waive"},
 		"goal":   {"abandon", "accept", "budget", "done", "ls", "new", "note", "pause", "reopen", "resume", "shape", "start", "status"},
 	} {
 		cmd, _, err := root.Find([]string{parent})

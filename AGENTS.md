@@ -75,8 +75,9 @@ Design: `$ROTOR_JOBS/rotor-00001/spec.md`, and `$ROTOR_JOBS/feature-dispatch-000
 
 A job (`spec.md` in `$ROTOR_JOBS/<slug>-<NNNNN>/`, the `jobs/` of rotor's data directory, never
 `.scratch/`, where rotor ignores anything that isn't a job directory) is the unit of work: one
-worktree, branch, worker and PR, moving `in-progress → grading → review → merging → done`. Its
-tickets are a checklist (`draft`, `ready`, `done`); the worker makes one commit per ticket with a
+worktree, branch, worker and PR, moving `in-progress → grading → review → merging → done` (or
+`failed`, then `superseded` once `rotor job supersede` names the jobs replacing it). Its tickets
+are a checklist (`draft`, `ready`, `done`); the worker makes one commit per ticket with a
 `Rotor-Ticket: <NNNNN>/<NN>` trailer. Its `kind` (feature, bug, chore, spike, the concern inbox)
 chooses its playbook: how it is worked, graded, reviewed and merged (`internal/job`'s package doc).
 No code path dispatches, grades or reviews a single ticket.
@@ -107,6 +108,14 @@ No code path dispatches, grades or reviews a single ticket.
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
   jobs name their goal in their `goal` field. See `internal/goal`.
+- New jobs get their serial only from `job.New` (`rotor job new`), under the ticket lock; never
+  compute one with `ls` or by hand. The concern inbox is the one exception: `internal/concern`
+  creates it under the same lock with `job.NextSerial`. See `internal/job`.
+- A goal director's tick (`ticket.Director`) acts only on jobs it created: a command that moves,
+  edits or tells a job calls `action.DirectorMay` before it, and `rotor job relate` is how it points its
+  own jobs at others. See `internal/action`.
+- Every event a director's tick causes carries its goal and tick: cmd/rotor sets `events.SetSource`
+  from `ROTOR_GOAL`/`ROTOR_TICK` before each command. See `internal/events`.
 - Behaviour that differs by kind comes from the playbook (`job.PlaybookFor`, `(*Job).Playbook()`);
   nothing outside `internal/job` compares `f.Kind`. Adding a kind: see `internal/job`.
 - External effects (core, app, git, gh) stay behind interfaces, with fakes (`internal/hc/hctest`,
@@ -125,6 +134,10 @@ No code path dispatches, grades or reviews a single ticket.
 - No code path starts an agent while the account hold holds: the plan holds it as `WaitLimited`,
   and a step that starts one itself checks `limit.Held`. An idle agent's turn is read for a refusal
   only through `limit.Check`; a refused judging agent is left as it is. See `internal/limit`.
+- Whether a `blocked_by` or `merges_after` job is satisfied comes only from `job.Resolved` (done, or
+  superseded with every replacement resolved); never compare a dependency's status to `ticket.Done`.
+  A new `blocked_by`/`merges_after` names a superseded job's replacements, not the job
+  (`job.CheckNotSuperseded`). See `internal/job`.
 - A ready job never starts while an active job's touches overlap its own, except a `diff_holds`
   release past a merging job. See `internal/reconcile`.
 - Talk to herdr-core only through `internal/hc` (never the `hc` CLI, which starts a core) and to

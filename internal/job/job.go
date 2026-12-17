@@ -77,6 +77,9 @@ type Job struct {
 	// CreatedBy says who wrote the job, e.g. "tick 14" for a goal director's tick; "" is a person
 	// or the planner.
 	CreatedBy string
+	// SupersededBy are the jobs that replace a superseded job (rotor job supersede): its
+	// dependents wait on them (Resolved).
+	SupersededBy []int
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -108,6 +111,8 @@ type fields struct {
 	Repo        string   `yaml:"repo"`
 	Goal        string   `yaml:"goal"`
 	CreatedBy   string   `yaml:"created_by"`
+	// SupersededBy is superseded_by.
+	SupersededBy []string `yaml:"superseded_by"`
 }
 
 // ID returns the job's serial as five digits.
@@ -221,6 +226,13 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 		}
 		f.MergesAfter = append(f.MergesAfter, n)
 	}
+	for _, ref := range v.SupersededBy {
+		n, err := ParseSerial(ref)
+		if err != nil {
+			return nil, fmt.Errorf("frontmatter: superseded_by: %w", err)
+		}
+		f.SupersededBy = append(f.SupersededBy, n)
+	}
 	return f, nil
 }
 
@@ -259,6 +271,17 @@ func (f *Job) SetMergesAfter(serials []int) {
 		refs[i] = FormatSerial(n)
 	}
 	f.fm.SetStrings("merges_after", refs)
+	f.dirty = true
+}
+
+// SetSupersededBy sets the superseded_by field.
+func (f *Job) SetSupersededBy(serials []int) {
+	f.SupersededBy = serials
+	refs := make([]string, len(serials))
+	for i, n := range serials {
+		refs[i] = FormatSerial(n)
+	}
+	f.fm.SetStrings("superseded_by", refs)
 	f.dirty = true
 }
 

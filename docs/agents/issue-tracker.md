@@ -9,12 +9,16 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
 `rotor migrate`.
 
 - One job per directory: `$ROTOR_JOBS/<job-slug>-<NNNNN>/`, with `spec.md` and `issues/<NN>-<slug>.md`.
-- Allocate `<NNNNN>` as one more than the highest existing serial: `ls -d "$ROTOR_JOBS"/*-[0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sed 's/.*-//' | sort -n | tail -1`, or `00001`.
+- Create a job with `rotor job new --kind <kind> --slug <slug>`: it allocates `<NNNNN>` (one more
+  than the highest existing serial, or `00001`) under rotor's lock and writes a draft `spec.md`
+  skeleton. Never pick a serial by hand: a goal director may be creating jobs at the same time.
 - A job is the unit of work. Its `spec.md` may carry YAML frontmatter (`status`, `blocked_by`,
   `merges_after`, `kind`, `touches`, `repo`, `refs`, `closes`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
 - `blocked_by` and `merges_after` list other jobs' serials (`["00012"]`). A job `blocked_by`
-  another isn't dispatched until that one is done (its PR merged). A job that `merges_after`
+  another isn't dispatched until that one is done (its PR merged), or, when it is superseded
+  (`rotor job supersede <NNNNN> --by <serials>`, from failed), until all the jobs replacing it
+  are. Name the replacements, not a superseded job, in a new `blocked_by`. A job that `merges_after`
   another is dispatched, worked, graded, reviewed and opened as a PR beside it, but doesn't merge
   until it is done: while it waits its PR's failing checks are neither rerun nor sent back,
   auto-merge stays off, a local accept is refused and it doesn't stall. Use `merges_after` when
