@@ -111,8 +111,10 @@ func TestShapeJobStarts(t *testing.T) {
 			t.Errorf("env %s = %q, want %q", k, p.Env[k], v)
 		}
 	}
-	if _, ok := p.Env["ROTOR_JOB"]; ok {
-		t.Errorf("env sets ROTOR_JOB: %v", p.Env)
+	for _, k := range []string{"ROTOR_JOB", role.ShapingRepoEnv, role.ShapingCheckoutEnv} {
+		if _, ok := p.Env[k]; ok {
+			t.Errorf("env sets %s: %v", k, p.Env)
+		}
 	}
 	tabs := map[string]string{}
 	for _, s := range e.app.Layout().Spaces {
@@ -140,6 +142,58 @@ func TestShapeJobStarts(t *testing.T) {
 	}
 	if got := e.app.Focused(); len(got) != 2 || got[1] != res.Terminal {
 		t.Errorf("focused %v", got)
+	}
+}
+
+// A job of a project's non-primary repo is shaped in the primary repo's main checkout, where
+// rotor init installs the SessionStart hook, the skills and the data directory's access entry.
+func TestShapeJobNonPrimaryRepo(t *testing.T) {
+	e := newShapeEnv(t)
+	testutil.WriteFile(t, e.data, "jobs/api-idea-00011/spec.md", "---\nstatus: draft\nrepo: api\n---\n# An api idea\n")
+	whole := config.Default("/src/app")
+	whole.Project, whole.Data = "proj", e.data
+	api := config.Default("/src/api")
+	p := config.NewProject(whole, config.Repo{Name: "app", Config: whole}, config.Repo{Name: "api", Config: api})
+	cfg, err := p.Primary().Config.ForRepo("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Config = cfg
+	if _, err := ShapeJob(t.Context(), e.s, 11); err != nil {
+		t.Fatal(err)
+	}
+	runs := e.shapers()
+	if len(runs) != 1 {
+		t.Fatalf("%d shaping sessions started, want 1", len(runs))
+	}
+	if runs[0].Cwd != "/src/app" {
+		t.Errorf("shaping session runs in %s; want the primary repo's main checkout /src/app", runs[0].Cwd)
+	}
+}
+
+// A non-primary repo's job's shaping session is told the job's repo and its checkout.
+func TestShapeJobNonPrimaryRepoEnv(t *testing.T) {
+	e := newShapeEnv(t)
+	testutil.WriteFile(t, e.data, "jobs/api-idea-00011/spec.md", "---\nstatus: draft\nrepo: api\n---\n# An api idea\n")
+	whole := config.Default("/src/app")
+	whole.Project, whole.Data = "proj", e.data
+	p := config.NewProject(whole, config.Repo{Name: "app", Config: whole}, config.Repo{Name: "api", Config: config.Default("/src/api")})
+	cfg, err := p.Primary().Config.ForRepo("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.Config = cfg
+	if _, err := ShapeJob(t.Context(), e.s, 11); err != nil {
+		t.Fatal(err)
+	}
+	runs := e.shapers()
+	if len(runs) != 1 {
+		t.Fatalf("%d shaping sessions started, want 1", len(runs))
+	}
+	for k, v := range map[string]string{role.ShapingEnv: "00011", role.ShapingRepoEnv: "api", role.ShapingCheckoutEnv: "/src/api"} {
+		if runs[0].Env[k] != v {
+			t.Errorf("env %s = %q, want %q", k, runs[0].Env[k], v)
+		}
 	}
 }
 

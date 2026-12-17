@@ -50,7 +50,8 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 			if err := recordRoleSession(cmd, a); err != nil {
 				fmt.Fprintln(a.stderr, "rotor role session:", err)
 			}
-			if out := role.HookOutput(os.Getenv(role.Env), shapingJob()); out != nil {
+			if out := role.HookOutput(os.Getenv(role.Env), shapingJob(),
+				os.Getenv(role.ShapingRepoEnv), os.Getenv(role.ShapingCheckoutEnv)); out != nil {
 				if _, err := a.stdout.Write(out); err != nil {
 					fmt.Fprintln(a.stderr, "rotor role session:", err)
 				}

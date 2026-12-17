@@ -29,6 +29,14 @@ const Shaper = "shaper"
 // ShapingEnv is the serial (NNNNN) of the draft job a shaping session shapes.
 const ShapingEnv = "ROTOR_SHAPING"
 
+// ShapingRepoEnv and ShapingCheckoutEnv name the repo of the job a shaping session shapes and that
+// repo's main checkout, set only when it isn't the project's primary repo: the session runs in the
+// primary's checkout, where rotor init installs the hook, so it is told where the job's code is.
+const (
+	ShapingRepoEnv     = "ROTOR_SHAPING_REPO"
+	ShapingCheckoutEnv = "ROTOR_SHAPING_CHECKOUT"
+)
+
 // Dir is where the roles' records live, relative to the project's data directory.
 const Dir = home.State + "/roles"
 
@@ -100,18 +108,25 @@ func save(path string, r Record) (bool, error) {
 // Context is what `rotor role session` tells role's Claude Code session it is, as the
 // SessionStart hook's additionalContext: a pointer to the role's skill, not a copy of it. The hook
 // runs on every session start (startup, resume, /clear, compaction), so the session keeps its role
-// through all of them. job is the serial a shaper shapes ($ROTOR_SHAPING); other roles ignore it.
-// It is empty for any role but mgmt, the planner and a shaper with a job.
-func Context(role, job string) string {
+// through all of them. job is the serial a shaper shapes ($ROTOR_SHAPING), and repo and checkout
+// the job's repo and its main checkout when it isn't the primary ($ROTOR_SHAPING_REPO,
+// $ROTOR_SHAPING_CHECKOUT); other roles ignore them. It is empty for any role but mgmt, the
+// planner and a shaper with a job.
+func Context(role, job, repo, checkout string) string {
 	switch role {
 	case Shaper:
 		if job == "" {
 			return ""
 		}
-		return "This terminal is a rotor shaping session for draft job " + job + ", and works on that " +
+		c := "This terminal is a rotor shaping session for draft job " + job + ", and works on that " +
 			"one job only. Read it with `rotor job show " + job + "`, and use the rotor-planner skill to " +
 			"brainstorm, spec and shape it with the human; the job lives in rotor's local tracker under " +
 			"$ROTOR_JOBS (outside the repository). Ready it only when the human agrees."
+		if repo != "" && checkout != "" {
+			c += " The job is the project's " + repo + " repo's, whose main checkout is " + checkout +
+				": read that repo's code there, not in this checkout."
+		}
+		return c
 	case "planner":
 		return "This terminal is the project's rotor planner. For any request to create, file, add or " +
 			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
@@ -135,8 +150,8 @@ type hookOutput struct {
 
 // HookOutput is the SessionStart hook output that gives role's session its Context, as one line
 // of JSON, or nil when role has none.
-func HookOutput(role, job string) []byte {
-	c := Context(role, job)
+func HookOutput(role, job, repo, checkout string) []byte {
+	c := Context(role, job, repo, checkout)
 	if c == "" {
 		return nil
 	}

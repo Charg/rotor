@@ -158,6 +158,24 @@ func TestRoleSessionShaper(t *testing.T) {
 	}
 }
 
+func TestRoleSessionShaperOtherRepo(t *testing.T) {
+	repo, _ := project(t)
+	t.Setenv(role.Env, "shaper")
+	t.Setenv(role.ShapingEnv, "00063")
+	t.Setenv(role.ShapingRepoEnv, "api")
+	t.Setenv(role.ShapingCheckoutEnv, "/src/api")
+	out, errOut, err := runStdin(t, hookInput("sh1", repo), "role", "session")
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+	}
+	checkRoleContext(t, out, "shaper", "rotor-planner")
+	for _, w := range []string{"draft job 00063", "api repo", "/src/api"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("shaper context lacks %q: %s", w, out)
+		}
+	}
+}
+
 func TestRoleSessionShaperNoJob(t *testing.T) {
 	repo, _ := project(t)
 	t.Setenv(role.Env, "shaper")
