@@ -118,6 +118,11 @@ func Classify(e APIError) RefusalKind {
 	return RefusalOther
 }
 
+// rateLimitTypePattern is what a quotaLimits.rateLimitType rotor keeps looks like (five_hour,
+// seven_day): anything else in a transcript is dropped, since the value goes into mgmt's escalation
+// line.
+var rateLimitTypePattern = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+
 // RefusalWindow is how much of a transcript's end Refusal reads: transcripts grow large, and the
 // entry it looks for is at the end.
 const RefusalWindow = 256 << 10
@@ -203,7 +208,11 @@ func Refusal(path string) (Refused, bool, error) {
 			}
 			ae := APIError{Error: e.Error, Text: e.text(), Status: e.APIErrorStatus}
 			if q := e.QuotaLimits; q != nil {
-				ae.HasQuota, ae.QuotaRejected, ae.RateLimitType = true, q.Status == "rejected", q.RateLimitType
+				ae.HasQuota, ae.QuotaRejected = true, q.Status == "rejected"
+				// It reaches mgmt's terminal and the event log: only a short token is kept.
+				if rateLimitTypePattern.MatchString(q.RateLimitType) {
+					ae.RateLimitType = q.RateLimitType
+				}
 			}
 			return Refused{Kind: Classify(ae), Error: e.Error, RateLimitType: ae.RateLimitType, Text: ae.Text, At: e.Timestamp}, true, nil
 		}
