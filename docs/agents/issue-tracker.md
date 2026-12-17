@@ -16,7 +16,9 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   `merges_after`, `kind`, `touches`, `repo`, `refs`, `closes`, and fields rotor maintains: `attempts`, `worker`, `branch`, `worktree`, `pr`). A spec
   without frontmatter is `done` when all its tickets are, else `draft`.
 - `blocked_by` and `merges_after` list other jobs' serials (`["00012"]`). A job `blocked_by`
-  another isn't dispatched until that one is done (its PR merged). A job that `merges_after`
+  another isn't dispatched until that one is done (its PR merged), or, when it is superseded
+  (`rotor job supersede <NNNNN> --by <serials>`, from failed), until all the jobs replacing it
+  are. Name the replacements, not a superseded job, in a new `blocked_by`. A job that `merges_after`
   another is dispatched, worked, graded, reviewed and opened as a PR beside it, but doesn't merge
   until it is done: while it waits its PR's failing checks are neither rerun nor sent back,
   auto-merge stays off, a local accept is refused and it doesn't stall. Use `merges_after` when

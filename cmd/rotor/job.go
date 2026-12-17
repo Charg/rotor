@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobRelateCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobNewCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobRelateCmd(a), newJobSupersedeCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a), newJobTellCmd(a))
 	return cmd
@@ -496,6 +496,51 @@ func parseSerials(args []string) ([]int, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+func newJobSupersedeCmd(a *app) *cobra.Command {
+	var by []string
+	cmd := &cobra.Command{
+		Use:   "supersede <NNNNN> --by <NNNNN>[,<NNNNN>...]",
+		Short: "Replace a failed job with others: it becomes superseded, and its dependents wait on them",
+		Long: "Supersede a failed job: it moves to superseded (final) with superseded_by set to the jobs\n" +
+			"given with --by, which must exist. A job blocked by it, or merging after it, then waits until\n" +
+			"all of them are done. rotor reaps it, backing up its branch to rotor/backup/<NNNNN>. A goal\n" +
+			"director's tick may supersede only jobs it created.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			ns, err := parseSerials(by)
+			if err != nil {
+				return err
+			}
+			if len(ns) == 0 {
+				return errors.New("--by is required: name the jobs that replace it")
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			data, err := a.data(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(data, serial, action.VerbSupersede); err != nil {
+				return err
+			}
+			ev, err := action.SupersedeJob(data, actor, serial, ns)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s (%s)\n", ev.Ticket, ev.From, ev.To, ev.Detail)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&by, "by", nil, "the jobs that replace it (repeat or comma-separate; required)")
+	return cmd
 }
 
 func newJobParkCmd(a *app) *cobra.Command {

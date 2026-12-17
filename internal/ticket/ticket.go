@@ -28,10 +28,13 @@ const (
 	Merging Status = "merging"
 	Done    Status = "done"
 	Failed  Status = "failed"
+	// Superseded is a failed job replaced by others (its superseded_by): final, never active. A
+	// job blocked by it, or merging after it, waits on its replacements instead (job.Resolved).
+	Superseded Status = "superseded"
 )
 
 // Statuses lists every status in board order: the statuses a job can be in.
-var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Review, Merging, Done, Failed}
+var Statuses = []Status{Draft, Ready, InProgress, NeedsInput, Grading, Review, Merging, Done, Failed, Superseded}
 
 // TicketStatuses lists the statuses a ticket can be in.
 var TicketStatuses = []Status{Draft, Ready, Done}

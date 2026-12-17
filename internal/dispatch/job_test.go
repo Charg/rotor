@@ -233,6 +233,11 @@ func TestDispatchJobRefuses(t *testing.T) {
 			testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# x\n")
 			testutil.WriteFile(t, e.root, "jobs/other-00002/spec.md", "---\nstatus: merging\n---\n# y\n")
 		}, "00002 is merging"},
+		{"blocked by a superseded job whose replacement isn't done", func(t *testing.T, e *env) {
+			testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# x\n")
+			testutil.WriteFile(t, e.root, "jobs/other-00002/spec.md", "---\nstatus: superseded\nsuperseded_by: [\"00003\"]\n---\n# y\n")
+			testutil.WriteFile(t, e.root, "jobs/split-00003/spec.md", "---\nstatus: review\n---\n# z\n")
+		}, "00002 is superseded by unfinished [3]"},
 		{"leftover worktree", func(t *testing.T, e *env) {
 			testutil.Mkdir(t, filepath.Dir(e.root), "proj-wt", "00001")
 		}, "reap 00001 first"},

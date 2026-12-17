@@ -75,8 +75,9 @@ Design: `$ROTOR_JOBS/rotor-00001/spec.md`, and `$ROTOR_JOBS/feature-dispatch-000
 
 A job (`spec.md` in `$ROTOR_JOBS/<slug>-<NNNNN>/`, the `jobs/` of rotor's data directory, never
 `.scratch/`, where rotor ignores anything that isn't a job directory) is the unit of work: one
-worktree, branch, worker and PR, moving `in-progress → grading → review → merging → done`. Its
-tickets are a checklist (`draft`, `ready`, `done`); the worker makes one commit per ticket with a
+worktree, branch, worker and PR, moving `in-progress → grading → review → merging → done` (or
+`failed`, then `superseded` once `rotor job supersede` names the jobs replacing it). Its tickets
+are a checklist (`draft`, `ready`, `done`); the worker makes one commit per ticket with a
 `Rotor-Ticket: <NNNNN>/<NN>` trailer. Its `kind` (feature, bug, chore, spike, the concern inbox)
 chooses its playbook: how it is worked, graded, reviewed and merged (`internal/job`'s package doc).
 No code path dispatches, grades or reviews a single ticket.

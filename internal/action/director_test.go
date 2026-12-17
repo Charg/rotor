@@ -150,3 +150,37 @@ func TestDirectorMovesOwnJob(t *testing.T) {
 		t.Error("the rules let a director fail a job")
 	}
 }
+
+func TestSupersedeJob(t *testing.T) {
+	root := relateProject(t, "status: failed\n", false)
+	if _, err := SupersedeJob(root, ticket.Human, 4, nil); err == nil || !strings.Contains(err.Error(), "--by") {
+		t.Errorf("no --by: err = %v", err)
+	}
+	if _, err := SupersedeJob(root, ticket.Human, 4, []int{9}); err == nil || !strings.Contains(err.Error(), "no job 00009") {
+		t.Errorf("missing replacement: err = %v", err)
+	}
+	if _, err := SupersedeJob(root, ticket.Human, 1, []int{2}); err == nil || !strings.Contains(err.Error(), "is merging, not failed") {
+		t.Errorf("a merging job: err = %v", err)
+	}
+	ev, err := SupersedeJob(root, ticket.Director, 4, []int{1, 2})
+	if err != nil || ev.To != "superseded" || ev.Detail != "superseded by 00001, 00002" {
+		t.Fatalf("supersede = %+v, %v", ev, err)
+	}
+	f, _ := job.Find(root, 4)
+	if f.Status != ticket.Superseded || !slices.Equal(f.SupersededBy, []int{1, 2}) {
+		t.Errorf("job = %s %v", f.Status, f.SupersededBy)
+	}
+	// Final: nothing moves it on.
+	if _, err := RetryJob(root, nil, "", ticket.Human, 4); err == nil {
+		t.Error("a superseded job was retried")
+	}
+	// Readying or relating a job straight at a superseded one is refused: name its replacements.
+	testutil.WriteFile(t, root, "jobs/five-00005/spec.md", "---\nstatus: draft\nkind: spike\nblocked_by: [\"00004\"]\n---\n# Five\n\n## Questions\n")
+	if _, err := ReadyJob(root, nil, "", ticket.Human, 5); err == nil || !strings.Contains(err.Error(), "superseded by 00001, 00002") {
+		t.Errorf("ready at a superseded job: err = %v", err)
+	}
+	testutil.WriteFile(t, root, "jobs/five-00005/spec.md", "---\nstatus: draft\nkind: spike\n---\n# Five\n\n## Questions\n")
+	if _, err := RelateJob(root, ticket.Human, 5, nil, []int{4}); err == nil || !strings.Contains(err.Error(), "superseded") {
+		t.Errorf("relate at a superseded job: err = %v", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/role"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // rotor job new prints the serial and path of a draft skeleton; a director's tick stamps its goal
@@ -116,6 +117,53 @@ func TestJobDirectorOwnJobs(t *testing.T) {
 	}
 	if out, _, err := run(t, "-C", repo, "job", "park", own); err != nil || !strings.Contains(out, "ready → draft") {
 		t.Fatalf("park own = %q, %v", out, err)
+	}
+}
+
+// rotor job supersede: a director supersedes only its own failed jobs, with --by required.
+func TestJobSupersede(t *testing.T) {
+	repo, _ := project(t)
+	noCore(t)
+	data := dataDir(t, repo)
+	if _, err := goal.Create(data, "port", ""); err != nil {
+		t.Fatal(err)
+	}
+	theirs, _, err := run(t, "-C", repo, "job", "new", "--slug", "theirs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Fields(theirs)[0]
+	t.Setenv(role.Env, role.Director)
+	t.Setenv(role.GoalEnv, "port")
+	t.Setenv(role.TickEnv, "2")
+	mine, _, err := run(t, "-C", repo, "job", "new", "--slug", "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := strings.Fields(mine)[0]
+	for _, s := range []string{other, own} {
+		// A fixture: no worker ever ran, so write the status straight into the spec.
+		f, _ := job.Find(data, mustSerial(t, s))
+		b, err := os.ReadFile(f.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f.Path, []byte(strings.Replace(string(b), "status: draft", "status: failed", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := run(t, "-C", repo, "job", "supersede", other, "--by", own); err == nil || !strings.Contains(err.Error(), "only jobs it created") {
+		t.Errorf("supersede another's job: err = %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "job", "supersede", own); err == nil || !strings.Contains(err.Error(), "--by") {
+		t.Errorf("no --by: err = %v", err)
+	}
+	out, _, err := run(t, "-C", repo, "job", "supersede", own, "--by", other)
+	if err != nil || !strings.Contains(out, "failed → superseded (superseded by "+other+")") {
+		t.Fatalf("supersede own = %q, %v", out, err)
+	}
+	if f, _ := job.Find(data, mustSerial(t, own)); f.Status != ticket.Superseded || len(f.SupersededBy) != 1 {
+		t.Errorf("job = %s %v", f.Status, f.SupersededBy)
 	}
 }
 

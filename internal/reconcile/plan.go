@@ -239,9 +239,10 @@ func Decide(s State) Decision {
 		return true
 	}
 
-	// 1. Reap done jobs that still have something running or checked out.
+	// 1. Reap done and superseded jobs that still have something running or checked out (a
+	// superseded job's branch is backed up, as for any job not done).
 	for _, f := range s.jobs() {
-		if f.Status == ticket.Done {
+		if f.Status == ticket.Done || f.Status == ticket.Superseded {
 			if left := s.leftovers(jobUnit(s.Config, f)); left.Blocks() {
 				act(ticket.JobID(f.Serial), Reap, left.String())
 			}
@@ -488,10 +489,12 @@ func (s State) candidates() []unit {
 	return out
 }
 
-// jobBlockersDone reports whether every job blocking f exists and is done.
+// jobBlockersDone reports whether every job blocking f exists and is done, a superseded one
+// counting as its replacements (job.Resolved).
 func jobBlockersDone(f *job.Job, bySerial map[int]*job.Job) bool {
+	get := func(n int) *job.Job { return bySerial[n] }
 	for _, b := range f.BlockedBy {
-		if bf := bySerial[b]; bf == nil || bf.Status != ticket.Done {
+		if !job.Resolved(b, get) {
 			return false
 		}
 	}

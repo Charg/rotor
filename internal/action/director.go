@@ -90,7 +90,8 @@ func serialList(ns []int) string {
 // director points its own job at any other (the caller checks DirectorMay with VerbEdit). Only a
 // draft job, or a ready one never dispatched (job.Dispatched), may be related: a dispatched job's
 // dependencies no longer hold it back. Each named job must exist and not be serial itself, and
-// the result must pass job.CheckMergesAfter (no job in both fields, no cycle).
+// the result must pass job.CheckMergesAfter (no job in both fields, no cycle) and
+// job.CheckNotSuperseded (no superseded job: name its replacements).
 func RelateJob(data string, actor ticket.Actor, serial int, blockedBy, mergesAfter []int) (RelateResult, error) {
 	if len(blockedBy) == 0 && len(mergesAfter) == 0 {
 		return RelateResult{}, errors.New("name a job with --blocked-by or --merges-after")
@@ -139,7 +140,10 @@ func RelateJob(data string, actor ticket.Actor, serial int, blockedBy, mergesAft
 		if !slices.Equal(ma, g.MergesAfter) {
 			g.SetMergesAfter(ma)
 		}
-		return job.CheckMergesAfter(g, store.Jobs)
+		if err := job.CheckMergesAfter(g, store.Jobs); err != nil {
+			return err
+		}
+		return job.CheckNotSuperseded(g, store.Jobs)
 	})
 	if err != nil {
 		return res, err

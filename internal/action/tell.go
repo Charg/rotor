@@ -27,12 +27,13 @@ func TellerOnly(getenv func(string) string) error {
 }
 
 // Tellable reports why job f's worker can't be told anything, or nil: a draft, ready or done job
-// has no worker to steer (edit its spec instead), and the concern inbox never has one.
+// has no worker to steer (edit its spec instead), nor has a superseded one, and the concern inbox
+// never has one.
 func Tellable(f *job.Job) error {
 	switch {
 	case job.IsInbox(f):
 		return fmt.Errorf("job %s is the concern inbox: it has no worker", f.ID())
-	case f.Status == ticket.Draft, f.Status == ticket.Ready, f.Status == ticket.Done:
+	case f.Status == ticket.Draft, f.Status == ticket.Ready, f.Status == ticket.Done, f.Status == ticket.Superseded:
 		return fmt.Errorf("job %s is %s: it has no worker to tell", f.ID(), f.Status)
 	}
 	return nil
