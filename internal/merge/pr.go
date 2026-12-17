@@ -59,7 +59,8 @@ type Watcher struct {
 //     still send it back. The wait's start and end are logged once each (trackWait).
 //   - pr/auto with a PR: merged → done, closed without merging → failed, open → watchOpen: a
 //     conflict with the base sends the job back to its worker (a PR round, capped by
-//     max_pr_rounds), a branch behind its base is updated once per head, and failing required checks
+//     max_pr_rounds), a branch behind its base (BEHIND, or the compare API's behind_by) is updated once per head and
+//     base tip, and failing required checks
 //     are rerun once per head commit, a second failure sending the job back to in-progress with
 //     the failing checks and their log tail for the worker (see checkPR).
 func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) {
