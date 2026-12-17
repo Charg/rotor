@@ -168,6 +168,34 @@ func TestJobShow(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "job", "show", "9"); err == nil {
 		t.Error("show of a missing feature succeeded")
 	}
+	// The goal and its creator show when set, and only then.
+	if strings.Contains(out, "goal:") {
+		t.Errorf("goal shown for a job without one:\n%s", out)
+	}
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/goal-00004/spec.md", "---\nstatus: draft\ngoal: parser\ncreated_by: \"tick 3\"\n---\n# G\n")
+	out, _, err = run(t, "-C", repo, "job", "show", "4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"goal: parser", "created by: tick 3"} {
+		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	out, _, err = run(t, "-C", repo, "job", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []map[string]any
+	if err := json.Unmarshal([]byte(out), &all); err != nil {
+		t.Fatal(err)
+	}
+	if g := all[len(all)-1]; g["goal"] != "parser" || g["created_by"] != "tick 3" {
+		t.Errorf("ls --json goal = %v", g)
+	}
+	if _, ok := all[0]["goal"]; ok {
+		t.Errorf("ls --json has a goal for a job without one: %v", all[0])
+	}
 	if _, _, err := run(t, "-C", repo, "job", "show", "00001/01"); err == nil {
 		t.Error("show of a ticket id succeeded")
 	}
@@ -294,6 +322,16 @@ func TestJobReady(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(dataDir(t, repo), "jobs/rotor-00001/spec.md"))
 	if !strings.HasPrefix(string(data), "---\nstatus: ready\n---\n") || !strings.HasSuffix(string(data), "\n# rotor: spec\n\nbody\n") {
 		t.Errorf("spec = %q", data)
+	}
+	// A job naming a goal that doesn't exist is refused; once the goal exists it readies.
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/goal-00004/spec.md", "---\nstatus: draft\ngoal: parser\n---\n# Goal job\n")
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/goal-00004/issues/01-x.md", "---\ntitle: X\nstatus: draft\n---\n")
+	if _, _, err := run(t, "-C", repo, "job", "ready", "4"); err == nil || !strings.Contains(err.Error(), "names goal \"parser\", which doesn't exist") {
+		t.Errorf("ready with a missing goal: %v", err)
+	}
+	testutil.WriteFile(t, dataDir(t, repo), "goals/parser/goal.md", "---\nstatus: draft\n---\n# parser\n")
+	if _, _, err := run(t, "-C", repo, "job", "ready", "4"); err != nil {
+		t.Errorf("ready with its goal: %v", err)
 	}
 	// Already ready: refused with a clear message.
 	if _, _, err := run(t, "-C", repo, "job", "ready", "2"); err == nil || !strings.Contains(err.Error(), "only a draft or failed job can be readied") {

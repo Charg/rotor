@@ -71,6 +71,12 @@ type Job struct {
 	// Repo names the project's repo the job works in (config.Config.ForRepo); "" is the primary
 	// repo. Readying refuses a name the project has no repo of.
 	Repo string
+	// Goal is the slug of the goal (internal/goal) the job works toward, "" for an ad-hoc job.
+	// Readying refuses a slug with no goal (CheckGoal).
+	Goal string
+	// CreatedBy says who wrote the job, e.g. "tick 14" for a goal director's tick; "" is a person
+	// or the planner.
+	CreatedBy string
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -100,6 +106,8 @@ type fields struct {
 	Breaking    bool     `yaml:"breaking"`
 	Touches     []string `yaml:"touches"`
 	Repo        string   `yaml:"repo"`
+	Goal        string   `yaml:"goal"`
+	CreatedBy   string   `yaml:"created_by"`
 }
 
 // ID returns the job's serial as five digits.
@@ -184,6 +192,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	f.Type, f.Breaking, f.SpecTouches, f.Repo = v.Type, v.Breaking, v.Touches, v.Repo
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	f.Refs, f.Closes = v.Refs, v.Closes
+	f.Goal, f.CreatedBy = v.Goal, v.CreatedBy
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.
 		f.SetStatus(DeriveStatus(tickets))
@@ -273,6 +282,12 @@ func (f *Job) SetKind(s string) { f.Kind = s; f.setString("kind", s) }
 
 // SetRepo sets the repo field.
 func (f *Job) SetRepo(s string) { f.Repo = s; f.setString("repo", s) }
+
+// SetGoal sets the goal field.
+func (f *Job) SetGoal(s string) { f.Goal = s; f.setString("goal", s) }
+
+// SetCreatedBy sets the created_by field.
+func (f *Job) SetCreatedBy(s string) { f.CreatedBy = s; f.setString("created_by", s) }
 
 // SetType sets the type field.
 func (f *Job) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }

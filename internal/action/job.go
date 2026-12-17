@@ -53,6 +53,9 @@ func ReadyJob(data string, repos []string, tracker string, actor ticket.Actor, s
 	if err := job.CheckRefs(f, tracker); err != nil {
 		return ReadyJobResult{}, err
 	}
+	if err := job.CheckGoal(data, f); err != nil {
+		return ReadyJobResult{}, err
+	}
 	store, err := job.Load(data)
 	if err != nil {
 		return ReadyJobResult{}, err
