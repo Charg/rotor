@@ -74,6 +74,9 @@ type MergeRecord struct {
 	// LocalConflict is the conflict a local accept last found (MergeLocal): the merge watcher sends
 	// the job back to its worker for it (localConflict).
 	LocalConflict *LocalConflict `json:"local_conflict,omitempty"`
+	// Auto is an auto-accept's progress (local_accept auto, autoLand) in the last stay in merging
+	// it ran in: what stops the job, its stall clock and a refused push's target.
+	Auto *AutoLand `json:"auto,omitempty"`
 }
 
 // LocalConflict is a local accept's conflict between a job's branch and the default branch.
@@ -99,6 +102,11 @@ type Landing struct {
 // MergeRecordPath is <data>/state/merge/<NNNNN>-<NN>.json.
 func MergeRecordPath(data string, id ticket.ID) string {
 	return filepath.Join(data, home.State, "merge", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+}
+
+// LoadMergeRecord reads job id's merge record (MergeRecordPath); a missing one is the zero record.
+func LoadMergeRecord(data string, id ticket.ID) (MergeRecord, error) {
+	return loadRecord[MergeRecord](MergeRecordPath(data, id))
 }
 
 // loadRecord reads the JSON record at path into a T; a missing file is the zero T.

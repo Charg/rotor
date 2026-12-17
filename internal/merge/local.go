@@ -90,6 +90,34 @@ func (e *DirtyError) Error() string {
 	return s + "): commit or stash them, then merge again"
 }
 
+// BranchError refuses a local merge into a main checkout that doesn't have the default branch
+// checked out: Current is the branch it has, "" for a detached HEAD.
+type BranchError struct {
+	Current, Into string
+}
+
+func (e *BranchError) Error() string {
+	if e.Current == "" {
+		return fmt.Sprintf("the main checkout has a detached HEAD: check out %s there first", e.Into)
+	}
+	return fmt.Sprintf("the main checkout has %s checked out, not the default branch %s: check out %s there first", e.Current, e.Into, e.Into)
+}
+
+// PushError is a local_push the remote refused for a reason other than a moved remote (a hook,
+// auth, a protected branch): nothing landed. Err is git's error.
+type PushError struct {
+	Remote, Base string
+	// Target is the commit that was refused.
+	Target string
+	Err    error
+}
+
+func (e *PushError) Error() string {
+	return fmt.Sprintf("push to %s/%s: %v", e.Remote, e.Base, e.Err)
+}
+
+func (e *PushError) Unwrap() error { return e.Err }
+
 // PrepareLocal checks that the merging job (its ticket.JobID) id can be accepted
 // locally and says how: it must be in merging under an effective merge_policy of local, the main
 // checkout must be clean and on the default branch, and its branch must exist. A job whose
@@ -125,13 +153,13 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	m := LocalMerge{ID: id, Title: t.Title, CommitTitle: t.CommitTitle, Branch: t.Branch, Into: target.Base, Warning: target.FallbackWarning()}
 	cur, err := git.CurrentBranch(ctx, root)
 	if errors.Is(err, gitx.ErrDetached) {
-		return m, t, fmt.Errorf("the main checkout has a detached HEAD: check out %s there first", m.Into)
+		return m, t, &BranchError{Into: m.Into}
 	}
 	if err != nil {
 		return m, t, err
 	}
 	if cur != m.Into {
-		return m, t, fmt.Errorf("the main checkout has %s checked out, not the default branch %s: check out %s there first", cur, m.Into, m.Into)
+		return m, t, &BranchError{Current: cur, Into: m.Into}
 	}
 	changes, err := git.Changes(ctx, root)
 	if err != nil {
@@ -300,14 +328,25 @@ func (r LocalResult) String() string {
 // With local_push it first fetches the remote's default branch and fast-forwards the checkout to
 // it (refusing a default branch with commits the remote lacks, *BaseAheadError), and pushes the
 // target to it, never forced, before the checkout moves: a remote that moved in between is a
-// *RemoteMovedError, any other refusal is returned as git gave it, and nothing has landed in
-// either case.
+// *RemoteMovedError, any other refusal is a *PushError carrying git's error, and nothing has
+// landed in either case. A checkout off the default branch is refused with a *BranchError, one
+// with uncommitted changes with a *DirtyError.
 //
 // The target is saved in the job's merge record (Landing) before it is pushed or the checkout
 // fast-forwards to it, so a rerun after a crash lands nothing twice: a target already in HEAD
 // (after the fetch, so one already pushed too) only finishes the transition, and a branch whose
 // tip moved since gets a new target.
 func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, mergeCommit bool) (LocalResult, error) {
+	return mergeLocal(ctx, git, cfg, id, mergeCommit, nil)
+}
+
+// pushGate is asked, once the landing is built and recorded, before it is pushed or the main
+// checkout moves to it. An error stops the accept there: nothing pushed, nothing moved. The merge
+// watcher's auto-accept gates its pushes with it (prePush); a person's accept has none.
+type pushGate func(ctx context.Context, t subject, m LocalMerge, l Landing) error
+
+// mergeLocal is MergeLocal, asking gate (when not nil) before the push.
+func mergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, mergeCommit bool, gate pushGate) (LocalResult, error) {
 	m, t, err := prepareLocal(ctx, git, cfg, id, true)
 	if err != nil {
 		return LocalResult{}, err
@@ -325,13 +364,18 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 		if err != nil {
 			return res, err
 		}
+		if gate != nil {
+			if err := gate(ctx, t, m, l); err != nil {
+				return res, err
+			}
+		}
 		if m.Push != "" {
 			err := git.PushCommit(ctx, root, m.remote, l.Target, m.Into)
 			if _, ok := errors.AsType[*gitx.PushRejectedError](err); ok {
 				return res, &RemoteMovedError{Remote: m.remote, Base: m.Into}
 			}
 			if err != nil {
-				return res, err
+				return res, &PushError{Remote: m.remote, Base: m.Into, Target: l.Target, Err: err}
 			}
 		}
 		if _, err := git.Run(ctx, root, "merge", "--ff-only", "--quiet", l.Target); err != nil {

@@ -52,7 +52,8 @@ type Watcher struct {
 //   - local (configured, or pr/auto with no remote): once per stay in merging, a notice that the
 //     job waits for a person to accept it (board key m, `rotor job merge`); when an accept in
 //     this stay found the branch conflicting with the default branch, the job goes back to its
-//     worker instead (localConflict, a PR round like a PR's conflict).
+//     worker instead (localConflict, a PR round like a PR's conflict). Under local_accept auto it
+//     lands the job itself instead of the notice (autoLand); a person's accept still works.
 //   - pr/auto, no PR recorded yet: push the branch, adopt the PR open for it or open one, enable
 //     auto-merge for auto when the default branch passes doctor's safety check, and record the PR.
 //   - pr/auto, once the PR is recorded again after a review PR round: post the worker's replies
@@ -87,6 +88,10 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		}
 		if len(t.waiting) > 0 {
 			return wait, nil
+		}
+		if w.Config.LocalAccept == config.AcceptAuto && w.Config.LocalPush {
+			detail, err := w.autoLand(ctx, t, target)
+			return joinDetails(wait, detail), err
 		}
 		note, err := w.notifyLocal(t, target)
 		return joinDetails(wait, note), err

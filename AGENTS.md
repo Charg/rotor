@@ -469,6 +469,16 @@ just test   # go test ./...
   terminals themselves. Under `merge_policy = "local"` without `local_push`, dispatch cuts a new
   branch from the local default branch (`refs/heads/<default>`, after the usual fetch and
   fast-forward), since local merges never reach the remote; otherwise from `<remote>/<default>`.
+- Under `local_accept = "auto"` (`config.AcceptAuto`; valid only with `merge_policy = "local"` and
+  `local_push`) the merge watcher lands a merging job itself (`(*merge.Watcher).autoLand`) through
+  the local accept's own landing (`mergeLocal`, merge commits confirmed) with a push gate
+  (`pushGate`, `prePush`) a person's accept never has. Its progress is the merge record's `Auto`
+  (`merge.AutoLand`, per stay in merging, written only on change; `State` one of the `merge.Auto*`
+  states the board reads). A busy main checkout (`*merge.DirtyError`, `*merge.BranchError`,
+  `*merge.BaseAheadError`) waits, logged once per stay, and after `stall_after` from `BusySince` logs
+  one `stalled:` per branch tip; a `*merge.RemoteMovedError` retries next pass; any other refused
+  push (`*merge.PushError`) logs one `stalled:` per target and that target is never pushed again
+  (`AutoLand.PushFailed`); a conflict bounces in the same pass (`localConflict`).
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
