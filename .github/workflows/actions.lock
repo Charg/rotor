@@ -13,7 +13,7 @@ workflows:
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877'
-        - 'googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848'
+        - 'googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -59,8 +59,8 @@ dependencies:
         commit: 'sha1-382a9ed9481c7c1f94f68b72ef105b3417c73877'
         owner_id: 36824654
         repo_id: 212301524
-    'googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848':
-        ref: 'v5.0.1'
-        commit: 'sha1-21a2b05a5faf3c5fea4996318c611f7d506ce848'
+    'googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a':
+        ref: 'v5.0.2'
+        commit: 'sha1-668c1de704f17c706ec89857d41bc761a4835d9a'
         owner_id: 16785467
         repo_id: 262236530
