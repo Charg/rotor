@@ -13,9 +13,9 @@ refused session when one turns up, and name its Claude Code version and date her
 | `refusal-weekly.jsonl` | `limit` by text, no `quotaLimits` | anthropics/claude-code#103820 (Claude Code 2.1.304) |
 | `refusal-throttle.jsonl` | `throttle` | anthropics/claude-code#64177 |
 | `refusal-poisoned.jsonl` | `poisoned`, then bookkeeping lines | anthropics/claude-code#107331, #58427 |
-| `refusal-auth.jsonl` | `auth` (`authentication_failed`) | recorded here (rotor's host, December 2026) |
+| `refusal-auth.jsonl` | `auth` (`authentication_failed`) | recorded here (rotor's host), Claude Code 2.1.319, 2026-11-19 |
 | `refusal-oauth.jsonl` | `auth` by text | anthropics/claude-code#107331 |
-| `refusal-server-error.jsonl` | `other` (`server_error`) | recorded here (rotor's host, December 2026) |
+| `refusal-server-error.jsonl` | `other` (`server_error`, no `apiErrorStatus`: the API was unreachable) | recorded here (rotor's host), Claude Code 2.1.332, 2026-12-04 |
 | `refusal-none.jsonl` | no refusal: a normal finished turn | hand-made |
 | `refusal-then-user.jsonl` | no refusal: a user entry after the refusal | hand-made |
 | `refusal-then-turn.jsonl` | no refusal: a normal turn after the refusal | hand-made |

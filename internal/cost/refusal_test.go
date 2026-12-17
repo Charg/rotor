@@ -25,7 +25,7 @@ func TestRefusalFixtures(t *testing.T) {
 		{"refusal-poisoned.jsonl", cost.RefusalPoisoned, "invalid_request", "", "previous_message_id"},
 		{"refusal-auth.jsonl", cost.RefusalAuth, "authentication_failed", "", "/login"},
 		{"refusal-oauth.jsonl", cost.RefusalAuth, "unknown", "", "OAuth access token has expired"},
-		{"refusal-server-error.jsonl", cost.RefusalOther, "server_error", "", "500"},
+		{"refusal-server-error.jsonl", cost.RefusalOther, "server_error", "", "Can't reach the API server"},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
