@@ -53,7 +53,9 @@ func (m *Model) staleDecision() bool {
 }
 
 // heldText is a hold in a few words: "touches overlap 00003", "retrying at 15:04:05", a leftover
-// hold's reason ("old worker t29j live: reap it, or fail and retry to resume").
+// hold's reason ("old worker t29j live: reap it, or fail and retry to resume"), a share's ("goal
+// port at its share (2 of 4 workers); 1 free slot owed to other goals", reconcile.ShareReason) or a
+// held goal's ("goal port held: budget").
 func heldText(w reconcile.Wait) string {
 	switch w.Kind {
 	case reconcile.WaitOverlap:

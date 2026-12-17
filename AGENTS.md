@@ -141,6 +141,10 @@ No code path dispatches, grades or reviews a single ticket.
   (`job.CheckNotSuperseded`). See `internal/job`.
 - A ready job never starts while an active job's touches overlap its own, except a `diff_holds`
   release past a merging job. See `internal/reconcile`.
+- A held goal's jobs never start a worker (ready jobs and dead workers wait as `WaitGoal`, send-backs
+  park their feedback through `dispatch.TellJob`); shares never stop a running job: goals split
+  `max_workers` by weight (`goal.Shares`, `adhoc_weight`) only at dispatch (`WaitShare`), and a
+  borrowed slot comes back when its job leaves the active statuses. See `internal/reconcile`.
 - Talk to herdr-core only through `internal/hc` (never the `hc` CLI, which starts a core) and to
   the desktop app through `internal/app`, treating `app.ErrUnavailable` as headless. Open and close
   agent tabs only with `app.OpenTerminalTab` / `app.CloseTerminalTab`.
