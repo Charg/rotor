@@ -24,6 +24,7 @@ const (
 	VerbSupersede Verb = "supersede"
 	VerbEdit      Verb = "edit" // its spec or tickets, a ticket readied, its dependencies (rotor job relate)
 	VerbFail      Verb = "fail"
+	VerbTell      Verb = "tell" // rotor job tell: steer its worker
 )
 
 // IsDirector reports whether the caller is a goal director's tick: $ROTOR_ROLE is director and
@@ -39,7 +40,7 @@ func OwnJob(f *job.Job, goal string) bool {
 }
 
 // DirectorMay refuses a goal director's tick a verb on a job it may not do it to. It allows ready,
-// retry, park, supersede and edit only on its own jobs (OwnJob with $ROTOR_GOAL), and fail on
+// retry, park, supersede, edit and tell only on its own jobs (OwnJob with $ROTOR_GOAL), and fail on
 // none: on other jobs of its goal it may only point its own jobs at them (rotor job relate) and
 // raise concerns. Anyone else passes. Like PersonOnly it is a guard against a director acting
 // outside its jobs by mistake, not security; the rule tables (job.RulesFor) still allow the
@@ -74,15 +75,7 @@ type RelateResult struct {
 }
 
 func (r RelateResult) String() string {
-	return fmt.Sprintf("%s: blocked_by [%s], merges_after [%s]", r.Event.Ticket, serialList(r.BlockedBy), serialList(r.MergesAfter))
-}
-
-func serialList(ns []int) string {
-	s := make([]string, len(ns))
-	for i, n := range ns {
-		s[i] = job.FormatSerial(n)
-	}
-	return strings.Join(s, ", ")
+	return fmt.Sprintf("%s: blocked_by [%s], merges_after [%s]", r.Event.Ticket, job.SerialsText(r.BlockedBy), job.SerialsText(r.MergesAfter))
 }
 
 // RelateJob adds blockedBy to job serial's blocked_by and mergesAfter to its merges_after
@@ -126,10 +119,10 @@ func RelateJob(data string, actor ticket.Actor, serial int, blockedBy, mergesAft
 	}
 	var parts []string
 	if len(blockedBy) > 0 {
-		parts = append(parts, "blocked_by +"+serialList(blockedBy))
+		parts = append(parts, "blocked_by +"+job.SerialsText(blockedBy))
 	}
 	if len(mergesAfter) > 0 {
-		parts = append(parts, "merges_after +"+serialList(mergesAfter))
+		parts = append(parts, "merges_after +"+job.SerialsText(mergesAfter))
 	}
 	var res RelateResult
 	moved, ev, err := job.Update(data, serial, f.Status, actor, "relate: "+strings.Join(parts, ", "), func(g *job.Job) error {

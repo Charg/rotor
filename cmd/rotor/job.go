@@ -350,14 +350,15 @@ func newJobRetryCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The director check comes first: a refused tick never needs the core or board lock.
+			cfg, err := a.open(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := directorMay(cfg.Data, serial, action.VerbRetry); err != nil {
+				return err
+			}
 			if !fresh {
-				cfg, err := a.open(cmd.Context())
-				if err != nil {
-					return err
-				}
-				if err := directorMay(cfg.Data, serial, action.VerbRetry); err != nil {
-					return err
-				}
 				res, err := action.RetryJob(cfg.Data, cfg.ProjectOf().Names(), cfg.Tracker.Key, actor, serial)
 				if err != nil {
 					return err
@@ -370,9 +371,6 @@ func newJobRetryCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			if err := directorMay(d.Config.Data, serial, action.VerbRetry); err != nil {
-				return err
-			}
 			res, reaped, err := action.RetryFresh(cmd.Context(), d, d.Config.ProjectOf().Names(), d.Config.Tracker.Key, actor, serial)
 			if reaped != "" {
 				fmt.Fprintln(a.stdout, reaped)

@@ -27,7 +27,7 @@ func TestDirectorMay(t *testing.T) {
 	person := map[string]string{}
 	mgmt := map[string]string{role.Env: "mgmt"}
 	worker := map[string]string{role.Env: role.Director, role.GoalEnv: "port", "ROTOR_JOB": "00005"}
-	allowedVerbs := []Verb{VerbReady, VerbRetry, VerbPark, VerbSupersede, VerbEdit}
+	allowedVerbs := []Verb{VerbReady, VerbRetry, VerbPark, VerbSupersede, VerbEdit, VerbTell}
 	for _, c := range []struct {
 		name string
 		env  map[string]string

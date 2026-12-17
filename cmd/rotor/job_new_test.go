@@ -100,9 +100,12 @@ func TestJobDirectorOwnJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := strings.Fields(mine)[0]
-	for _, args := range [][]string{{"ready", other}, {"park", other}, {"retry", other}, {"relate", other, "--blocked-by", own}} {
-		if _, _, err := run(t, append([]string{"-C", repo, "job"}, args...)...); err == nil || !strings.Contains(err.Error(), "only jobs it created") {
-			t.Errorf("rotor job %v: err = %v, want refused", args, err)
+	for _, args := range [][]string{
+		{"job", "ready", other}, {"job", "park", other}, {"job", "retry", other}, {"job", "retry", "--fresh", other},
+		{"job", "relate", other, "--blocked-by", own}, {"job", "tell", other, "hi"}, {"ticket", "ready", other + "/01"},
+	} {
+		if _, _, err := run(t, append([]string{"-C", repo}, args...)...); err == nil || !strings.Contains(err.Error(), "only jobs it created") {
+			t.Errorf("rotor %v: err = %v, want refused", args, err)
 		}
 	}
 	if _, _, err := run(t, "-C", repo, "job", "fail", own); err == nil || !strings.Contains(err.Error(), "never fails") {

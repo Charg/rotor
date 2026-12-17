@@ -34,7 +34,7 @@ func caller() (ticket.Actor, error) {
 	if serial != 0 {
 		return ticket.Worker, nil
 	}
-	if os.Getenv(role.Env) == role.Director {
+	if action.IsDirector(os.Getenv) {
 		return ticket.Director, nil
 	}
 	return ticket.Human, nil

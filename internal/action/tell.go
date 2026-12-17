@@ -41,8 +41,9 @@ func Tellable(f *job.Job) error {
 
 // Who a message comes from, in TellMessage.
 const (
-	TellFromPerson = "the person running this job"
-	TellFromMgmt   = "mgmt"
+	TellFromPerson   = "the person running this job"
+	TellFromMgmt     = "mgmt"
+	TellFromDirector = "the goal director"
 )
 
 // TellMessage is what job serial's worker is sent for a message text from from ("the person
