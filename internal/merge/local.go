@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Charg/rotor/internal/config"
@@ -25,8 +26,13 @@ type LocalMerge struct {
 	// Merged: Branch is already in Into, so accepting only marks the job done.
 	Merged bool
 	// FastForward: Into can fast-forward to Branch. When neither Merged nor FastForward is set the
-	// branch has diverged and needs a merge commit.
+	// branch has diverged and, unless Squash, needs a merge commit.
 	FastForward bool
+	// Squash: local_squash is on, so the branch lands as one new commit on Into whether or not it
+	// could fast-forward, and never needs a merge commit.
+	Squash bool
+	// Commits counts the branch's commits Into lacks.
+	Commits int
 	// Warning is the merge-policy fallback warning, if any.
 	Warning string
 }
@@ -36,6 +42,8 @@ func (m LocalMerge) Prompt() string {
 	switch {
 	case m.Merged:
 		return fmt.Sprintf("%s is already in %s: mark %s done?", m.Branch, m.Into, m.ID)
+	case m.Squash:
+		return fmt.Sprintf("squash %s (%s) onto %s as one commit?", m.ID, fmt.Sprintf("%d commit%s", m.Commits, plural(m.Commits)), m.Into)
 	case m.FastForward:
 		return fmt.Sprintf("merge %s: fast-forward %s to %s?", m.ID, m.Into, m.Branch)
 	}
@@ -122,15 +130,47 @@ func prepareLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticke
 	} else if !ok {
 		return m, t, fmt.Errorf("branch %s doesn't exist", m.Branch)
 	}
+	m.Squash = cfg.LocalSquash
 	if m.Merged, err = git.IsAncestor(ctx, root, m.Branch, "HEAD"); err != nil {
 		return m, t, err
 	}
 	if !m.Merged {
-		if m.FastForward, err = git.IsAncestor(ctx, root, "HEAD", m.Branch); err != nil {
+		// A landing already recorded for this branch tip, its target in HEAD: a squash (or merge
+		// commit) that landed before the job could move to done.
+		if l, err := landing(cfg.Data, id); err != nil {
 			return m, t, err
+		} else if l != nil {
+			tip, err := git.Rev(ctx, root, "refs/heads/"+m.Branch)
+			if err != nil {
+				return m, t, err
+			}
+			if l.BranchTip == tip {
+				if m.Merged, err = git.IsAncestor(ctx, root, l.Target, "HEAD"); err != nil {
+					return m, t, err
+				}
+			}
 		}
 	}
+	if m.Merged {
+		return m, t, nil
+	}
+	if m.FastForward, err = git.IsAncestor(ctx, root, "HEAD", m.Branch); err != nil {
+		return m, t, err
+	}
+	n, err := git.Run(ctx, root, "rev-list", "--count", "HEAD..refs/heads/"+m.Branch)
+	if err != nil {
+		return m, t, err
+	}
+	if m.Commits, err = strconv.Atoi(n); err != nil {
+		return m, t, fmt.Errorf("count %s's commits: %w", m.Branch, err)
+	}
 	return m, t, nil
+}
+
+// landing is the merge record's landing of job id, or nil.
+func landing(data string, id ticket.ID) (*Landing, error) {
+	rec, err := loadRecord[MergeRecord](MergeRecordPath(data, id))
+	return rec.Landing, err
 }
 
 // LocalResult is what MergeLocal did.
@@ -143,6 +183,9 @@ type LocalResult struct {
 }
 
 func (r LocalResult) String() string {
+	if r.Squash && !r.Merged {
+		return fmt.Sprintf("%s → done: squashed %s onto %s", r.ID, short(r.Commit), r.Into)
+	}
 	how := "fast-forwarded"
 	switch {
 	case r.Merged:
@@ -153,12 +196,18 @@ func (r LocalResult) String() string {
 	return fmt.Sprintf("%s → done: %s %s %s", r.ID, how, r.Into, r.Branch)
 }
 
-// MergeLocal accepts the merging job (its ticket.JobID) id: it merges the job's branch into the
-// default branch in the main checkout and moves the job to done (the reconciler then reaps it). It fast-forwards
-// when it can; when the branch has diverged it creates a merge commit only if mergeCommit is set
-// (the person confirmed it), and otherwise refuses with a DivergedError. A merge that conflicts is
-// aborted, leaving the main checkout as it was. Run again after a crash, it finds the branch
-// already merged and only finishes the transition.
+// MergeLocal accepts the merging job (its ticket.JobID) id: it lands the job's branch on the
+// default branch in the main checkout and moves the job to done (the reconciler then reaps it).
+//
+// It first works out the commit the default branch should end at, its target, without touching
+// the main checkout: with local_squash one new commit on HEAD holding the branch's changes
+// (CommitTitle, a blank line, the PR body and a Rotor-Job trailer); otherwise the branch tip when
+// HEAD can fast-forward to it, or, when the branch has diverged and mergeCommit is set (the person
+// confirmed it), a merge commit of the two; unconfirmed, it refuses with a *DivergedError. A merge
+// that conflicts returns an error naming the files and changes nothing. The target is saved in the
+// job's merge record (Landing) before the checkout fast-forwards to it, so a rerun after a crash
+// lands nothing twice: a target already in HEAD only finishes the transition, and a branch whose
+// tip moved since gets a new target.
 func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.ID, mergeCommit bool) (LocalResult, error) {
 	m, t, err := prepareLocal(ctx, git, cfg, id)
 	if err != nil {
@@ -167,23 +216,24 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	root, data := t.cfg.Root, t.cfg.Data
 	res := LocalResult{LocalMerge: m}
 	var detail string
-	switch {
-	case m.Merged:
+	if m.Merged {
 		detail = fmt.Sprintf("local merge: %s already in %s", m.Branch, m.Into)
-	case m.FastForward:
-		if _, err := git.Run(ctx, root, "merge", "--ff-only", "--quiet", m.Branch); err != nil {
+	} else {
+		l, err := buildLanding(ctx, git, t, m, mergeCommit)
+		if err != nil {
 			return res, err
 		}
-		detail = fmt.Sprintf("local merge: fast-forwarded %s to %s", m.Into, m.Branch)
-	case !mergeCommit:
-		return res, &DivergedError{Branch: m.Branch, Into: m.Into}
-	default:
-		msg := fmt.Sprintf("%s\n\nMerge %s, rotor job %s", m.CommitTitle, m.Branch, m.ID)
-		if _, err := git.Run(ctx, root, "merge", "--no-ff", "--no-edit", "--quiet", "-m", msg, m.Branch); err != nil {
-			_, abortErr := git.Run(ctx, root, "merge", "--abort")
-			return res, errors.Join(fmt.Errorf("merge %s into %s failed, merge aborted: resolve it by hand: %w", m.Branch, m.Into, err), abortErr)
+		if _, err := git.Run(ctx, root, "merge", "--ff-only", "--quiet", l.Target); err != nil {
+			return res, err
 		}
-		detail = fmt.Sprintf("local merge: merge commit of %s into %s", m.Branch, m.Into)
+		switch {
+		case m.Squash:
+			detail = fmt.Sprintf("local merge: squashed %s onto %s", m.Branch, m.Into)
+		case m.FastForward:
+			detail = fmt.Sprintf("local merge: fast-forwarded %s to %s", m.Into, m.Branch)
+		default:
+			detail = fmt.Sprintf("local merge: merge commit of %s into %s", m.Branch, m.Into)
+		}
 	}
 	if res.Commit, err = git.Run(ctx, root, "rev-parse", "HEAD"); err != nil {
 		return res, err
@@ -193,6 +243,76 @@ func MergeLocal(ctx context.Context, git gitx.Git, cfg config.Config, id ticket.
 	}
 	res.Event, err = t.move(data, ticket.Done, detail, change{})
 	return res, err
+}
+
+// buildLanding works out the commit t's branch lands as on HEAD (see MergeLocal) and saves it in
+// t's merge record, only when the record changes. A landing recorded for the same branch tip on
+// the same HEAD is reused.
+func buildLanding(ctx context.Context, git gitx.Git, t subject, m LocalMerge, mergeCommit bool) (Landing, error) {
+	root, data := t.cfg.Root, t.cfg.Data
+	path := MergeRecordPath(data, t.ID)
+	rec, err := loadRecord[MergeRecord](path)
+	if err != nil {
+		return Landing{}, err
+	}
+	head, err := git.Rev(ctx, root, "HEAD")
+	if err != nil {
+		return Landing{}, err
+	}
+	tip, err := git.Rev(ctx, root, "refs/heads/"+m.Branch)
+	if err != nil {
+		return Landing{}, err
+	}
+	if l := rec.Landing; l != nil && l.BranchTip == tip && l.BaseBefore == head {
+		return *l, nil
+	}
+	l := Landing{BranchTip: tip, BaseBefore: head}
+	switch {
+	case m.Squash:
+		body, err := jobBody(ctx, git, data, root, t)
+		if err != nil {
+			return l, err
+		}
+		msg := fmt.Sprintf("%s\n\n%s\n\nRotor-Job: %s\n", m.CommitTitle, strings.TrimSpace(body), m.ID)
+		if l.Target, err = commitMerge(ctx, git, root, m, head, tip, []string{head}, msg); err != nil {
+			return l, err
+		}
+	case m.FastForward:
+		l.Target = tip
+	case !mergeCommit:
+		return l, &DivergedError{Branch: m.Branch, Into: m.Into}
+	default:
+		msg := fmt.Sprintf("%s\n\nMerge %s, rotor job %s\n", m.CommitTitle, m.Branch, m.ID)
+		if l.Target, err = commitMerge(ctx, git, root, m, head, tip, []string{head, tip}, msg); err != nil {
+			return l, err
+		}
+	}
+	rec.Landing = &l
+	return l, saveRecord(path, rec)
+}
+
+// commitMerge creates the commit of merging tip into head with parents and msg, touching no
+// checkout. A conflict returns a *LocalConflictError.
+func commitMerge(ctx context.Context, git gitx.Git, root string, m LocalMerge, head, tip string, parents []string, msg string) (string, error) {
+	tree, err := git.MergeTree(ctx, root, head, tip)
+	if ce, ok := errors.AsType[*gitx.ConflictError](err); ok {
+		return "", &LocalConflictError{Branch: m.Branch, Into: m.Into, Files: ce.Files}
+	}
+	if err != nil {
+		return "", err
+	}
+	return git.CommitTree(ctx, root, tree, parents, msg)
+}
+
+// LocalConflictError refuses a local merge whose branch conflicts with the default branch. Nothing
+// changed.
+type LocalConflictError struct {
+	Branch, Into string
+	Files        []string
+}
+
+func (e *LocalConflictError) Error() string {
+	return fmt.Sprintf("%s conflicts with %s on %s: nothing was merged", e.Branch, e.Into, strings.Join(e.Files, ", "))
 }
 
 func short(sha string) string {

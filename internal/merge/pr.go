@@ -336,15 +336,20 @@ func (w *Watcher) markBounced(t subject, why string) error {
 
 // body is t's PR body (JobBody).
 func (w *Watcher) body(ctx context.Context, t subject) (string, error) {
-	data := w.data()
-	root := w.Config.Root
+	return jobBody(ctx, w.Git, w.data(), w.Config.Root, t)
+}
+
+// jobBody is t's PR body (JobBody), from the result notes and review report in the data directory
+// data and the branch's commits in the main checkout root: a PR's body and a local squash's
+// message alike.
+func jobBody(ctx context.Context, git gitx.Git, data, root string, t subject) (string, error) {
 	result, err := os.ReadFile(job.ResultPath(data, t.ID.Job))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	commits := map[int][]string{}
 	for _, tk := range t.Job.Tickets {
-		shas, err := job.TicketCommits(ctx, w.Git, root, t.Branch, tk.ID)
+		shas, err := job.TicketCommits(ctx, git, root, t.Branch, tk.ID)
 		if err != nil {
 			return "", fmt.Errorf("find %s's commits: %w", tk.ID, err)
 		}
