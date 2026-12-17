@@ -1,8 +1,10 @@
 package grade_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Charg/rotor/internal/cost"
@@ -84,5 +86,60 @@ func TestJobGraderRefusedRaisesHold(t *testing.T) {
 	p.step(t)
 	if r, _ := grade.LoadGraderRecord(p.data, ftid(2)); r.Retries != 0 || r.Terminal != rec2.Terminal {
 		t.Errorf("02's grader was retried under the hold: %+v", r)
+	}
+}
+
+// A grader told to carry on after the hold whose session can't (poisoned) is relaunched for the
+// same round with a fresh session; the round isn't counted unusable and keeps its retries.
+func TestJobGraderPoisonedAfterHoldRelaunched(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	p := newJobProject(t, 3)
+	p.cfg.Grader.Command = []string{"grader-agent", "--session-id", "{session}"}
+	p.step(t)
+	g := p.graders(t)[1]
+	rec, err := grade.LoadGraderRecord(p.data, ftid(1))
+	if err != nil || rec.Session == "" {
+		t.Fatalf("record = %+v, %v", rec, err)
+	}
+	poisoned, err := os.ReadFile("../cost/testdata/refusal-poisoned.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript(t, rec.Session, string(poisoned))
+	term, err := p.core.Get(t.Context(), g.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := limit.State{Resumed: []limit.Agent{{Terminal: g.Address, Role: hc.RoleGrader, Job: "00002", Subject: ftid(1).String(),
+		Session: rec.Session, Turn: term.Turn}}}
+	b, _ := json.Marshal(s)
+	if err := os.MkdirAll(filepath.Dir(limit.Path(p.data)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(limit.Path(p.data), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.core.SetStatus(g.Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, 1, "")
+	detail := p.step(t)
+	if !strings.Contains(detail, "can't carry on after the usage limit; replaced by grader") || !strings.Contains(detail, rec.Session) {
+		t.Errorf("step = %q", detail)
+	}
+	after, _ := grade.LoadGraderRecord(p.data, ftid(1))
+	if after.Round != rec.Round || after.Retries != 0 || after.Unusable != "" || after.Done ||
+		after.Terminal == g.Address || after.Session == "" || after.Session == rec.Session {
+		t.Errorf("record = %+v, want a fresh grader for round %d", after, rec.Round)
+	}
+	if !strings.Contains(detail, after.Session) {
+		t.Errorf("step = %q lacks the new session %s", detail, after.Session)
+	}
+	if _, err := os.Stat(grade.RoundVerdictPath(p.data, ftid(1), rec.Round)); err == nil {
+		t.Errorf("round verdict written")
+	}
+	l, err := limit.Read(p.data)
+	if err != nil || len(l.Resumed) != 1 || l.Resumed[0].Terminal != after.Terminal || !l.Resumed[0].Replaced {
+		t.Errorf("hold = %+v, %v", l, err)
 	}
 }

@@ -30,6 +30,23 @@ type PromptRetry struct {
 	Comments string
 	// Report is the review report's path when the job failed at review, else "".
 	Report string
+	// Interrupted is set when the job didn't fail: a usage limit interrupted the worker before
+	// and its session couldn't carry on afterwards (ReplaceJob).
+	Interrupted bool
+}
+
+// ReplaceDetail starts the detail of a replacement's in-progress → in-progress update (ReplaceJob).
+// Unlike RedispatchDetail it counts as no redispatch.
+const ReplaceDetail = "replace"
+
+// ReplaceJob starts a new worker on an in-progress job whose live worker a usage limit left with a
+// session that can't carry on (internal/limit): it closes the old worker, keeps the branch and
+// worktree, gives the new worker a fresh session and a retry note saying a usage limit
+// interrupted the one before (PromptRetry.Interrupted), and logs an update whose detail starts with
+// ReplaceDetail, followed by reason (which names the old worker and session) and the new worker
+// and session. It counts as no redispatch and no attempt. A failure undoes the new worker.
+func (d *Dispatcher) ReplaceJob(ctx context.Context, serial int, reason string) (Result, error) {
+	return d.startJob(ctx, serial, start{mode: modeReplace, reason: reason})
 }
 
 // retryNote builds job f's retry note from the event log and its spec. report is the review

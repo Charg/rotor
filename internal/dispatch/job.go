@@ -219,6 +219,8 @@ const (
 	modeRedispatch
 	// modeResume carries on a retried ready job on its branch and worktree.
 	modeResume
+	// modeReplace replaces an in-progress job's live worker whose session a usage limit bricked.
+	modeReplace
 )
 
 // start is what startJob is asked to do.
@@ -247,14 +249,15 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res R
 		return Result{}, fmt.Errorf("job %s is the concern inbox: it is never dispatched", f.ID())
 	}
 	want := ticket.Ready
-	if how.mode == modeRedispatch {
+	inProgress := how.mode == modeRedispatch || how.mode == modeReplace
+	if inProgress {
 		want = ticket.InProgress
 	}
 	if f.Status != want {
 		return Result{}, fmt.Errorf("job %s is %s, not %s", f.ID(), f.Status, want)
 	}
 	plan := JobPlanFor(d.Config, f)
-	if how.mode != modeRedispatch {
+	if !inProgress {
 		if err := jobBlockersDone(data, f); err != nil {
 			return Result{}, err
 		}
@@ -286,6 +289,12 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res R
 		if err := d.clearWorkers(ctx, plan.ID, f.Worker, false); err != nil {
 			return Result{}, fmt.Errorf("remove the dead worker: %w", err)
 		}
+	case modeReplace:
+		// The bricked worker is live but idle, its session unusable: close it.
+		if err := d.clearWorkers(ctx, plan.ID, f.Worker, true); err != nil {
+			return Result{}, fmt.Errorf("close the bricked worker: %w", err)
+		}
+		retry = &PromptRetry{Interrupted: true}
 	case modeResume:
 		if retry, err = d.retryNote(f, how.report); err != nil {
 			return Result{}, err
@@ -393,9 +402,13 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res R
 		return nil
 	}
 	switch how.mode {
-	case modeRedispatch:
+	case modeRedispatch, modeReplace:
+		prefix := RedispatchDetail
+		if how.mode == modeReplace {
+			prefix = ReplaceDetail
+		}
 		_, _, err = job.Update(data, serial, ticket.InProgress, ticket.Rotor,
-			RedispatchDetail+": "+how.reason+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
+			prefix+": "+how.reason+"; worker "+res.Terminal+SessionDetail(res.Session), edit)
 		if err == nil {
 			err = clearCarried()
 		}

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Charg/rotor/internal/cost"
@@ -83,6 +84,13 @@ func Check(data string, a Agent, b Backoff, now time.Time) (cost.Refused, bool, 
 		}
 		return *t.Refused, true, nil
 	}
+	// A resumed agent's turn up to its resume note is the one already acted on: only the turn
+	// after it is read.
+	if s, err := Read(data); err == nil {
+		if i := indexOf(s.Resumed, a.Terminal); i >= 0 && a.Turn <= s.Resumed[i].Turn {
+			return cost.Refused{}, false, nil
+		}
+	}
 	r, ok, err := read(a.Session)
 	if err != nil {
 		return cost.Refused{}, false, err
@@ -94,6 +102,9 @@ func Check(data string, a Agent, b Backoff, now time.Time) (cost.Refused, bool, 
 		if _, err := Raise(data, r, a, b, now); err != nil {
 			return r, true, err
 		}
+	}
+	if err := watch(data, a, r, ok, now); err != nil {
+		return r, ok, err
 	}
 	turns[a.Terminal] = t
 	return r, ok, saveTurns(data, turns)
@@ -114,8 +125,17 @@ func read(session string) (cost.Refused, bool, error) {
 	return cost.Refusal(path)
 }
 
-// Prune forgets the checked turns of terminals keep says are gone.
+// Prune forgets the checked turns, and the resumed agents (State.Resumed), of terminals keep says
+// are gone.
 func Prune(data string, keep func(terminal string) bool) error {
+	if s, err := Read(data); err == nil && slices.ContainsFunc(s.Resumed, func(a Agent) bool { return !keep(a.Terminal) }) {
+		if _, err := update(data, func(s *State) error {
+			s.Resumed = slices.DeleteFunc(s.Resumed, func(a Agent) bool { return !keep(a.Terminal) })
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	turns, err := LoadTurns(data)
 	if err != nil {
 		return err

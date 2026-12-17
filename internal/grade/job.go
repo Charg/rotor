@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
@@ -415,8 +416,12 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, agent 
 	found := err == nil
 	v, verr := ReadVerdict(data, id)
 	if verr != nil && agent {
-		if wait, err := g.interrupted(id, rec, term, found); err != nil || wait {
+		wait, bricked, err := g.interrupted(id, rec, term, found)
+		if err != nil || wait {
 			return nil, "", err
+		}
+		if bricked {
+			return g.replace(ctx, id, rec, start)
 		}
 	}
 	if err := g.clear(ctx, id, rec); err != nil {
@@ -461,22 +466,58 @@ func (g *Grader) held(agent bool) (bool, error) {
 }
 
 // interrupted reports whether the grader of id in rec, which finished its turn with no usable
-// verdict, must be left as it is rather than counted unusable: its idle turn ended on an API
-// refusal (limit.Check, which raises the hold), or the hold stops its retry starting. found says
-// the core still has its terminal, term.
-func (g *Grader) interrupted(id ticket.ID, rec Record, term hc.Terminal, found bool) (bool, error) {
+// verdict, must be left as it is rather than counted unusable (wait): its idle turn ended on an API
+// refusal (limit.Check, which raises the hold), it is a replacement that broke after the hold too
+// (limit.State.GaveUp), or the hold stops its retry starting. bricked says it was told to carry on
+// after the hold and its session can't (limit.State.Bricked): it is replaced, not counted. found
+// says the core still has its terminal, term.
+func (g *Grader) interrupted(id ticket.ID, rec Record, term hc.Terminal, found bool) (wait, bricked bool, err error) {
 	if found && term.Live() && term.LiveState().Phase == hc.PhaseIdle {
 		a := limit.Agent{Terminal: rec.Terminal, Role: hc.RoleGrader, Job: job.FormatSerial(id.Job), Subject: id.String(),
 			Session: rec.Session, Turn: term.Turn}
 		r, ok, err := limit.Check(g.data(), a, limit.BackoffFor(g.D.Config), time.Now())
 		if err != nil || (ok && limit.IsHold(r.Kind)) {
-			return true, err
+			return true, false, err
+		}
+		if ok && r.Kind == cost.RefusalPoisoned {
+			l, err := limit.Read(g.data())
+			if err != nil || l.GaveUp(rec.Terminal) {
+				return true, false, err
+			}
+			if _, ok := l.Bricked(rec.Terminal); ok {
+				held, err := g.held(true)
+				return held, !held, err
+			}
 		}
 	}
 	if rec.Retries == 0 {
-		return g.held(true)
+		held, err := g.held(true)
+		return held, false, err
 	}
-	return false, nil
+	return false, false, nil
+}
+
+// replace closes id's grader in rec, whose session can't carry on after the account hold, and
+// starts another for the same round with the same retries: the bricked turn isn't counted. The new
+// grader is watched in its place (limit.Replaced). The note names both sessions.
+func (g *Grader) replace(ctx context.Context, id ticket.ID, rec Record, start func(Record) (string, error)) (*Verdict, string, error) {
+	data := g.data()
+	if err := g.clear(ctx, id, rec); err != nil {
+		return nil, "", err
+	}
+	addr, err := start(Record{Round: rec.Round, Retries: rec.Retries, Problem: rec.Problem})
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", id, err)
+	}
+	next, err := LoadGraderRecord(data, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := limit.Replaced(data, rec.Terminal, next.Terminal, next.Session, next.Turn); err != nil {
+		return nil, "", err
+	}
+	return nil, fmt.Sprintf("%s: grader %s (session %s) can't carry on after the usage limit; replaced by grader %s%s",
+		id, rec.Terminal, rec.Session, addr, dispatch.SessionDetail(next.Session)), nil
 }
 
 // session is what the note on starting id's grader gains for its session (dispatch.SessionDetail),

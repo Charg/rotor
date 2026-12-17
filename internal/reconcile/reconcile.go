@@ -31,6 +31,9 @@ type Effects interface {
 	// Dispatch starts a worker on a ready job; resume carries on a retried job on its branch.
 	Dispatch(ctx context.Context, id ticket.ID, resume bool) error
 	Redispatch(ctx context.Context, id ticket.ID, reason string) error
+	// Replace replaces a job's live worker whose session can't carry on after the account hold,
+	// on the same branch and worktree, without counting a redispatch.
+	Replace(ctx context.Context, id ticket.ID, reason string) error
 	// Reap removes what a done job left behind and describes it ("" if nothing was there).
 	Reap(ctx context.Context, id ticket.ID) (string, error)
 	Fail(ctx context.Context, id ticket.ID, reason string) error
@@ -116,6 +119,12 @@ func (l Live) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
 // Redispatch replaces a job's dead worker on the same branch.
 func (l Live) Redispatch(ctx context.Context, id ticket.ID, reason string) error {
 	_, err := l.D.RedispatchJob(ctx, id.Job, reason)
+	return err
+}
+
+// Replace replaces a job's bricked worker ((*dispatch.Dispatcher).ReplaceJob).
+func (l Live) Replace(ctx context.Context, id ticket.ID, reason string) error {
+	_, err := l.D.ReplaceJob(ctx, id.Job, reason)
 	return err
 }
 
@@ -562,6 +571,9 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	}
 	// An agent that went idle on an API refusal raises the account hold before anything is
 	// planned, so this pass already starts no agent into it.
+	if err := r.resumeAgents(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: ResumeAgents, Err: err})
+	}
 	if err := r.watchTurns(s); err != nil {
 		p.Done = append(p.Done, Outcome{Kind: WatchTurns, Err: err})
 	}
@@ -627,6 +639,11 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		}
 	case Redispatch:
 		err = r.Effects.Redispatch(ctx, a.ID, a.Reason)
+	case Replace:
+		if err = r.Effects.Replace(ctx, a.ID, a.Reason); err == nil {
+			old, _, _ := strings.Cut(strings.TrimPrefix(a.Reason, ReplacePrefix), " ")
+			err = r.replaced(ctx, a.ID, old)
+		}
 	case Fail:
 		err = r.Effects.Fail(ctx, a.ID, "worker died: "+a.Reason)
 	case Reap:

@@ -182,6 +182,20 @@ just test   # go test ./...
   `rotor: limited` escalation, dropped while pending once the hold ends (`limit.Ended`).
   Throttling never escalates. An agent with no session in its record (no `{session}` in its
   command) can't be checked.
+- Once the hold no longer holds (past `Lifts`, or cleared), the reconciler's `resumeAgents` (start of
+  a pass, before `watchTurns`) sends each live, idle interrupted agent `limit.ResumeNote` through
+  `hc.SendWhenReady`, marking it `Agent.Sending` first (`limit.MarkSending`; a marked one is never
+  sent again), forgets gone ones (`limit.Gone`), moves the told ones to `State.Resumed`
+  (`limit.Resumed`, with the turn the note went in at) and then lowers the hold (`limit.Lower`,
+  `LoweredPrefix`). `limit.Check` watches a resumed agent's next idle turn: a hold refusal raises
+  the hold again, a `poisoned` one marks it `WatchBricked`, anything else ends the watch. A
+  bricked worker is replaced by the plan's `Replace` action (`(*dispatch.Dispatcher).ReplaceJob`:
+  same branch and worktree, fresh session, `PromptRetry.Interrupted`, detail `ReplaceDetail`, which
+  counts as no redispatch); a bricked grader, reviewer or judge is relaunched by its step for the
+  same round with the same retries (`Grader.replace`, `Stage.replace`). Every replacement goes
+  through `limit.Replaced`, and a replacement that is poisoned too is `WatchGaveUp`: left as it is,
+  logged with `limit.BrickedAgainDetail` on the job, which `escalate` turns into
+  `rotor: limited poisoned <NNNNN>`.
 - Every `gh api` call passes `--hostname`: `gh api` goes to github.com otherwise and, unlike
   `gh pr` / `gh run`, doesn't infer the host from the repository, so a GitHub Enterprise Server
   project breaks. Use the repo's host from `doctor.RepoHost` (`gh repo view --json url`, the

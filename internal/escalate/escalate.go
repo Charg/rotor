@@ -92,6 +92,10 @@ type Escalation struct {
 	// hold's kind (limit or auth).
 	RateLimitType string    `json:"rate_limit_type,omitempty"`
 	Lifts         time.Time `json:"lifts,omitzero"`
+	// Job and Agent are set on a limited poisoned escalation: the job whose agent's replacement
+	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain).
+	Job   string `json:"job,omitempty"`
+	Agent string `json:"agent,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
@@ -129,6 +133,10 @@ func (e Escalation) Line() string {
 
 // limitedLine is a limited escalation's line.
 func (e Escalation) limitedLine() string {
+	if e.Subject == string(cost.RefusalPoisoned) {
+		return fmt.Sprintf("rotor: %s %s %s - %s's session broke after the usage limit, and so did its replacement's; "+
+			"rotor left it as it is - see rotor job log %s", e.Event, e.Subject, e.Job, e.Agent, e.Job)
+	}
 	if e.Subject == string(cost.RefusalAuth) {
 		return fmt.Sprintf("rotor: %s %s - Claude Code's login expired and no agent starts: log in with claude, then "+
 			"`rotor resume` - see rotor limit", e.Event, e.Subject)
@@ -167,7 +175,9 @@ func key(ev Event, subject string, at time.Time) string {
 //   - needs-input, for each job waiting in needs-input, keyed by its last transition into
 //     needs-input, so asking again after an answer makes a new key;
 //   - limited, for each raise of the account hold that tells mgmt (limit.ParseEscalation), keyed
-//     by its log entry, until the hold is cleared or lowered (limit.Ended).
+//     by its log entry, until the hold is cleared or lowered (limit.Ended); and limited poisoned,
+//     for each agent given up on because its replacement broke after the hold too
+//     (limit.ParseBrickedAgain), keyed by its log entry.
 //
 // It is pure; Relay compares its keys with the queue to find what is new.
 func Detect(store *job.Store, evs []events.Event) []Escalation {
@@ -180,7 +190,13 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 		at time.Time
 	}
 	var limited []raise // raises of the account hold that tell mgmt, since it last ended
+	var bricked []raise // replacements that broke after the hold too
 	for _, e := range evs {
+		if a, ok := limit.ParseBrickedAgain(e.Detail); ok && e.Ticket != "" && e.Actor == string(ticket.Rotor) {
+			s := string(cost.RefusalPoisoned)
+			bricked = append(bricked, raise{Escalation{Key: key(Limited, s+" "+e.Ticket, e.TS), Event: Limited, Subject: s,
+				Job: e.Ticket, Agent: a}, e.TS})
+		}
 		if e.Ticket == "" {
 			if l, ok := limit.ParseEscalation(e.Detail); ok && e.Actor == string(ticket.Rotor) {
 				s := string(l.Kind)
@@ -272,7 +288,7 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 			out = append(out, found{Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data}, at})
 		}
 	}
-	for _, r := range limited {
+	for _, r := range append(limited, bricked...) {
 		out = append(out, found{r.e, r.at})
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.at.Compare(b.at) })

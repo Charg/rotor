@@ -38,7 +38,10 @@ func promptCases() map[string]dispatch.JobPromptData {
 	}
 	retryBare := base()
 	retryBare.Retry = &dispatch.PromptRetry{Stage: "grading", Detail: "needs revision after 3 attempts (max_attempts 3): TestLock fails"}
-	return map[string]dispatch.JobPromptData{"todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify,
+	interrupted := base()
+	interrupted.Done = retry.Done
+	interrupted.Retry = &dispatch.PromptRetry{Interrupted: true}
+	return map[string]dispatch.JobPromptData{"interrupted": interrupted, "todo": todo, "redispatch": redispatch, "all-done": allDone, "no-verify": noVerify,
 		"merges-after": mergesAfter, "retry": retry, "retry-grading": retryBare}
 }
 

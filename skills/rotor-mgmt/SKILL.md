@@ -241,6 +241,19 @@ An agent stopped because Claude Code's login expired. Every agent shares the log
 starts no agent until a person logs in again (run `claude` and `/login`) and runs `rotor resume`;
 there is no lift time. Tell the human exactly that. Only they can log in.
 
+## `rotor: limited poisoned <NNNNN>`
+
+After a usage limit, rotor told an interrupted agent of the job to carry on, and its Claude Code
+session couldn't (the API rejects the session's history). rotor replaced it once with a fresh
+session; this line means the replacement broke the same way, so rotor stopped replacing it and
+left it idle in its terminal. The job's state hasn't changed.
+
+1. `rotor job log <NNNNN>`: the `limit:` lines name the agent and both sessions; `rotor limit`
+   shows whether a hold is up again.
+2. Tell the human which agent of which job is stuck and suggest a next step: `rotor job retry
+   <NNNNN>` to restart the job's worker on its branch, or waiting for the account to recover. Don't
+   run it yourself.
+
 ## Anything you notice
 
 A bug, gap or follow-up you find while handling an escalation, in rotor or in the project, is

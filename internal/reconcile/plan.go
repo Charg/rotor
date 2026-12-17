@@ -51,6 +51,10 @@ const (
 	Review Kind = "review"
 	// Redispatch replaces an in-progress job's dead worker on the same branch.
 	Redispatch Kind = "redispatch"
+	// Replace replaces an in-progress job's worker whose session can't carry on after the account
+	// hold (limit.State.Bricked), on the same branch and worktree, without counting a redispatch.
+	// Its Reason names the old worker's terminal and session.
+	Replace Kind = "replace"
 	// Fail moves an in-progress job whose worker died too often to failed.
 	Fail Kind = "fail"
 	// Dispatch starts a worker on a ready job.
@@ -77,7 +81,7 @@ type Action struct {
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
-	case Dispatch, Redispatch, Grade, Review:
+	case Dispatch, Redispatch, Replace, Grade, Review:
 		return true
 	}
 	return false
@@ -222,7 +226,7 @@ func Decide(s State) Decision {
 		return true
 	}
 	act := func(id ticket.ID, k Kind, reason string) {
-		if (k == Dispatch || k == Redispatch) && hold(id, k, "a worker") {
+		if (k == Dispatch || k == Redispatch || k == Replace) && hold(id, k, "a worker") {
 			return
 		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
@@ -289,6 +293,10 @@ func Decide(s State) Decision {
 		}
 		dead := s.deadWorker(u)
 		if dead == "" {
+			// 4a. A worker whose session a usage limit bricked is replaced, not counted.
+			if b, ok := s.brickedWorker(u); ok {
+				act(u.id, Replace, b)
+			}
 			continue
 		}
 		if n := s.Redispatches[u.id]; n < MaxRedispatches {
@@ -796,6 +804,22 @@ func (s State) reviewersBusy(f *job.Job) bool {
 }
 
 // deadWorker says how u's worker died, or "" if one is alive.
+// brickedWorker is, for an in-progress unit whose live worker the account hold left with a session
+// that can't carry on (limit.State.Bricked), the Replace reason naming the worker and session.
+func (s State) brickedWorker(u unit) (string, bool) {
+	if u.worker == "" {
+		return "", false
+	}
+	a, ok := s.Limit.Bricked(u.worker)
+	if !ok {
+		return "", false
+	}
+	return ReplacePrefix + a.Terminal + " (session " + a.Session + ")", true
+}
+
+// ReplacePrefix starts a Replace action's reason, followed by the bricked worker's terminal.
+const ReplacePrefix = "bricked by the usage limit: worker "
+
 func (s State) deadWorker(u unit) string {
 	var last *hc.Terminal
 	for _, term := range s.terminals(u) {

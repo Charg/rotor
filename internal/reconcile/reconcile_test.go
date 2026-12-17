@@ -90,6 +90,10 @@ func (f *fakeEffects) Redispatch(_ context.Context, id ticket.ID, _ string) erro
 	return f.record("redispatch", id)
 }
 
+func (f *fakeEffects) Replace(_ context.Context, id ticket.ID, _ string) error {
+	return f.record("replace", id)
+}
+
 func (f *fakeEffects) Reap(_ context.Context, id ticket.ID) (string, error) {
 	return f.reap, f.record("reap", id)
 }

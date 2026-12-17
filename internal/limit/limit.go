@@ -64,9 +64,25 @@ type Agent struct {
 	// Subject is what a grader judges (its hc.LabelGrades) or a reviewer's name (hc.LabelReviewer).
 	Subject string `json:"subject,omitempty"`
 	Session string `json:"session,omitempty"`
-	// Turn is the terminal's turn that ended on the refusal.
+	// Turn is the terminal's turn that ended on the refusal; for a resumed agent, the turn its
+	// resume note (or its replacement's prompt) went in at.
 	Turn uint64 `json:"turn"`
+	// Sending marks an interrupted agent whose resume note is going out: a restart never sends
+	// it twice (Resume).
+	Sending bool `json:"sending,omitempty"`
+	// Watch is where a resumed agent stands (State.Resumed): "" while rotor waits for its next idle
+	// turn, WatchBricked once that turn ended poisoned and it waits to be replaced, WatchGaveUp
+	// once a replacement broke too and mgmt was told.
+	Watch string `json:"watch,omitempty"`
+	// Replaced is set on the replacement of a bricked agent: another poisoned turn gives up.
+	Replaced bool `json:"replaced,omitempty"`
 }
+
+// Where a resumed agent stands (Agent.Watch).
+const (
+	WatchBricked = "bricked"
+	WatchGaveUp  = "gave-up"
+)
 
 func (a Agent) String() string {
 	s := a.Role + " " + a.Terminal
@@ -92,6 +108,9 @@ type State struct {
 	Lifts time.Time `json:"lifts,omitzero"`
 	// Interrupted are the agents whose turn ended on a refusal while it was up.
 	Interrupted []Agent `json:"interrupted,omitempty"`
+	// Resumed are the agents told to carry on once the hold lifted (Resume), watched until their
+	// next idle turn (Check): a poisoned one is replaced once (Bricked, Replaced).
+	Resumed []Agent `json:"resumed,omitempty"`
 	// Escalated are the rateLimitTypes ("" for a limit without one) mgmt has heard about. It
 	// survives the hold being lowered and raised again; rotor resume resets it.
 	Escalated []string `json:"escalated,omitempty"`
@@ -218,15 +237,15 @@ func write(data string, s State) error {
 }
 
 // Clear lowers the hold at once and forgets what mgmt was told (`rotor resume`), returning the hold
-// as it was. The interrupted agents stay recorded, so they are still told to carry on; with none,
-// the file goes. One that isn't raised is fine.
+// as it was. The interrupted and resumed agents stay recorded, so they are still told to carry on
+// and watched; with none, the file goes. One that isn't raised is fine.
 func Clear(data string) (State, error) {
 	prev, err := Read(data)
 	if err != nil && !prev.Up() {
 		return prev, err
 	}
-	if len(prev.Interrupted) > 0 {
-		return prev, write(data, State{Interrupted: prev.Interrupted})
+	if len(prev.Interrupted) > 0 || len(prev.Resumed) > 0 {
+		return prev, write(data, State{Interrupted: prev.Interrupted, Resumed: prev.Resumed})
 	}
 	if err := os.Remove(Path(data)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return prev, err
@@ -267,6 +286,9 @@ func Raise(data string, r cost.Refused, a Agent, b Backoff, now time.Time) (bool
 	prev := s
 	prev.Interrupted = slices.Clone(s.Interrupted)
 	prev.Escalated = slices.Clone(s.Escalated)
+	prev.Resumed = slices.Clone(s.Resumed)
+	// Refused again: a resumed agent is interrupted, not watched.
+	s.Resumed = slices.DeleteFunc(slices.Clone(s.Resumed), func(o Agent) bool { return o.Terminal == a.Terminal })
 	// The backoff runs from when rotor saw the refusal, not when it was written: one found after a
 	// restart still holds for a whole backoff, and the resume after it corrects a hold too short.
 	seen := now
