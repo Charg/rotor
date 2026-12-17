@@ -259,10 +259,12 @@ just test   # go test ./...
   only when its content changes. The live `state/verdicts/` file is removed at the next launch;
   the round files never are, reap included. Code that measures grader quality reads past
   verdicts there, never from agent transcripts.
-- `internal/reconcile` imports `internal/grade`, so `grade` can't use reconcile's helpers: compute
-  the input in `cmd/rotor` and pass it in. The touches globs (`touches.Match`, `touches.Outside`,
-  `touches.Overlap`) live in the leaf package `internal/touches`, which imports no rotor package,
-  so any package may use them.
+- Import cycles: `reconcile` imports `grade`, `dispatch` and (through `dispatch`) `doctor`, and
+  `review` imports `dispatch`. So `grade` and `doctor` can't use reconcile's helpers, and
+  `dispatch` can't use `review`'s (e.g. the report path): compute the input where both are
+  importable (`cmd/rotor`, `reconcile.Live`) and pass it in, as a value or a function field. The
+  touches globs (`touches.Match`, `touches.Outside`, `touches.Overlap`) live in the leaf package
+  `internal/touches`, which imports no rotor package, so any package may use them.
 - Jobs are the unit of work. In `reconcile`, `merge`, `grade`, `action` and the
   answer/feedback files a job is `ticket.JobID(serial)` (Number 0, printed as the bare
   serial); those paths reject ticket IDs (`id.IsJob()`).
