@@ -27,6 +27,12 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	if cfg.Path != "" {
 		t.Fatalf("Path = %q, want empty for defaults", cfg.Path)
 	}
+	if cfg.LocalSquash || cfg.LocalPush {
+		t.Fatalf("local_squash, local_push = %v, %v; want both off by default", cfg.LocalSquash, cfg.LocalPush)
+	}
+	if cfg.LocalAccept != config.AcceptHuman {
+		t.Fatalf("local_accept = %q, want %q by default", cfg.LocalAccept, config.AcceptHuman)
+	}
 	if got := cfg.WorktreeDir(); got != filepath.Join(filepath.Dir(root), "my-project-wt") {
 		t.Fatalf("WorktreeDir = %s", got)
 	}
@@ -38,6 +44,9 @@ func TestLoadOverlaysFile(t *testing.T) {
 project = "home"
 max_workers = 5
 merge_policy = "local"
+local_squash = true
+local_push = true
+local_accept = "auto"
 stall_after = "90m"
 usage_limit_backoff = "2h"
 throttle_backoff = "1m"
@@ -52,6 +61,9 @@ command = ["claude", "--model", "sonnet"]
 	}
 	if cfg.Project != "home" || cfg.MaxWorkers != 5 || cfg.MaxAttempts != 3 || cfg.MergePolicy != "local" {
 		t.Fatalf("unexpected config: %+v", cfg)
+	}
+	if !cfg.LocalSquash || !cfg.LocalPush || cfg.LocalAccept != config.AcceptAuto {
+		t.Fatalf("local_squash, local_push, local_accept = %v, %v, %q", cfg.LocalSquash, cfg.LocalPush, cfg.LocalAccept)
 	}
 	if cfg.StallAfter != 90*time.Minute {
 		t.Fatalf("stall_after = %s", cfg.StallAfter)
@@ -164,6 +176,26 @@ func TestLoadErrors(t *testing.T) {
 		"bad merge policy": {
 			body: "merge_policy = \"yolo\"\n",
 			want: `merge_policy "yolo"`,
+		},
+		"bad local_accept": {
+			body: "local_accept = \"yes\"\n",
+			want: `local_accept "yes": must be human or auto`,
+		},
+		"local_accept auto without local_push": {
+			body: "merge_policy = \"local\"\nlocal_accept = \"auto\"\n",
+			want: "local_accept auto: needs local_push = true",
+		},
+		"reviewer named landing": {
+			body: "[[reviewer]]\nname = \"landing\"\nchecks = [\"x\"]\n",
+			want: `reviewer "landing": the name is reserved for the landing worktree`,
+		},
+		"local_accept auto under pr": {
+			body: "merge_policy = \"pr\"\nlocal_push = true\nlocal_accept = \"auto\"\n",
+			want: `local_accept auto: needs merge_policy = "local", not "pr"`,
+		},
+		"local_accept auto under auto": {
+			body: "merge_policy = \"auto\"\nlocal_push = true\nlocal_accept = \"auto\"\n",
+			want: `local_accept auto: needs merge_policy = "local", not "auto"`,
 		},
 		"project too long for terminal names": {
 			body: "project = \"abcdefghijklmnopqrstuvwxyz\"\n",

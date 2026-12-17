@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+
+	"github.com/Charg/rotor/internal/job"
 )
 
 // TouchesCriterion is the text of a verify-only verdict's touches criterion (job.GradeVerify).
@@ -29,6 +31,13 @@ type VerifyCheck struct {
 	Outside []string
 	// Out, if set, gets each command's name and output as it runs.
 	Out io.Writer
+}
+
+// LandingVerifyArgs are the arguments, after the rotor binary, of the command that verifies the
+// commit an auto-accept of job serial would push, run in its landing worktree with the verdict's
+// path in EnvVerdict (merge.Verifier).
+func LandingVerifyArgs(serial int) []string {
+	return []string{"grade", "verify", "--landing", job.FormatSerial(serial)}
 }
 
 // RunVerify runs c's verify commands and returns the verdict: satisfied when every command passes,

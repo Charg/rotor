@@ -21,6 +21,7 @@ import (
 	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -299,6 +300,10 @@ func (p *fproject) tabs() []string {
 func TestJobSatisfied(t *testing.T) {
 	p := newJobProject(t, 3)
 	testutil.WriteFile(t, p.data, "state/verdicts/00002-01.json", revise) // stale, from nowhere
+	// The job's worktree holds a slot: its graders work there, so they get it.
+	if err := slot.Claim(p.data, slot.Record{Slot: 7, Worktree: "/wt/00002", Job: "00002"}); err != nil {
+		t.Fatal(err)
+	}
 
 	detail := p.step(t)
 	gs := p.graders(t)
@@ -336,7 +341,8 @@ func TestJobSatisfied(t *testing.T) {
 		}
 	}
 	run := p.core.CallsTo("terminal.run")
-	if rp := run[len(run)-1].(hc.RunParams); rp.Cwd != "/wt/00002" || rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.data, ftid(3)) || rp.Env[grade.EnvGrading] != "00002/03" {
+	if rp := run[len(run)-1].(hc.RunParams); rp.Cwd != "/wt/00002" || rp.Env[grade.EnvVerdict] != grade.VerdictPath(p.data, ftid(3)) || rp.Env[grade.EnvGrading] != "00002/03" ||
+		rp.Env[dispatch.EnvSlot] != "7" {
 		t.Errorf("run = %+v", rp)
 	}
 	if _, err := os.Stat(grade.VerdictPath(p.data, ftid(1))); !os.IsNotExist(err) {

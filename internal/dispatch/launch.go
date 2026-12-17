@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/inbox"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -51,6 +53,17 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		if err := os.MkdirAll(filepath.Dir(plan.Worktree), 0o755); err != nil {
 			return err
 		}
+		*step = "slot"
+		n, err := d.claimSlot(ctx, plan.Worktree, plan.ID.String())
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			// Undo runs last-first: the slot goes free after teardown and the worktree's removal.
+			u.push(func(context.Context) error { return d.releaseSlot(plan.Worktree) })
+			plan.Slot, res.Slot = n, n
+		}
+		*step = "worktree"
 		base, err := d.base(ctx, plan)
 		if err != nil {
 			return err
@@ -90,6 +103,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 		env = map[string]string{}
 	}
 	env[inbox.Env] = box
+	// The worktree's slot: claimed above, or the one a worktree carried on in keeps.
+	env = SlotEnv(env, data, plan.Worktree)
+	if res.Slot == 0 {
+		res.Slot = slot.Of(data, plan.Worktree)
+	}
 	settings, err := writeSettings(SettingsPath(d.data(), plan.ID), l.settings)
 	if err != nil {
 		return err
@@ -157,9 +175,11 @@ func (d *Dispatcher) launch(ctx context.Context, l launch, res *Result, u *undo,
 const FetchTimeout = 30 * time.Second
 
 // base is what plan's branch starts from if it doesn't exist yet: d.Base when set, else the
-// remote's default branch, fetched first, so a new branch has every PR merged so far. An existing
-// branch is checked out as it is, so base doesn't matter (and nothing is fetched). With no remote
-// it is HEAD; when the fetch fails (offline) it is HEAD too, with a warning in the job's log.
+// remote's default branch, fetched first, so a new branch has every PR merged so far. Under
+// merge_policy local without local_push, local merges never reach the remote, so it is the local
+// default branch instead (still fetched and fast-forwarded first). An existing branch is checked
+// out as it is, so base doesn't matter (and nothing is fetched). With no remote it is HEAD; when
+// the fetch fails (offline) it is HEAD too, with a warning in the job's log.
 func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 	if d.Base != "" {
 		return d.Base, nil
@@ -179,7 +199,11 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 		err = d.Git.Fetch(fctx, root, remote, def)
 		cancel()
 		if err == nil {
-			return "refs/remotes/" + remote + "/" + def, d.fastForward(ctx, plan, remote, def)
+			ref := "refs/remotes/" + remote + "/" + def
+			if d.Config.MergePolicy == config.MergeLocal && !d.Config.LocalPush {
+				ref = "refs/heads/" + def
+			}
+			return ref, d.fastForward(ctx, plan, remote, def)
 		}
 		err = fmt.Errorf("fetch %s %s failed: %w", remote, def, err)
 	} else {

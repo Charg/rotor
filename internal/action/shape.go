@@ -20,8 +20,10 @@ import (
 
 // Shape is what ShapeJob opens a draft job's shaping session with.
 type Shape struct {
-	// Config is the job's repo's config (cfg.ForRepo(f.Repo)): the session runs in its main
-	// checkout with its planner agent.
+	// Config is the job's repo's config (cfg.ForRepo(f.Repo)). The session runs with its planner
+	// agent in the primary repo's main checkout (Config.ForRepo("")), where rotor init installs the
+	// SessionStart hook, the skills and the data directory's access entry; in a project of several
+	// repos its context names the job's repo and checkout when that isn't the primary.
 	Config config.Config
 	// App is the desktop app, or nil to run headless.
 	App  app.App
@@ -88,7 +90,8 @@ func ShapeTab(serial string) string { return "s-" + serial }
 
 // ShapeJob opens draft job serial's shaping session (`rotor job shape`, board key B): the
 // planner's agent, told by its SessionStart hook (`rotor role session`) which job it shapes, in a
-// tab of its own in the job's repo's main checkout. A live shaping session of the job is focused.
+// tab of its own in the primary repo's main checkout (told the job's repo and its checkout when the
+// job is another repo's). A live shaping session of the job is focused.
 // Otherwise the session recorded in state/shapers/<NNNNN>.json is resumed with the planner's
 // resume command when its transcript still exists, or the planner's command starts fresh; the
 // job's finished shaping terminals are closed first. Only a draft is shaped.
@@ -121,6 +124,10 @@ func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 
 	cfg := s.Config
 	cfg.Data = s.Data
+	prim, err := cfg.ForRepo("")
+	if err != nil {
+		return res, err
+	}
 	space, _, err := (&dispatch.Dispatcher{Config: cfg, Core: s.Core, App: s.App}).Space(ctx)
 	if err != nil {
 		return res, err
@@ -129,18 +136,22 @@ func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 	if err != nil {
 		return res, err
 	}
+	env := map[string]string{
+		role.Env:        role.Shaper,
+		role.ShapingEnv: f.ID(),
+		home.JobsEnv:    filepath.Join(s.Data, home.Jobs),
+	}
+	if !config.SamePath(cfg.Root, prim.Root) {
+		env[role.ShapingRepoEnv], env[role.ShapingCheckoutEnv] = cfg.Repo, cfg.Root
+	}
 	p := hc.RunParams{
 		Argv:   argv,
-		Cwd:    cfg.Root,
+		Cwd:    prim.Root,
 		Labels: maps.Clone(labels),
 		Name:   cfg.Project + "-s-" + f.ID(),
 		// Never ROTOR_JOB, which marks a worker, nor ROTOR_ROLE=planner, whose record the
 		// session would take over.
-		Env: dispatch.AgentEnv(map[string]string{
-			role.Env:        role.Shaper,
-			role.ShapingEnv: f.ID(),
-			home.JobsEnv:    filepath.Join(s.Data, home.Jobs),
-		}),
+		Env: dispatch.AgentEnv(env),
 	}
 	p.Labels[hc.LabelJob] = f.ID()
 	t, tab, err := app.OpenTerminalTab(ctx, s.App, s.Core, space, ShapeTab(f.ID()), p)

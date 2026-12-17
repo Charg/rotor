@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,5 +61,34 @@ func TestJobMergeRefusesWorker(t *testing.T) {
 	t.Setenv(envJob, "00001")
 	if _, _, err := run(t, "-C", repo, "job", "merge", "00001"); err == nil || !strings.Contains(err.Error(), "workers may not merge") {
 		t.Fatalf("merge as a worker = %v", err)
+	}
+}
+
+func TestJobMergeSquashPush(t *testing.T) {
+	repo := mergeProject(t)
+	testutil.WriteFile(t, repo, "rotor.toml", "merge_policy = \"local\"\nlocal_squash = true\nlocal_push = true\n")
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	testutil.Git(t, repo, "init", "-q", "--bare", bare)
+	testutil.Git(t, repo, "remote", "add", "origin", bare)
+	testutil.Git(t, repo, "push", "-q", "origin", "main")
+	testutil.Git(t, repo, "remote", "set-head", "origin", "main")
+
+	if _, _, err := run(t, "-C", repo, "job", "merge", "00001", "--merge-commit"); err == nil ||
+		!strings.Contains(err.Error(), "a squash is always one commit: drop --merge-commit") {
+		t.Fatalf("merge --merge-commit under local_squash = %v", err)
+	}
+	out, _, err := run(t, "-C", repo, "job", "merge", "00001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	if want := "00001 → done: squashed " + head[:7] + " onto main, pushed to origin\n"; out != want {
+		t.Fatalf("stdout %q, want %q", out, want)
+	}
+	if got := testutil.Git(t, bare, "rev-parse", "main"); got != head {
+		t.Fatalf("origin's main %s, want %s", got, head)
+	}
+	if msg := testutil.Git(t, repo, "log", "-1", "--format=%B"); !strings.HasSuffix(msg, "Rotor-Job: 00001") {
+		t.Errorf("squash message %q", msg)
 	}
 }

@@ -26,9 +26,10 @@ import (
 // can't be reached is shown as a banner, and the board keeps working from files while the subscription retries. The board that
 // holds the lock also hosts the reconciler; quitting stops it, and workers keep running.
 //
-// version is rotor's, shown in the header. It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
+// version is rotor's, shown in the status bar, and latest the cached latest release beside it
+// when newer (Options.Latest). It refuses to start, naming them, while any ticket is still in the per-ticket lifecycle
 // (ticket.CheckLegacy), which rotor no longer runs, and with an unknown theme (ChooseTheme).
-func Board(ctx context.Context, cfg config.Config, version string) error {
+func Board(ctx context.Context, cfg config.Config, version, latest string) error {
 	theme, err := ChooseTheme()
 	if err != nil {
 		return err
@@ -41,7 +42,7 @@ func Board(ctx context.Context, cfg config.Config, version string) error {
 		return err
 	}
 	defer release()
-	opts := Options{Project: cfg.Project, Version: version, Data: cfg.Data, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
+	opts := Options{Project: cfg.Project, Version: version, Latest: latest, Data: cfg.Data, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
 		Opener: action.BrowserOpener{}, Theme: theme}
 	loops := []Loop{WatchFiles(cfg.Data)}
 	if path, err := hc.SocketPath(); err != nil {
@@ -93,7 +94,7 @@ func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
 		Reviewer:    &review.Stage{D: d},
-		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
+		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core, Verifier: merge.TerminalVerifier{D: d}},
 		Answers:     answerRelay{data: cfg.Data, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Data: cfg.Data, Project: cfg.Project, Core: core}}}
 }

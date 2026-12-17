@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Charg/rotor/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -35,10 +37,13 @@ const (
 	StaleOrphan StaleKind = "orphan"
 	// StaleMissing is a worktree git lists whose directory is gone.
 	StaleMissing StaleKind = "missing"
+	// StaleSlot is a slot record (internal/slot) whose worktree is gone and is no active job's
+	// own worktree or review worktree: an orphaned slot, always safe to free.
+	StaleSlot StaleKind = "slot"
 )
 
 // StaleKinds are the kinds in the order Stale lists them.
-var StaleKinds = []StaleKind{StaleJob, StaleReview, StaleOrphan, StaleMissing}
+var StaleKinds = []StaleKind{StaleJob, StaleReview, StaleOrphan, StaleMissing, StaleSlot}
 
 // Noun is how a listing names n items of kind k: "job leftovers", "orphan worktree".
 func (k StaleKind) Noun(n int) string {
@@ -49,6 +54,8 @@ func (k StaleKind) Noun(n int) string {
 		return "stale review worktree" + plural(n, "s")
 	case StaleOrphan:
 		return "orphan worktree" + plural(n, "s")
+	case StaleSlot:
+		return "orphaned slot" + plural(n, "s")
 	default:
 		if n == 1 {
 			return "missing worktree directory"
@@ -75,6 +82,8 @@ type StaleItem struct {
 	Branch string
 	// Reasons say what of an orphan may hold work (StaleItem.Unsafe).
 	Reasons []string
+	// Slot is a StaleSlot item's slot; Path is the worktree its record names.
+	Slot int
 }
 
 // Unsafe says what of the item may hold work, so that it is removed only by force: a job's
@@ -102,6 +111,8 @@ func (i StaleItem) String() string {
 		if i.Branch != "" {
 			s += " (branch " + i.Branch + ")"
 		}
+	case StaleSlot:
+		s = fmt.Sprintf("slot %d: %s (gone)", i.Slot, i.Path)
 	default:
 		s = i.Path
 	}
@@ -214,6 +225,9 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 		}
 		if f.Status != ticket.Review {
 			for _, p := range s.Reviews[u.id] {
+				if f.Status == ticket.Merging && p == dispatch.LandingWorktree(repoConfig(cfg, f), f.Serial) {
+					continue // an auto-accept's pre-push verify (merge.Verifier)
+				}
 				rep.Items = append(rep.Items, StaleItem{Kind: StaleReview, Serial: f.Serial, Job: f, Repo: repo, Path: p})
 			}
 		}
@@ -231,11 +245,46 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 		}
 	}
 
+	slots, err := staleSlots(cfg, jobs)
+	if err != nil {
+		return rep, err
+	}
+	rep.Items = append(rep.Items, slots...)
+
 	slices.SortStableFunc(rep.Items, func(a, b StaleItem) int {
 		return cmp.Or(cmp.Compare(slices.Index(StaleKinds, a.Kind), slices.Index(StaleKinds, b.Kind)),
 			cmp.Compare(a.Serial, b.Serial), strings.Compare(a.Path, b.Path))
 	})
 	return rep, nil
+}
+
+// staleSlots are the slot records of cfg's project whose worktree is gone (StaleSlot), except an
+// active job's own worktree or a review worktree of a job in review, which may be about to be made.
+func staleSlots(cfg config.Config, jobs []*job.Job) ([]StaleItem, error) {
+	recs, err := slot.List(cfg.Data)
+	if err != nil {
+		return nil, err
+	}
+	var out []StaleItem
+	for _, rec := range recs {
+		if rec.Worktree != "" {
+			if _, err := os.Stat(rec.Worktree); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+		}
+		if slices.ContainsFunc(cfg.ProjectOf().Repos, func(r config.Repo) bool {
+			return rec.Worktree != "" && activeWorktree(cfg, jobs, r, rec.Worktree)
+		}) {
+			continue
+		}
+		serial, _ := strconv.Atoi(rec.Job)
+		repo := ""
+		if cfg.MultiRepo() {
+			repo = rec.Repo
+		}
+		out = append(out, StaleItem{Kind: StaleSlot, Serial: serial, Repo: repo, Path: rec.Worktree, Slot: rec.Slot})
+	}
+	return out, nil
 }
 
 // unreadJobs are the serials of the job directories under store's jobs/ that store.Jobs lacks:

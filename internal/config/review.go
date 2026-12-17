@@ -64,6 +64,10 @@ type Reviewer struct {
 // JudgeName is the name reserved for the judge: no reviewer may take it.
 const JudgeName = "judge"
 
+// LandingName is the name reserved for an auto-accept's landing worktree
+// (dispatch.LandingWorktree, <project>-<NNNNN>-review-landing): no reviewer may take it.
+const LandingName = "landing"
+
 // DefaultReviewer is one of the reviewers rotor ships.
 type DefaultReviewer struct {
 	Name     string
@@ -176,6 +180,8 @@ func (c Config) validateReview() []error {
 			continue
 		case r.Name == JudgeName:
 			errs = append(errs, fmt.Errorf("%s: the name is reserved for the judge", name))
+		case r.Name == LandingName:
+			errs = append(errs, fmt.Errorf("%s: the name is reserved for the landing worktree of local_accept auto", name))
 		case !reviewerNameRe.MatchString(r.Name):
 			errs = append(errs, fmt.Errorf("%s: name must match %s", name, reviewerNameRe))
 		}

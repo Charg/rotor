@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -120,6 +122,67 @@ func TestReviewWorktree(t *testing.T) {
 	}
 }
 
+// A review worktree claims a slot its setup sees; removal frees it after teardown; a failed setup
+// frees it too; with none free, nothing is made.
+func TestReviewWorktreeSlot(t *testing.T) {
+	e, sha := reviewEnv(t)
+	data := e.d.Config.Data
+	out := t.TempDir()
+	e.d.Config.Slots = config.Slots{Min: 3, Max: 3}
+	e.d.Config.Setup = []string{`echo "$ROTOR_SLOT" > "` + out + `/setup"`}
+	e.d.Config.Teardown = []string{`test -e "` + slot.Path(data, 3) + `" && echo "$ROTOR_SLOT" > "` + out + `/torn"`}
+	f := e.job(t)
+	path := dispatch.ReviewWorktree(e.d.Config, 1, "tests")
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "setup")); string(b) != "3\n" {
+		t.Errorf("setup saw ROTOR_SLOT %q, want 3", b)
+	}
+	if recs := slotRecords(t, data); len(recs) != 1 || recs[0].Worktree != path || recs[0].Job != "00001" {
+		t.Errorf("records = %+v", recs)
+	}
+	if env := dispatch.SlotEnv(nil, data, path); env[dispatch.EnvSlot] != "3" {
+		t.Errorf("SlotEnv = %v", env)
+	}
+
+	// Another review worktree finds none free: it fails with ErrNone and makes nothing.
+	other := dispatch.ReviewWorktree(e.d.Config, 1, "design")
+	if err := e.d.AddReviewWorktree(t.Context(), f, other, sha); !errors.Is(err, slot.ErrNone) {
+		t.Errorf("second add = %v, want ErrNone", err)
+	}
+	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("worktree made without a slot (%v)", err)
+	}
+
+	if _, err := e.d.RemoveReviewWorktree(t.Context(), f, path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(out, "torn")); string(b) != "3\n" {
+		t.Errorf("teardown saw %q, want slot 3 still claimed", b)
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after removal = %+v", recs)
+	}
+
+	e.d.Config.Setup = []string{"false"}
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err == nil {
+		t.Fatal("add with failing setup succeeded")
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after failed setup = %+v", recs)
+	}
+
+	// A worktree git can't add frees its slot too.
+	e.d.Config.Setup = nil
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, strings.Repeat("0", 40)); err == nil {
+		t.Fatal("add at a missing commit succeeded")
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after a failed add = %+v", recs)
+	}
+}
+
 // A failing setup removes the new worktree (teardown first) and reports the failure; a failing
 // teardown never keeps one.
 func TestReviewWorktreeFailures(t *testing.T) {
@@ -204,5 +267,36 @@ func TestReapReviewWorktreeSymlinkedRoot(t *testing.T) {
 	}
 	if f, _ := job.Find(e.root, 1); f.Status != ticket.Failed {
 		t.Errorf("status = %s", f.Status)
+	}
+}
+
+// The landing worktree is named as a review worktree, isolated or not, so ReviewWorktrees lists it
+// and reap removes it with the rest.
+func TestLandingWorktree(t *testing.T) {
+	e, sha := reviewEnv(t)
+	f := e.job(t)
+	for _, isolate := range []bool{true, false} {
+		e.d.Config.Review.Isolate = isolate
+		path := dispatch.LandingWorktree(e.d.Config, 1)
+		if want := filepath.Join(e.d.Config.WorktreeDir(), "proj-00001-review-landing"); path != want {
+			t.Fatalf("isolate %v: path = %s, want %s", isolate, path, want)
+		}
+	}
+	path := dispatch.LandingWorktree(e.d.Config, 1)
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := e.d.Git.Worktrees(t.Context(), e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dispatch.ReviewWorktrees(e.d.Config, 1, paths); len(got) != 1 || got[0] != path {
+		t.Fatalf("ReviewWorktrees = %q, want %s", got, path)
+	}
+	if _, err := e.d.RemoveReviewWorktree(t.Context(), f, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("landing worktree left: %v", err)
 	}
 }

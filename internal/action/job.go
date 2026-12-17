@@ -169,6 +169,81 @@ func jobRecipient(f *job.Job) recipient {
 		message: func(a string) string { return JobRelayMessage(f.Serial, a) }}
 }
 
+// ParkJobResult says what ParkJob moved.
+type ParkJobResult struct {
+	// Event is the job's transition to draft.
+	Event events.Event
+	// Tickets are the ready tickets parked with it.
+	Tickets []ticket.ID
+}
+
+func (r ParkJobResult) String() string {
+	s := "s"
+	if len(r.Tickets) == 1 {
+		s = ""
+	}
+	return fmt.Sprintf("%s: %s → %s (%d ready ticket%s parked)", r.Event.Ticket, r.Event.From, r.Event.To, len(r.Tickets), s)
+}
+
+// ParkJob moves a ready job rotor has never dispatched back to draft together with every ready
+// ticket in it, in one update under the ticket lock (`rotor job park`, board key P), so a parked
+// job is exactly a draft again: readying it later is an ordinary ready, not a retry. It refuses a
+// job that isn't ready and one that has been dispatched before (a ready → in-progress event in the
+// log), which has a branch, a worktree or commits: that one is failed instead. Transition checks
+// From: ready again under the lock, so a job dispatched meanwhile is refused cleanly.
+func ParkJob(data string, actor ticket.Actor, serial int) (ParkJobResult, error) {
+	f, err := job.Find(data, serial)
+	if err != nil {
+		return ParkJobResult{}, err
+	}
+	if err := job.Check(f.Kind, f.Status, ticket.Draft, actor); errors.Is(err, job.ErrNeverMoves) {
+		return ParkJobResult{}, fmt.Errorf("job %s %w", f.ID(), err)
+	}
+	if f.Status != ticket.Ready {
+		return ParkJobResult{}, fmt.Errorf("job %s is %s: only a ready job can be parked", f.ID(), f.Status)
+	}
+	evs, err := events.Read(data)
+	if err != nil {
+		return ParkJobResult{}, err
+	}
+	if job.Dispatched(evs, serial) {
+		return ParkJobResult{}, fmt.Errorf("job %s has been dispatched before, so it has a branch, a worktree or commits: only a never-dispatched job can be parked; run `rotor job fail %s` to hold it instead",
+			f.ID(), f.ID())
+	}
+	var res ParkJobResult
+	_, ev, err := job.Transition(data, job.Request{
+		Serial: serial, From: ticket.Ready, To: ticket.Draft, Actor: actor,
+		Edit: func(f *job.Job) error {
+			var ready []*ticket.Ticket
+			for _, t := range f.Tickets {
+				if t.Status != ticket.Ready {
+					continue
+				}
+				if err := ticket.Check(t.Status, ticket.Draft, actor); err != nil {
+					return fmt.Errorf("ticket %s: %w", t.ID, err)
+				}
+				ready = append(ready, t)
+			}
+			for _, t := range ready {
+				t.SetStatus(ticket.Draft)
+				if err := ticket.WriteFile(t); err != nil {
+					return err
+				}
+				res.Tickets = append(res.Tickets, t.ID)
+				if err := events.Append(data, events.Event{
+					TS: time.Now().UTC(), Ticket: t.ID.String(), From: string(ticket.Ready),
+					To: string(ticket.Draft), Actor: string(actor), Detail: "parked with job " + f.ID(),
+				}); err != nil {
+					return fmt.Errorf("ticket %s written but event not logged: %w", t.ID, err)
+				}
+			}
+			return nil
+		},
+	})
+	res.Event = ev
+	return res, err
+}
+
 // FailJob moves a job to failed (`rotor job fail`, board key x on a job card),
 // recording reason in the event log.
 func FailJob(data string, actor ticket.Actor, serial int, reason string) (events.Event, error) {

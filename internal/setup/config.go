@@ -48,8 +48,20 @@ project = %q
 # What happens to a submitted job's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human
-#   "local" no remote: a human accepts the branch on the board and rotor merges it locally
+#   "local" no PR: a human accepts the branch on the board (m) or with rotor job merge, and rotor
+#           merges it into the default branch in the main checkout (pr and auto fall back to it
+#           when the repository has no remote)
 # merge_policy = "pr"
+
+# With merge_policy local: land each accepted job on the default branch as one commit (needs git
+# 2.38 or newer), and push what landed to the remote's default branch (never forced) before the
+# main checkout moves. Both are ignored under pr and auto.
+# local_squash = false
+# local_push = false
+
+# With merge_policy local and local_push: "auto" lands each reviewed job itself (fetch, squash,
+# verify when the base moved, push, fast-forward); "human" waits for m or rotor job merge.
+# local_accept = "human"
 
 # Where job worktrees go, relative to this file. {project} is replaced by the project name.
 # worktree_root = "../{project}-wt"
@@ -122,6 +134,18 @@ project = %q
 #   key = '[A-Z][A-Z0-9]+-\d+'
 #   url = "https://linear.app/acme/issue/{key}"
 [tracker]
+
+# Numbered slots for services: each job and review worktree gets the lowest free slot of min..max
+# (inclusive, from 1) before its setup runs, as $ROTOR_SLOT in setup, teardown and every agent
+# working in it, so ports, database names or Compose projects can be derived from it. A job waits
+# while every slot is taken; a job that will be code reviewed also keeps one free for its review
+# worktrees, so leave room for max_workers jobs plus their reviewers. busy, optional, is a shell command run with $ROTOR_SLOT set that exits
+# 0 when the slot is in use on this machine (rotor then skips it). Unset, there are no slots.
+# Whole-project: in a project with a project.toml, set it there. For example:
+#   min = 1
+#   max = 8
+#   busy = "docker compose -p myproj-$ROTOR_SLOT ps -q | grep -q ."
+[slots]
 
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs

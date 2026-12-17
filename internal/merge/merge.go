@@ -68,11 +68,45 @@ type MergeRecord struct {
 	StallRound int       `json:"stall_round,omitempty"`
 	StallState string    `json:"stall_state,omitempty"`
 	StallSince time.Time `json:"stall_since,omitzero"`
+	// Landing is the commit a local accept lands (MergeLocal), saved before the main checkout or
+	// the remote moves, so a rerun lands nothing twice.
+	Landing *Landing `json:"landing,omitempty"`
+	// LocalConflict is the conflict a local accept last found (MergeLocal): the merge watcher sends
+	// the job back to its worker for it (localConflict).
+	LocalConflict *LocalConflict `json:"local_conflict,omitempty"`
+	// Auto is an auto-accept's progress (local_accept auto, autoLand) in the last stay in merging
+	// it ran in: what stops the job, its stall clock and a refused push's target.
+	Auto *AutoLand `json:"auto,omitempty"`
+}
+
+// LocalConflict is a local accept's conflict between a job's branch and the default branch.
+type LocalConflict struct {
+	Files []string `json:"files"`
+	// BranchTip and BaseTip are the commits that conflict.
+	BranchTip string `json:"branch_tip"`
+	BaseTip   string `json:"base_tip"`
+	// Round is the stay in merging (mergingRound) it was found in: only that stay bounces for it.
+	Round int `json:"round"`
+}
+
+// Landing is the commit MergeLocal moves the default branch to.
+type Landing struct {
+	// Target is the commit the default branch ends at: a squash, a merge commit or the branch tip.
+	Target string `json:"target"`
+	// BranchTip is the job's branch tip Target was built from: a new tip needs a new target.
+	BranchTip string `json:"branch_tip"`
+	// BaseBefore is the default branch's tip Target was built on.
+	BaseBefore string `json:"base_before"`
 }
 
 // MergeRecordPath is <data>/state/merge/<NNNNN>-<NN>.json.
 func MergeRecordPath(data string, id ticket.ID) string {
 	return filepath.Join(data, home.State, "merge", fmt.Sprintf("%05d-%02d.json", id.Job, id.Number))
+}
+
+// LoadMergeRecord reads job id's merge record (MergeRecordPath); a missing one is the zero record.
+func LoadMergeRecord(data string, id ticket.ID) (MergeRecord, error) {
+	return loadRecord[MergeRecord](MergeRecordPath(data, id))
 }
 
 // loadRecord reads the JSON record at path into a T; a missing file is the zero T.

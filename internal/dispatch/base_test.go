@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/testutil"
 )
@@ -140,5 +141,50 @@ func TestDispatchReusesBranchUnchanged(t *testing.T) {
 	}
 	if got := testutil.Git(t, plan.Worktree, "rev-parse", "HEAD"); got != at {
 		t.Errorf("branch moved to %s, want %s", got, at)
+	}
+}
+
+// localAhead gives e's repository an origin it has pushed main to, then a local commit on main
+// origin lacks, as a local merge leaves it; it returns that commit.
+func localAhead(t *testing.T, e *env) string {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	testutil.Git(t, e.root, "clone", "-q", "--bare", e.root, origin)
+	testutil.Git(t, e.root, "remote", "add", "origin", origin)
+	testutil.Git(t, e.root, "fetch", "-q", "origin")
+	testutil.Git(t, e.root, "remote", "set-head", "origin", "main")
+	testutil.Git(t, e.root, "commit", "-q", "--allow-empty", "-m", "merged locally")
+	return testutil.Git(t, e.root, "rev-parse", "HEAD")
+}
+
+// Under merge_policy local without local_push a new branch is cut from local main, which has the
+// local merges origin lacks; otherwise from origin's main as ever.
+func TestDispatchLocalPolicyBranchesFromLocalMain(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		policy    string
+		push      bool
+		wantLocal bool
+	}{
+		{"local", config.MergeLocal, false, true},
+		{"local with local_push", config.MergeLocal, true, false},
+		{"pr", config.MergePR, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.d.Config.MergePolicy, e.d.Config.LocalPush = tc.policy, tc.push
+			local := localAhead(t, e)
+			remote := testutil.Git(t, e.root, "rev-parse", "origin/main")
+			if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
+				t.Fatal(err)
+			}
+			want := remote
+			if tc.wantLocal {
+				want = local
+			}
+			if got := testutil.Git(t, e.plan(t).Worktree, "rev-parse", "HEAD"); got != want {
+				t.Errorf("branch starts at %s, want %s (local main %s, origin %s)", got, want, local, remote)
+			}
+		})
 	}
 }

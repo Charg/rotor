@@ -124,7 +124,7 @@ just test   # go test ./...
   `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
   the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
   `stall_after`, `usage_limit_backoff`, `throttle_backoff`, `[mgmt]`, `[planner]`,
-  `[tracker]`), which come from project.toml when there is one and
+  `[tracker]`, `[slots]`), which come from project.toml when there is one and
   are copied into every repo's `Config`. Every other key is per repo, from that repo's own
   `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
   `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
@@ -314,12 +314,59 @@ just test   # go test ./...
   disabled, else every enabled reviewer's and the judge's command through `checkCommands` (the
   resolved `cfg.Reviewers()` / `cfg.JudgeCommand()`), listing each reviewer as blocking or
   advisory.
+- doctor's version checks ("rotor version", "gh version", "agent CLI <program>", and the version
+  parts of "core version" and "herdr app", `internal/doctor/versions.go`) look each tool's latest
+  release up only through `doctor.Releases` (`Fetcher`: GitHub through gh with an explicit
+  `--repo github.com/...`, herdr's manifests and npm dist-tags over HTTP with a `rotor/<version>`
+  User-Agent and nothing else identifying; `LatestAll` under one `LookupTimeout`) wrapped in
+  `doctor.Cache` (`CachePath`, host-wide `$XDG_CACHE_HOME/rotor/releases.json`, `CacheTTL`; modes
+  `Normal`, `Refresh`, `Offline` from `ResolveMode`, which `ROTOR_NO_UPDATE_CHECK=1` forces
+  offline). Versions are read with `doctor.ParseVersion` and compared by `doctor.Judge`. Being
+  behind is a `Warn`, never a `Fail`; a failed lookup leaves the level as it is with a note. The fix
+  follows how the tool was installed (its symlink-resolved path: `/nix/store/` is nix, and for rotor
+  `$GOBIN`, `$GOPATH/bin` or `~/go/bin` is go install). Anything that only reads the cache (the
+  board, `doctor.CachedRotor`) never fetches.
 - A project's worktree `setup` and `teardown` commands run only through `internal/hook`
   (`hook.Run`: in order through `sh -c`, first failure wins, `hook.Timeout` per command) with
   `dispatch.HookEnv` (`ROTOR_ROOT`, `ROTOR_JOB`, `ROTOR_WORKTREE`, `ROTOR_BRANCH`). Setup runs
   only when dispatch creates a fresh worktree (step `setup`); teardown runs before any removal
   of an existing job worktree once setup has started (dispatch's undo pushes it before running
   setup) or in reap, and its failure never keeps the worktree.
+- A worktree's slot is `internal/slot`: an integer from the whole-project `[slots]` range
+  (`config.Slots`, `min`..`max`, optional `busy` probe command; zero is off and nothing
+  changes). A slot is claimed only through `slot.Take` / `slot.Claim` (the record
+  `state/slots/<n>.json`, `slot.Path`, created exclusively: repo, worktree, job), freed only
+  through `slot.Release`, and found by worktree with `slot.Find` / `slot.Of` (symlink-safe).
+  `slot.Free` is the lowest slot neither claimed nor busy; a probe error counts as busy. The
+  package imports only `config` (`config.SamePath`) and `home`: callers wire the busy probe
+  (`dispatch.SlotBusy`: `busy` through `hook.Run` with `ROTOR_SLOT`, `dispatch.SlotBusyTimeout`;
+  exit 0 is busy). Dispatch claims a fresh job worktree's slot (step `slot`, before the worktree
+  and setup; a worktree that already holds one keeps it) and its undo frees it after teardown;
+  reap and `RemoveOrphanWorktree` free it once the worktree is removed. `Plan.Slot` puts
+  `ROTOR_SLOT` (`dispatch.EnvSlot`) in `HookEnv` (teardown looks the slot up when the plan has
+  none); an agent working in a worktree gets it through `dispatch.SlotEnv` (the worker in
+  `launch`, graders in `grade`). `Observe` gathers `State.Slots` (`SlotFacts`: records plus the
+  probe, counted only up to the ready jobs that need one plus one, a job whose worktree holds one
+  needing none; nothing is probed while no dispatch can start), and `Decide` holds a dispatch
+  with no free slot as `WaitSlots`. A job worktree keeps its slot until reap, so a job that will
+  be code reviewed dispatches only while a slot stays free beside it for its review worktrees
+  (`unit.reviewed`); otherwise jobs in review could hold every slot and wait for good. A new review worktree
+  (`AddReviewWorktree`) claims one before `worktree add` and fails with `slot.ErrNone` when none
+  is free; `RemoveReviewWorktree` frees it after teardown. On `slot.ErrNone` `review.Stage`
+  starts nothing for that agent and keeps the wait on its record (`Record.Waiting`, no `State`,
+  its round's retries, problem and the bricked agent it replaces kept, `Record.next`,
+  `Record.Replaces`, so the deferred start still goes through `limit.Replaced` in
+  `(*Stage).begin`; written and logged only when new): not a
+  failure, no retry; reviewers and the judge get `ROTOR_SLOT` through `dispatch.SlotEnv`. The
+  board shows the wait on the card's review state and in the expanded pane (`(*Model).slotWait`).
+  `rotor doctor` reports slots once per project (`doctor.CheckSlots`: the range, each slot in use,
+  a `Warn` for the orphaned records `reconcile.Stale` names, `Stale.OrphanSlots`, which
+  `CheckStale` leaves out, and for one slot while code review is on).
+- A ready job goes back to draft only through `action.ParkJob` (`rotor job park <NNNNN>`, board
+  key `P`), and only before its first dispatch (`job.Dispatched`: no `ready → in-progress` event
+  for it); a person only. It moves the job `ready → draft` with its ready tickets in one
+  `job.Transition` (`From: ready`), so a parked job is exactly a draft: readying it again is no
+  retry and raises no escalation. A dispatched job is failed instead, never parked.
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own
@@ -344,7 +391,8 @@ just test   # go test ./...
   reads, `<NNNNN>` or `<project>-<NNNNN>-review[-<name>]`, and no job of that repo has; a job
   directory whose spec doesn't parse still counts as its job in every repo; unsafe with a live
   terminal labelled with its serial, when dirty, when its branch has commits or when git fails) and entries whose directory is gone
-  (`StaleMissing`). An active job's own worktree, or a review worktree of a job in review, is
+  (`StaleMissing`), then slot records whose worktree is gone (`StaleSlot`, always safe, freed by
+  `slot.Release`). An active job's own worktree, or a review worktree of a job in review, is
   never an item, even with its directory gone. Whether a path git lists sits right under a repo's
   worktree_root, and its spelling there, is `dispatch.UnderWorktreeDir`. Removal is `action.ReapStale` only: prune first
   (`(*Dispatcher).PruneWorktrees`), then `action.Reap` for a job, `RemoveReviewWorktree` for a
@@ -410,6 +458,61 @@ just test   # go test ./...
   once per (head, base tip) pair (`MergeRecord.Updated`, `UpdatedBase`): a landing moves the base,
   and the next pass updates every other behind PR of the repo. A failed compare counts as not
   behind and is logged once per head (`MergeRecord.CompareFailed`).
+- A local accept (`merge.MergeLocal`, board key `m`, `rotor job merge`) lands one target
+  commit: with `local_squash` a new commit on HEAD (`gitx.Git.MergeTree` + `CommitTree`, message
+  `CommitTitle`, the PR body from `jobBody` and a `Rotor-Job: <NNNNN>` trailer), otherwise the
+  branch tip or a confirmed two-parent merge commit. The target is built without touching the
+  main checkout, saved in the merge record (`MergeRecord.Landing`) before anything moves, and
+  only then is the checkout fast-forwarded to it (`git merge --ff-only <target>`): never
+  `git merge` into the checkout itself. A rerun whose recorded target is in HEAD only finishes
+  the done transition; a new branch tip gets a new target. With `local_push` it first fetches
+  and fast-forwards the default branch (`syncBase`; local commits the remote lacks are a
+  `*merge.BaseAheadError`), then pushes the target (`gitx.Git.PushCommit`, never forced; a
+  rejection is `*merge.RemoteMovedError`) before the checkout moves, so a crash after the push is
+  finished by the next run's fetch. A conflict changes nothing: `MergeLocal` records it
+  (`MergeRecord.LocalConflict`, with the stay in merging) and logs it once, and the merge
+  watcher's next pass sends the job back through `prBounce` (a PR round, counted against
+  `max_pr_rounds`) with `grade.JobConflictFeedback` of no URL. The CLI and board never send to
+  terminals themselves. Under `merge_policy = "local"` without `local_push`, dispatch cuts a new
+  branch from the local default branch (`refs/heads/<default>`, after the usual fetch and
+  fast-forward), since local merges never reach the remote; otherwise from `<remote>/<default>`.
+- Under `local_accept = "auto"` (`config.AcceptAuto`; valid only with `merge_policy = "local"` and
+  `local_push`; ask `Config.AutoAccept()`, never the keys) the merge watcher lands a merging job itself (`(*merge.Watcher).autoLand`) through
+  the local accept's own landing (`mergeLocal`, merge commits confirmed) with a push gate
+  (`pushGate`, `prePush`) a person's accept never has. Its progress is the merge record's `Auto`
+  (`merge.AutoLand`, per stay in merging, written only on change; `State` one of the `merge.Auto*`
+  states). The board shows `merge.AutoStatus` of it (`Files.Autos`, `merge.LoadAutoLands`; a record
+  of an earlier stay counts as none) as a merging card's state and on the status line
+  (`(*Model).autoStatus`), and `m` still offers a person's accept. A busy main checkout (`*merge.DirtyError`, `*merge.BranchError`,
+  `*merge.BaseAheadError`) waits, logged once per stay, and after `stall_after` from `BusySince` logs
+  one `stalled:` per branch tip; a `*merge.RemoteMovedError` retries next pass; any other refused
+  push (`*merge.PushError`) logs one `stalled:` per target and that target is never pushed again
+  (`AutoLand.PushFailed`); a conflict bounces in the same pass (`localConflict`, which first stops
+  a recorded pre-push verify, `stopRecordedVerify`). It lands only the commit that was approved:
+  the branch tip must be the approving review report's `SHA`, else the head grading last found
+  satisfied (`grade.LoadGradedHead`, `state/graded/<NNNNN>.head`, written by the grader on every
+  satisfied non-spike verdict; it covers review off and a waived review), or the job holds
+  (`merge.AutoUnapproved`, `approvedTip`) with one `stalled:` per tip, since the worker stays
+  live in merging. The check runs before the fetch and again in `prePush` on the tip the landing
+  was built from (`Landing.BranchTip`), never only on a tip read earlier. The graded head is the
+  commit the graders judged: every grader record (ticket, whole-unit, verify gate) saves the
+  branch head at launch (`Record.Head`, `(*Grader).branchHead`), and `saveGradedHead` keeps it
+  only when all of the round's agree, else none; never the branch tip at collection. An unapproved
+  hold and a refused push are `jobCallout` cases (`(*Model).autoCallout`, `m merge`). Stays in merging are counted by `merge.MergingRound`, the board's and the
+  watcher's one rule.
+- An auto-accept target built on a base the graded branch tip doesn't contain is pushed only after
+  a satisfied pre-push verify (`verifyGate`, `AutoLand.Verify`, `merge.LandingVerify`, one run per
+  target): `merge.Verifier` (the real one `merge.TerminalVerifier`, wired on the board's
+  `Watcher.Verifier`) runs `rotor grade verify --landing <NNNNN>` (`grade.LandingVerifyArgs`, no
+  touches check, verdict to `$ROTOR_VERDICT` = `merge.LandingVerdictPath`) in a terminal labelled
+  `hc.RoleVerifier` (a `Terminal.Judges()` role) and `hc.LabelJob`, tab `v-<NNNNN>`, in
+  `dispatch.LandingWorktree` (`<project>-<NNNNN>-review-landing`, `config.LandingName` a reserved
+  reviewer name like `JudgeName`; made and removed with
+  `AddReviewWorktree` / `RemoveReviewWorktree`, so leftovers, reap and resume treat it as a
+  review worktree; `reconcile.Stale` leaves a merging job's alone). A needs-revision verdict sends
+  the job back like failing checks (an attempt against `max_attempts`, feedback sent once,
+  `LandingVerify.Sent`); a run that ends with no verdict logs one `stalled:` per target and pushes
+  nothing. The run is stopped on `app.Rollback` in every outcome. A person's accept never verifies.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review
@@ -523,14 +626,18 @@ just test   # go test ./...
   `dispatch.ResumeArgv` (`ErrNoResume`, the transcript check), shared with shaping sessions.
 - A draft job's shaping session is `action.ShapeJob` (`rotor job shape <NNNNN>`, board key `B`),
   for a `draft` only: the planner's agent (`Config.Planner`, its `command`, or its `resume` for
-  the recorded session when the transcript exists) in the job's repo's main checkout, in tab
+  the recorded session when the transcript exists) in the primary repo's main checkout
+  (`cfg.ForRepo("")`, where init installs the SessionStart hook, the skills and the access
+  entry; never the job's repo's, which has none of them), in tab
   `s-<NNNNN>` (`action.ShapeTab`), labelled `hc.RoleShaper` and `hc.LabelJob`. A live one is
   focused, never started twice; its finished terminals are closed before a new start. Its env is
   `ROTOR_ROLE=shaper` (`role.Shaper`), `ROTOR_SHAPING=<NNNNN>` (`role.ShapingEnv`),
-  `$ROTOR_JOBS` and `$ROTOR_PROJECT`; never `ROTOR_JOB` (a worker's) nor `ROTOR_ROLE=planner`
+  `$ROTOR_JOBS` and `$ROTOR_PROJECT`, plus, for a job of a repo other than the primary,
+  `ROTOR_SHAPING_REPO` and `ROTOR_SHAPING_CHECKOUT` (`role.ShapingRepoEnv`,
+  `role.ShapingCheckoutEnv`: the job's repo and its main checkout); never `ROTOR_JOB` (a worker's) nor `ROTOR_ROLE=planner`
   (it would take over the planner's record). `rotor role session` records its session per job in
   `state/shapers/<NNNNN>.json` (`role.ShaperPath`, `role.LoadShaper`, `role.SaveShaper`) and
-  tells it the job and the rotor-planner skill (`role.Context(role, job)`). A shaper is neither
+  tells it the job and the rotor-planner skill (`role.Context(role, job, repo, checkout)`, which names the job's repo and checkout when set). A shaper is neither
   `Terminal.Judges()` nor the job's worker: code that finds a job's worker or leftovers among
   the terminals labelled with it skips `Terminal.Shapes()` (the reconciler's `terminals`,
   redispatch, reap, the board's `jobWorker`). rotor never closes a live one's tab: the human

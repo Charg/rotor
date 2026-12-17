@@ -61,7 +61,7 @@ func twoRepos(t *testing.T) (projects, api, web string) {
 	base := t.TempDir()
 	api = testutil.Mkdir(t, base, "api")
 	web = testutil.Mkdir(t, base, "web")
-	testutil.WriteFile(t, api, config.FileName, "project = \"api\"\nmax_workers = 9\nverify = [\"go test ./...\"]\nmerge_policy = \"local\"\n")
+	testutil.WriteFile(t, api, config.FileName, "project = \"api\"\nmax_workers = 9\nverify = [\"go test ./...\"]\nmerge_policy = \"local\"\nlocal_squash = true\nlocal_push = true\n")
 	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n[mgmt]\ncommand = [\"x\"]\n# an empty table sets nothing\n[planner]\n")
 	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName, `
 max_workers = 4
@@ -101,6 +101,12 @@ func TestLoadProjectTwoRepos(t *testing.T) {
 		}
 		if a.MergePolicy != config.MergeLocal || w.MergePolicy != config.MergePR {
 			t.Fatalf("merge policies %s, %s", a.MergePolicy, w.MergePolicy)
+		}
+		if !a.LocalSquash || !a.LocalPush || w.LocalSquash || w.LocalPush {
+			t.Fatalf("local_squash, local_push: api %v %v, web %v %v", a.LocalSquash, a.LocalPush, w.LocalSquash, w.LocalPush)
+		}
+		if f, err := a.ForRepo("api"); err != nil || !f.LocalSquash || !f.LocalPush {
+			t.Fatalf("ForRepo(api) local_squash, local_push = %v %v, %v", f.LocalSquash, f.LocalPush, err)
 		}
 		for _, c := range []config.Config{a, w} {
 			if c.Project != "shop" || c.MaxWorkers != 4 || c.StallAfter != 2*time.Hour || c.Data != p.Data || !c.MultiRepo() ||

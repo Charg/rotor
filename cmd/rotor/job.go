@@ -27,7 +27,7 @@ import (
 func newJobCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "job", Short: "Inspect and move jobs"}
 	group(cmd)
-	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
+	cmd.AddCommand(newJobLsCmd(a), newJobShowCmd(a), newJobReadyCmd(a), newJobRetryCmd(a), newJobFailCmd(a), newJobParkCmd(a), newJobSubmitCmd(a), newJobMergeCmd(a),
 		newJobAskCmd(a), newJobAnswerCmd(a), newJobLogCmd(a), newJobFocusCmd(a), newJobReportCmd(a), newJobWaiveCmd(a), newJobShapeCmd(a),
 		newJobRefsCmd(a), newJobTellCmd(a))
 	return cmd
@@ -358,6 +358,37 @@ func newJobFailCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why the job failed (recorded in the event log)")
 	return cmd
+}
+
+func newJobParkCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   "park <NNNNN>",
+		Short: "Move a ready job rotor hasn't dispatched yet back to draft, with its ready tickets",
+		Long: "Park a ready job: it goes back to draft with its ready tickets, as if never readied, so\n" +
+			"rotor won't dispatch it. Readying it later is an ordinary ready, not a retry. A job that\n" +
+			"has been dispatched before is refused: fail it instead.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			serial, err := job.ParseSerial(args[0])
+			if err != nil {
+				return err
+			}
+			actor, err := caller()
+			if err != nil {
+				return err
+			}
+			data, err := a.data(cmd.Context())
+			if err != nil {
+				return err
+			}
+			res, err := action.ParkJob(data, actor, serial)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s: %s → %s\n", res.Event.Ticket, res.Event.From, res.Event.To)
+			return nil
+		},
+	}
 }
 
 func newJobWaiveCmd(a *app) *cobra.Command {

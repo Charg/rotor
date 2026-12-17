@@ -23,6 +23,9 @@ type StaleCount struct {
 type Stale struct {
 	Counts      []StaleCount
 	NoTerminals bool
+	// OrphanSlots are the slots whose record is stale (worktree gone): CheckSlots reports them,
+	// so Counts leaves them out.
+	OrphanSlots []int
 }
 
 // StaleFinder finds a project's stale worktrees (cmd/rotor runs reconcile.Stale, which doctor

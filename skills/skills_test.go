@@ -42,6 +42,7 @@ func TestMgmtSkill(t *testing.T) {
 		"rotor installs and updates this skill, so local edits are overwritten", "project-specific rules in the project's `AGENTS.md`",
 		"rotor job ls", "rotor job show", "rotor job log", "rotor job answer", "rotor job ready",
 		"rotor job fail", "rotor job merge", "rotor ticket ls",
+		"| `rotor job park <NNNNN>` | ready → draft for a job rotor hasn't dispatched yet: hold it without failing it |",
 		"`rotor job tell` is the way to steer a running job", "rotor job tell <NNNNN> \"<message>\"", "rotor ticket show", "rotor doctor",
 		"Rotor-Ticket", "kind: inbox",
 		"## `rotor: concern <id>`", "rotor concern ls",
@@ -56,7 +57,7 @@ func TestMgmtSkill(t *testing.T) {
 		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
 		"merge it into the branch", "never rebase, never force-push", "with the PR link", "nothing recurred",
 		// The PR stage is merging; "review" is the code review stage's word.
-		"stalled in merging", "accept a merging job", "The job is in merging",
+		"stalled in merging", "accept a merging job", "The job is in merging", "squash and push, per config",
 		// Code review: what it is, the report, and that only the person waives.
 		"### `rotor: failed <NNNNN> at review`", "**Code review** is the stage between grading and merging",
 		"`state/reports/<NNNNN>.json`", "`blocking` ones", "`rejected` ones", "max_review_rounds",
@@ -82,6 +83,8 @@ func TestPlannerSkill(t *testing.T) {
 		"Never change job or ticket state except through `rotor job` and `rotor ticket`",
 		"mgmt writes concerns, the planner writes jobs", "rotor-mgmt",
 		"rotor installs and updates this skill, so local edits are overwritten", "project-specific rules in the project's `AGENTS.md`",
+		"run `rotor job park <NNNNN>` and it is a draft again; never fail it to hold it.",
+		"park it with `rotor job park <NNNNN>`, never `rotor job fail`", "that is an ordinary ready, not a retry",
 		"## Shaping", "## Writing a feature", "## Sizing", "## touches", "## Editing", "## Concerns", "## Readying",
 		"`$ROTOR_JOBS/<slug>-<NNNNN>/`", "status: draft", "blocked_by", "touches", "type: fix", "breaking: true",
 		"issues/<NN>-<slug>.md", "**What to build:**", "**Acceptance criteria:**",

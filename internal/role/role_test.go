@@ -66,7 +66,7 @@ func TestContext(t *testing.T) {
 		"planner": {"rotor-planner", "ticket", "issue", "bug", "$ROTOR_JOBS", "not in GitHub issues"},
 		"mgmt":    {"rotor-mgmt", "rotor: ", "planner tab"},
 	} {
-		got := role.Context(r, "")
+		got := role.Context(r, "", "", "")
 		for _, w := range want {
 			if !strings.Contains(got, w) {
 				t.Errorf("Context(%q) lacks %q: %s", r, w, got)
@@ -74,10 +74,10 @@ func TestContext(t *testing.T) {
 		}
 	}
 	for _, r := range []string{"", "worker", "board"} {
-		if got := role.Context(r, ""); got != "" {
+		if got := role.Context(r, "", "", ""); got != "" {
 			t.Errorf("Context(%q) = %q, want empty", r, got)
 		}
-		if got := role.HookOutput(r, ""); got != nil {
+		if got := role.HookOutput(r, "", "", ""); got != nil {
 			t.Errorf("HookOutput(%q) = %q, want nil", r, got)
 		}
 	}
@@ -90,10 +90,10 @@ func TestHookOutput(t *testing.T) {
 			AdditionalContext string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	if err := json.Unmarshal(role.HookOutput("planner", ""), &o); err != nil {
+	if err := json.Unmarshal(role.HookOutput("planner", "", "", ""), &o); err != nil {
 		t.Fatal(err)
 	}
-	if o.HookSpecificOutput.HookEventName != "SessionStart" || o.HookSpecificOutput.AdditionalContext != role.Context("planner", "") {
+	if o.HookSpecificOutput.HookEventName != "SessionStart" || o.HookSpecificOutput.AdditionalContext != role.Context("planner", "", "", "") {
 		t.Errorf("HookOutput = %+v", o)
 	}
 }
@@ -112,13 +112,22 @@ func TestShaper(t *testing.T) {
 	if r, err := role.Load(root, "planner"); err != nil || r.Session != "" {
 		t.Errorf("the planner's record = %+v, %v; want none", r, err)
 	}
-	got := role.Context(role.Shaper, "00063")
+	got := role.Context(role.Shaper, "00063", "", "")
 	for _, w := range []string{"draft job 00063", "rotor job show 00063", "rotor-planner", "$ROTOR_JOBS", "Ready it only when the human agrees"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("shaper context lacks %q: %s", w, got)
 		}
 	}
-	if got := role.Context(role.Shaper, ""); got != "" {
+	if strings.Contains(got, "main checkout") {
+		t.Errorf("shaper context of a primary repo's job names a repo: %s", got)
+	}
+	other := role.Context(role.Shaper, "00063", "api", "/src/api")
+	for _, w := range []string{"draft job 00063", "rotor-planner", "api repo", "/src/api"} {
+		if !strings.Contains(other, w) {
+			t.Errorf("shaper context of another repo's job lacks %q: %s", w, other)
+		}
+	}
+	if got := role.Context(role.Shaper, "", "", ""); got != "" {
 		t.Errorf("shaper context without a job = %q, want empty", got)
 	}
 }

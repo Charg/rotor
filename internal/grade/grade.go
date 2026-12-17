@@ -154,9 +154,9 @@ func (g *Grader) launch(ctx context.Context, j launchSpec, rec Record) (string, 
 	term, tab, err := app.OpenTerminalTab(ctx, g.D.App, g.D.Core, space, j.tab, hc.RunParams{
 		Argv: argv,
 		Cwd:  j.worktree,
-		Env: dispatch.AgentEnv(map[string]string{
+		Env: dispatch.SlotEnv(dispatch.AgentEnv(map[string]string{
 			EnvRoot: root, EnvVerdict: VerdictPath(data, j.id), EnvGrading: j.id.String(),
-		}),
+		}), data, j.worktree),
 		Labels: labels,
 	}, app.ShowTimeout(g.D.ShowTimeout), app.ShowPoll(g.D.Poll))
 	if err != nil {

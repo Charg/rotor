@@ -195,6 +195,23 @@ func TestJobFail(t *testing.T) {
 	}
 }
 
+func TestJobPark(t *testing.T) {
+	repo := jobProject(t)
+	if _, _, err := run(t, "-C", repo, "job", "park", "1"); err == nil || !strings.Contains(err.Error(), "only a ready job can be parked") {
+		t.Fatalf("park of a draft: %v", err)
+	}
+	// A worker may not park a job, not even its own.
+	t.Setenv(envJob, "00002")
+	if _, _, err := run(t, "-C", repo, "job", "park", "2"); err == nil || !strings.Contains(err.Error(), "not worker") {
+		t.Fatalf("worker park: %v", err)
+	}
+	t.Setenv(envJob, "")
+	out, _, err := run(t, "-C", repo, "job", "park", "2")
+	if err != nil || out != "00002: ready → draft\n" {
+		t.Fatalf("park = %q, %v", out, err)
+	}
+}
+
 // retry readies a failed job and its next dispatch resumes on its branch; retry --fresh reaps it
 // first, so the next dispatch cuts a fresh branch.
 func TestJobRetry(t *testing.T) {

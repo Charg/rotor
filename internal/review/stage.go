@@ -20,6 +20,7 @@ import (
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -202,7 +203,7 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		if held, err := s.held(); err != nil || held {
 			return "", false, err
 		}
-		note, err := start(Record{Round: round, SHA: sha})
+		note, err := s.begin(f, r.Name, rec.next(round, sha), start)
 		return note, false, err
 	}
 	if rec.State != Running {
@@ -283,7 +284,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		if held, err := s.held(); err != nil || held {
 			return "", err
 		}
-		return start(Record{Round: round, SHA: sha})
+		return s.begin(f, Judge, rec.next(round, sha), start)
 	}
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", err
@@ -548,13 +549,21 @@ func (s *Stage) cleanup(ctx context.Context, f *job.Job) ([]string, error) {
 func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv []string, rec Record, prompt func(Facts) (string, error)) (string, error) {
 	cfg := s.cfg()
 	path := dispatch.ReviewWorktree(cfg, f.Serial, name)
-	if cfg.Review.Isolate {
+	old, err := LoadRecord(s.data(), f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	// An agent that waited for a slot this round has no worktree to clear.
+	if waited := old.Round == rec.Round && old.Waiting != ""; cfg.Review.Isolate && !waited {
 		// A retry, or a launch a restart cut short, starts from a clean worktree.
 		if _, err := s.D.RemoveReviewWorktree(ctx, f, path); err != nil {
 			return "", err
 		}
 	}
 	if err := s.D.AddReviewWorktree(ctx, f, path, rec.SHA); err != nil {
+		if errors.Is(err, slot.ErrNone) {
+			return s.waitSlot(f, name, what, rec)
+		}
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	undo := func(err error) (string, error) {
@@ -584,6 +593,25 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 		return "", err
 	}
 	return what + " " + addr + dispatch.SessionDetail(r.Session), nil
+}
+
+// waitSlot records that agent name of job f, about to start as rec, waits for a free slot: its
+// record keeps the round, retries and problem with the wait and no State, so the next step starts
+// it again. The record is written, and a note returned, only when the wait is new.
+func (s *Stage) waitSlot(f *job.Job, name, what string, rec Record) (string, error) {
+	rec.SHA, rec.State = "", ""
+	rec.Waiting = "no free slot in " + s.cfg().Slots.String()
+	old, err := LoadRecord(s.data(), f.Serial, name)
+	if err != nil {
+		return "", err
+	}
+	if old == rec {
+		return "", nil
+	}
+	if err := saveRecord(s.data(), f.Serial, name, rec); err != nil {
+		return "", err
+	}
+	return what + " waits: " + rec.Waiting, nil
 }
 
 // Tab is the name of the tab agent name of job serial runs in: r-<NNNNN>-<name> for a
@@ -630,9 +658,9 @@ func (s *Stage) launch(ctx context.Context, f *job.Job, name string, argv []stri
 	term, tab, err := app.OpenTerminalTab(ctx, s.D.App, s.D.Core, space, Tab(f.Serial, name), hc.RunParams{
 		Argv: argv,
 		Cwd:  rec.Worktree,
-		Env: dispatch.AgentEnv(map[string]string{
+		Env: dispatch.SlotEnv(dispatch.AgentEnv(map[string]string{
 			dispatch.EnvRoot: root, EnvFindings: out, grade.EnvGrading: f.ID(),
-		}),
+		}), data, rec.Worktree),
 		Labels: labels,
 	}, app.ShowTimeout(s.D.ShowTimeout), app.ShowPoll(s.D.Poll))
 	if err != nil {
@@ -719,18 +747,26 @@ func (s *Stage) interrupted(ctx context.Context, f *job.Job, role, name string, 
 // counted (start's launch closes the old one). The new agent is watched in its place
 // (limit.Replaced). The note names both sessions.
 func (s *Stage) replace(f *job.Job, name string, rec Record, start func(Record) (string, error)) (string, error) {
-	note, err := start(Record{Round: rec.Round, SHA: rec.SHA, Retries: rec.Retries, Problem: rec.Problem})
-	if err != nil {
-		return "", err
+	return s.begin(f, name, Record{Round: rec.Round, SHA: rec.SHA, Retries: rec.Retries, Problem: rec.Problem,
+		Replaces: rec.Terminal, ReplacesSession: rec.Session}, start)
+}
+
+// begin starts agent name of job f with record n. When n replaces a bricked agent (n.Replaces)
+// the start goes through limit.Replaced, also when an earlier start of it waited for a slot; a
+// start that waits again keeps n.Replaces on its record for the next.
+func (s *Stage) begin(f *job.Job, name string, n Record, start func(Record) (string, error)) (string, error) {
+	note, err := start(n)
+	if err != nil || n.Replaces == "" {
+		return note, err
 	}
 	next, err := LoadRecord(s.data(), f.Serial, name)
-	if err != nil {
+	if err != nil || next.Waiting != "" || next.Terminal == "" {
+		return note, err
+	}
+	if err := limit.Replaced(s.data(), n.Replaces, next.Terminal, next.Session, next.Turn); err != nil {
 		return "", err
 	}
-	if err := limit.Replaced(s.data(), rec.Terminal, next.Terminal, next.Session, next.Turn); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%s: %s (session %s) can't carry on after the usage limit; replaced by %s", name, rec.Terminal, rec.Session, note), nil
+	return fmt.Sprintf("%s: %s (session %s) can't carry on after the usage limit; replaced by %s", name, n.Replaces, n.ReplacesSession, note), nil
 }
 
 // finished reports whether the agent in rec is done with its turn: gone, exited, errored, or idle
