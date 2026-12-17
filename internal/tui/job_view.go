@@ -241,6 +241,9 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 	if f.Status == ticket.NeedsInput || hasWorker && term.LiveState().Phase == hc.PhaseBlocked {
 		return stWarn.Render(glyphInput + " needs input"), nil
 	}
+	if a := m.autoLine(f); a != "" {
+		return a, nil
+	}
 	if p := m.prLine(f); p != "" {
 		text := stErrText.Render(glyphFailed+" ") + p
 		if s, ok := m.prSnapshot(f); ok && s.Bounced == "" {

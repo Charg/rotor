@@ -469,6 +469,43 @@ just test   # go test ./...
   terminals themselves. Under `merge_policy = "local"` without `local_push`, dispatch cuts a new
   branch from the local default branch (`refs/heads/<default>`, after the usual fetch and
   fast-forward), since local merges never reach the remote; otherwise from `<remote>/<default>`.
+- Under `local_accept = "auto"` (`config.AcceptAuto`; valid only with `merge_policy = "local"` and
+  `local_push`; ask `Config.AutoAccept()`, never the keys) the merge watcher lands a merging job itself (`(*merge.Watcher).autoLand`) through
+  the local accept's own landing (`mergeLocal`, merge commits confirmed) with a push gate
+  (`pushGate`, `prePush`) a person's accept never has. Its progress is the merge record's `Auto`
+  (`merge.AutoLand`, per stay in merging, written only on change; `State` one of the `merge.Auto*`
+  states). The board shows `merge.AutoStatus` of it (`Files.Autos`, `merge.LoadAutoLands`; a record
+  of an earlier stay counts as none) as a merging card's state and on the status line
+  (`(*Model).autoStatus`), and `m` still offers a person's accept. A busy main checkout (`*merge.DirtyError`, `*merge.BranchError`,
+  `*merge.BaseAheadError`) waits, logged once per stay, and after `stall_after` from `BusySince` logs
+  one `stalled:` per branch tip; a `*merge.RemoteMovedError` retries next pass; any other refused
+  push (`*merge.PushError`) logs one `stalled:` per target and that target is never pushed again
+  (`AutoLand.PushFailed`); a conflict bounces in the same pass (`localConflict`, which first stops
+  a recorded pre-push verify, `stopRecordedVerify`). It lands only the commit that was approved:
+  the branch tip must be the approving review report's `SHA`, else the head grading last found
+  satisfied (`grade.LoadGradedHead`, `state/graded/<NNNNN>.head`, written by the grader on every
+  satisfied non-spike verdict; it covers review off and a waived review), or the job holds
+  (`merge.AutoUnapproved`, `approvedTip`) with one `stalled:` per tip, since the worker stays
+  live in merging. The check runs before the fetch and again in `prePush` on the tip the landing
+  was built from (`Landing.BranchTip`), never only on a tip read earlier. The graded head is the
+  commit the graders judged: every grader record (ticket, whole-unit, verify gate) saves the
+  branch head at launch (`Record.Head`, `(*Grader).branchHead`), and `saveGradedHead` keeps it
+  only when all of the round's agree, else none; never the branch tip at collection. An unapproved
+  hold and a refused push are `jobCallout` cases (`(*Model).autoCallout`, `m merge`). Stays in merging are counted by `merge.MergingRound`, the board's and the
+  watcher's one rule.
+- An auto-accept target built on a base the graded branch tip doesn't contain is pushed only after
+  a satisfied pre-push verify (`verifyGate`, `AutoLand.Verify`, `merge.LandingVerify`, one run per
+  target): `merge.Verifier` (the real one `merge.TerminalVerifier`, wired on the board's
+  `Watcher.Verifier`) runs `rotor grade verify --landing <NNNNN>` (`grade.LandingVerifyArgs`, no
+  touches check, verdict to `$ROTOR_VERDICT` = `merge.LandingVerdictPath`) in a terminal labelled
+  `hc.RoleVerifier` (a `Terminal.Judges()` role) and `hc.LabelJob`, tab `v-<NNNNN>`, in
+  `dispatch.LandingWorktree` (`<project>-<NNNNN>-review-landing`, `config.LandingName` a reserved
+  reviewer name like `JudgeName`; made and removed with
+  `AddReviewWorktree` / `RemoveReviewWorktree`, so leftovers, reap and resume treat it as a
+  review worktree; `reconcile.Stale` leaves a merging job's alone). A needs-revision verdict sends
+  the job back like failing checks (an attempt against `max_attempts`, feedback sent once,
+  `LandingVerify.Sent`); a run that ends with no verdict logs one `stalled:` per target and pushes
+  nothing. The run is stopped on `app.Rollback` in every outcome. A person's accept never verifies.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

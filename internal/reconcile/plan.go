@@ -255,7 +255,7 @@ func Decide(s State) Decision {
 		}
 	}
 	// 2. Watch merging jobs: their PRs, or (merge_policy local) the wait for a person to accept
-	// them.
+	// them, or under local_accept auto their landing.
 	if s.Merging {
 		for _, f := range s.jobs() {
 			if f.Status == ticket.Merging {

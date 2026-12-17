@@ -289,19 +289,11 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 	detail := fmt.Sprintf("PR checks failed (%s), attempt %d/%d: %s", labels(failed), n, limit, t.PR)
 	if rec.Round != round || !rec.Sent {
 		text := grade.JobChecksFeedback(n, limit, w.checksFeedback(ctx, t.PR, failed)) + w.syncNote(ctx, t, target) + w.releasedNote(t)
-		told, err := w.send(ctx, t, text)
+		note, err := w.deliverBounce(ctx, t, text)
 		if err != nil {
 			return err
 		}
-		switch told {
-		case dispatch.Gone:
-			if err := ticket.SaveFeedback(data, t.ID, text); err != nil {
-				return err
-			}
-			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
-		case dispatch.Queued:
-			detail += "; " + dispatch.QueuedDetail(t.Worker, "feedback")
-		}
+		detail += note
 		rec.Round, rec.Sent = round, true
 		if err := saveChecksRecord(data, t.ID, rec); err != nil {
 			return err
@@ -313,6 +305,26 @@ func (w *Watcher) bounce(ctx context.Context, t subject, target Target, failed [
 	noPR := ""
 	_, err = t.move(data, ticket.InProgress, detail, change{PR: &noPR, Attempts: n})
 	return err
+}
+
+// deliverBounce tells t's worker a send-back's text (send): typed or queued for a live one, saved
+// as waiting feedback for the next worker when it is gone. It returns what to add to the
+// transition's detail ("" when typed).
+func (w *Watcher) deliverBounce(ctx context.Context, t subject, text string) (string, error) {
+	told, err := w.send(ctx, t, text)
+	if err != nil {
+		return "", err
+	}
+	switch told {
+	case dispatch.Gone:
+		if err := ticket.SaveFeedback(w.data(), t.ID, text); err != nil {
+			return "", err
+		}
+		return "; worker " + t.Worker + " is gone, feedback saved for the next worker", nil
+	case dispatch.Queued:
+		return "; " + dispatch.QueuedDetail(t.Worker, "feedback"), nil
+	}
+	return "", nil
 }
 
 // checksFeedback is what the worker is told about failing checks: their names and links, then the
@@ -354,13 +366,19 @@ func mergingRound(data string, id ticket.ID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return MergingRound(evs, id.String()), nil
+}
+
+// MergingRound counts job id's moves into merging in evs, the event log: the number of its
+// current stay in merging, as the merge watcher keys its records (the board reads them so too).
+func MergingRound(evs []events.Event, id string) int {
 	n := 0
 	for _, e := range evs {
-		if e.Ticket == id.String() && e.To == string(ticket.Merging) && e.From != string(ticket.Merging) {
+		if e.Ticket == id && e.To == string(ticket.Merging) && e.From != string(ticket.Merging) {
 			n++
 		}
 	}
-	return n, nil
+	return n
 }
 
 // runIDs are the distinct Actions runs behind the checks, in order.

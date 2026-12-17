@@ -31,6 +31,15 @@ func ReviewWorktree(cfg config.Config, serial int, name string) string {
 	return filepath.Join(cfg.WorktreeDir(), base)
 }
 
+// LandingWorktree is where an auto-accept verifies the commit it would push for job serial
+// (merge.Verifier): <worktree_root>/<project>-<NNNNN>-review-landing, whether or not review
+// worktrees are isolated. It is named as a review worktree, so ReviewWorktrees lists it and
+// reap, a resume and leftovers treat it as one; create and remove it with AddReviewWorktree and
+// RemoveReviewWorktree.
+func LandingWorktree(cfg config.Config, serial int) string {
+	return filepath.Join(cfg.WorktreeDir(), reviewPrefix(cfg, serial)+"-"+config.LandingName)
+}
+
 // ReviewWorktrees returns the review worktrees of job serial among paths, the worktrees git lists,
 // each as ReviewWorktree spells it (under cfg.WorktreeDir, which may go through a symlink git
 // resolves). It reads the file system to resolve symlinks: call it when observing, not planning.

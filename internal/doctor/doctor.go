@@ -590,7 +590,7 @@ const MinSquashGit = "2.38"
 
 // localMerge reports local_squash and local_push, when either is set: ignored (a Warn) under a
 // configured pr or auto with a remote; otherwise local_push needs a remote and local_squash a git
-// of MinSquashGit or newer.
+// of MinSquashGit or newer, and local_accept auto a remote to push to.
 func (d *Doctor) localMerge(ctx context.Context, cfg config.Config, remote string) []Result {
 	if !cfg.LocalSquash && !cfg.LocalPush {
 		return nil
@@ -616,8 +616,16 @@ func (d *Doctor) localMerge(ctx context.Context, cfg config.Config, remote strin
 			rs = append(rs, Result{Name: "local push", Level: Fail, Detail: "local_push is on, but the repository has no remote",
 				Fix: "add a remote or turn off local_push"})
 		} else {
-			rs = append(rs, Result{Name: "local push", Level: Pass, Detail: "accepted jobs are pushed to " + remote})
+			detail := "accepted jobs are pushed to " + remote
+			if cfg.LocalAccept == config.AcceptAuto {
+				detail += "; auto-accept on: rotor lands reviewed jobs itself"
+			}
+			rs = append(rs, Result{Name: "local push", Level: Pass, Detail: detail})
 		}
+	}
+	if cfg.LocalAccept == config.AcceptAuto && remote == "" {
+		rs = append(rs, Result{Name: "local accept", Level: Fail, Detail: "local_accept is auto, but the repository has no remote to push to",
+			Fix: `add a remote or set local_accept = "human"`})
 	}
 	return rs
 }

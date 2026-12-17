@@ -155,3 +155,50 @@ func TestGradeVerifyVerdictEnv(t *testing.T) {
 		t.Error("verdict also written to the default path")
 	}
 }
+
+// --landing verifies the commit checked out in a landing worktree, with no touches check, and
+// writes the verdict to $ROTOR_VERDICT.
+func TestGradeVerifyLanding(t *testing.T) {
+	for name, tc := range map[string]struct {
+		verify []string
+		want   string
+	}{
+		"passes": {[]string{"true"}, grade.Satisfied},
+		"fails":  {[]string{"echo broken on main; exit 3"}, grade.NeedsRevision},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, wt := choreProject(t, tc.verify, "outside/touches.go")
+			landing := filepath.Join(t.TempDir(), "landing")
+			testutil.Git(t, repo, "worktree", "add", "-q", "--detach", landing, testutil.Git(t, wt, "rev-parse", "HEAD"))
+			path := filepath.Join(t.TempDir(), "verdict.json")
+			t.Setenv(grade.EnvVerdict, path)
+			if _, _, err := run(t, "-C", landing, "grade", "verify", "--landing", "00007"); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := grade.ParseVerdict(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Verdict != tc.want || !strings.Contains(v.Criteria[0].Text, tc.verify[0]) {
+				t.Fatalf("verdict = %+v, want %s on the command", v, tc.want)
+			}
+			if strings.Contains(v.Feedback, "outside touches") {
+				t.Fatalf("a landing has no touches check: %q", v.Feedback)
+			}
+			if tc.want == grade.NeedsRevision && !strings.Contains(v.Feedback, "broken on main") {
+				t.Fatalf("feedback lacks the command's tail: %q", v.Feedback)
+			}
+		})
+	}
+	t.Run("needs the verdict path", func(t *testing.T) {
+		_, wt := choreProject(t, []string{"true"}, "internal/foo/a.go")
+		t.Setenv(grade.EnvVerdict, "")
+		if _, _, err := run(t, "-C", wt, "grade", "verify", "--landing", "00007"); err == nil || !strings.Contains(err.Error(), grade.EnvVerdict) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}

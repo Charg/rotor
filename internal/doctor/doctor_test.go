@@ -467,6 +467,17 @@ func TestDoctor(t *testing.T) {
 			want:  map[string]doctor.Level{"merge policy": doctor.Pass, "local merge": doctor.Warn},
 		},
 		{
+			name:   "local accept auto without a remote",
+			setup:  setup{toml: "merge_policy = \"local\"\nlocal_push = true\nlocal_accept = \"auto\""},
+			want:   map[string]doctor.Level{"local push": doctor.Fail, "local accept": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "local accept auto with a remote",
+			setup: setup{remote: true, gh: ghOK, toml: "merge_policy = \"local\"\nlocal_push = true\nlocal_accept = \"auto\""},
+			want:  map[string]doctor.Level{"merge policy": doctor.Pass, "local push": doctor.Pass},
+		},
+		{
 			name: "local squash with an old git",
 			setup: setup{toml: "merge_policy = \"local\"\nlocal_squash = true",
 				exec: map[string]string{"git --version": "git version 2.37.1\n"}},
@@ -543,6 +554,24 @@ func TestDoctor(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A passing local push says when auto-accept is on, and only then.
+func TestDoctorLocalAcceptDetail(t *testing.T) {
+	for toml, want := range map[string]bool{
+		"merge_policy = \"local\"\nlocal_push = true\nlocal_accept = \"auto\"": true,
+		"merge_policy = \"local\"\nlocal_push = true":                          false,
+	} {
+		rs := run(t, setup{remote: true, gh: ghOK, toml: toml})
+		for _, r := range rs {
+			if r.Name == "local accept" {
+				t.Errorf("%q: unexpected %+v", toml, r)
+			}
+			if r.Name == "local push" && strings.Contains(r.Detail, "auto-accept") != want {
+				t.Errorf("%q: local push detail %q, want auto-accept mentioned = %v", toml, r.Detail, want)
+			}
+		}
 	}
 }
 

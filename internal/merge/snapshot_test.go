@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -296,5 +297,41 @@ func TestSnapshotSummary(t *testing.T) {
 	s.Bounced = merge.StatusTestsFailed
 	if got := s.Summary(now.Add(time.Hour)); got != prURL+" · bounced: tests failed" {
 		t.Errorf("bounced Summary = %q", got)
+	}
+}
+
+func TestAutoStatus(t *testing.T) {
+	for _, tc := range []struct {
+		a    *merge.AutoLand
+		text string
+		tone merge.Tone
+	}{
+		{nil, "auto-landing", merge.ToneWorking},
+		{&merge.AutoLand{State: merge.AutoLanding}, "auto-landing", merge.ToneWorking},
+		{&merge.AutoLand{State: merge.AutoBusy, Detail: "dirty"}, "waiting: checkout busy", merge.ToneWaiting},
+		{&merge.AutoLand{State: merge.AutoVerifying}, "verifying", merge.ToneWorking},
+		{&merge.AutoLand{State: merge.AutoVerifying, Verify: &merge.LandingVerify{State: merge.VerifyLost}}, "verifying: ended without a verdict", merge.ToneBad},
+		{&merge.AutoLand{State: merge.AutoRetrying}, "retrying push", merge.ToneWorking},
+		{&merge.AutoLand{State: merge.AutoPushFailed, Detail: "hook said no\nsecond line"}, "push failed: hook said no", merge.ToneBad},
+	} {
+		if st := merge.AutoStatus(tc.a); st.Text() != tc.text || st.Tone != tc.tone {
+			t.Errorf("AutoStatus(%+v) = %q %s, want %q %s", tc.a, st.Text(), st.Tone, tc.text, tc.tone)
+		}
+	}
+}
+
+// The watcher's records load by serial; one with no auto-accept, and a verify verdict beside them,
+// are left out.
+func TestLoadAutoLands(t *testing.T) {
+	cfg, _, w, _ := autoProject(t)
+	testutil.Git(t, cfg.Root, "checkout", "-q", "-b", "side") // busy: the record gets an auto state
+	if _, err := w.WatchMerge(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, cfg.Data, "state/merge/00002-00.json", "{\"updated\": \"abc\"}\n")
+	testutil.WriteFile(t, cfg.Data, "state/merge/00001-00.verify-abc.json", "{}\n")
+	got := merge.LoadAutoLands(cfg.Data)
+	if len(got) != 1 || got[1].State != merge.AutoBusy {
+		t.Fatalf("LoadAutoLands = %+v", got)
 	}
 }

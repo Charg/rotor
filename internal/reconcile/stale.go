@@ -225,6 +225,9 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 		}
 		if f.Status != ticket.Review {
 			for _, p := range s.Reviews[u.id] {
+				if f.Status == ticket.Merging && p == dispatch.LandingWorktree(repoConfig(cfg, f), f.Serial) {
+					continue // an auto-accept's pre-push verify (merge.Verifier)
+				}
 				rep.Items = append(rep.Items, StaleItem{Kind: StaleReview, Serial: f.Serial, Job: f, Repo: repo, Path: p})
 			}
 		}
