@@ -217,6 +217,20 @@ func TestRedispatchJobListsDoneTickets(t *testing.T) {
 	}
 }
 
+// A job blocked by a superseded job dispatches once every replacement is done.
+func TestDispatchJobPastSupersededBlocker(t *testing.T) {
+	e := newEnv(t)
+	testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md", "---\nstatus: ready\nblocked_by: [\"00002\"]\n---\n# rotor-00001 - The feature\n")
+	testutil.WriteFile(t, e.root, "jobs/other-00002/spec.md", "---\nstatus: superseded\nsuperseded_by: [\"00003\"]\n---\n# y\n")
+	testutil.WriteFile(t, e.root, "jobs/split-00003/spec.md", "---\nstatus: done\n---\n# z\n")
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
+		t.Fatalf("dispatch past a resolved superseded blocker: %v", err)
+	}
+	if f := e.job(t); f.Status != ticket.InProgress {
+		t.Errorf("status %s, want in-progress", f.Status)
+	}
+}
+
 func TestDispatchJobRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

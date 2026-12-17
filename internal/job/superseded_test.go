@@ -38,6 +38,28 @@ func TestResolved(t *testing.T) {
 	}
 }
 
+// A job reached twice is no cycle: a repeated replacement, or a diamond (one job replacing two
+// that replaced the same failed job).
+func TestResolvedRepeats(t *testing.T) {
+	diamond := Getter([]*Job{
+		sj(1, ticket.Superseded, 2, 3),
+		sj(2, ticket.Superseded, 4),
+		sj(3, ticket.Superseded, 4),
+		sj(4, ticket.Merging),
+	})
+	if Resolved(1, diamond) {
+		t.Error("diamond resolved before 00004 is done")
+	}
+	diamond(4).Status = ticket.Done
+	if !Resolved(1, diamond) {
+		t.Error("diamond: Resolved(1) = false once 00004 is done")
+	}
+	dup := Getter([]*Job{sj(1, ticket.Superseded, 2, 2), sj(2, ticket.Done)})
+	if !Resolved(1, dup) {
+		t.Error("repeated replacement: Resolved(1) = false once 00002 is done")
+	}
+}
+
 func TestCheckSupersede(t *testing.T) {
 	jobs := []*Job{sj(1, ticket.Failed), sj(2, ticket.Draft), sj(3, ticket.Superseded, 1)}
 	for _, c := range []struct {

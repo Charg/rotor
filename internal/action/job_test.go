@@ -472,3 +472,15 @@ func TestReadyRefusesConcern(t *testing.T) {
 		t.Fatalf("ticket %v, %v", tk, err)
 	}
 }
+
+// A superseded job, like a done one, has no worker to tell.
+func TestTellableSuperseded(t *testing.T) {
+	for _, s := range []ticket.Status{ticket.Superseded, ticket.Done} {
+		if err := Tellable(&job.Job{Serial: 4, Status: s}); err == nil || !strings.Contains(err.Error(), "no worker to tell") {
+			t.Errorf("%s: err = %v", s, err)
+		}
+	}
+	if err := Tellable(&job.Job{Serial: 4, Status: ticket.Failed}); err != nil {
+		t.Errorf("failed: %v", err)
+	}
+}

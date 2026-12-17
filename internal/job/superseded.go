@@ -11,30 +11,39 @@ import (
 // Resolved reports whether job n counts as done for a job that depends on it (blocked_by,
 // merges_after): it is done, or it is superseded and every job in its superseded_by is resolved,
 // transitively. get returns a job by serial, nil when there is none. A missing job, a superseded
-// one with no superseded_by and a cycle of supersessions never resolve.
+// one with no superseded_by and a cycle of supersessions never resolve; a job reached twice (a
+// repeated replacement, or two replacements superseded by the same job) is no cycle.
 func Resolved(n int, get func(int) *Job) bool {
-	return resolved(n, get, map[int]bool{})
+	return resolved(n, get, map[int]bool{}, map[int]bool{})
 }
 
-func resolved(n int, get func(int) *Job, seen map[int]bool) bool {
-	if seen[n] {
+// resolved walks the supersessions from n: onPath holds the jobs on the current path (a cycle
+// when n is among them), memo the jobs already found resolved.
+func resolved(n int, get func(int) *Job, onPath, memo map[int]bool) bool {
+	if memo[n] {
+		return true
+	}
+	if onPath[n] {
 		return false
 	}
-	seen[n] = true
 	f := get(n)
 	switch {
 	case f == nil:
 		return false
 	case f.Status == ticket.Done:
+		memo[n] = true
 		return true
 	case f.Status != ticket.Superseded || len(f.SupersededBy) == 0:
 		return false
 	}
+	onPath[n] = true
+	defer delete(onPath, n)
 	for _, r := range f.SupersededBy {
-		if !resolved(r, get, seen) {
+		if !resolved(r, get, onPath, memo) {
 			return false
 		}
 	}
+	memo[n] = true
 	return true
 }
 

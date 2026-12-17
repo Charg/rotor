@@ -270,7 +270,7 @@ func FailJob(data string, actor ticket.Actor, serial int, reason string) (events
 }
 
 // SupersedeJob moves failed job serial to superseded (`rotor job supersede`), writing by as its
-// superseded_by in the same transition: the jobs that replace it, which its dependents then wait
+// superseded_by in the same transition (repeats dropped): the jobs that replace it, which its dependents then wait
 // on instead (job.Resolved). It refuses an empty by, a job in by that doesn't exist or is serial
 // itself, and a cycle of supersessions (job.CheckSupersede); the rules allow it only from failed,
 // to a person or the director (on its own jobs: the caller checks DirectorMay). The reconciler then
@@ -280,6 +280,7 @@ func SupersedeJob(data string, actor ticket.Actor, serial int, by []int) (events
 	if err != nil {
 		return events.Event{}, err
 	}
+	by = dedupe(by)
 	if err := job.CheckSupersede(serial, by, store.Jobs); err != nil {
 		return events.Event{}, err
 	}
@@ -289,6 +290,17 @@ func SupersedeJob(data string, actor ticket.Actor, serial int, by []int) (events
 		Edit:   func(f *job.Job) error { f.SetSupersededBy(by); return nil },
 	})
 	return ev, err
+}
+
+// dedupe returns ns with repeats dropped, in first-seen order.
+func dedupe(ns []int) []int {
+	var out []int
+	for _, n := range ns {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // RetryJob sends a failed job back to ready with its attempts reset, readying its draft

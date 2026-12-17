@@ -12,7 +12,7 @@ import (
 )
 
 // supersededBoard has failed job 00030 superseded by 00031 (in review) and 00032 (done), and
-// 00033 ready, blocked by 00030.
+// 00033 ready, blocked by 00030, and 00034 merging after it.
 func supersededBoard(t *testing.T) *actionBoard {
 	t.Helper()
 	b := newActionBoard(t, Options{Config: config.Default("/repo")})
@@ -21,6 +21,7 @@ func supersededBoard(t *testing.T) *actionBoard {
 		"jobs/half-00031/spec.md":  "---\nstatus: review\n---\n# First half\n",
 		"jobs/other-00032/spec.md": "---\nstatus: done\n---\n# Second half\n",
 		"jobs/after-00033/spec.md": "---\nstatus: ready\nblocked_by: [\"00030\"]\n---\n# After\n",
+		"jobs/late-00034/spec.md":  "---\nstatus: merging\nmerges_after: [\"00030\"]\nbranch: rotor/00034-late\n---\n# Late\n",
 	} {
 		testutil.WriteFile(t, b.root, path, spec)
 	}
@@ -49,18 +50,79 @@ func TestGoldenSupersededCards(t *testing.T) {
 	if got := b.jobBlockers(b.files.Jobs[33]); got != "00030" {
 		t.Errorf("blockers = %q, want 00030 while 00031 isn't done", got)
 	}
+	b.showDone = true
+	var inDone bool
 	for _, c := range b.columns() {
 		for _, f := range c.cards {
-			if f.Serial == 30 && c.status != ticket.Done {
-				t.Errorf("superseded job in column %s, want done", c.status)
+			if f.Serial == 30 {
+				if c.status != ticket.Done {
+					t.Errorf("superseded job in column %s, want done", c.status)
+				}
+				inDone = true
 			}
 		}
 		if c.status == ticket.Superseded {
 			t.Error("a superseded column")
 		}
 	}
+	if !inDone {
+		t.Error("superseded job in no column")
+	}
+	if g := sectionOf(b, 30); g != "Done" {
+		t.Errorf("superseded job in section %q, want Done", g)
+	}
 	b.files.Jobs[31].Status = ticket.Done
 	if got := b.jobBlockers(b.files.Jobs[33]); got != "" {
 		t.Errorf("blockers = %q once the replacements are done", got)
+	}
+}
+
+// sectionOf is the title of the attention-list section that holds job serial, "" for none.
+func sectionOf(b *actionBoard, serial int) string {
+	for _, g := range b.sections() {
+		for _, f := range g.cards {
+			if f.Serial == serial {
+				return g.title
+			}
+		}
+	}
+	return ""
+}
+
+// The detail of a job blocked by, or merging after, a superseded job names its replacements
+// until they are done.
+func TestSupersededDetail(t *testing.T) {
+	b := supersededBoard(t)
+	after, late := b.files.Jobs[33], b.files.Jobs[34]
+	want := "00030 superseded by 00031, 00032"
+	check := func(when string, held bool) {
+		t.Helper()
+		if got := len(b.mergeWaiting(late)) == 1; got != held {
+			t.Errorf("%s: mergeWaiting = %v", when, b.mergeWaiting(late))
+		}
+		for name, lines := range map[string][]string{
+			"blockerLines": b.blockerLines(after),
+			"jobFacts":     b.jobFacts(after),
+		} {
+			if got := strings.Contains(ansi.Strip(strings.Join(lines, "\n")), "superseded by"); got != held {
+				t.Errorf("%s: %s = %q, want superseded line %v", when, name, lines, held)
+			}
+		}
+		if ml := ansi.Strip(strings.Join(b.mergesAfterLines(late), "\n")); !strings.Contains(ml, want) {
+			t.Errorf("%s: mergesAfterLines = %q", when, ml)
+		}
+	}
+	check("a replacement in review", true)
+	b.files.Jobs[31].Status = ticket.Done
+	check("replacements done", false)
+}
+
+// Jumping to a superseded job opens the collapsed Done column it shows in.
+func TestJumpToSuperseded(t *testing.T) {
+	b := supersededBoard(t)
+	b.showDone = false
+	b.jumpTo(ticket.JobID(30))
+	if !b.showDone || b.sel != ticket.JobID(30) {
+		t.Errorf("showDone %v, sel %s", b.showDone, b.sel)
 	}
 }

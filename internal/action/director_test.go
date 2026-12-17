@@ -162,7 +162,7 @@ func TestSupersedeJob(t *testing.T) {
 	if _, err := SupersedeJob(root, ticket.Human, 1, []int{2}); err == nil || !strings.Contains(err.Error(), "is merging, not failed") {
 		t.Errorf("a merging job: err = %v", err)
 	}
-	ev, err := SupersedeJob(root, ticket.Director, 4, []int{1, 2})
+	ev, err := SupersedeJob(root, ticket.Director, 4, []int{1, 2, 1}) // a repeat is dropped
 	if err != nil || ev.To != "superseded" || ev.Detail != "superseded by 00001, 00002" {
 		t.Fatalf("supersede = %+v, %v", ev, err)
 	}

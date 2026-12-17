@@ -446,13 +446,16 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	if len(f.BlockedBy) > 0 && m.jobBlockers(f) != "" {
 		facts = append(facts, stBlocker.Render("blocked by"))
 		for _, b := range f.BlockedBy {
+			if job.Resolved(b, m.job) {
+				continue
+			}
 			bf := m.files.Jobs[b]
 			switch {
 			case bf == nil:
 				facts = append(facts, "  "+stBlocker.Render(job.FormatSerial(b)+" missing"))
-			case bf.Status == ticket.Superseded && !job.Resolved(b, m.job):
+			case bf.Status == ticket.Superseded:
 				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s superseded by %s %s", bf.ID(), supersededText(bf), bf.Title())))
-			case bf.Status != ticket.Done && bf.Status != ticket.Superseded:
+			default:
 				facts = append(facts, "  "+stBlocker.Render(fmt.Sprintf("%s %s %s", bf.ID(), bf.Status, bf.Title())))
 			}
 		}
