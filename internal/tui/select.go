@@ -214,7 +214,8 @@ func (m *Model) drag(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// release ends a drag. A press that never moved selected nothing: it was a click.
+// release ends a drag and copies the selection. A press that never moved selected nothing: it was
+// a click, and copies nothing.
 func (m *Model) release(tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	if !m.pick.dragging {
 		return m, nil
@@ -222,8 +223,10 @@ func (m *Model) release(tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	m.pick.dragging = false
 	if !m.pick.shown {
 		m.clearSelection()
+		return m, nil
 	}
-	return m, nil
+	// The selection stays drawn until esc or a click elsewhere clears it.
+	return m, m.copyText(m.selectedText(), "")
 }
 
 // selectedText is the selection's text: ANSI stripped, each line's trailing spaces trimmed, lines

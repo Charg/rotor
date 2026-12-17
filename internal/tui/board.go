@@ -43,7 +43,7 @@ func Board(ctx context.Context, cfg config.Config, version, latest string) error
 	}
 	defer release()
 	opts := Options{Project: cfg.Project, Version: version, Latest: latest, Data: cfg.Data, MaxAttempts: cfg.MaxAttempts, ReadOnly: !held, App: &app.CLI{}, Config: cfg,
-		Opener: action.BrowserOpener{}, Theme: theme}
+		Opener: action.BrowserOpener{}, Theme: theme, Clipboard: SystemClipboard()}
 	loops := []Loop{WatchFiles(cfg.Data)}
 	if path, err := hc.SocketPath(); err != nil {
 		opts.CoreErr = err

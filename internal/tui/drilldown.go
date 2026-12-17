@@ -110,6 +110,8 @@ func (m *Model) viewKey(key string) (cmd tea.Cmd, ok bool) {
 		m.vp.HalfPageDown()
 	case "ctrl+u":
 		m.vp.HalfPageUp()
+	case "y":
+		return m.copyEntry(), true
 	case "r":
 		// A draft ticket readies on its own; otherwise r readies the job.
 		t := m.viewTicket()
@@ -139,7 +141,7 @@ func (m *Model) viewHints() []string {
 	if t := m.viewTicket(); t != nil && t.Status == ticket.Draft {
 		out = append(out, "r ready "+fmt.Sprintf("%02d", t.ID.Number))
 	}
-	return slices.Concat(out, m.actionHints(), []string{"↑↓ select", "pgup/pgdn scroll", "esc back", m.mouseHint(), "q quit"})
+	return slices.Concat(out, m.actionHints(), []string{"y copy", "↑↓ select", "pgup/pgdn scroll", "esc back", m.mouseHint(), "q quit"})
 }
 
 // jobView renders the open job in h lines from row y0: a title rule, then the entry list

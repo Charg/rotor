@@ -58,7 +58,10 @@
 // the selection is held in that region's content coordinates, so it survives re-renders and
 // scrolling. A press on a region's own hit (hitViewport, hitDetail) starts a selection; a press on
 // anything drawn over it (a ticket, a ref) is a click as before. A new text region in the right-hand
-// pane records itself with addRegion and draws through highlight.
+// pane records itself with addRegion and draws through highlight. Releasing a drag copies the
+// selection, and y in the job view the open entry's markdown, through copyText (clipboard.go):
+// OSC 52 (tea.SetClipboard) and Options.Clipboard, the local clipboard (SystemClipboard), which
+// tests replace with a fake. Every copy goes through copyText, which also sets the notice.
 //
 // Code review on the board (review.go) reads Files.Reviews (the last report, and the reviewers'
 // records while in review, loaded through internal/review). A job in review's card state is

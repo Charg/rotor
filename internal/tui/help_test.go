@@ -54,7 +54,7 @@ func TestGoldenFooterAndHelp(t *testing.T) {
 	}
 
 	// Every key the footer used to list.
-	old := []string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint(), "g go to", "q quit"}
+	old := []string{"←→↑↓ move", "enter open", "tab detail", "/ filter", "b drafts", "d done", m.mouseHint(), "g go to", "q quit", "y copy", "drag copy text"}
 	old = append(old, m.boardHints()...)
 	for _, f := range m.cards() {
 		m.sel = cardID(f)

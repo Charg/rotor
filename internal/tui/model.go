@@ -93,6 +93,9 @@ type Options struct {
 	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
 	// follows the terminal's background.
 	Theme Theme
+	// Clipboard is the local clipboard a copy writes beside OSC 52 (SystemClipboard); nil means
+	// OSC 52 only.
+	Clipboard Clipboard
 }
 
 type coreState int

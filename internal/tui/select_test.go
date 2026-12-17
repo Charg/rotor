@@ -214,6 +214,7 @@ func TestSelectStyle(t *testing.T) {
 	before := m.Render()
 	x, y := at(t, m, "beta gamma", 0)
 	dragTo(t, m, x, y, x+len("beta gamma")-1, y)
+	m.notice = "" // the copy's notice
 	after := m.Render()
 	if strings.Contains(before, stSelect.Render("beta gamma")) {
 		t.Fatal("selection style before selecting")
