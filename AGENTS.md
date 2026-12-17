@@ -109,7 +109,8 @@ No code path dispatches, grades or reviews a single ticket.
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
   jobs name their goal in their `goal` field. See `internal/goal`.
 - New jobs get their serial only from `job.New` (`rotor job new`), under the ticket lock; never
-  compute one with `ls` or by hand. See `internal/job`.
+  compute one with `ls` or by hand. The concern inbox is the one exception: `internal/concern`
+  creates it under the same lock with `job.NextSerial`. See `internal/job`.
 - A goal director's tick (`ticket.Director`) acts only on jobs it created: a command that moves,
   edits or tells a job calls `action.DirectorMay` before it, and `rotor job relate` is how it points its
   own jobs at others. See `internal/action`.

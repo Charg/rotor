@@ -210,9 +210,11 @@ func inboxDir(data string) (string, int, error) {
 	return "", 0, fmt.Errorf("more than one concern inbox: %s and %s", found[0].Dir, found[1].Dir)
 }
 
-// createInbox makes the inbox job with the next serial under root.
+// createInbox makes the inbox job with the next serial under root (job.NextSerial; the caller
+// holds the ticket lock). It is the one job not created by job.New: the inbox is never dispatched
+// and has no kind skeleton.
 func createInbox(data string) (string, int, error) {
-	serial, err := nextSerial(data)
+	serial, err := job.NextSerial(data)
 	if err != nil {
 		return "", 0, err
 	}
@@ -229,21 +231,6 @@ func createInbox(data string) (string, int, error) {
 		return "", 0, err
 	}
 	return dir, serial, nil
-}
-
-// nextSerial is one more than the highest job serial under data/jobs, or 1.
-func nextSerial(data string) (int, error) {
-	entries, err := os.ReadDir(filepath.Join(data, home.Jobs))
-	if err != nil && !os.IsNotExist(err) {
-		return 0, err
-	}
-	top := 0
-	for _, e := range entries {
-		if _, serial, ok := ticket.ParseJobDir(e.Name()); ok && e.IsDir() {
-			top = max(top, serial)
-		}
-	}
-	return top + 1, nil
 }
 
 var numberRe = regexp.MustCompile(`^(\d{2})-.*\.md$`)
