@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,19 @@ func (p *checksProject) view(head, mergeable, state, decision string) {
 	defer p.gh.mu.Unlock()
 	p.gh.replies[viewCmd] = ghReply{out: `{"state": "OPEN", "headRefOid": "` + head + `", "mergeable": "` + mergeable +
 		`", "mergeStateStatus": "` + state + `", "reviewDecision": "` + decision + `"}`}
+}
+
+// compareCmd is the compare API call that says how far the PR's head is behind its base.
+const compareCmd = "api --hostname github.com repos/o/r/compare/"
+
+// upToDate is the compare API's (trimmed) reply for a PR whose head has every base commit.
+const upToDate = `{"behind_by": 0, "base_commit": {"sha": "base000"}}`
+
+// behindBy sets the compare API's reply: head is n commits behind the base at tip.
+func (p *checksProject) behindBy(n int, tip string) {
+	p.gh.mu.Lock()
+	defer p.gh.mu.Unlock()
+	p.gh.replies[compareCmd] = ghReply{out: fmt.Sprintf(`{"behind_by": %d, "base_commit": {"sha": %q}}`, n, tip)}
 }
 
 // noChecks makes gh pr checks report none, as it does for a conflicted PR GitHub runs no CI on.
@@ -204,6 +218,72 @@ func TestBehindUpdatesBranchOncePerHead(t *testing.T) {
 	}
 	if s := status(t, p.cfg.Data).Status; s != ticket.Merging {
 		t.Fatalf("status %s", s)
+	}
+}
+
+// A base that doesn't require up-to-date branches never says BEHIND: the compare API does.
+func TestBehindByCompareUpdatesOncePerHeadAndBase(t *testing.T) {
+	p := newChecksProject(t, 0)
+	p.gh.replies["pr update-branch "+prURL] = ghReply{}
+	p.checks(list(check("test", "pending", "")))
+	p.view(head, "MERGEABLE", "CLEAN", "")
+	p.behindBy(2, "base111")
+	if d := p.watch(t); !strings.Contains(d, "updated its branch") {
+		t.Fatalf("detail %q", d)
+	}
+	if n := p.count("pr update-branch"); n != 1 {
+		t.Fatalf("update-branch ran %d times, want 1", n)
+	}
+	c := p.gh.called(compareCmd)
+	if want := []string{"api", "--hostname", "github.com", "repos/o/r/compare/main..." + head}; len(c) < len(want) || !slices.Equal(c[:len(want)], want) {
+		t.Fatalf("compare call %q, want it to start %q", c, want)
+	}
+	// Same head, same base tip: no second update.
+	if d := p.watch(t); d != "" {
+		t.Fatalf("second pass detail %q", d)
+	}
+	if n := p.count("pr update-branch"); n != 1 {
+		t.Fatalf("update-branch ran %d times at the same head and base, want 1", n)
+	}
+	// Another job landed: the base moved on, so one more update.
+	p.behindBy(3, "base222")
+	p.watch(t)
+	p.watch(t)
+	if n := p.count("pr update-branch"); n != 2 {
+		t.Fatalf("update-branch ran %d times, want 2: one per head and base", n)
+	}
+}
+
+func TestUpToDateByCompareNoUpdate(t *testing.T) {
+	p := newChecksProject(t, 0)
+	p.checks(list(check("test", "pending", "")))
+	p.view(head, "MERGEABLE", "CLEAN", "")
+	if d := p.watch(t); d != "" {
+		t.Fatalf("detail %q", d)
+	}
+	if n := p.count("pr update-branch"); n != 0 {
+		t.Fatalf("update-branch ran %d times for an up-to-date PR", n)
+	}
+}
+
+// A compare that fails is logged once per head and the PR counts as not behind; the checks are
+// still watched.
+func TestCompareFailsLoggedOnce(t *testing.T) {
+	p := newChecksProject(t, 0)
+	p.gh.replies[compareCmd] = ghReply{err: errors.New("HTTP 404: Not Found\nmore")}
+	p.checks(list(check("test", "pending", "")))
+	p.view(head, "MERGEABLE", "CLEAN", "")
+	if d := p.watch(t); !strings.Contains(d, "couldn't tell whether PR "+prURL+" is behind") || !strings.Contains(d, "HTTP 404: Not Found") {
+		t.Fatalf("detail %q", d)
+	}
+	if d := p.watch(t); d != "" {
+		t.Fatalf("second pass detail %q", d)
+	}
+	if n := p.count("pr update-branch"); n != 0 {
+		t.Fatalf("update-branch ran %d times", n)
+	}
+	if n := p.count(checksCmd); n != 2 {
+		t.Fatalf("checks read %d times, want 2", n)
 	}
 }
 

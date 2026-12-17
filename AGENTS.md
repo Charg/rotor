@@ -402,6 +402,12 @@ just test   # go test ./...
   the job in merging, where its stall timer runs; escalate turns it into `rotor: cancelled
   <NNNNN>`. A failure gets its one rerun (cancelled checks beside it rerun too), then bounces with
   only the failed checks. The board shows `merge.CancelledLabel` while it reruns them.
+- A merging PR is behind when GitHub says `BEHIND` or the compare API (`gh api --hostname <host>
+  repos/<o>/<r>/compare/<base>...<head>`, `(*merge.Watcher).compare`) says `behind_by > 0`, so it
+  is found whatever the base's branch protection says. `updateBranch` runs `gh pr update-branch`
+  once per (head, base tip) pair (`MergeRecord.Updated`, `UpdatedBase`): a landing moves the base,
+  and the next pass updates every other behind PR of the repo. A failed compare counts as not
+  behind and is logged once per head (`MergeRecord.CompareFailed`).
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

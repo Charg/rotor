@@ -58,6 +58,8 @@ func newChecksProject(t *testing.T, attempts int) *checksProject {
 		viewCmd: {out: `{"state": "OPEN", "headRefOid": "` + head + `"}`},
 		// No reviews; see reviews.
 		graphqlCmd: {out: noReviews},
+		// Up to date with its base; see behindBy.
+		compareCmd: {out: upToDate},
 		rerunCmd:   {},
 		logCmd:     {out: "build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)\n"},
 	}}}

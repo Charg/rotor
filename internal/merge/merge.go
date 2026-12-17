@@ -1,6 +1,7 @@
 package merge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,8 +42,14 @@ const prRoundPrefix = "PR round "
 // one head's branch twice nor sends one round's bounce twice. It lives at MergeRecordPath in the
 // main checkout.
 type MergeRecord struct {
-	// Updated is the PR head `gh pr update-branch` last ran for.
-	Updated string `json:"updated,omitempty"`
+	// Updated and UpdatedBase are the PR head and the base tip `gh pr update-branch` last ran for:
+	// it runs once per pair, so a PR is updated again when the base moves on (another job lands).
+	// UpdatedBase is "" when the compare API couldn't say the base tip.
+	Updated     string `json:"updated,omitempty"`
+	UpdatedBase string `json:"updated_base,omitempty"`
+	// CompareFailed is the PR head the compare API last failed for, so its failure is logged once
+	// per head rather than on every pass.
+	CompareFailed string `json:"compare_failed,omitempty"`
 	// Round is the stay in merging (see mergingRound) Sent is for, and Reason what was sent. Sent:
 	// that round's bounce message reached the worker or was saved for the next one.
 	Round  int    `json:"round,omitempty"`
@@ -105,7 +112,8 @@ func saveRecord(path string, r any) error {
 //   - conflicting (DIRTY / CONFLICTING): bounce the job to its worker with the conflicting
 //     files and how to merge the base in (a PR round, see prBounce).
 //   - UNKNOWN: nothing; GitHub is still working it out.
-//   - BEHIND: `gh pr update-branch` once per head, then on to the rest.
+//   - behind its base (BEHIND, or the compare API's behind_by, which works whatever the branch
+//     protection says): `gh pr update-branch` once per head and base tip, then on to the rest.
 //   - with respond_to_reviews, a review on the head not yet sent, requesting changes or only
 //     commenting: bounce the job to its worker with the review (a PR round, see unsentReviews).
 //     It comes before the checks so that a checks bounce, which moves the head on, never strands
@@ -120,29 +128,95 @@ func (w *Watcher) watchOpen(ctx context.Context, t subject, target Target, p pr)
 		return "", w.conflict(ctx, t, target)
 	case p.Mergeable == MergeableUnknown || p.MergeStateStatus == MergeStateUnknown:
 		return "", nil
-	case p.MergeStateStatus == MergeStateBehind:
-		if detail, err := w.updateBranch(ctx, t, p.HeadRefOid); detail != "" || err != nil {
-			return detail, err
+	}
+	behind, base, note, err := w.behind(ctx, t, target, p)
+	if err != nil {
+		return "", err
+	}
+	if behind {
+		if detail, err := w.updateBranch(ctx, t, p.HeadRefOid, base); detail != "" || err != nil {
+			return joinDetails(note, detail), err
 		}
 	}
 	if w.Config.RespondToReviews {
 		if acted, err := w.unsentReviews(ctx, t, target, p.HeadRefOid); acted || err != nil {
-			return "", err
+			return note, err
 		}
 	}
-	return w.checkPR(ctx, t, target, p.HeadRefOid)
+	detail, err := w.checkPR(ctx, t, target, p.HeadRefOid)
+	return joinDetails(note, detail), err
 }
 
-// updateBranch merges the base into t's PR branch on GitHub, once per head. A failure is logged,
-// not retried: a PR that stays behind is a stall for mgmt.
-func (w *Watcher) updateBranch(ctx context.Context, t subject, head string) (string, error) {
+// comparison is what behind reads of the compare API's reply.
+type comparison struct {
+	BehindBy   int `json:"behind_by"`
+	BaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"base_commit"`
+}
+
+// compareJQ trims the compare API's reply (which lists commits and files) to what behind reads.
+const compareJQ = "{behind_by: .behind_by, base_commit: {sha: .base_commit.sha}}"
+
+// behind reports whether t's open PR p is behind its base: GitHub says BEHIND (only when the base
+// requires branches to be up to date), or the compare API counts base commits its head lacks. base
+// is the base tip the compare saw ("" when it failed). A failed compare treats the PR as not
+// behind (unless BEHIND) and returns note, once per head.
+func (w *Watcher) behind(ctx context.Context, t subject, target Target, p pr) (behind bool, base, note string, err error) {
+	behind = p.MergeStateStatus == MergeStateBehind
+	c, cmpErr := w.compare(ctx, t.PR, cmp.Or(p.BaseRefName, target.Base), p.HeadRefOid)
 	path := MergeRecordPath(w.Config.Data, t.ID)
 	rec, err := loadRecord[MergeRecord](path)
-	if err != nil || rec.Updated == head {
+	if err != nil {
+		return false, "", "", err
+	}
+	if cmpErr != nil {
+		if rec.CompareFailed == p.HeadRefOid {
+			return behind, "", "", nil
+		}
+		rec.CompareFailed = p.HeadRefOid
+		note = fmt.Sprintf("couldn't tell whether PR %s is behind its base: %s", t.PR, firstLine(cmpErr.Error()))
+		return behind, "", note, saveRecord(path, rec)
+	}
+	if rec.CompareFailed != "" {
+		rec.CompareFailed = ""
+		if err := saveRecord(path, rec); err != nil {
+			return false, "", "", err
+		}
+	}
+	return behind || c.BehindBy > 0, c.BaseCommit.SHA, "", nil
+}
+
+// compare asks GitHub's compare API how far head is behind base, in the repository of the PR at
+// prURL.
+func (w *Watcher) compare(ctx context.Context, prURL, base, head string) (comparison, error) {
+	var c comparison
+	host, owner, name, _, err := splitPR(prURL)
+	if err != nil {
+		return c, err
+	}
+	// gh api goes to github.com unless told the host; it doesn't infer it from the repository.
+	out, err := w.GH.Run(ctx, w.Config.Root, "api", "--hostname", host,
+		fmt.Sprintf("repos/%s/%s/compare/%s...%s", owner, name, base, head), "--jq", compareJQ)
+	if err != nil {
+		return c, fmt.Errorf("compare %s with %s: %w", short(head), base, err)
+	}
+	if err := json.Unmarshal(out, &c); err != nil {
+		return c, fmt.Errorf("gh api compare: %w", err)
+	}
+	return c, nil
+}
+
+// updateBranch merges the base into t's PR branch on GitHub, once per head and base tip. A failure
+// is logged, not retried until the base moves on: a PR that stays behind is a stall for mgmt.
+func (w *Watcher) updateBranch(ctx context.Context, t subject, head, base string) (string, error) {
+	path := MergeRecordPath(w.Config.Data, t.ID)
+	rec, err := loadRecord[MergeRecord](path)
+	if err != nil || (rec.Updated == head && rec.UpdatedBase == base) {
 		return "", err
 	}
 	_, ghErr := w.GH.Run(ctx, w.Config.Root, "pr", "update-branch", t.PR)
-	rec.Updated = head
+	rec.Updated, rec.UpdatedBase = head, base
 	if err := saveRecord(path, rec); err != nil {
 		return "", err
 	}
