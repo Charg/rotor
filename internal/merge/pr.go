@@ -42,6 +42,9 @@ type Watcher struct {
 	// Core reaches the worker when the PR's checks fail. Nil means no core: the message waits for
 	// the next worker.
 	Core hc.API
+	// Verifier runs an auto-accept's pre-push verify (local_accept auto, when the base moved since
+	// grading). Nil means none: such a push fails until there is one.
+	Verifier Verifier
 	// Now is the clock for stall timing (default time.Now).
 	Now func() time.Time
 }

@@ -167,6 +167,13 @@ func TestAutoAcceptRemoteMovedRetries(t *testing.T) {
 	if s := status(t, cfg.Data).Status; s != ticket.Merging || len(autoStalls(t, cfg.Data)) != 0 {
 		t.Fatalf("status %s, stalls %v", s, autoStalls(t, cfg.Data))
 	}
+	// The retry builds on the moved base, so the target is verified first.
+	v := &fakeVerifier{}
+	w.Verifier = v
+	if detail, err := w.WatchMerge(ctx, id1); err != nil || !strings.Contains(detail, "verifying") {
+		t.Fatalf("retry = %q, %v", detail, err)
+	}
+	v.finish(t, satisfied)
 	if _, err := w.WatchMerge(ctx, id1); err != nil {
 		t.Fatal(err)
 	}

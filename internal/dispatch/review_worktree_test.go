@@ -269,3 +269,34 @@ func TestReapReviewWorktreeSymlinkedRoot(t *testing.T) {
 		t.Errorf("status = %s", f.Status)
 	}
 }
+
+// The landing worktree is named as a review worktree, isolated or not, so ReviewWorktrees lists it
+// and reap removes it with the rest.
+func TestLandingWorktree(t *testing.T) {
+	e, sha := reviewEnv(t)
+	f := e.job(t)
+	for _, isolate := range []bool{true, false} {
+		e.d.Config.Review.Isolate = isolate
+		path := dispatch.LandingWorktree(e.d.Config, 1)
+		if want := filepath.Join(e.d.Config.WorktreeDir(), "proj-00001-review-landing"); path != want {
+			t.Fatalf("isolate %v: path = %s, want %s", isolate, path, want)
+		}
+	}
+	path := dispatch.LandingWorktree(e.d.Config, 1)
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, sha); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := e.d.Git.Worktrees(t.Context(), e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dispatch.ReviewWorktrees(e.d.Config, 1, paths); len(got) != 1 || got[0] != path {
+		t.Fatalf("ReviewWorktrees = %q, want %s", got, path)
+	}
+	if _, err := e.d.RemoveReviewWorktree(t.Context(), f, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("landing worktree left: %v", err)
+	}
+}

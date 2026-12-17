@@ -479,6 +479,18 @@ just test   # go test ./...
   one `stalled:` per branch tip; a `*merge.RemoteMovedError` retries next pass; any other refused
   push (`*merge.PushError`) logs one `stalled:` per target and that target is never pushed again
   (`AutoLand.PushFailed`); a conflict bounces in the same pass (`localConflict`).
+- An auto-accept target built on a base the graded branch tip doesn't contain is pushed only after
+  a satisfied pre-push verify (`verifyGate`, `AutoLand.Verify`, `merge.LandingVerify`, one run per
+  target): `merge.Verifier` (the real one `merge.TerminalVerifier`, wired on the board's
+  `Watcher.Verifier`) runs `rotor grade verify --landing <NNNNN>` (`grade.LandingVerifyArgs`, no
+  touches check, verdict to `$ROTOR_VERDICT` = `merge.LandingVerdictPath`) in a terminal labelled
+  `hc.RoleVerifier` (a `Terminal.Judges()` role) and `hc.LabelJob`, tab `v-<NNNNN>`, in
+  `dispatch.LandingWorktree` (`<project>-<NNNNN>-review-landing`, made and removed with
+  `AddReviewWorktree` / `RemoveReviewWorktree`, so leftovers, reap and resume treat it as a
+  review worktree; `reconcile.Stale` leaves a merging job's alone). A needs-revision verdict sends
+  the job back like failing checks (an attempt against `max_attempts`, feedback sent once,
+  `LandingVerify.Sent`); a run that ends with no verdict logs one `stalled:` per target and pushes
+  nothing. The run is stopped on `app.Rollback` in every outcome. A person's accept never verifies.
 - A merging job's PR body ends with `## Review notes` (`merge.ReviewNotes`) when its approving
   report has advisory findings or failed reviewers.
 - The code review step is `review.Stage` (the reconciler's `Reviewer`, action `Review`). A review

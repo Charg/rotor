@@ -94,7 +94,7 @@ func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
 		Grader:      &grade.Grader{D: d},
 		Reviewer:    &review.Stage{D: d},
-		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core},
+		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core, Verifier: merge.TerminalVerifier{D: d}},
 		Answers:     answerRelay{data: cfg.Data, core: core},
 		Escalations: escalationRelay{&escalate.Relay{Data: cfg.Data, Project: cfg.Project, Core: core}}}
 }

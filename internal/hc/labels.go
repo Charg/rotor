@@ -30,13 +30,16 @@ const (
 	// RoleShaper is a person's session shaping one draft job (rotor job shape), labelled with
 	// LabelJob. It works no job and judges none.
 	RoleShaper = "shaper"
+	// RoleVerifier runs a job's verify commands on the commit an auto-accept would push
+	// (local_accept auto, merge.Verifier), labelled with LabelJob, in its landing worktree.
+	RoleVerifier = "verifier"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
-// reviewer or a judge. A job's other terminals are its worker's.
+// reviewer, a judge or a landing verifier. A job's other terminals are its worker's.
 func (t Terminal) Judges() bool {
 	switch t.Label(LabelRole) {
-	case RoleGrader, RoleReviewer, RoleJudge:
+	case RoleGrader, RoleReviewer, RoleJudge, RoleVerifier:
 		return true
 	}
 	return false

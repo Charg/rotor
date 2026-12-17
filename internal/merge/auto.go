@@ -44,6 +44,8 @@ type AutoLand struct {
 	// PushFailed is the target whose push the remote refused (AutoPushFailed): it isn't pushed
 	// again; a new target (the branch or the base moved) is.
 	PushFailed string `json:"push_failed,omitempty"`
+	// Verify is the pre-push verify of the last target that needed one (verifyGate).
+	Verify *LandingVerify `json:"verify,omitempty"`
 }
 
 // heldError stops an auto-accept at its push gate (prePush) with nothing pushed or moved; detail,
@@ -175,21 +177,21 @@ func (w *Watcher) autoPushFailed(t subject, round int, pe *PushError) error {
 }
 
 // prePush is an auto-accept's push gate: a target whose push was refused before isn't pushed
-// again (held, nothing logged); otherwise the job is landing.
-func (w *Watcher) prePush(_ context.Context, t subject, round int, _ LocalMerge, l Landing) error {
-	var failed bool
-	err := w.updateAuto(t.ID, round, func(a *AutoLand) {
-		if failed = a.PushFailed == l.Target; !failed {
-			a.State, a.Detail = AutoLanding, ""
-		}
-	})
+// again (held, nothing logged); one built on a base that moved since grading is pushed only after
+// its pre-push verify is satisfied (verifyGate); otherwise the job is landing.
+func (w *Watcher) prePush(ctx context.Context, t subject, round int, _ LocalMerge, l Landing) error {
+	var a AutoLand
+	err := w.updateAuto(t.ID, round, func(cur *AutoLand) { a = *cur })
 	if err != nil {
 		return err
 	}
-	if failed {
+	if a.PushFailed == l.Target {
 		return &heldError{}
 	}
-	return nil
+	if err := w.verifyGate(ctx, t, round, a, l); err != nil {
+		return err
+	}
+	return w.updateAuto(t.ID, round, func(a *AutoLand) { a.State, a.Detail = AutoLanding, "" })
 }
 
 // updateAuto applies fn to job id's auto-accept progress for stay round (a fresh one when the
