@@ -281,8 +281,10 @@ just test   # go test ./...
 - Reap keeps work: a branch with commits of its own (`gitx.Git.Unmerged`) of a job that isn't done
   is renamed to `rotor/backup/<NNNNN>` (`dispatch.BackupBranch`, `-<sha7>` when that is taken,
   `gitx.Git.RenameBranch`) rather than deleted, and the reap's result and line name it
-  (`ReapResult.Backup`). Only `rotor reap --force` deletes it (`dispatch.ReapOptions.DropBranch`);
-  the board's `D` on an active job sets only `Active`, so it backs up too. A done job's branch is
+  (`ReapResult.Backup`). Only `rotor reap --delete-branch` deletes it
+  (`dispatch.ReapOptions.DropBranch`); `--force` only lets reap take an active job (`Active`) and
+  still backs up, and the two combine. `--stale` takes no `--delete-branch`. The board's `D` on an
+  active job sets only `Active`, so it backs up too. A done job's branch is
   deleted as before.
 - Reap writes a job's cost digest, `state/costs/<NNNNN>.json` (`cost.DigestPath`, `cost.Digest`),
   before removing anything: the job's serial, slug, kind and ticket count; each worker and grader

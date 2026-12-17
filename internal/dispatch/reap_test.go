@@ -198,11 +198,11 @@ func TestReapBacksUpBranch(t *testing.T) {
 }
 
 func TestReapDropBranch(t *testing.T) {
-	t.Run("force deletes a branch with commits", func(t *testing.T) {
+	t.Run("DropBranch deletes a branch with commits", func(t *testing.T) {
 		e := newEnv(t)
 		first := reapable(t, e)
 		commitOn(t, first.Worktree, "a.txt")
-		got, err := e.d.Reap(t.Context(), 1, true)
+		got, err := e.d.ReapWith(t.Context(), 1, dispatch.ReapOptions{DropBranch: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,6 +233,19 @@ func TestReapDropBranch(t *testing.T) {
 		e.must(err)
 		commitOn(t, first.Worktree, "a.txt")
 		got, err := e.d.ReapWith(t.Context(), 1, dispatch.ReapOptions{Active: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Backup != "rotor/backup/00001" {
+			t.Errorf("reap = %+v", got)
+		}
+	})
+	t.Run("force alone backs up", func(t *testing.T) {
+		e := newEnv(t)
+		first, err := e.d.DispatchJob(t.Context(), 1)
+		e.must(err)
+		commitOn(t, first.Worktree, "a.txt")
+		got, err := e.d.Reap(t.Context(), 1, true)
 		if err != nil {
 			t.Fatal(err)
 		}

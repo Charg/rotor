@@ -18,14 +18,15 @@ import (
 )
 
 func newReapCmd(a *app) *cobra.Command {
-	var force, stale, yes bool
+	var force, deleteBranch, stale, yes bool
 	cmd := &cobra.Command{
-		Use:   "reap <NNNNN> | --stale [--yes]",
+		Use:   "reap <NNNNN> [--force] [--delete-branch] | --stale [--yes] [--force]",
 		Short: "Remove a job's terminals, tabs, worktree and local branch, or every stale worktree",
 		Long: "Remove a job's terminals (worker and graders), tabs, worktree (uncommitted changes included)\n" +
 			"and local branch. A branch with commits of its own is kept, renamed to rotor/backup/<NNNNN>\n" +
-			"(rotor/backup/<NNNNN>-<sha7> when that is taken), unless the job is done or --force is given.\n" +
-			"The job's status is left as it is. An active job is refused unless --force.\n" +
+			"(rotor/backup/<NNNNN>-<sha7> when that is taken), unless the job is done or --delete-branch is\n" +
+			"given. The job's status is left as it is. An active job is refused unless --force, which stops\n" +
+			"its worker and still backs its branch up; give both to stop it and delete the branch.\n" +
 			"A running board holds the lock this needs: reap from the board instead (key D).\n\n" +
 			"With --stale, list what rotor left behind in every repo of the project: leftovers of jobs that\n" +
 			"aren't active, review worktrees of jobs not in review, orphan worktrees (named like rotor's, their\n" +
@@ -39,6 +40,8 @@ func newReapCmd(a *app) *cobra.Command {
 			switch {
 			case stale && len(args) > 0:
 				return errors.New("reap takes a job or --stale, not both")
+			case stale && deleteBranch:
+				return errors.New("--delete-branch goes with a job, not --stale")
 			case stale:
 				return a.reapStale(ctx, yes, force)
 			case yes:
@@ -55,7 +58,7 @@ func newReapCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer release()
-			_, text, err := action.Reap(ctx, d, id.Job, dispatch.ReapOptions{Active: force, DropBranch: force})
+			_, text, err := action.Reap(ctx, d, id.Job, dispatch.ReapOptions{Active: force, DropBranch: deleteBranch})
 			if text != "" {
 				fmt.Fprintln(a.stdout, text)
 			}
@@ -65,7 +68,8 @@ func newReapCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "reap an active job, stopping its worker, and delete a branch with commits rather than back it up; with --stale --yes, also remove unsafe items")
+	cmd.Flags().BoolVar(&force, "force", false, "reap an active job, stopping its worker (its branch is still backed up); with --stale --yes, also remove unsafe items")
+	cmd.Flags().BoolVar(&deleteBranch, "delete-branch", false, "delete a branch with commits of its own rather than back it up to rotor/backup/<NNNNN>")
 	cmd.Flags().BoolVar(&stale, "stale", false, "list every stale worktree of the project (changes nothing without --yes)")
 	cmd.Flags().BoolVar(&yes, "yes", false, "with --stale, remove the safe items")
 	return cmd
