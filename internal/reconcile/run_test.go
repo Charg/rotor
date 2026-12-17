@@ -112,8 +112,8 @@ func TestWatchFilesWakesOnJobDone(t *testing.T) {
 	}
 }
 
-// relevant picks the writes that can change a pass: anything under the data directory's jobs/ or
-// state/ but the lock files and the pass's own record; nothing outside it, the main checkout's
+// relevant picks the writes that can change a pass: anything under the data directory's jobs/,
+// goals/ or state/ but the lock files and the pass's own record; nothing outside it, the main checkout's
 // legacy directories included.
 func TestRelevantDataDir(t *testing.T) {
 	base := t.TempDir()
@@ -126,6 +126,9 @@ func TestRelevantDataDir(t *testing.T) {
 		{filepath.Join(data, home.State, "results", "00001.md"), true},
 		{filepath.Join(data, home.Jobs, "f-00001", "spec.md"), true},
 		{filepath.Join(data, home.Jobs), true},
+		{filepath.Join(data, home.Goals), true},
+		{filepath.Join(data, home.Goals, "parser", "goal.md"), true},
+		{filepath.Join(data, home.Goals, "parser", "steering.md"), true},
 		{filepath.Join(data, home.State, "lock"), false},
 		{filepath.Join(data, ticket.LockFile), false},
 		{filepath.Join(data, RecordDir), false},

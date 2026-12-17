@@ -111,8 +111,8 @@ No code path dispatches, grades or reviews a single ticket.
   executor, and facts from git or the core are gathered in `Observe`. See `internal/reconcile`.
 - Reconciler steps are idempotent across restarts: progress lives in a record under `state/` and
   rounds count from the event log, so a restart never starts a second agent or sends twice. Any
-  write under `jobs/` or `state/` wakes the reconciler, so a record written during a pass is
-  written only when its content changes.
+  write under `jobs/`, `goals/` or `state/` wakes the reconciler (and the board), so a record
+  written during a pass is written only when its content changes.
 - Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context.
 - Messages to a live agent go through `dispatch.Tell` (typed when idle, queued in the job's inbox
   when busy, gone reported; a busy worker is never an error or retry). Only `Tell` and the first

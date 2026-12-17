@@ -68,24 +68,26 @@ func (r *Reconciler) watchCore(ctx context.Context, trigger func()) {
 	}
 }
 
-// watchFiles triggers on changes under the data directory's jobs (home.Jobs) and state
-// (home.State: event log, results, verdicts). Without a watcher the periodic resync still runs.
+// watchFiles triggers on changes under the data directory's jobs (home.Jobs), goals (home.Goals)
+// and state (home.State: event log, results, verdicts). Without a watcher the periodic resync still runs.
 func watchFiles(ctx context.Context, data string, trigger func()) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return
 	}
 	defer func() { _ = w.Close() }()
-	// A new project has no jobs/ or state/ yet: make them, so what appears in them is seen.
-	for _, d := range []string{home.Jobs, home.State} {
+	// A new project has no jobs/, goals/ or state/ yet: make them, so what appears in them is seen.
+	for _, d := range []string{home.Jobs, home.Goals, home.State} {
 		_ = os.MkdirAll(filepath.Join(data, d), 0o755)
 	}
 	add := func() {
-		dirs := []string{data, filepath.Join(data, home.Jobs), filepath.Join(data, home.State)}
+		dirs := []string{data, filepath.Join(data, home.Jobs), filepath.Join(data, home.Goals), filepath.Join(data, home.State)}
 		jobs, _ := filepath.Glob(filepath.Join(data, home.Jobs, "*"))
 		for _, f := range jobs {
 			dirs = append(dirs, f, filepath.Join(f, "issues"))
 		}
+		goals, _ := filepath.Glob(filepath.Join(data, home.Goals, "*"))
+		dirs = append(dirs, goals...)
 		sub, _ := filepath.Glob(filepath.Join(data, home.State, "*"))
 		dirs = append(dirs, sub...)
 		for _, d := range dirs {
@@ -119,8 +121,8 @@ func watchFiles(ctx context.Context, data string, trigger func()) {
 	}
 }
 
-// relevant reports whether a change at name can change a pass: anything under jobs/ or state/
-// except rotor's lock files, which every ticket write touches, and the pass's own record.
+// relevant reports whether a change at name can change a pass: anything under jobs/, goals/ or
+// state/ except rotor's lock files, which every ticket write touches, and the pass's own record.
 func relevant(data, name string) bool {
 	rel, err := filepath.Rel(data, name)
 	if err != nil {
@@ -135,7 +137,7 @@ func relevant(data, name string) bool {
 		return false
 	}
 	first, _, _ := strings.Cut(slash, "/")
-	return first == home.Jobs || first == home.State
+	return first == home.Jobs || first == home.Goals || first == home.State
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

@@ -14,9 +14,9 @@
 //
 // A pass starts with resumeAgents, then watchTurns (internal/limit), then deliverMail
 // (dispatch.TellPending, logging MailDetail; none while the account hold holds), all before Plan.
-// Any write under the data directory's jobs/ or state/ wakes the loop for another pass (run.go,
-// relevant), so a record written during a pass is written only when its content changes, and a
-// heartbeat field is refreshed at most every DefaultResync.
+// Any write under the data directory's jobs/, goals/ or state/ wakes the loop for another pass
+// (run.go, relevant), so a record written during a pass is written only when its content changes,
+// and a heartbeat field is refreshed at most every DefaultResync.
 //
 // Any failed → ready move is a retry: Observe reads it from the event log (Retries, State.Retries,
 // beside Redispatches) and the plan emits a Dispatch with Resume set (dispatch.ResumeJob), so the
