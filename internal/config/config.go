@@ -37,9 +37,12 @@ const (
 
 // Config is a project's rotor.toml with defaults applied.
 type Config struct {
-	Project     string `toml:"project"`
-	MaxWorkers  int    `toml:"max_workers"`
-	MaxAttempts int    `toml:"max_attempts"`
+	Project    string `toml:"project"`
+	MaxWorkers int    `toml:"max_workers"`
+	// AdhocWeight is the weight of ad-hoc jobs (those of no running goal) when goals share
+	// max_workers (goal.Shares); 0 gives them no share of their own, only borrowed slots.
+	AdhocWeight int `toml:"adhoc_weight"`
+	MaxAttempts int `toml:"max_attempts"`
 	// MaxPRRounds caps the times an open PR is sent back to its worker for a reason that isn't
 	// failing checks (a conflict, requested changes). They don't count against MaxAttempts.
 	MaxPRRounds int `toml:"max_pr_rounds"`
@@ -155,6 +158,7 @@ func Default(root string) Config {
 	cfg := Config{
 		Project:           projectName(filepath.Base(root)),
 		MaxWorkers:        3,
+		AdhocWeight:       1,
 		MaxAttempts:       3,
 		MaxPRRounds:       3,
 		RespondToReviews:  true,
@@ -317,6 +321,9 @@ func (c Config) validateProject() error {
 	}
 	if c.MaxWorkers < 1 {
 		errs = append(errs, fmt.Errorf("max_workers %d: must be at least 1", c.MaxWorkers))
+	}
+	if c.AdhocWeight < 0 {
+		errs = append(errs, fmt.Errorf("adhoc_weight %d: must not be negative", c.AdhocWeight))
 	}
 	if c.StallAfter <= 0 {
 		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))

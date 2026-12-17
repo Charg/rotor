@@ -28,6 +28,10 @@
 //     set, those moves and confirm → done need the last usable measure point (LastMeasure) to meet
 //     done_when (Met); without one, the director's or the person's judgement stands.
 //
+// Goals active, held or confirm (Status.Shared) share max_workers with ad-hoc jobs by weight:
+// Weights (ShareWeight, default 1; config's adhoc_weight for AdHoc) and Shares (largest
+// remainder). internal/reconcile dispatches by them and doctor reports them.
+//
 // Jobs name their goal in their spec's goal field (internal/job). rotor goal commands go through
 // internal/action, so the board and the CLI call the same functions.
 package goal

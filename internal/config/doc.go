@@ -2,7 +2,7 @@
 //
 // A project is a Project (LoadProject): its repos ([[repo]] in
 // $XDG_CONFIG_HOME/rotor/projects/<project>/project.toml, ProjectPath; the first is the primary)
-// and the whole-project settings (ProjectKeys: project, max_workers, stall_after,
+// and the whole-project settings (ProjectKeys: project, max_workers, adhoc_weight, stall_after,
 // usage_limit_backoff, throttle_backoff, [mgmt], [planner], [tracker], [slots]), which come from
 // project.toml when there is one and are copied into every repo's Config. Every other key is per
 // repo, from that repo's own rotor.toml. Without a project.toml a project is the one checkout it is

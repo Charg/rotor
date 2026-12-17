@@ -636,7 +636,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("uncommented rotor.toml: %v", err)
 	}
-	if un.MaxWorkers != want.MaxWorkers || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
+	if un.MaxWorkers != want.MaxWorkers || un.AdhocWeight != want.AdhocWeight || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
 		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) ||
 		!slices.Equal(un.Planner.Command, want.Planner.Command) ||
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {

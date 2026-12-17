@@ -114,6 +114,13 @@ const (
 	WaitLimited WaitKind = "limited"
 	// WaitSlots: the project has [slots] and none is free for the job's worktree (SlotFacts).
 	WaitSlots WaitKind = "slots"
+	// WaitShare: the job's goal (Wait.Goal, "" for ad-hoc jobs) already runs its share of
+	// max_workers (goal.Shares) and no idle slot is free to borrow without taking one another goal
+	// is owed (ShareReason).
+	WaitShare WaitKind = "share"
+	// WaitGoal: the job's goal (Wait.Goal) is held: its ready job doesn't start and its in-progress
+	// job's dead worker isn't replaced until the goal is active again. The reason names the hold.
+	WaitGoal WaitKind = "goal"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -122,6 +129,8 @@ type Wait struct {
 	Kind WaitKind  `json:"kind"`
 	// On are the active jobs it overlaps (WaitOverlap only).
 	On []ticket.ID `json:"on,omitempty"`
+	// Goal is the job's goal (WaitShare, WaitGoal; "" for ad-hoc jobs).
+	Goal string `json:"goal,omitempty"`
 	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
 	Paths []string `json:"paths,omitempty"`
 	// Until is when it retries (WaitBackoff), or when the account hold lifts (WaitLimited; zero
@@ -187,6 +196,9 @@ type State struct {
 	Limit limit.State
 	// Slots is what the project's [slots] have free for dispatches (zero without [slots]).
 	Slots SlotFacts
+	// Goals is what the project's goals say about dispatching: each job's goal, the goals' weights
+	// and the held goals.
+	Goals GoalFacts
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -309,10 +321,19 @@ func Decide(s State) Decision {
 		}
 	}
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
-	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
+	// paths. A merging job in a repo with diff_holds holds by its branch's real diff. With goals,
+	// a held goal's jobs wait and each goal keeps to its share of max_workers (share.go).
 	active := s.active()
 	freeSlots := s.Slots.Free
+	var shares *sharer
+	if s.Goals.On {
+		shares = newSharer(s.Goals, s.Config.MaxWorkers, active, s.demand(active))
+	}
 	for _, u := range s.candidates() {
+		if slug, why, held := s.Goals.held(u.id); held {
+			d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, ""))
+			continue
+		}
 		// A retried job resumes on its branch: its own leftovers (terminals, worktree, review
 		// worktrees, commits) are what it carries on with. With its branch gone it starts over,
 		// so its leftovers count as anyone's.
@@ -343,6 +364,13 @@ func Decide(s State) Decision {
 				Reason: fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
+		goalSlug := s.Goals.of(u.id)
+		if shares != nil {
+			if ok, why := shares.admit(goalSlug); !ok {
+				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitShare, Goal: goalSlug, Reason: why})
+				continue
+			}
+		}
 		needSlot := s.Slots.On && !s.Slots.Held[u.id]
 		// A job that will be reviewed leaves a slot free beside its own: job worktrees keep theirs
 		// until reap, so jobs holding every slot would leave review waiting for one for good.
@@ -363,6 +391,9 @@ func Decide(s State) Decision {
 		if len(d.Actions) > n {
 			d.Actions[n].Resume = retry
 			active = append(active, u)
+			if shares != nil {
+				shares.took(goalSlug)
+			}
 			if needSlot {
 				freeSlots--
 			}
