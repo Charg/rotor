@@ -32,11 +32,12 @@ func autoBoard(t *testing.T, accept string) *Model {
 		6: {Round: 1, State: merge.AutoPushFailed, Detail: "remote: main is frozen\nmore"},
 		7: {Round: 1, State: merge.AutoVerifying, Verify: &merge.LandingVerify{Target: "abc", State: merge.VerifyLost}},
 		8: {Round: 0, State: merge.AutoPushFailed, Detail: "old"},
+		9: {Round: 1, State: merge.AutoUnapproved, Detail: "rotor/00009-f's tip abc isn't the approved commit def"},
 	}
 	var all []*ticket.Ticket
 	fs := map[int]*job.Job{}
 	var evs []events.Event
-	for serial := 1; serial <= 8; serial++ {
+	for serial := 1; serial <= 9; serial++ {
 		tt := tk(t, serial, 1, "f", "Only", "done", "", fmt.Sprintf(body, "01"))
 		all = append(all, tt)
 		fs[serial] = spec(t, serial, "f", fmt.Sprintf("Job %d", serial), "status: merging\n", tt)
@@ -100,9 +101,36 @@ func TestAutoAcceptDetailAndMergeKey(t *testing.T) {
 // Under a person's accept nothing auto shows.
 func TestAutoAcceptOffShowsNothing(t *testing.T) {
 	m := autoBoard(t, config.AcceptHuman)
-	for serial := 1; serial <= 8; serial++ {
+	for serial := 1; serial <= 9; serial++ {
 		if card := cardText(m, m.files.Jobs[serial]); strings.Contains(card, "auto-landing") || strings.Contains(card, "push failed") {
 			t.Errorf("card %05d:\n%s", serial, card)
 		}
+	}
+}
+
+// An unapproved hold and a refused push wait on a person: they are callouts, with m merge. The
+// other states aren't.
+func TestAutoAcceptCallouts(t *testing.T) {
+	m := autoBoard(t, config.AcceptAuto)
+	for serial, want := range map[int]string{
+		6: "auto-accept push failed: remote: main is frozen",
+		9: "auto-accept held: rotor/00009-f's tip abc isn't the approved commit def",
+	} {
+		m.sel = ticket.JobID(serial)
+		c, ok := m.jobCallout(m.files.Jobs[serial])
+		if !ok || !strings.Contains(c.text, want) || !slices.Contains(c.keys, "m merge") {
+			t.Errorf("job %d callout %+v (%v), want %q with m merge", serial, c, ok, want)
+		}
+	}
+	for _, serial := range []int{2, 3, 4, 5, 8} {
+		m.sel = ticket.JobID(serial)
+		if c, ok := m.jobCallout(m.files.Jobs[serial]); ok {
+			t.Errorf("job %d: unexpected callout %+v", serial, c)
+		}
+	}
+	m = autoBoard(t, config.AcceptHuman)
+	m.sel = ticket.JobID(9)
+	if c, ok := m.jobCallout(m.files.Jobs[9]); ok {
+		t.Errorf("auto-accept off: callout %+v", c)
 	}
 }

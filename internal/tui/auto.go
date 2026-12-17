@@ -25,6 +25,25 @@ func (m *Model) autoStatus(f *job.Job) (merge.PRStatus, bool) {
 	return merge.AutoStatus(&a), true
 }
 
+// autoCallout is what an auto-accept of merging job f waits on a person for: a branch tip that
+// isn't the approved commit, or a push the remote refused (each also a stall for mgmt).
+func (m *Model) autoCallout(f *job.Job) (string, bool) {
+	if !m.autoAccept(f) {
+		return "", false
+	}
+	a, ok := m.files.Autos[f.Serial]
+	if !ok || a.Round != merge.MergingRound(m.files.Events, f.ID()) {
+		return "", false
+	}
+	switch a.State {
+	case merge.AutoUnapproved:
+		return "auto-accept held: " + a.Detail + "; send it back for grading and review, or accept it by hand", true
+	case merge.AutoPushFailed:
+		return "auto-accept push failed: " + a.Detail + "; fix it and accept by hand", true
+	}
+	return "", false
+}
+
 // autoLine is the card's auto-accept state: the status's glyph and text, coloured by its tone, or
 // "".
 func (m *Model) autoLine(f *job.Job) string {

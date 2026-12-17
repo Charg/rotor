@@ -151,7 +151,8 @@ type callout struct {
 
 // jobCallout is what f waits on a person for: an open question, why it failed (at review: waive or
 // retry; a reviewer that failed in a round is no callout), a failed job it merges after, its PR's bounce,
-// a PR waiting for review or a merge, or a leftover worker to reap.
+// a PR waiting for review or a merge, an auto-accept held on an unapproved tip or a refused push,
+// or a leftover worker to reap.
 func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 	keys := func(want ...string) []string {
 		var out []string
@@ -196,6 +197,9 @@ func (m *Model) jobCallout(f *job.Job) (callout, bool) {
 			return callout{text: fmt.Sprintf("merges after %s %s, which failed: retry it, or drop it from this job's merges_after",
 				d.ID(), d.Title()), keys: keys("o open PR", "l log")}, true
 		}
+	}
+	if text, ok := m.autoCallout(f); ok {
+		return callout{text: text, keys: keys("m merge", "l log")}, true
 	}
 	s, ok := m.prSnapshot(f)
 	switch {
