@@ -265,6 +265,7 @@ const (
 	AutoLabelVerifying  = "verifying"
 	AutoLabelRetrying   = "retrying push"
 	AutoLabelPushFailed = "push failed"
+	AutoLabelUnapproved = "held: unapproved commits"
 )
 
 // AutoStatus is the status of a merging job under local_accept auto, from its auto-accept progress
@@ -287,6 +288,8 @@ func AutoStatus(a *AutoLand) PRStatus {
 		return PRStatus{Label: AutoLabelRetrying, Tone: ToneWorking}
 	case AutoPushFailed:
 		return PRStatus{Label: AutoLabelPushFailed, Tone: ToneBad, Detail: firstLine(a.Detail)}
+	case AutoUnapproved:
+		return PRStatus{Label: AutoLabelUnapproved, Tone: ToneBad}
 	}
 	return PRStatus{Label: AutoLabelLanding, Tone: ToneWorking}
 }

@@ -23,7 +23,15 @@ func autoProject(t *testing.T) (config.Config, string, *merge.Watcher, *time.Tim
 	cfg.LocalAccept = config.AcceptAuto
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	w := &merge.Watcher{Config: cfg, Git: gitx.Git{}, Now: func() time.Time { return now }}
+	approve(t, cfg)
 	return cfg, bare, w, &now
+}
+
+// approve records job 00001's branch tip as graded satisfied, so auto-accept may land it.
+func approve(t *testing.T, cfg config.Config) {
+	t.Helper()
+	tip := testutil.Git(t, cfg.Root, "rev-parse", "rotor/00001-feat")
+	testutil.WriteFile(t, cfg.Data, "state/graded/00001.head", tip+"\n")
 }
 
 // autoStalls are job 00001's logged stalls.
@@ -93,6 +101,9 @@ func TestAutoAcceptBusyCheckoutWaitsThenStalls(t *testing.T) {
 			testutil.Git(t, root, "checkout", "-q", "-b", "side")
 		},
 		"detached": func(t *testing.T, root string) { testutil.Git(t, root, "checkout", "-q", "--detach") },
+		"base ahead": func(t *testing.T, root string) {
+			testutil.Git(t, root, "commit", "-q", "--allow-empty", "-m", "not pushed")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, bare, w, now := autoProject(t)

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -58,8 +60,18 @@ func TestSatisfiedMovesToReview(t *testing.T) {
 				p.step(t)
 				tc.satisfy(t, p)
 				p.step(t)
-				if got := p.job(t).Status; got != tc.want {
+				f := p.job(t)
+				if got := f.Status; got != tc.want {
 					t.Errorf("status = %s, want %s", got, tc.want)
+				}
+				if kind == "spike" {
+					return // never merges
+				}
+				// The graded head is what an auto-accept may push with no approving report.
+				head, err := grade.LoadGradedHead(p.data, f.Serial)
+				branch := dispatch.JobPlanFor(p.cfg, f).Branch
+				if want := testutil.Git(t, p.root, "rev-parse", branch); err != nil || head != want {
+					t.Errorf("graded head %q (%v), want %s's tip %s", head, err, branch, want)
 				}
 			})
 		}

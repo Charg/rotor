@@ -5,13 +5,16 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
@@ -674,6 +677,9 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 				return g.keepPrototypes(ctx, f)
 			})
 		}
+		if err := g.saveGradedHead(ctx, f); err != nil {
+			return err
+		}
 		if whole {
 			return g.finishJob(f, satisfied, "satisfied: whole job, "+criteria, nil)
 		}
@@ -787,6 +793,42 @@ func (g *Grader) finishJob(f *job.Job, to ticket.Status, detail string, edit fun
 		return err
 	}
 	return removeRecord(data, fid)
+}
+
+// GradedHeadPath is where the branch head of job serial's last satisfied grading is kept:
+// <data>/state/graded/<NNNNN>.head. An auto-accept (local_accept auto) pushes only that commit when
+// the job has no approving review report.
+func GradedHeadPath(data string, serial int) string {
+	return filepath.Join(data, home.State, "graded", job.FormatSerial(serial)+".head")
+}
+
+// LoadGradedHead reads job serial's graded head (GradedHeadPath), "" when it has none.
+func LoadGradedHead(data string, serial int) (string, error) {
+	b, err := os.ReadFile(GradedHeadPath(data, serial))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return strings.TrimSpace(string(b)), err
+}
+
+// saveGradedHead keeps the head of job f's branch as graded satisfied (GradedHeadPath), writing
+// only when it changes.
+func (g *Grader) saveGradedHead(ctx context.Context, f *job.Job) error {
+	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
+	head, err := g.D.Git.Run(ctx, g.root(), "rev-parse", "--verify", branch+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("find the graded head: %w", err)
+	}
+	head = strings.TrimSpace(head)
+	data := g.data()
+	if old, err := LoadGradedHead(data, f.Serial); err != nil || old == head {
+		return err
+	}
+	path := GradedHeadPath(data, f.Serial)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(head+"\n"), 0o644)
 }
 
 // keepPrototypes copies the files spike f's branch changed against the base, at the branch tip,

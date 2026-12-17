@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -26,6 +29,10 @@ const (
 	// AutoPushFailed: the remote refused the push (Detail, git's error); the same target isn't
 	// pushed again.
 	AutoPushFailed = "push failed"
+	// AutoUnapproved: the branch's tip isn't the commit that was approved (or, with no approving
+	// report, graded satisfied): commits came after it. Nothing lands until the job is graded and
+	// reviewed again or a person accepts it.
+	AutoUnapproved = "unapproved"
 )
 
 // AutoLand is the merge record's progress of an auto-accept (local_accept auto) in one stay in
@@ -74,18 +81,21 @@ func (w *Watcher) autoLand(ctx context.Context, t subject, target Target) (strin
 	if err != nil {
 		return "", err
 	}
+	if ok, err := w.approvedTip(ctx, t, round); err != nil || !ok {
+		return "", errors.Join(err, w.notBusy(t.ID, round))
+	}
 	gate := func(ctx context.Context, t subject, m LocalMerge, l Landing) error {
 		return w.prePush(ctx, t, round, m, l)
 	}
 	_, err = mergeLocal(ctx, w.Git, w.Config, t.ID, true, gate)
-	if held, ok := errors.AsType[*heldError](err); ok {
-		return held.detail, nil
-	}
 	if busy(err) {
 		return w.autoBusy(ctx, t, round, err)
 	}
-	if err := w.updateAuto(t.ID, round, func(a *AutoLand) { a.BusySince = time.Time{} }); err != nil {
+	if err := w.notBusy(t.ID, round); err != nil {
 		return "", err
+	}
+	if held, ok := errors.AsType[*heldError](err); ok {
+		return held.detail, nil
 	}
 	if _, ok := errors.AsType[*RemoteMovedError](err); ok {
 		set := func(a *AutoLand) { a.State, a.Detail = AutoRetrying, err.Error() }
@@ -102,6 +112,55 @@ func (w *Watcher) autoLand(ctx context.Context, t subject, target Target) (strin
 		return "", err
 	}
 	return "", err
+}
+
+// notBusy ends job id's busy spell, if any: any pass the main checkout didn't stop resets the
+// stall clock (AutoLand.BusySince).
+func (w *Watcher) notBusy(id ticket.ID, round int) error {
+	return w.updateAuto(id, round, func(a *AutoLand) { a.BusySince = time.Time{} })
+}
+
+// approvedTip reports whether job t's branch tip is the commit a person's absence may land: the
+// approving review report's SHA (review.LoadReport, approved), else the head grading last found
+// satisfied (grade.LoadGradedHead), which covers a job not code reviewed and one whose review a
+// person waived. A worker stays live in merging, so a commit it adds after approval is never
+// pushed unattended: on a mismatch the job holds (AutoUnapproved) and logs one stall per tip.
+func (w *Watcher) approvedTip(ctx context.Context, t subject, round int) (bool, error) {
+	out, err := w.Git.Run(ctx, w.Config.Root, "rev-parse", "--verify", "refs/heads/"+t.Branch+"^{commit}")
+	if err != nil {
+		return false, fmt.Errorf("find %s's tip: %w", t.Branch, err)
+	}
+	tip := strings.TrimSpace(out)
+	data := w.data()
+	rep, ok, err := review.LoadReport(data, t.ID.Job)
+	if err != nil {
+		return false, err
+	}
+	if ok && rep.Verdict == review.Approved && rep.SHA == tip {
+		return true, nil
+	}
+	graded, err := grade.LoadGradedHead(data, t.ID.Job)
+	if err != nil || graded == tip {
+		return err == nil, err
+	}
+	approved := graded
+	if ok && rep.Verdict == review.Approved && rep.SHA != "" {
+		approved = rep.SHA
+	}
+	why := fmt.Sprintf("%s's tip %s isn't the approved commit %s", t.Branch, short(tip), short(approved))
+	if approved == "" {
+		why = fmt.Sprintf("%s's tip %s has no approval or satisfied grade on record", t.Branch, short(tip))
+	}
+	if err := w.updateAuto(t.ID, round, func(a *AutoLand) { a.State, a.Detail = AutoUnapproved, why }); err != nil {
+		return false, err
+	}
+	marker := escalate.StallPrefix + "auto-accept of " + tip + " "
+	logged, err := stallLogged(data, t.ID, marker)
+	if err != nil || logged {
+		return false, err
+	}
+	_, err = t.move(data, ticket.Merging, marker+"held: "+why+"; nothing lands until the job is graded and reviewed again (send it back) or a person accepts it", change{})
+	return false, err
 }
 
 // busy reports whether err says the main checkout can't take a landing now: uncommitted changes,
