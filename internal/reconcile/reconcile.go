@@ -22,6 +22,7 @@ import (
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/review"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -261,6 +262,9 @@ type Reconciler struct {
 	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
 	Progress func(a Action, running bool)
 
+	// SlotBusy, if set, replaces the [slots] busy probe (dispatch.SlotBusy) in Observe.
+	SlotBusy slot.BusyFunc
+
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 	// Resync is how often a pass runs with no event to prompt it (default DefaultResync).
@@ -322,6 +326,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
+	if s.Slots, err = slotFacts(ctx, r.Config, store.Jobs, r.SlotBusy); err != nil {
+		return State{}, err
+	}
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -340,6 +347,41 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// slotFacts gathers SlotFacts for cfg's project: the jobs whose worktree holds a slot, and how
+// many slots are free (claimed by no record, not busy by busy, dispatch.SlotBusy when nil),
+// probing only as many as there are ready jobs that need one.
+func slotFacts(ctx context.Context, cfg config.Config, jobs []*job.Job, busy slot.BusyFunc) (SlotFacts, error) {
+	sl := cfg.Slots
+	if !sl.Enabled() {
+		return SlotFacts{}, nil
+	}
+	recs, err := slot.List(cfg.Data)
+	if err != nil {
+		return SlotFacts{}, err
+	}
+	sf := SlotFacts{On: true, Range: sl.String(), Held: map[ticket.ID]bool{}}
+	need := 0
+	for _, f := range jobs {
+		if f.Status != ticket.Ready {
+			continue
+		}
+		u := jobUnit(cfg, f)
+		if slices.ContainsFunc(u.worktrees, func(wt string) bool { _, ok := slot.Find(recs, wt); return wt != "" && ok }) {
+			sf.Held[u.id] = true
+			continue
+		}
+		need++
+	}
+	if need == 0 {
+		return sf, nil
+	}
+	if busy == nil {
+		busy = dispatch.SlotBusy(cfg)
+	}
+	sf.Free = slot.FreeCount(ctx, sl.Min, sl.Max, slot.Numbers(recs), busy, need)
+	return sf, nil
 }
 
 // repoConfig is the config of job f's repo (config.Config.ForRepo), or cfg when the project has

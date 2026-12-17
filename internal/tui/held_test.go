@@ -108,6 +108,17 @@ func TestHeldFromLivePass(t *testing.T) {
 	}
 }
 
+// A slots hold shows its reason on the card.
+func TestHeldSlots(t *testing.T) {
+	m := heldBoard(t, now.Add(-time.Hour))
+	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{{
+		ID: ticket.JobID(3), Kind: reconcile.WaitSlots, Reason: "no free slot in 1..4",
+	}}}})
+	if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != "⚠ held: no free slot in 1..4" {
+		t.Errorf("held line %q", got)
+	}
+}
+
 // A leftover hold shows its short reason (the first unsafe leftover and the fix) on the card and in
 // the callout, and the expanded pane lists every leftover.
 func TestGoldenHeldLeftover(t *testing.T) {

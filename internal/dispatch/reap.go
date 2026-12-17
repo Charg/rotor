@@ -179,6 +179,9 @@ func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions)
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
 		return res, err
 	}
+	if err := d.releaseSlot(worktree); err != nil {
+		return res, err
+	}
 	for _, p := range ReviewWorktrees(d.Config, serial, paths) {
 		note, err := d.RemoveReviewWorktree(ctx, f, p)
 		if err != nil {
@@ -322,8 +325,8 @@ func NamedSerial(cfg config.Config, base string) (serial int, review, ok bool) {
 // named for job serial (NamedSerial) whose job no longer exists. It runs the repo's teardown
 // commands in it first (HookEnv: ROTOR_JOB the serial, ROTOR_BRANCH the branch checked out
 // there, "" when detached); a failed teardown never keeps the worktree, it comes back as note
-// (teardownNote), and err is only a failure to remove it. A path git doesn't list is skipped.
-// It never deletes a branch.
+// (teardownNote), and err is only a failure to remove it. Once it is removed its slot goes free.
+// A path git doesn't list is skipped. It never deletes a branch.
 func (d *Dispatcher) RemoveOrphanWorktree(ctx context.Context, repo, path string, serial int) (note string, err error) {
 	cfg, err := d.Config.ForRepo(repo)
 	if err != nil {
@@ -346,7 +349,10 @@ func (d *Dispatcher) RemoveOrphanWorktree(ctx context.Context, repo, path string
 		}
 		note = teardownNote(c.teardown(ctx, Plan{ID: ticket.JobID(serial), Worktree: path, Branch: branch}))
 	}
-	return note, c.Git.RemoveWorktree(ctx, root, path)
+	if err := c.Git.RemoveWorktree(ctx, root, path); err != nil {
+		return note, err
+	}
+	return note, c.releaseSlot(path)
 }
 
 // PruneWorktrees clears repo's (its name, "" the primary) git records of worktrees whose

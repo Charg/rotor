@@ -324,7 +324,16 @@ just test   # go test ./...
   `state/slots/<n>.json`, `slot.Path`, created exclusively: repo, worktree, job), freed only
   through `slot.Release`, and found by worktree with `slot.Find` / `slot.Of` (symlink-safe).
   `slot.Free` is the lowest slot neither claimed nor busy; a probe error counts as busy. The
-  package imports no rotor package but `home`: callers wire the busy probe.
+  package imports no rotor package but `home`: callers wire the busy probe
+  (`dispatch.SlotBusy`: `busy` through `hook.Run` with `ROTOR_SLOT`, `dispatch.SlotBusyTimeout`;
+  exit 0 is busy). Dispatch claims a fresh job worktree's slot (step `slot`, before the worktree
+  and setup; a worktree that already holds one keeps it) and its undo frees it after teardown;
+  reap and `RemoveOrphanWorktree` free it once the worktree is removed. `Plan.Slot` puts
+  `ROTOR_SLOT` (`dispatch.EnvSlot`) in `HookEnv` (teardown looks the slot up when the plan has
+  none); an agent working in a worktree gets it through `dispatch.SlotEnv` (the worker in
+  `launch`, graders in `grade`). `Observe` gathers `State.Slots` (`SlotFacts`: records plus the
+  probe, counted only up to the ready jobs that need one, a job whose worktree holds one needing
+  none), and `Decide` holds a dispatch with no free slot as `WaitSlots`.
 - A retry resumes. Any `failed → ready` move is a retry (`rotor job retry`, `rotor job ready`,
   board key `R`): the reconciler reads it from the event log (`reconcile.Retries`, `State.Retries`,
   beside `Redispatches`) and plans a `Dispatch` with `Resume` set, so the retried job's own

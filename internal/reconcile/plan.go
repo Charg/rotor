@@ -119,6 +119,8 @@ const (
 	// WaitLimited: the account hold is up (internal/limit), and the action would start an agent.
 	// Its reason says when the hold lifts.
 	WaitLimited WaitKind = "limited"
+	// WaitSlots: the project has [slots] and none is free for the job's worktree (SlotFacts).
+	WaitSlots WaitKind = "slots"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -190,6 +192,8 @@ type State struct {
 	Paused bool
 	// Limit is the account hold (internal/limit): while it holds at Now, Decide starts no agent.
 	Limit limit.State
+	// Slots is what the project's [slots] have free for dispatches (zero without [slots]).
+	Slots SlotFacts
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -313,6 +317,7 @@ func Decide(s State) Decision {
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
 	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
 	active := s.active()
+	freeSlots := s.Slots.Free
 	for _, u := range s.candidates() {
 		// A retried job resumes on its branch: its own leftovers (terminals, worktree, review
 		// worktrees, commits) are what it carries on with. With its branch gone it starts over,
@@ -344,14 +349,37 @@ func Decide(s State) Decision {
 				Reason: fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
+		needSlot := s.Slots.On && !s.Slots.Held[u.id]
+		if needSlot && freeSlots <= 0 {
+			d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitSlots,
+				Reason: fmt.Sprintf("no free slot in %s", s.Slots.Range)})
+			continue
+		}
 		n := len(d.Actions)
 		act(u.id, Dispatch, releasedDetail(released))
 		if len(d.Actions) > n {
 			d.Actions[n].Resume = retry
 			active = append(active, u)
+			if needSlot {
+				freeSlots--
+			}
 		}
 	}
 	return d
+}
+
+// SlotFacts is what Observe found of the project's [slots] (internal/slot): the records and the
+// busy probe, gathered there so the plan stays pure.
+type SlotFacts struct {
+	// On is set when the project has [slots]; without it the rest is zero and nothing waits.
+	On bool
+	// Range is the slots' range, "min..max", for the wait's reason.
+	Range string
+	// Free counts the slots neither claimed nor busy, counted up to the jobs that could need one.
+	Free int
+	// Held are the jobs whose own worktree already holds a slot: a dispatch of one (a resume)
+	// needs no new one.
+	Held map[ticket.ID]bool
 }
 
 // unit is what one worker works on: a whole job (id is its ticket.JobID).

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
@@ -22,6 +23,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -96,6 +98,8 @@ type Plan struct {
 	Branch   string    // rotor/NNNNN-<slug>
 	Worktree string    // <worktree_root>/NNNNN
 	Tab      string    // app tab name: f-NNNNN
+	// Slot is the worktree's slot (internal/slot), 0 when it holds none.
+	Slot int
 }
 
 // Result describes a dispatched worker.
@@ -160,17 +164,25 @@ func (d *Dispatcher) data() string { return d.Config.Data }
 // HookEnv is the environment the project's setup and teardown commands run with in plan's
 // worktree, root being the main checkout.
 func HookEnv(root string, plan Plan) map[string]string {
-	return map[string]string{
+	env := map[string]string{
 		EnvRoot:     root,
 		EnvJob:      plan.ID.String(),
 		EnvWorktree: plan.Worktree,
 		EnvBranch:   plan.Branch,
 	}
+	if plan.Slot > 0 {
+		env[EnvSlot] = strconv.Itoa(plan.Slot)
+	}
+	return env
 }
 
-// teardown runs the project's teardown commands in plan's worktree. A failure says so and which
-// command failed; callers remove the worktree anyway.
+// teardown runs the project's teardown commands in plan's worktree, with the slot the worktree
+// holds when plan names none. A failure says so and which command failed; callers remove the
+// worktree anyway.
 func (d *Dispatcher) teardown(ctx context.Context, plan Plan) error {
+	if plan.Slot == 0 {
+		plan.Slot = slot.Of(d.data(), plan.Worktree)
+	}
 	if err := hook.Run(ctx, plan.Worktree, HookEnv(d.root(), plan), d.Config.Teardown, d.HookTimeout); err != nil {
 		return fmt.Errorf("teardown failed: %w", err)
 	}
