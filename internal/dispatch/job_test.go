@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -68,7 +69,7 @@ func TestDispatchJob(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"ROTOR_JOB": "00001", "ROTOR_ROOT": e.root, "ROTOR_RESULT": filepath.Join(e.root, "state/results/00001.md"),
-		"CLAUDECODE": "",
+		"CLAUDECODE": "", "ROTOR_INBOX": inbox.Dir(e.d.Config.Data, 1),
 	} {
 		if got, ok := run.Env[k]; !ok || got != want {
 			t.Errorf("env %s = %q (set %v), want %q", k, got, ok, want)
@@ -91,6 +92,20 @@ func TestDispatchJob(t *testing.T) {
 		if !strings.Contains(allow, want) {
 			t.Errorf("settings allow no %q:\n%s", want, allow)
 		}
+	}
+	if !strings.Contains(allow, inbox.Dir(e.d.Config.Data, 1)) {
+		t.Errorf("settings don't allow reading the inbox:\n%s", allow)
+	}
+	for _, event := range []string{"PostToolUse", "Stop"} {
+		groups := settings.Hooks[event]
+		if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Type != "command" ||
+			!strings.HasSuffix(groups[0].Hooks[0].Command, " inbox --hook") ||
+			!strings.HasPrefix(groups[0].Hooks[0].Command, "/") && !strings.HasPrefix(groups[0].Hooks[0].Command, "'/") {
+			t.Errorf("%s hooks = %+v", event, groups)
+		}
+	}
+	if g := settings.Hooks["PostToolUse"]; len(g) == 1 && g[0].Matcher != "*" {
+		t.Errorf("PostToolUse matcher = %q", g[0].Matcher)
 	}
 	if strings.Contains(allow, "rotor ticket submit") {
 		t.Errorf("feature worker may submit a ticket:\n%s", allow)

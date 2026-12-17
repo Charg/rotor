@@ -71,6 +71,12 @@ const (
 	rulesWithChecks = `[
   {"type": "deletion", "ruleset_source_type": "Repository", "ruleset_id": 1},
   {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
+   "parameters": {"strict_required_status_checks_policy": true, "do_not_enforce_on_create": false,
+     "required_status_checks": [{"context": "lint", "integration_id": 15368}, {"context": "test"}]}}
+]`
+	// rulesLoose requires checks but not that branches be up to date.
+	rulesLoose = `[
+  {"type": "required_status_checks", "ruleset_source_type": "Repository", "ruleset_id": 1,
    "parameters": {"strict_required_status_checks_policy": false, "do_not_enforce_on_create": false,
      "required_status_checks": [{"context": "lint", "integration_id": 15368}, {"context": "test"}]}}
 ]`
@@ -340,6 +346,11 @@ func TestDoctor(t *testing.T) {
 			name:  "auto with required checks",
 			setup: setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesWithChecks}}},
 			want:  map[string]doctor.Level{"merge policy": doctor.Pass},
+		},
+		{
+			name:  "auto with loose required checks",
+			setup: setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesLoose}}},
+			want:  map[string]doctor.Level{"merge policy": doctor.Warn},
 		},
 		{
 			name:   "auto without required checks",
@@ -624,6 +635,28 @@ func TestDoctorReview(t *testing.T) {
 	}
 	if level(t, rs, "review") != doctor.Pass {
 		t.Errorf("review off: %+v", rs)
+	}
+}
+
+// Required checks that don't require branches to be up to date are a warning naming the branch,
+// whose fix is the ruleset's setting; AutoMergeSafe still accepts them.
+func TestDoctorAutoLooseChecks(t *testing.T) {
+	rs := run(t, setup{remote: true, toml: `merge_policy = "auto"`, gh: fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesLoose}}})
+	i := slices.IndexFunc(rs, func(r doctor.Result) bool { return r.Name == "merge policy" })
+	if i < 0 || rs[i].Level != doctor.Warn {
+		t.Fatalf("merge policy %+v, want a warning", rs)
+	}
+	for _, want := range []string{"tested against an old base", "main doesn't require branches to be up to date"} {
+		if !strings.Contains(rs[i].Detail, want) {
+			t.Errorf("detail %q lacks %q", rs[i].Detail, want)
+		}
+	}
+	if want := "Require branches to be up to date before merging"; !strings.Contains(rs[i].Fix, want) || !strings.Contains(rs[i].Fix, "main") {
+		t.Errorf("fix %q, want %q for main", rs[i].Fix, want)
+	}
+	gh := fakeGH{repoView: {out: ghView}, rulesPath: {out: rulesLoose}}
+	if checks, err := doctor.AutoMergeSafe(t.Context(), gh, t.TempDir(), "main"); err != nil || !slices.Equal(checks, []string{"lint", "test"}) {
+		t.Errorf("AutoMergeSafe = %v, %v; want the checks", checks, err)
 	}
 }
 

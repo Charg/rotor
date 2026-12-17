@@ -58,12 +58,18 @@ type AnswerResult struct {
 	Delivered bool
 	// Waiting says why the answer was saved for later instead.
 	Waiting string
+	// Queued is set when the worker was busy and the answer went to the job's inbox instead
+	// (Delivered is set too).
+	Queued bool
 	// Unsure is set when the relay failed in a way that may have delivered it all the same: the
 	// answer is not sent again (it is recorded beside the question).
 	Unsure bool
 }
 
 func (r AnswerResult) String() string {
+	if r.Queued {
+		return "answer queued in worker " + r.Worker + "'s inbox: it is working"
+	}
 	if r.Delivered {
 		return "answer relayed to worker " + r.Worker
 	}
@@ -94,7 +100,7 @@ func relayAnswer(ctx context.Context, data string, core hc.API, actor ticket.Act
 	if err != nil {
 		return res, err
 	}
-	res.Waiting, res.Unsure, err = relay(ctx, data, core, r, all)
+	res.Waiting, res.Queued, res.Unsure, err = relay(ctx, data, core, r, all)
 	res.Delivered = res.Waiting == ""
 	return res, errors.Join(err, events.Append(data, events.Event{Ticket: r.id.String(), Actor: string(actor), Detail: res.String()}))
 }
@@ -109,34 +115,33 @@ type recipient struct {
 	message func(answer string) string
 }
 
-// relay sends answer, waiting at ticket.AnswerPath, to r's worker if it is ready for input (idle
-// or done), and clears it once sent. It returns "" once sent, else why not; the answer keeps
-// waiting then, unless unsure. It marks the answer as sending to the worker first (ticket.MarkSending), so that
-// rotor stopping between the send and the clear doesn't send it twice (settleWaiting). A send
-// refused as busy or gone is unmarked and waits for the next try; a send that failed otherwise
-// may have gone in (unsure), so its mark stays and settleWaiting drops it (the answer is in the
-// ticket or spec). Hold ticket.Lock(data).
-func relay(ctx context.Context, data string, core hc.API, r recipient, answer string) (why string, unsure bool, err error) {
+// relay tells answer, waiting at ticket.AnswerPath, to r's worker (dispatch.Tell): typed when it
+// is ready for input (idle or done), queued in the job's inbox when it is busy (queued), and
+// cleared either way. It returns "" once sent, else why not; the answer keeps waiting then, unless
+// unsure. It marks the answer as sending to the worker first (ticket.MarkSending), so that rotor
+// stopping between the send and the clear doesn't send it twice (settleWaiting). A send to a gone
+// worker is unmarked and waits for the next try; a send that failed otherwise may have gone in
+// (unsure), so its mark stays and settleWaiting drops it (the answer is in the ticket or spec).
+// Hold ticket.Lock(data).
+func relay(ctx context.Context, data string, core hc.API, r recipient, answer string) (why string, queued, unsure bool, err error) {
 	switch {
 	case r.worker == "":
-		return r.what + " has no worker", false, nil
+		return r.what + " has no worker", false, false, nil
 	case core == nil:
-		return "herdr-core is not reachable", false, nil
+		return "herdr-core is not reachable", false, false, nil
 	}
 	path := ticket.AnswerPath(data, r.id)
 	if err := ticket.MarkSending(path, r.worker); err != nil {
-		return "relay failed: " + err.Error(), false, err
+		return "relay failed: " + err.Error(), false, false, err
 	}
-	sent, err := hc.SendWhenReady(ctx, core, hc.SendParams{Terminal: r.worker, Text: r.message(answer)})
+	told, err := dispatch.Tell(ctx, core, data, r.id.Job, r.worker, r.message(answer))
 	switch {
 	case err != nil:
-		return "relay failed: " + err.Error(), true, nil
-	case sent.Outcome == hc.SendGone:
-		return "worker " + r.worker + " is gone", false, ticket.UnmarkSending(path)
-	case sent.Outcome == hc.SendBusy:
-		return "worker " + r.worker + " is busy", false, ticket.UnmarkSending(path)
+		return "relay failed: " + err.Error(), false, true, nil
+	case told == dispatch.Gone:
+		return "worker " + r.worker + " is gone", false, false, ticket.UnmarkSending(path)
 	}
-	return "", false, ticket.ClearAnswer(data, r.id)
+	return "", told == dispatch.Queued, false, ticket.ClearAnswer(data, r.id)
 }
 
 // settleWaiting settles r's waiting answer when an earlier relay marked it as sending and never
@@ -214,7 +219,7 @@ func deliverWaiting(ctx context.Context, data string, core hc.API, id ticket.ID)
 			d.Detail = "answer already relayed to worker " + sentTo
 			break
 		}
-		why, _, err := relay(ctx, data, core, r, text)
+		why, queued, _, err := relay(ctx, data, core, r, text)
 		if err != nil {
 			d.Err = err
 			return d, true
@@ -223,6 +228,9 @@ func deliverWaiting(ctx context.Context, data string, core hc.API, id ticket.ID)
 			return d, false
 		}
 		d.Detail = "answer relayed to worker " + r.worker
+		if queued {
+			d.Detail = "answer queued in worker " + r.worker + "'s inbox: it is working"
+		}
 	}
 	d.Err = errors.Join(ticket.ClearAnswer(data, id),
 		events.Append(data, events.Event{Ticket: id.String(), Actor: string(ticket.Rotor), Detail: d.Detail}))

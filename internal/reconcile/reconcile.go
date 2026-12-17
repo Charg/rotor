@@ -580,6 +580,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	if l, err := limit.Read(r.data()); err == nil || l.Up() {
 		s.Limit = l
 	}
+	// A worker that went idle with mail its hooks never handed over is pointed at it.
+	if err := r.deliverMail(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: DeliverMail, Err: err})
+	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
 			break

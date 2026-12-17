@@ -516,6 +516,8 @@ func urlHost(s string) string {
 type ruleset struct {
 	Type       string `json:"type"`
 	Parameters struct {
+		// Strict: a PR's branch must be up to date with the base before it merges.
+		Strict               bool `json:"strict_required_status_checks_policy"`
 		RequiredStatusChecks []struct {
 			Context string `json:"context"`
 		} `json:"required_status_checks"`
@@ -524,24 +526,33 @@ type ruleset struct {
 
 // RequiredChecks parses the rules API's reply into the required status check names.
 func RequiredChecks(rules []byte) ([]string, error) {
+	checks, _, err := parseRules(rules)
+	return checks, err
+}
+
+// parseRules parses the rules API's reply into the required status check names and whether any
+// required-status-checks rule is strict (requires branches to be up to date before merging).
+func parseRules(rules []byte) (checks []string, strict bool, err error) {
 	var rs []ruleset
 	if err := json.Unmarshal(rules, &rs); err != nil {
-		return nil, fmt.Errorf("decode branch rules: %w", err)
+		return nil, false, fmt.Errorf("decode branch rules: %w", err)
 	}
-	var out []string
 	for _, r := range rs {
 		if r.Type != "required_status_checks" {
 			continue
 		}
+		strict = strict || r.Parameters.Strict
 		for _, c := range r.Parameters.RequiredStatusChecks {
-			out = append(out, c.Context)
+			checks = append(checks, c.Context)
 		}
 	}
-	return out, nil
+	return checks, strict, nil
 }
 
 // mergePolicy refuses merge_policy auto unless the default branch has required status checks:
-// auto-merge would otherwise merge a PR the moment it opens.
+// auto-merge would otherwise merge a PR the moment it opens. It warns when none of their rules is
+// strict: GitHub then never reports a PR behind, and can merge one whose checks ran against an old
+// base before rotor updates it.
 func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config, branch string, authed bool) Result {
 	r := Result{Name: "merge policy"}
 	if cfg.MergePolicy != config.MergeAuto {
@@ -553,13 +564,25 @@ func (d *Doctor) mergePolicy(ctx context.Context, root string, cfg config.Config
 		r.Level, r.Detail, r.Fix = Fail, "auto: can't check "+branch+"'s required status checks", fix
 		return r
 	}
-	checks, err := AutoMergeSafe(ctx, d.GH, root, branch)
+	checks, strict, err := autoMergeRules(ctx, d.GH, root, branch)
 	if err != nil {
 		r.Level, r.Detail, r.Fix = Fail, "auto: "+err.Error(), fix
 		return r
 	}
 	r.Level, r.Detail = Pass, "auto, "+branch+" requires "+strings.Join(checks, ", ")
+	if !strict {
+		r.Level = Warn
+		r.Detail += "; auto-merge can land a PR tested against an old base: " + branch +
+			" doesn't require branches to be up to date"
+		r.Fix = StrictFix(branch)
+	}
 	return r
+}
+
+// StrictFix is how to make branch's required status checks strict.
+func StrictFix(branch string) string {
+	return `turn on "Require branches to be up to date before merging" in ` + branch +
+		`'s ruleset (its required status checks rule)`
 }
 
 // AutoMergeFix is how to make merge_policy auto safe on branch, or stop using it.
@@ -570,23 +593,30 @@ func AutoMergeFix(branch string) string {
 // AutoMergeSafe is the auto-merge safety check: it returns branch's required status checks, or an
 // error when it has none (auto-merge would merge a PR the moment it opens) or they can't be read.
 // doctor runs it for merge_policy auto, and rotor runs it again before enabling auto-merge on a PR.
+// Whether the checks are strict is only doctor's advice (mergePolicy), never a refusal.
 func AutoMergeSafe(ctx context.Context, gh GH, dir, branch string) ([]string, error) {
+	checks, _, err := autoMergeRules(ctx, gh, dir, branch)
+	return checks, err
+}
+
+// autoMergeRules is AutoMergeSafe that also says whether the required checks are strict.
+func autoMergeRules(ctx context.Context, gh GH, dir, branch string) (checks []string, strict bool, err error) {
 	host, err := RepoHost(ctx, gh, dir)
 	if err != nil {
-		return nil, fmt.Errorf("can't read %s's rules: %w", branch, err)
+		return nil, false, fmt.Errorf("can't read %s's rules: %w", branch, err)
 	}
 	out, err := gh.Run(ctx, dir, "api", "--hostname", host, "repos/{owner}/{repo}/rules/branches/"+branch)
 	if err != nil {
-		return nil, fmt.Errorf("can't read %s's rules: %s", branch, firstLine(err.Error()))
+		return nil, false, fmt.Errorf("can't read %s's rules: %s", branch, firstLine(err.Error()))
 	}
-	checks, err := RequiredChecks(out)
+	checks, strict, err = parseRules(out)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(checks) == 0 {
-		return nil, fmt.Errorf("%s has no required status checks: PRs would merge unchecked", branch)
+		return nil, false, fmt.Errorf("%s has no required status checks: PRs would merge unchecked", branch)
 	}
-	return checks, nil
+	return checks, strict, nil
 }
 
 func (d *Doctor) command(role string, argv []string) Result {

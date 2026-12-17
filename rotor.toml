@@ -107,7 +107,7 @@ checks = [
   "Records written during a reconciler pass are written only when their content changes.",
   "`plan(state) -> []action` stays pure; side effects happen in the executor.",
   "Cleanup and rollback run on `app.Rollback(ctx)`, never the caller's context.",
-  "Text is typed into agent terminals only through `hc.SendWhenReady`.",
+  "Messages to a live agent go through `dispatch.Tell` (typed when idle, queued in the job's inbox when busy, gone reported); only `Tell` and the first prompt type into terminals (besides `dispatch.TellPending`'s inbox pointer, the resume note and the escalation relay to mgmt, all through `hc.SendWhenReady`). A busy worker is never an error or a retry.",
   "Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings.",
   "Job and ticket state change only through `internal/job` and `internal/ticket` transitions.",
   "State and tracker paths are built from `Config.Data` (`home.State`, `home.Jobs`), never `Config.Root`; `Config.Root` is the main checkout, for git, worktrees and the repo's own files.",

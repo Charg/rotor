@@ -4,10 +4,11 @@
 Job                       Board                     View                      App
 r      ready              ←→↑↓   move               v      kanban             p      pause
 a      answer             enter  open               tab    detail             g      go to
-f      focus              /      filter             s      screen             g m    mgmt
-B      brainstorm         esc    clear filter       b      drafts             g p    planner
-l      log                i      inbox              d      done               ?      keys
-x      fail                                         M      mouse on           q      quit
+T      tell               /      filter             s      screen             g m    mgmt
+f      focus              esc    clear filter       b      drafts             g p    planner
+B      brainstorm         i      inbox              d      done               ?      keys
+l      log                                          M      mouse on           q      quit
+x      fail
 R      retry
 W      waive
 m      merge
@@ -15,7 +16,6 @@ o      open PR
 t      tracker
 D      reap
 e      report
-
 
 
 

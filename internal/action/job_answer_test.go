@@ -8,6 +8,7 @@ import (
 
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
@@ -49,15 +50,16 @@ func TestAnswerJobRelay(t *testing.T) {
 		setup       func(t *testing.T, core *hctest.Fake) string
 		noCore      bool
 		wantSent    bool
+		wantQueued  bool
 		wantWaiting string
 	}{
 		{name: "idle worker gets it", wantSent: true,
 			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusIdle) }},
 		{name: "done counts as idle", wantSent: true,
 			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusDone) }},
-		{name: "busy worker", wantWaiting: "worker t1 is busy",
+		{name: "busy worker", wantQueued: true,
 			setup: func(t *testing.T, c *hctest.Fake) string { return worker(t, c, hc.StatusWorking) }},
-		{name: "blocked worker", wantWaiting: "worker t1 is busy",
+		{name: "blocked worker", wantQueued: true,
 			setup: func(t *testing.T, c *hctest.Fake) string {
 				addr := worker(t, c, "")
 				_ = c.SetStatus(addr, &hc.Status{State: hc.StatusBlocked, Kind: hc.BlockedPermission})
@@ -107,12 +109,22 @@ func TestAnswerJobRelay(t *testing.T) {
 					t.Errorf("job %s\nspec:\n%s\nticket:\n%s", f.Status, spec, tk)
 				}
 				sent := core.Sent(addr)
-				if tt.wantSent {
+				queued, _ := inbox.Pending(inbox.Dir(root, 5))
+				switch {
+				case tt.wantQueued:
+					if !res.Delivered || !res.Queued || len(sent) != 0 || len(queued) != 1 ||
+						res.String() != "answer queued in worker t1's inbox: it is working" {
+						t.Errorf("result %+v, sent %q, queued %v", res, sent, queued)
+					}
+					assertNotWaiting(t, root, askingJob)
+				case len(queued) != 0:
+					t.Errorf("queued %v", queued)
+				case tt.wantSent:
 					if !res.Delivered || len(sent) != 1 || sent[0] != JobRelayMessage(5, "Use flock.") {
 						t.Errorf("result %+v, sent %q", res, sent)
 					}
 					assertNotWaiting(t, root, askingJob)
-				} else {
+				default:
 					if res.Delivered || res.Waiting != tt.wantWaiting || len(sent) != 0 {
 						t.Errorf("result %+v, sent %q; want waiting %q", res, sent, tt.wantWaiting)
 					}
@@ -158,20 +170,32 @@ func TestAnswerJobRejected(t *testing.T) {
 	}
 }
 
-// A busy worker gets the answer from the reconciler once it is idle; a gone one's answer waits for
-// the next worker.
+// A waiting answer goes to a busy worker's inbox; a gone one's answer waits for the next worker.
 func TestDeliverJobAnswers(t *testing.T) {
 	ctx := t.Context()
 	core := hctest.New()
-	addr := worker(t, core, hc.StatusWorking)
-	root := jobAsking(t, addr, 2)
+	busy := worker(t, core, hc.StatusWorking)
+	root := jobAsking(t, busy, 2)
+	// No core at answer time: the answer waits.
+	if _, err := AnswerJob(ctx, root, nil, ticket.Human, 5, "Queued."); err != nil {
+		t.Fatal(err)
+	}
+	got := DeliverAnswers(ctx, root, core)
+	if len(got) != 1 || got[0].Err != nil || got[0].Detail != "answer queued in worker "+busy+"'s inbox: it is working" {
+		t.Fatalf("busy: %+v", got)
+	}
+	if queued, _ := inbox.Pending(inbox.Dir(root, 5)); len(queued) != 1 || len(core.Sent(busy)) != 0 {
+		t.Errorf("queued %v, sent %q", queued, core.Sent(busy))
+	}
+	assertNotWaiting(t, root, askingJob)
+
+	_ = core.Finish(busy, 0)
+	if _, err := job.Ask(root, 5, 2, "And the timeout?"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := AnswerJob(ctx, root, core, ticket.Human, 5, "First."); err != nil {
 		t.Fatal(err)
 	}
-	if got := DeliverAnswers(ctx, root, core); len(got) != 0 {
-		t.Errorf("busy: %+v", got)
-	}
-	_ = core.Finish(addr, 0)
 	if got := DeliverAnswers(ctx, root, core); len(got) != 0 {
 		t.Errorf("gone: %+v", got)
 	}
@@ -185,7 +209,7 @@ func TestDeliverJobAnswers(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := DeliverAnswers(ctx, root, core)
+	got = DeliverAnswers(ctx, root, core)
 	if len(got) != 1 || got[0].ID != askingJob || got[0].Err != nil || got[0].Detail != "answer relayed to worker "+fresh {
 		t.Fatalf("idle: %+v", got)
 	}
@@ -203,7 +227,7 @@ func TestDeliverJobAnswersDropsStale(t *testing.T) {
 	core := hctest.New()
 	addr := worker(t, core, hc.StatusWorking)
 	root := jobAsking(t, addr, 0)
-	if _, err := AnswerJob(t.Context(), root, core, ticket.Human, 5, "Late."); err != nil {
+	if _, err := AnswerJob(t.Context(), root, nil, ticket.Human, 5, "Late."); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := job.Transition(root, job.Request{Serial: 5, To: ticket.Failed, Actor: ticket.Human}); err != nil {
@@ -266,9 +290,10 @@ func TestDeliverAnswersDropsTicketAnswer(t *testing.T) {
 func TestAnswerJobSendsWaitingAnswersFirst(t *testing.T) {
 	ctx := t.Context()
 	core := hctest.New()
-	addr := worker(t, core, hc.StatusWorking)
+	addr := worker(t, core, hc.StatusIdle)
 	root := jobAsking(t, addr, 0)
-	if _, err := AnswerJob(ctx, root, core, ticket.Human, 5, "First."); err != nil {
+	// No core: the first answer waits.
+	if _, err := AnswerJob(ctx, root, nil, ticket.Human, 5, "First."); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := job.Ask(root, 5, 2, "And the timeout?"); err != nil {
@@ -315,15 +340,15 @@ func TestAnswerJobCrashAfterSendWithWaitingRelaysOnce(t *testing.T) {
 func TestDeliverJobAnswersCrashAfterSendRelaysOnce(t *testing.T) {
 	ctx := t.Context()
 	core := hctest.New()
-	addr := worker(t, core, hc.StatusWorking)
+	addr := worker(t, core, hc.StatusIdle)
 	root := jobAsking(t, addr, 0)
-	if _, err := AnswerJob(ctx, root, core, ticket.Human, 5, "First."); err != nil {
+	// No core at answer time: the answer waits, unmarked.
+	if _, err := AnswerJob(ctx, root, nil, ticket.Human, 5, "First."); err != nil {
 		t.Fatal(err)
 	}
 	if to, _ := ticket.SendingTo(ticket.AnswerPath(root, askingJob)); to != "" {
-		t.Errorf("busy relay left a mark for %s", to)
+		t.Errorf("relay with no core left a mark for %s", to)
 	}
-	_ = core.SetStatus(addr, &hc.Status{State: hc.StatusIdle})
 
 	crashAfterSend(core)
 	crash(t, func() { DeliverAnswers(ctx, root, core) })

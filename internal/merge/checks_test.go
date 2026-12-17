@@ -2,6 +2,8 @@ package merge_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/ticket"
@@ -55,6 +58,8 @@ func newChecksProject(t *testing.T, attempts int) *checksProject {
 		viewCmd: {out: `{"state": "OPEN", "headRefOid": "` + head + `"}`},
 		// No reviews; see reviews.
 		graphqlCmd: {out: noReviews},
+		// Up to date with its base; see behindBy.
+		compareCmd: {out: upToDate},
 		rerunCmd:   {},
 		logCmd:     {out: "build\tstep\tline one\nbuild\tstep\tFAIL: TestThing (0.01s)\n"},
 	}}}
@@ -237,6 +242,38 @@ func TestChecksBounceWorkerGone(t *testing.T) {
 	}
 	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, "feedback saved") {
 		t.Fatalf("event %+v", ev)
+	}
+}
+
+// A busy worker gets the failing checks in the job's inbox, once: no error, no retry, nothing typed.
+func TestChecksBounceWorkerBusyQueues(t *testing.T) {
+	p := newChecksProject(t, 0)
+	if err := p.core.SetStatus(p.worker, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	p.checks(list(check("test", "fail", firstFail)))
+	p.watch(t)
+	p.checks(list(check("test", "fail", laterFail)))
+	p.watch(t)
+	if s := status(t, p.cfg.Data).Status; s != ticket.InProgress {
+		t.Fatalf("status %s", s)
+	}
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("typed into a working worker: %q", got)
+	}
+	box := inbox.Dir(p.cfg.Data, id1.Job)
+	names, _ := inbox.Pending(box)
+	if len(names) != 1 {
+		t.Fatalf("inbox = %v", names)
+	}
+	if b, _ := os.ReadFile(filepath.Join(box, inbox.PendingDir, names[0])); !strings.Contains(string(b), "FAIL: TestThing") {
+		t.Errorf("queued %q", b)
+	}
+	if ev := lastEvent(t, p.cfg.Data); !strings.Contains(ev.Detail, "is working, feedback queued in its inbox") {
+		t.Fatalf("event %+v", ev)
+	}
+	if fb, _ := ticket.PendingFeedback(p.cfg.Data, id1); fb != "" {
+		t.Errorf("feedback saved as well: %q", fb)
 	}
 }
 

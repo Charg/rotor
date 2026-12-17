@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
@@ -560,7 +562,9 @@ func TestJobWorkerGoneSavesFeedback(t *testing.T) {
 	}
 }
 
-func TestJobWorkerBusyRetriesFeedbackOnce(t *testing.T) {
+// A busy worker gets its feedback in the job's inbox, once, and the job goes back at once: no
+// error, no retry.
+func TestJobWorkerBusyQueuesFeedbackOnce(t *testing.T) {
 	p := newJobProject(t, 3)
 	p.step(t)
 	p.answer(t, 1, revise)
@@ -569,21 +573,27 @@ func TestJobWorkerBusyRetriesFeedbackOnce(t *testing.T) {
 	if err := p.core.SetStatus(p.worker, &hc.Status{State: hc.StatusWorking}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.grader().Grade(t.Context(), fid); err == nil || !strings.Contains(err.Error(), "send feedback") {
+	if _, err := p.grader().Grade(t.Context(), fid); err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if got := p.statuses(t); got != "grading 01:done 02:done 03:done" {
-		t.Fatalf("statuses = %s", got)
-	}
-	if err := p.core.SetStatus(p.worker, idle); err != nil {
-		t.Fatal(err)
-	}
-	p.step(t)
 	if got := p.statuses(t); got != "in-progress 01:ready 02:done 03:done" {
 		t.Fatalf("statuses = %s", got)
 	}
-	if got := p.core.Sent(p.worker); len(got) != 1 {
-		t.Errorf("worker got %q", got)
+	if got := p.core.Sent(p.worker); len(got) != 0 {
+		t.Errorf("typed into a working worker: %q", got)
+	}
+	box := inbox.Dir(p.data, fid.Job)
+	names, _ := inbox.Pending(box)
+	if len(names) != 1 {
+		t.Fatalf("inbox = %v", names)
+	}
+	want := grade.JobFeedback(1, 3, []grade.TicketFeedback{{ID: ftid(1), Title: "T1", Feedback: "TestIt fails:\n  want 2, got 3"}})
+	if b, _ := os.ReadFile(filepath.Join(box, inbox.PendingDir, names[0])); strings.TrimSpace(string(b)) != want {
+		t.Errorf("queued %q, want %q", b, want)
+	}
+	got := moves(t, p.data)
+	if last := got[len(got)-1]; !strings.HasSuffix(last, "worker "+p.worker+" is working, feedback queued in its inbox") {
+		t.Errorf("last event = %q", last)
 	}
 	if want := map[int]int{1: 1, 2: 1, 3: 1}; !maps(p.runs(), want) {
 		t.Errorf("runs = %v", p.runs())

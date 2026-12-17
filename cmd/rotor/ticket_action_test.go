@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/app/apptest"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/inbox"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -42,7 +43,7 @@ func TestJobAnswerRelays(t *testing.T) {
 		sent    bool
 	}{
 		{"idle", hc.StatusIdle, "answer relayed to worker t1", true},
-		{"busy", hc.StatusWorking, "answer saved for the worker (worker t1 is busy); the reconciler delivers it", false},
+		{"busy", hc.StatusWorking, "answer queued in worker t1's inbox: it is working", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core := hctest.New()
@@ -61,9 +62,12 @@ func TestJobAnswerRelays(t *testing.T) {
 			if got := len(core.Sent(term.Address)) == 1; got != tc.sent {
 				t.Errorf("sent %q", core.Sent(term.Address))
 			}
-			waiting, _ := ticket.PendingAnswer(dataDir(t, repo), ticket.JobID(1))
-			if (waiting == "") != tc.sent {
+			// Typed or queued in the job's inbox, the answer no longer waits.
+			if waiting, _ := ticket.PendingAnswer(dataDir(t, repo), ticket.JobID(1)); waiting != "" {
 				t.Errorf("waiting %q", waiting)
+			}
+			if queued, _ := inbox.Pending(inbox.Dir(dataDir(t, repo), 1)); (len(queued) == 1) == tc.sent {
+				t.Errorf("queued %v", queued)
 			}
 		})
 	}

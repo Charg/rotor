@@ -91,21 +91,19 @@ func describe(err error) string {
 	return "invalid verdict: " + err.Error()
 }
 
-// sendFeedback sends worker its feedback. It reports false when the worker is gone (finished or
-// removed) or there is none: the job then goes back to in-progress anyway and the
-// reconciler replaces the worker. A busy worker is an error, so the next pass tries again.
-func (g *Grader) sendFeedback(ctx context.Context, worker, text string) (bool, error) {
+// sendFeedback tells job serial's worker its feedback (dispatch.Tell): typed when it is idle,
+// queued in its inbox when it is busy. It reports dispatch.Gone when the worker is gone (finished
+// or removed) or there is none: the job then goes back to in-progress anyway and the reconciler
+// replaces the worker.
+func (g *Grader) sendFeedback(ctx context.Context, serial int, worker, text string) (dispatch.Told, error) {
 	if worker == "" {
-		return false, nil
+		return dispatch.Gone, nil
 	}
-	r, err := hc.SendWhenReady(ctx, g.D.Core, hc.SendParams{Terminal: worker, Text: text})
-	switch {
-	case err != nil:
-		return false, fmt.Errorf("send feedback to worker %s: %w", worker, err)
-	case r.Outcome == hc.SendBusy:
-		return false, fmt.Errorf("send feedback to worker %s: it is %s", worker, r)
+	told, err := dispatch.Tell(ctx, g.D.Core, g.data(), serial, worker, text)
+	if err != nil {
+		return "", fmt.Errorf("send feedback to worker %s: %w", worker, err)
 	}
-	return r.Outcome == hc.SendDelivered, nil
+	return told, nil
 }
 
 // launchSpec is one grader to launch: for ticket id, in a tab named tab, in worktree, with prompt. labels
