@@ -28,6 +28,14 @@ const (
 	MergeLocal = "local"
 )
 
+// Local accept modes (local_accept): who lands a reviewed job under merge_policy local.
+const (
+	// AcceptHuman: a person accepts each job (the board's m, rotor job merge).
+	AcceptHuman = "human"
+	// AcceptAuto: the merge watcher lands each job itself; needs merge_policy local and local_push.
+	AcceptAuto = "auto"
+)
+
 // Config is a project's rotor.toml with defaults applied.
 type Config struct {
 	Project     string `toml:"project"`
@@ -57,8 +65,11 @@ type Config struct {
 	// LocalSquash and LocalPush apply only under an effective merge_policy of local (merge.MergeLocal).
 	// LocalSquash lands an accepted job on the default branch as one commit; LocalPush pushes what
 	// landed to the remote's default branch (never forced) before the main checkout moves.
-	LocalSquash  bool     `toml:"local_squash"`
-	LocalPush    bool     `toml:"local_push"`
+	LocalSquash bool `toml:"local_squash"`
+	LocalPush   bool `toml:"local_push"`
+	// LocalAccept is who lands a job in merging under merge_policy local: AcceptHuman (default) or
+	// AcceptAuto, where the merge watcher lands it itself (needs merge_policy local and local_push).
+	LocalAccept  string   `toml:"local_accept"`
 	WorktreeRoot string   `toml:"worktree_root"`
 	Verify       []string `toml:"verify"`
 	// Setup are commands run in order, each through sh -c, in a job's freshly created worktree
@@ -153,6 +164,7 @@ func Default(root string) Config {
 		UsageLimitBackoff: time.Hour,
 		ThrottleBackoff:   5 * time.Minute,
 		MergePolicy:       MergePR,
+		LocalAccept:       AcceptHuman,
 		WorktreeRoot:      "../{project}-wt",
 		Worker:            Agent{Command: []string{"claude"}},
 		Grader:            Agent{Command: []string{"claude"}},
@@ -338,6 +350,7 @@ func (c Config) validateRepo() error {
 	if !slices.Contains([]string{MergeAuto, MergePR, MergeLocal}, c.MergePolicy) {
 		errs = append(errs, fmt.Errorf("merge_policy %q: must be auto, pr or local", c.MergePolicy))
 	}
+	errs = append(errs, c.validateLocalAccept()...)
 	if c.WorktreeRoot == "" {
 		errs = append(errs, errors.New("worktree_root: must not be empty"))
 	}
@@ -348,6 +361,26 @@ func (c Config) validateRepo() error {
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"worker": c.Worker, "grader": c.Grader}, "worker", "grader")...)
 	return errors.Join(errs...)
+}
+
+// validateLocalAccept checks local_accept: human or auto, and auto only with merge_policy local
+// and local_push, since without a push there is nothing for rotor to land on its own.
+func (c Config) validateLocalAccept() []error {
+	switch c.LocalAccept {
+	case AcceptHuman:
+		return nil
+	case AcceptAuto:
+	default:
+		return []error{fmt.Errorf("local_accept %q: must be human or auto", c.LocalAccept)}
+	}
+	var errs []error
+	if c.MergePolicy != MergeLocal {
+		errs = append(errs, fmt.Errorf("local_accept auto: needs merge_policy = %q, not %q (set it, or local_accept = %q)", MergeLocal, c.MergePolicy, AcceptHuman))
+	}
+	if !c.LocalPush {
+		errs = append(errs, fmt.Errorf("local_accept auto: needs local_push = true (set it, or local_accept = %q)", AcceptHuman))
+	}
+	return errs
 }
 
 // validateAgents checks the agents named in order.
