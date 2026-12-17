@@ -26,6 +26,12 @@ max_workers = 2
 # How long an open PR may sit with the same head and merge state before mgmt hears it has stalled.
 # stall_after = "6h"
 
+# When an agent stops on the Claude account's usage limit, rotor starts no agent for this long, then
+# tells the interrupted agents to carry on (the hold goes up again if the limit hasn't reset).
+# Server throttling holds for throttle_backoff; an expired login until `rotor resume`.
+# usage_limit_backoff = "1h"
+# throttle_backoff = "5m"
+
 # What happens to a submitted feature's branch:
 #   "auto"  open a PR with auto-merge (needs required status checks on the default branch)
 #   "pr"    open a PR and leave merging to a human
@@ -97,6 +103,7 @@ checks = [
   "Behaviour that differs by kind comes from the playbook; nothing outside `internal/job` compares `f.Kind`.",
   "External effects (core, app, git, gh) stay behind interfaces with strict fakes.",
   "A ready job never starts while an active job's touches overlap its own, except past a job in merging whose repo has `diff_holds` on and whose branch's real diff (`GitFacts.Changed`, gathered in `Observe`) misses its touches; jobs in any other status, or whose diff git couldn't give, hold by declared touches.",
+  "No code path starts an agent (worker, grader, reviewer, judge) while the account hold holds (`internal/limit`): the plan holds it as `WaitLimited` beside pause, and a step that starts one itself checks `limit.Held`. An idle agent's turn is read for an API refusal only through `limit.Check`, and a refused grader, reviewer or judge is left as it is, never counted unusable or failed.",
   "Code that works one job takes the job's repo's config (`(*dispatch.Dispatcher).ForJob`, `cfg.ForRepo(f.Repo)`, `repoConfig`), never the primary's or the config of the repo the command ran in; only project-wide things (data directory, worker pool, event log) stay per project.",
 ]
 

@@ -39,6 +39,8 @@ project = "home"
 max_workers = 5
 merge_policy = "local"
 stall_after = "90m"
+usage_limit_backoff = "2h"
+throttle_backoff = "1m"
 verify = ["just lint", "just test"]
 
 [worker]
@@ -53,6 +55,9 @@ command = ["claude", "--model", "sonnet"]
 	}
 	if cfg.StallAfter != 90*time.Minute {
 		t.Fatalf("stall_after = %s", cfg.StallAfter)
+	}
+	if cfg.UsageLimitBackoff != 2*time.Hour || cfg.ThrottleBackoff != time.Minute {
+		t.Fatalf("usage_limit_backoff, throttle_backoff = %s, %s", cfg.UsageLimitBackoff, cfg.ThrottleBackoff)
 	}
 	if strings.Join(cfg.Worker.Command, " ") != "claude --model sonnet" || !slices.Equal(cfg.Grader.Command, []string{"claude"}) {
 		t.Fatalf("unexpected agents: %+v %+v", cfg.Worker, cfg.Grader)
@@ -183,6 +188,14 @@ func TestLoadErrors(t *testing.T) {
 		"bad stall_after": {
 			body: "stall_after = \"0s\"\n",
 			want: "stall_after 0s: must be positive",
+		},
+		"bad usage_limit_backoff": {
+			body: "usage_limit_backoff = \"0s\"\n",
+			want: "usage_limit_backoff 0s: must be positive",
+		},
+		"bad throttle_backoff": {
+			body: "throttle_backoff = \"-1m\"\n",
+			want: "throttle_backoff -1m0s: must be positive",
 		},
 		"resume without {session}": {
 			body: "[mgmt]\nresume = [\"claude\", \"--continue\"]\n",

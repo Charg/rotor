@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/review"
@@ -316,6 +317,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	if err != nil && !s.Paused {
 		return State{}, err
 	}
+	if s.Limit, err = limit.Read(data); err != nil && !s.Limit.Up() {
+		return State{}, err
+	}
 	s.Terminals, s.CoreErr = r.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{
 		hc.LabelProject: r.Config.Project,
 	}})
@@ -556,16 +560,23 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		p.Err = fmt.Errorf("core: %w", s.CoreErr)
 		return p
 	}
+	// An agent that went idle on an API refusal raises the account hold before anything is
+	// planned, so this pass already starts no agent into it.
+	if err := r.watchTurns(s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: WatchTurns, Err: err})
+	}
+	if l, err := limit.Read(r.data()); err == nil || l.Up() {
+		s.Limit = l
+	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
 			break
 		}
-		// A pause that lands mid-pass holds back what this pass planned unpaused and hasn't
-		// started yet, if it can start an agent; the next pass plans what a pause allows.
-		if !s.Paused && a.Kind.mayStartAgent() {
-			if _, paused, _ := pause.Read(r.Config.Data); paused {
-				continue
-			}
+		// A pause or a hold that lands mid-pass (a grading step's refused grader raises one)
+		// holds back what this pass planned without it and hasn't started yet, if it can start an
+		// agent; the next pass plans what they allow.
+		if a.Kind.mayStartAgent() && r.heldSince(s) {
+			continue
 		}
 		if r.Progress != nil {
 			r.Progress(a, true)
@@ -592,6 +603,16 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	rec, p.RecordErr = r.record(p)
 	p.Waiting = rec.Waiting
 	return p
+}
+
+// heldSince reports whether a pause or the account hold that s, the state a pass planned from,
+// didn't have now stops agents starting.
+func (r *Reconciler) heldSince(s State) bool {
+	if _, paused, _ := pause.Read(r.data()); paused && !s.Paused {
+		return true
+	}
+	_, held, _ := limit.Held(r.data(), r.now())
+	return held && !s.Limit.Holds(s.Now)
 }
 
 // execute carries out one action and logs it to the event log with actor rotor. Transitions log

@@ -11,7 +11,8 @@ import (
 )
 
 // togglePause pauses or resumes rotor (key p) through action.Pause and action.Resume, as `rotor
-// pause` and `rotor resume` do. A read-only board refuses: it changes what the reconciler does.
+// pause` and `rotor resume` do: on a paused board, or one under the account hold, it resumes. A
+// read-only board refuses: it changes what the reconciler does.
 func (m *Model) togglePause() tea.Cmd {
 	if m.opts.ReadOnly {
 		m.fail(fmt.Errorf("p: read-only board (another board or rotor command holds %s)", lock.Board))
@@ -19,7 +20,7 @@ func (m *Model) togglePause() tea.Cmd {
 	}
 	data, now := m.opts.Data, m.opts.Now()
 	do, what := action.Pause, "pause"
-	if m.files.Paused != nil {
+	if m.files.Paused != nil || m.files.Limit != nil {
 		do, what = action.Resume, "resume"
 	}
 	return m.run(what, func(context.Context) (string, error) {
@@ -32,7 +33,7 @@ func (m *Model) boardHints() []string {
 	switch {
 	case m.opts.ReadOnly:
 		return nil
-	case m.files.Paused != nil:
+	case m.files.Paused != nil || m.files.Limit != nil:
 		return []string{"p resume"}
 	}
 	return []string{"p pause"}

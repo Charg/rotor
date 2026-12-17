@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: needs-input' or 'rotor: concern' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: needs-input', 'rotor: concern' or 'rotor: limited' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -218,6 +218,28 @@ person can make. You hear about each question once.
 Don't answer on your own: the worker asked because the decision is a person's. Never type the
 answer into the worker's terminal (the one rule): rotor wouldn't record it and the job would stay
 in needs-input. If the human answered there already, record it with `rotor job answer`.
+
+## `rotor: limited limit (<type>)`
+
+One of rotor's agents stopped on the Claude account's usage limit (`<type>` is Claude Code's
+`rateLimitType`, e.g. `five_hour` or `seven_day`; it is left out when Claude Code named none).
+The account is shared with the human's own sessions. rotor holds every agent start (dispatch,
+graders, reviewers, the judge) until the line's time, then tells the interrupted agents to carry
+on; if the limit hasn't reset, the hold goes up again on its own. Running agents carry on, and no
+job counts the interrupted turn against its attempts. You hear about each limit type once until
+the human runs `rotor resume`.
+
+1. `rotor limit` shows the hold: what, since when, when it lifts, which agents it interrupted.
+2. Tell the human in a line or two: the limit, when rotor starts agents again, and that
+   `rotor resume` lifts the hold early (say, once they know the limit has reset).
+
+Don't resume, pause, retry or fail anything yourself.
+
+## `rotor: limited auth`
+
+An agent stopped because Claude Code's login expired. Every agent shares the login, so rotor
+starts no agent until a person logs in again (run `claude` and `/login`) and runs `rotor resume`;
+there is no lift time. Tell the human exactly that. Only they can log in.
 
 ## Anything you notice
 

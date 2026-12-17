@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
@@ -17,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -197,6 +199,9 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		})
 	}
 	if rec.Round != round || rec.State == "" {
+		if held, err := s.held(); err != nil || held {
+			return "", false, err
+		}
 		note, err := start(Record{Round: round, SHA: sha})
 		return note, false, err
 	}
@@ -207,6 +212,11 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		return "", false, err
 	}
 	fs, ferr := ReadFindings(FindingsPath(data, f.Serial, r.Name), r.Blocking)
+	if ferr != nil {
+		if wait, err := s.interrupted(ctx, f, hc.RoleReviewer, r.Name, rec); err != nil || wait {
+			return "", false, err
+		}
+	}
 	if err := s.clear(ctx, f, r.Name, rec); err != nil {
 		return "", false, err
 	}
@@ -265,12 +275,20 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		})
 	}
 	if rec.Round != round || rec.State == "" {
+		if held, err := s.held(); err != nil || held {
+			return "", err
+		}
 		return start(Record{Round: round, SHA: sha})
 	}
 	if finished, err := s.finished(ctx, rec); err != nil || !finished {
 		return "", err
 	}
 	rep, rerr := ReadReport(FindingsPath(data, f.Serial, Judge), blocking)
+	if rerr != nil {
+		if wait, err := s.interrupted(ctx, f, hc.RoleJudge, Judge, rec); err != nil || wait {
+			return "", err
+		}
+	}
 	if err := s.clear(ctx, f, Judge, rec); err != nil {
 		return "", err
 	}
@@ -659,6 +677,37 @@ func (s *Stage) clear(ctx context.Context, f *job.Job, name string, rec Record) 
 		errs = append(errs, app.CloseTerminalTab(ctx, s.D.App, s.D.Core, addr, tabOf[addr]))
 	}
 	return errors.Join(errs...)
+}
+
+// held reports whether the account hold (internal/limit) stops an agent starting now.
+func (s *Stage) held() (bool, error) {
+	_, held, err := limit.Held(s.data(), time.Now())
+	return held, err
+}
+
+// interrupted reports whether reviewer name (or the judge, role telling which) of job f in rec,
+// which finished its turn with no usable output, must be left as it is rather than counted
+// unusable: its idle turn ended on an API refusal (limit.Check, which raises the hold), or the hold
+// stops its retry starting.
+func (s *Stage) interrupted(ctx context.Context, f *job.Job, role, name string, rec Record) (bool, error) {
+	if rec.Terminal != "" {
+		term, err := s.D.Core.Get(ctx, rec.Terminal)
+		switch {
+		case hc.IsKind(err, hc.KindNotFound):
+		case err != nil:
+			return false, err
+		case term.Live() && term.LiveState().Phase == hc.PhaseIdle:
+			a := limit.Agent{Terminal: rec.Terminal, Role: role, Job: f.ID(), Subject: name, Session: rec.Session, Turn: term.Turn}
+			r, ok, err := limit.Check(s.data(), a, limit.BackoffFor(s.cfg()), time.Now())
+			if err != nil || (ok && limit.IsHold(r.Kind)) {
+				return true, err
+			}
+		}
+	}
+	if rec.Retries == 0 {
+		return s.held()
+	}
+	return false, nil
 }
 
 // finished reports whether the agent in rec is done with its turn: gone, exited, errored, or idle

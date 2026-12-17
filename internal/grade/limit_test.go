@@ -1,0 +1,88 @@
+package grade_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/grade"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/limit"
+)
+
+// limitRefusal is the last entry of a session Claude Code refused on the account's five-hour
+// limit (anthropics/claude-code#94577; see internal/cost/testdata).
+const limitRefusal = `{"type":"assistant","timestamp":"2026-12-01T10:00:10.000Z","message":{"model":"<synthetic>","role":"assistant",` +
+	`"content":[{"type":"text","text":"You've hit your session limit · resets 2am (America/New_York)"}]},"error":"rate_limit",` +
+	`"isApiErrorMessage":true,"quotaLimits":{"status":"rejected","rateLimitType":"five_hour"}}` + "\n"
+
+// transcript writes session's transcript under a Claude Code config directory of the test's own.
+func transcript(t *testing.T, session, body string) {
+	t.Helper()
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" || !filepath.IsAbs(dir) {
+		dir = t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	}
+	path := filepath.Join(dir, "projects", "-wt-00002", session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A grader whose turn ended on the account's usage limit gives no verdict, but its round isn't
+// unusable: no verdict or round file, no retry, its terminal stays open, and the hold goes up.
+func TestJobGraderRefusedRaisesHold(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	p := newJobProject(t, 3)
+	p.cfg.Grader.Command = []string{"grader-agent", "--session-id", "{session}"}
+	p.step(t)
+	g := p.graders(t)[1]
+	rec, err := grade.LoadGraderRecord(p.data, ftid(1))
+	if err != nil || rec.Session == "" {
+		t.Fatalf("record = %+v, %v", rec, err)
+	}
+	transcript(t, rec.Session, limitRefusal)
+	if err := p.core.SetStatus(g.Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, 1, "")
+	for range 2 {
+		if detail := p.step(t); detail != "" {
+			t.Errorf("step = %q, want nothing", detail)
+		}
+	}
+	for _, path := range []string{grade.VerdictPath(p.data, ftid(1)), grade.RoundVerdictPath(p.data, ftid(1), 1)} {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("%s written", path)
+		}
+	}
+	after, _ := grade.LoadGraderRecord(p.data, ftid(1))
+	if after.Retries != 0 || after.Unusable != "" || after.Done || after.Terminal != g.Address {
+		t.Errorf("record = %+v, want it untouched", after)
+	}
+	if term, ok := p.graders(t)[1]; !ok || !term.Live() {
+		t.Errorf("grader closed: %+v", term)
+	}
+	s, err := limit.Read(p.data)
+	if err != nil || s.Kind != cost.RefusalLimit || s.RateLimitType != "five_hour" || len(s.Interrupted) != 1 ||
+		s.Interrupted[0].Terminal != g.Address || s.Interrupted[0].Session != rec.Session {
+		t.Fatalf("hold = %+v, %v", s, err)
+	}
+
+	// Under the hold, a grader that went idle with no verdict and no refusal isn't retried yet.
+	rec2, _ := grade.LoadGraderRecord(p.data, ftid(2))
+	transcript(t, rec2.Session, "")
+	if err := p.core.SetStatus(p.graders(t)[2].Address, &hc.Status{State: hc.StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	p.answer(t, 2, "")
+	p.step(t)
+	if r, _ := grade.LoadGraderRecord(p.data, ftid(2)); r.Retries != 0 || r.Terminal != rec2.Terminal {
+		t.Errorf("02's grader was retried under the hold: %+v", r)
+	}
+}

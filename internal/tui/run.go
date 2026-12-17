@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
 )
@@ -154,7 +155,7 @@ func relevant(data, name string) bool {
 		return true
 	case home.State:
 		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||
-			rel == filepath.FromSlash(pause.File) || parts[1] == path.Base(VerdictDir) ||
+			rel == filepath.FromSlash(pause.File) || rel == filepath.FromSlash(limit.File) || parts[1] == path.Base(VerdictDir) ||
 			parts[1] == path.Base(reconcile.RecordDir) || parts[1] == path.Base(PRDir)
 	}
 	return false

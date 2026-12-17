@@ -1,10 +1,13 @@
 package action
 
 import (
+	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -26,18 +29,40 @@ func Pause(data, by string, now time.Time) (string, error) {
 		events.Append(data, events.Event{TS: now.UTC(), Actor: string(ticket.Human), Detail: "paused by " + by})
 }
 
-// Resume lets the reconciler start agents again (`rotor resume`, board key p on a paused board).
+// Resume lets the reconciler start agents again (`rotor resume`, board key p on a paused or held
+// board): it lowers the pause and the account hold (internal/limit), whichever are up, and says
+// which. Clearing the hold also forgets which usage limits mgmt has heard of; the agents it
+// interrupted are still told to carry on.
 func Resume(data, by string, now time.Time) (string, error) {
-	if _, ok, err := pause.Read(data); err != nil && !ok {
-		return "", err
-	} else if !ok {
-		return "not paused", nil
-	}
-	if err := pause.Clear(data); err != nil {
+	_, paused, err := pause.Read(data)
+	if err != nil && !paused {
 		return "", err
 	}
-	return "resumed: the reconciler starts agents again",
-		events.Append(data, events.Event{TS: now.UTC(), Actor: string(ticket.Human), Detail: "resumed by " + by})
+	hold, err := limit.Read(data)
+	if err != nil && !hold.Up() {
+		return "", err
+	}
+	var lowered []string
+	var errs []error
+	if paused {
+		if err := pause.Clear(data); err != nil {
+			return "", err
+		}
+		lowered = append(lowered, "the pause")
+		errs = append(errs, events.Append(data, events.Event{TS: now.UTC(), Actor: string(ticket.Human), Detail: "resumed by " + by}))
+	}
+	if _, err := limit.Clear(data); err != nil {
+		return "", err
+	}
+	if hold.Up() {
+		lowered = append(lowered, "the account hold ("+hold.What()+")")
+		errs = append(errs, events.Append(data, events.Event{TS: now.UTC(), Actor: string(ticket.Human),
+			Detail: limit.ClearedPrefix + " by " + by + ": " + hold.What()}))
+	}
+	if len(lowered) == 0 {
+		return "not paused, and no account hold", errors.Join(errs...)
+	}
+	return "resumed: lowered " + strings.Join(lowered, " and ") + "; the reconciler starts agents again", errors.Join(errs...)
 }
 
 // Pauser names who is pausing or resuming: the user's login, else "human".

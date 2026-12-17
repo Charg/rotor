@@ -22,6 +22,7 @@ import (
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/touches"
 )
@@ -71,7 +72,8 @@ type Action struct {
 	Resume bool
 }
 
-// mayStartAgent reports whether an action of kind k can start an agent, which a pause holds back.
+// mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
+// account hold holds back.
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
@@ -108,6 +110,9 @@ const (
 	WaitBackoff WaitKind = "backoff"
 	// WaitPaused: rotor is paused (internal/pause), and the action would start an agent.
 	WaitPaused WaitKind = "paused"
+	// WaitLimited: the account hold is up (internal/limit), and the action would start an agent.
+	// Its reason says when the hold lifts.
+	WaitLimited WaitKind = "limited"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -118,7 +123,8 @@ type Wait struct {
 	On []ticket.ID `json:"on,omitempty"`
 	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
 	Paths []string `json:"paths,omitempty"`
-	// Until is when it retries (WaitBackoff only).
+	// Until is when it retries (WaitBackoff), or when the account hold lifts (WaitLimited; zero
+	// for a hold only rotor resume clears).
 	Until time.Time `json:"until,omitzero"`
 	// Reason says why, for people. A leftover hold's names its first unsafe leftover and the fix
 	// (Leftovers.HoldReason).
@@ -176,6 +182,8 @@ type State struct {
 	Collided map[string]bool
 	// Paused is set while rotor is paused: Decide then starts no agent.
 	Paused bool
+	// Limit is the account hold (internal/limit): while it holds at Now, Decide starts no agent.
+	Limit limit.State
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
 	Now     time.Time
@@ -199,9 +207,22 @@ func Decide(s State) Decision {
 	if s.CoreErr != nil {
 		return d
 	}
+	limited := s.Limit.Holds(s.Now)
+	// hold holds back an action of kind k on id that would start what: paused, or limited.
+	hold := func(id ticket.ID, k Kind, what string) bool {
+		switch {
+		case s.Paused:
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start " + what})
+		case limited:
+			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitLimited, Until: s.Limit.Lifts,
+				Reason: "limited: " + string(k) + " would start " + what + "; " + s.Limit.What() + ", " + s.Limit.Until()})
+		default:
+			return false
+		}
+		return true
+	}
 	act := func(id ticket.ID, k Kind, reason string) {
-		if s.Paused && (k == Dispatch || k == Redispatch) {
-			d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: " + string(k) + " would start a worker"})
+		if (k == Dispatch || k == Redispatch) && hold(id, k, "a worker") {
 			return
 		}
 		if until, ok := s.Backoff[id]; ok && s.Now.Before(until) {
@@ -239,12 +260,12 @@ func Decide(s State) Decision {
 			if f.Status != ticket.Grading || s.gradersBusy(f) {
 				continue
 			}
-			// A verify-only grade starts no agent, so pause doesn't hold it back.
-			if id := ticket.JobID(f.Serial); s.Paused && f.Playbook().Grading.Agent() && !s.gradersStarted(f) {
-				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: grade would start a grader"})
-			} else {
-				act(id, Grade, "")
+			// A verify-only grade starts no agent, so neither pause nor the hold holds it back.
+			id := ticket.JobID(f.Serial)
+			if f.Playbook().Grading.Agent() && !s.gradersStarted(f) && hold(id, Grade, "a grader") {
+				continue
 			}
+			act(id, Grade, "")
 		}
 	}
 	// 3b. Take the next code review step for jobs in review unless every reviewer (or the judge)
@@ -254,11 +275,11 @@ func Decide(s State) Decision {
 			if f.Status != ticket.Review || s.reviewersBusy(f) {
 				continue
 			}
-			if id := ticket.JobID(f.Serial); s.Paused && !s.ReviewStarted[id] {
-				d.Waiting = append(d.Waiting, Wait{ID: id, Kind: WaitPaused, Reason: "paused: review would start a reviewer or the judge"})
-			} else {
-				act(id, Review, "")
+			id := ticket.JobID(f.Serial)
+			if !s.ReviewStarted[id] && hold(id, Review, "a reviewer or the judge") {
+				continue
 			}
+			act(id, Review, "")
 		}
 	}
 	// 4. Replace dead workers once, then fail the job.

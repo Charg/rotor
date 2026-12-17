@@ -8,10 +8,12 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -164,7 +166,7 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 		if !grading.Agent() {
 			start = g.startVerifyGrader
 		}
-		v, note, err := g.stepGrader(ctx, fid, round, func(rec Record) (string, error) {
+		v, note, err := g.stepGrader(ctx, fid, round, grading.Agent(), func(rec Record) (string, error) {
 			return start(ctx, f, rec)
 		})
 		if err != nil || v == nil {
@@ -184,7 +186,7 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 	verdicts := make([]judged, len(f.Tickets))
 	var kept []judged
 	for i, t := range f.Tickets {
-		v, note, err := g.stepGrader(ctx, t.ID, round, func(rec Record) (string, error) {
+		v, note, err := g.stepGrader(ctx, t.ID, round, true, func(rec Record) (string, error) {
 			return g.startJobGrader(ctx, f, t, rec)
 		})
 		if note != "" {
@@ -246,7 +248,7 @@ func (g *Grader) gate(ctx context.Context, f *job.Job, round int) (bool, string,
 		}
 		note = keptNote(kept) + ", verify gate first"
 	}
-	v, start, err := g.stepGrader(ctx, fid, round, func(rec Record) (string, error) {
+	v, start, err := g.stepGrader(ctx, fid, round, false, func(rec Record) (string, error) {
 		return g.startVerifyGrader(ctx, f, rec)
 	})
 	note = join(note, start)
@@ -356,7 +358,11 @@ func join(a, b string) string {
 // stepGrader takes the grading step of subject id (a ticket, or the job itself for a whole-unit
 // grade) in its job's round, starting graders with start: it returns id's verdict once there
 // is one to act on, else nil and a note on what it did ("" if nothing).
-func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start func(Record) (string, error)) (*Verdict, string, error) {
+//
+// When the grader is an agent (agent), the account hold (internal/limit) stops it starting one, and
+// a grader that went idle with no verdict on an API refusal (limit.Check, which raises the hold)
+// is left as it is: no verdict, no unusable round, its terminal open for the resume.
+func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, agent bool, start func(Record) (string, error)) (*Verdict, string, error) {
 	data := g.data()
 	rec, err := LoadGraderRecord(data, id)
 	if err != nil {
@@ -373,6 +379,9 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		return &k.Verdict, "", nil
 	}
 	if rec.Terminal == "" || rec.Round != round {
+		if held, err := g.held(agent); err != nil || held {
+			return nil, "", err
+		}
 		addr, err := start(Record{Round: round})
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", id, err)
@@ -403,7 +412,13 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		return nil, "", nil
 	}
 
+	found := err == nil
 	v, verr := ReadVerdict(data, id)
+	if verr != nil && agent {
+		if wait, err := g.interrupted(id, rec, term, found); err != nil || wait {
+			return nil, "", err
+		}
+	}
 	if err := g.clear(ctx, id, rec); err != nil {
 		return nil, "", err
 	}
@@ -433,6 +448,35 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, start 
 		return nil, "", err
 	}
 	return &v, "", nil
+}
+
+// held reports whether the account hold stops an agent grader starting now (agent says the
+// grader is one).
+func (g *Grader) held(agent bool) (bool, error) {
+	if !agent {
+		return false, nil
+	}
+	_, held, err := limit.Held(g.data(), time.Now())
+	return held, err
+}
+
+// interrupted reports whether the grader of id in rec, which finished its turn with no usable
+// verdict, must be left as it is rather than counted unusable: its idle turn ended on an API
+// refusal (limit.Check, which raises the hold), or the hold stops its retry starting. found says
+// the core still has its terminal, term.
+func (g *Grader) interrupted(id ticket.ID, rec Record, term hc.Terminal, found bool) (bool, error) {
+	if found && term.Live() && term.LiveState().Phase == hc.PhaseIdle {
+		a := limit.Agent{Terminal: rec.Terminal, Role: hc.RoleGrader, Job: job.FormatSerial(id.Job), Subject: id.String(),
+			Session: rec.Session, Turn: term.Turn}
+		r, ok, err := limit.Check(g.data(), a, limit.BackoffFor(g.D.Config), time.Now())
+		if err != nil || (ok && limit.IsHold(r.Kind)) {
+			return true, err
+		}
+	}
+	if rec.Retries == 0 {
+		return g.held(true)
+	}
+	return false, nil
 }
 
 // session is what the note on starting id's grader gains for its session (dispatch.SessionDetail),

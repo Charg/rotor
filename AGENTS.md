@@ -123,7 +123,8 @@ just test   # go test ./...
 - A project is `config.Project` (`config.LoadProject`): its repos (`[[repo]]` in
   `$XDG_CONFIG_HOME/rotor/projects/<project>/project.toml`, `config.ProjectPath`; the first is
   the primary) and the whole-project settings (`config.ProjectKeys`: `project`, `max_workers`,
-  `stall_after`, `[mgmt]`, `[planner]`, `[tracker]`), which come from project.toml when there is one and
+  `stall_after`, `usage_limit_backoff`, `throttle_backoff`, `[mgmt]`, `[planner]`,
+  `[tracker]`), which come from project.toml when there is one and
   are copied into every repo's `Config`. Every other key is per repo, from that repo's own
   `rotor.toml`. Without a project.toml a project is the one checkout it is run in, as before. A
   `Config` knows its project (`ProjectOf`); `ForRepo(name)` is the config of a job's repo
@@ -161,6 +162,26 @@ just test   # go test ./...
   jobs; skills name `$ROTOR_JOBS`, never a path.
 - Talk to herdr-core through `internal/hc` (its socket API), never by shelling out to `hc`: the
   CLI starts a core when none is running, rotor must not.
+- The account hold is `internal/limit` (`state/limited`, `limit.State`): when an agent's turn ends on
+  an API refusal that says the shared Claude account can't take requests (`cost.Refusal`, classified
+  by the one ordered list `cost.RefusalKinds`, pinned by `internal/cost/testdata/refusal-*.jsonl`),
+  rotor starts no agent until it lifts. An idle agent's turn is read only through `limit.Check`:
+  once per terminal and turn (`state/limit-turns.json`, `limit.TurnsFile`), from the session in
+  the agent's record, raising the hold (`limit.Raise`) for `limit`, `throttle` and `auth`. The
+  reconciler checks every idle agent terminal at the start of a pass (`watchTurns`, before
+  `Plan`); grading (`Grader.interrupted`) and review (`Stage.interrupted`) call it before counting
+  an idle agent with no output as unusable, and leave a refused one as it is (no verdict, round
+  file or retry; its terminal stays open). While `State.Holds(now)`, `Decide` holds every
+  agent-starting action as `WaitLimited` beside `WaitPaused`, a pass skips one a hold raised
+  mid-pass (`heldSince`), and grading and review start no agent themselves (`limit.Held`). A
+  limit hold lifts `usage_limit_backoff` and a throttle hold `throttle_backoff` after rotor saw
+  the refusal (`limit.BackoffFor`); an auth hold only through `rotor resume` (`action.Resume`,
+  which lowers pause and hold, `limit.Clear`, and resets `State.Escalated`). `rotor limit` prints
+  it; the board shows a LIMITED band. A raise whose detail ends in "; mgmt told" (a limit of a
+  `rateLimitType` not in `Escalated`, or a new auth hold; `limit.ParseEscalation`) becomes a
+  `rotor: limited` escalation, dropped while pending once the hold ends (`limit.Ended`).
+  Throttling never escalates. An agent with no session in its record (no `{session}` in its
+  command) can't be checked.
 - Every `gh api` call passes `--hostname`: `gh api` goes to github.com otherwise and, unlike
   `gh pr` / `gh run`, doesn't infer the host from the repository, so a GitHub Enterprise Server
   project breaks. Use the repo's host from `doctor.RepoHost` (`gh repo view --json url`, the
