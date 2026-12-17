@@ -26,6 +26,8 @@ const (
 	VerifyFailed    = "failed"
 	// VerifyLost: the run ended without a verdict; rotor logged a stall and won't push the target.
 	VerifyLost = "lost"
+	// VerifyStopped: the run was stopped because the job left merging (a conflict bounce).
+	VerifyStopped = "stopped"
 )
 
 // Verifier runs a job's verify commands on the commit an auto-accept would push, out of the
@@ -146,13 +148,17 @@ func (w *Watcher) verifyGate(ctx context.Context, t subject, round int, a AutoLa
 // stopped. A run whose terminal ended without a verdict is lost: one stall, and no push of v's
 // target. A run still going holds the push, logging nothing.
 func (w *Watcher) collectVerify(ctx context.Context, t subject, round int, v LandingVerify) error {
-	b, err := os.ReadFile(LandingVerdictPath(w.data(), t.ID, v.Target))
+	path := LandingVerdictPath(w.data(), t.ID, v.Target)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		alive, err := w.Verifier.Alive(ctx, v.Run)
-		if err != nil || alive {
-			return hold(err)
+		alive, aerr := w.Verifier.Alive(ctx, v.Run)
+		if aerr != nil || alive {
+			return hold(aerr)
 		}
-		return w.lostVerify(ctx, t, round, v)
+		// It may have written its verdict and exited since the first read.
+		if b, err = os.ReadFile(path); errors.Is(err, fs.ErrNotExist) {
+			return w.lostVerify(ctx, t, round, v)
+		}
 	}
 	if err != nil {
 		return err
@@ -162,10 +168,11 @@ func (w *Watcher) collectVerify(ctx context.Context, t subject, round int, v Lan
 		return err
 	}
 	if perr == nil && verdict.Verdict == grade.Satisfied {
-		return w.updateAuto(t.ID, round, func(a *AutoLand) {
+		err := w.updateAuto(t.ID, round, func(a *AutoLand) {
 			a.Verify = &LandingVerify{Target: v.Target, State: VerifySatisfied}
 			a.State, a.Detail = AutoLanding, ""
 		})
+		return errors.Join(err, removeVerdict(path))
 	}
 	feedback := verdict.Feedback
 	if perr != nil {
@@ -175,7 +182,35 @@ func (w *Watcher) collectVerify(ctx context.Context, t subject, round int, v Lan
 	if err := w.updateAuto(t.ID, round, func(a *AutoLand) { a.Verify = &v }); err != nil {
 		return err
 	}
+	if err := removeVerdict(path); err != nil {
+		return err
+	}
 	return w.verifyBounce(ctx, t, round, v)
+}
+
+// removeVerdict removes a collected pre-push verdict: the record keeps what it said.
+func removeVerdict(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// stopRecordedVerify stops the pre-push verify job t's merge record says is running, whatever its
+// stay, and marks it stopped: called before anything takes the job out of merging (a conflict
+// bounce), so its terminal, landing worktree and slot never outlive the stay.
+func (w *Watcher) stopRecordedVerify(ctx context.Context, t subject) error {
+	rec, err := loadRecord[MergeRecord](MergeRecordPath(w.data(), t.ID))
+	if err != nil || rec.Auto == nil || rec.Auto.Verify == nil || rec.Auto.Verify.Run == (VerifyRun{}) {
+		return err
+	}
+	v := *rec.Auto.Verify
+	if err := w.stopVerify(ctx, t, v); err != nil {
+		return err
+	}
+	return w.updateAuto(t.ID, rec.Auto.Round, func(a *AutoLand) {
+		a.Verify = &LandingVerify{Target: v.Target, State: VerifyStopped}
+	})
 }
 
 // lostVerify handles a pre-push verify whose terminal ended without a verdict: it stops what is
@@ -233,19 +268,11 @@ func (w *Watcher) verifyBounce(ctx context.Context, t subject, round int, v Land
 		text := grade.JobChecksFeedback(n, limit, fmt.Sprintf("The default branch moved since your work was graded, so before "+
 			"pushing rotor landed %s on it as %s and ran the verify commands there. They failed:\n\n%s\n\nMerge the default "+
 			"branch into %s and fix what breaks.", t.Branch, short(v.Target), v.Feedback, t.Branch)) + w.releasedNote(t)
-		told, err := w.send(ctx, t, text)
+		note, err := w.deliverBounce(ctx, t, text)
 		if err != nil {
 			return err
 		}
-		switch told {
-		case dispatch.Gone:
-			if err := ticket.SaveFeedback(data, t.ID, text); err != nil {
-				return err
-			}
-			detail += "; worker " + t.Worker + " is gone, feedback saved for the next worker"
-		case dispatch.Queued:
-			detail += "; " + dispatch.QueuedDetail(t.Worker, "feedback")
-		}
+		detail += note
 		if err := w.updateAuto(t.ID, round, func(a *AutoLand) {
 			v.Sent = true
 			a.Verify = &v

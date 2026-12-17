@@ -184,6 +184,7 @@ func TestAutoAcceptVerifyNewTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitOn(t, w.Config.Root, branch, "four.txt")
+	approve(t, w.Config) // graded and reviewed again
 	if _, err := w.WatchMerge(ctx, id1); err != nil {
 		t.Fatal(err)
 	}

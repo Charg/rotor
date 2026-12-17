@@ -92,7 +92,7 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		if len(t.waiting) > 0 {
 			return wait, nil
 		}
-		if w.Config.LocalAccept == config.AcceptAuto && w.Config.LocalPush {
+		if w.Config.AutoAccept() {
 			detail, err := w.autoLand(ctx, t, target)
 			return joinDetails(wait, detail), err
 		}
@@ -137,6 +137,9 @@ func (w *Watcher) localConflict(ctx context.Context, t subject, target Target) (
 		return false, err
 	}
 	if tip, err := w.Git.Rev(ctx, w.Config.Root, "refs/heads/"+t.Branch); err != nil || tip != c.BranchTip {
+		return false, err
+	}
+	if err := w.stopRecordedVerify(ctx, t); err != nil {
 		return false, err
 	}
 	files := strings.Join(c.Files, ", ")

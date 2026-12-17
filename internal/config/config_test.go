@@ -185,6 +185,10 @@ func TestLoadErrors(t *testing.T) {
 			body: "merge_policy = \"local\"\nlocal_accept = \"auto\"\n",
 			want: "local_accept auto: needs local_push = true",
 		},
+		"reviewer named landing": {
+			body: "[[reviewer]]\nname = \"landing\"\nchecks = [\"x\"]\n",
+			want: `reviewer "landing": the name is reserved for the landing worktree`,
+		},
 		"local_accept auto under pr": {
 			body: "merge_policy = \"pr\"\nlocal_push = true\nlocal_accept = \"auto\"\n",
 			want: `local_accept auto: needs merge_policy = "local", not "pr"`,
