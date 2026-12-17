@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/Charg/rotor/internal/app"
@@ -328,42 +327,6 @@ func (d *Doctor) core(ctx context.Context) ([]Result, Core) {
 			Detail: detail + ", older than the oldest tested (" + MinTestedCore + ")", Fix: "update herdr"}), c
 	}
 	return append(rs, Result{Name: "core version", Level: Pass, Detail: detail}), c
-}
-
-// older reports whether dotted version v is before min. Unparseable versions are not older.
-func older(v, min string) bool {
-	a, b := parseVersion(v), parseVersion(min)
-	if a == nil || b == nil {
-		return false
-	}
-	for i := range max(len(a), len(b)) {
-		var x, y int
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if x != y {
-			return x < y
-		}
-	}
-	return false
-}
-
-func parseVersion(v string) []int {
-	v = strings.TrimPrefix(v, "v")
-	v, _, _ = strings.Cut(v, "-")
-	v, _, _ = strings.Cut(v, "+")
-	var out []int
-	for p := range strings.SplitSeq(v, ".") {
-		n, err := strconv.Atoi(p)
-		if err != nil {
-			return nil
-		}
-		out = append(out, n)
-	}
-	return out
 }
 
 func (d *Doctor) app(ctx context.Context) (Result, app.Layout, bool) {
