@@ -27,6 +27,7 @@ if [ -n "$FAKE_NOFOCUS" ]; then
 fi
 case "$1 $2" in
   "ls ") cat "$FAKE_DIR/layout.json" ;;
+  "--version ") echo "herdr-app 0.1.18" ;;
   "do space.new") echo '{ "pane": "p9", "terminal": "t9" }' ;;
   "do tab.new") echo '{ "space": "sp1", "tab": "tb2", "pane": "p3", "terminal": "t3" }' ;;
   "do agent.focus")
@@ -317,5 +318,21 @@ func TestFake(t *testing.T) {
 	}
 	if got := f.Focused(); len(got) != 1 {
 		t.Fatalf("focus while unavailable was recorded: %v", got)
+	}
+}
+
+// Version reads herdr-app --version; a missing herdr-app is unavailable.
+func TestCLIVersion(t *testing.T) {
+	c, log := setup(t)
+	v, err := c.Version(t.Context())
+	if err != nil || v != "herdr-app 0.1.18" {
+		t.Fatalf("Version = %q, %v", v, err)
+	}
+	if got := logged(t, log); len(got) != 1 || got[0] != "--version" {
+		t.Errorf("ran %q", got)
+	}
+	missing := &app.CLI{Bin: filepath.Join(t.TempDir(), "nope")}
+	if _, err := missing.Version(t.Context()); !errors.Is(err, app.ErrUnavailable) {
+		t.Errorf("missing binary err = %v", err)
 	}
 }

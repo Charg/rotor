@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -36,5 +37,22 @@ func TestDoctorStale(t *testing.T) {
 	}
 	if _, err := os.Stat(orphan); err != nil {
 		t.Errorf("doctor touched the orphan: %v", err)
+	}
+}
+
+// doctor --offline, or ROTOR_NO_UPDATE_CHECK=1, looks releases up in the cache only.
+func TestDoctorReleasesOffline(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(doctor.NoUpdateCheckEnv, "")
+	c, ok := doctorReleases(doctor.ResolveMode(false, true)).(*doctor.Cache)
+	if !ok || c.Mode != doctor.Offline || c.Path != filepath.Join(os.Getenv("XDG_CACHE_HOME"), "rotor", "releases.json") {
+		t.Fatalf("offline releases = %+v", c)
+	}
+	if _, err := c.Latest(t.Context(), doctor.RotorSource); !errors.Is(err, doctor.ErrNotCached) {
+		t.Errorf("offline lookup with an empty cache: %v", err)
+	}
+	t.Setenv(doctor.NoUpdateCheckEnv, "1")
+	if c := doctorReleases(doctor.ResolveMode(true, false)).(*doctor.Cache); c.Mode != doctor.Offline {
+		t.Errorf("ROTOR_NO_UPDATE_CHECK=1: mode %v", c.Mode)
 	}
 }

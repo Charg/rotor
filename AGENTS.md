@@ -312,6 +312,18 @@ just test   # go test ./...
   disabled, else every enabled reviewer's and the judge's command through `checkCommands` (the
   resolved `cfg.Reviewers()` / `cfg.JudgeCommand()`), listing each reviewer as blocking or
   advisory.
+- doctor's version checks ("rotor version", "gh version", "agent CLI <program>", and the version
+  parts of "core version" and "herdr app", `internal/doctor/versions.go`) look each tool's latest
+  release up only through `doctor.Releases` (`Fetcher`: GitHub through gh with an explicit
+  `--repo github.com/...`, herdr's manifests and npm dist-tags over HTTP with a `rotor/<version>`
+  User-Agent and nothing else identifying; `LatestAll` under one `LookupTimeout`) wrapped in
+  `doctor.Cache` (`CachePath`, host-wide `$XDG_CACHE_HOME/rotor/releases.json`, `CacheTTL`; modes
+  `Normal`, `Refresh`, `Offline` from `ResolveMode`, which `ROTOR_NO_UPDATE_CHECK=1` forces
+  offline). Versions are read with `doctor.ParseVersion` and compared by `doctor.Judge`. Being
+  behind is a `Warn`, never a `Fail`; a failed lookup leaves the level as it is with a note. The fix
+  follows how the tool was installed (its symlink-resolved path: `/nix/store/` is nix, and for rotor
+  `$GOBIN`, `$GOPATH/bin` or `~/go/bin` is go install). Anything that only reads the cache (the
+  board, `doctor.CachedRotor`) never fetches.
 - A project's worktree `setup` and `teardown` commands run only through `internal/hook`
   (`hook.Run`: in order through `sh -c`, first failure wins, `hook.Timeout` per command) with
   `dispatch.HookEnv` (`ROTOR_ROOT`, `ROTOR_JOB`, `ROTOR_WORKTREE`, `ROTOR_BRANCH`). Setup runs

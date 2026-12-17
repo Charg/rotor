@@ -77,7 +77,10 @@ go install github.com/Charg/rotor/cmd/rotor@latest
 ```
 
 At run time rotor needs [herdr](https://herdr.dev), `git` and `gh`.
-`rotor doctor` checks them.
+`rotor doctor` checks them, and warns when rotor, herdr-core, the herdr app, `gh` or the agent CLI
+is behind its latest release, with a fix that follows how it was installed (a version never fails
+doctor). Releases are cached for 6 hours: `rotor doctor --refresh` looks them up again, and
+`rotor doctor --offline` (or `ROTOR_NO_UPDATE_CHECK=1`) never touches the network.
 
 ## Quick start
 
