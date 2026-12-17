@@ -28,6 +28,7 @@ import (
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -87,7 +88,7 @@ const (
 func (a Agent) String() string {
 	s := a.Role + " " + a.Terminal
 	switch {
-	case a.Subject != "" && a.Role == "grader":
+	case a.Subject != "" && a.Role == hc.RoleGrader:
 		s += " for " + a.Subject
 	case a.Subject != "" && a.Subject != a.Role:
 		s += " (" + a.Subject + ") of " + a.Job
@@ -332,21 +333,21 @@ func Raise(data string, r cost.Refused, a Agent, b Backoff, now time.Time) (bool
 	if reflect.DeepEqual(prev, s) {
 		return false, nil
 	}
-	if err := write(data, s); err != nil {
-		return false, err
-	}
 	var detail string
 	switch {
 	case fresh:
-		detail = raisedPrefix
+		detail = raisedPrefix + RaiseDetail(s, a, tell)
 	case prev.Kind != s.Kind || !prev.Lifts.Equal(s.Lifts) || tell:
-		detail = extendedPrefix
+		detail = extendedPrefix + RaiseDetail(s, a, tell)
 	default:
 		detail = EventPrefix + a.String() + " refused too (" + describe(r.Kind, r.RateLimitType) + ")"
-		return true, logEvent(data, now, detail)
 	}
-	detail += RaiseDetail(s, a, tell)
-	return true, logEvent(data, now, detail)
+	// Log before the hold records Escalated: a failure between the two then tells mgmt again on the
+	// next try rather than never.
+	if err := logEvent(data, now, detail); err != nil {
+		return false, err
+	}
+	return true, write(data, s)
 }
 
 // RaiseDetail is the body of a raise's event detail, after its prefix: the hold's kind and

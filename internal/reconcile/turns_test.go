@@ -1,10 +1,14 @@
 package reconcile_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/Charg/rotor/internal/cost"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
@@ -81,5 +85,45 @@ func TestPassRaisesHoldForRefusedWorker(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, limit.TurnsFile)); err != nil {
 		t.Errorf("turns not recorded: %v", err)
+	}
+}
+
+// limitOnDispatch raises the account hold as its first dispatch runs, as a refused grader does
+// mid-pass.
+type limitOnDispatch struct {
+	*fakeEffects
+	root   string
+	raised bool
+}
+
+func (l *limitOnDispatch) Dispatch(ctx context.Context, id ticket.ID, resume bool) error {
+	if !l.raised {
+		l.raised = true
+		a := limit.Agent{Terminal: "g1", Role: hc.RoleGrader, Job: "00009", Subject: "00009/01", Turn: 1}
+		if _, err := limit.Raise(l.root, cost.Refused{Kind: cost.RefusalLimit}, a, limit.Backoff{}, time.Now()); err != nil {
+			return err
+		}
+	}
+	return l.fakeEffects.Dispatch(ctx, id, resume)
+}
+
+// A hold raised mid-pass holds back what the pass planned without it and hasn't started.
+func TestPassLimitedMidPass(t *testing.T) {
+	root := t.TempDir()
+	writeJob(t, root, 1, ticket.Ready)
+	writeJob(t, root, 2, ticket.Ready)
+	fx := &fakeEffects{}
+	r := &reconcile.Reconciler{Config: newConfig(root, 3), Core: hctest.New(), Effects: &limitOnDispatch{fakeEffects: fx, root: root},
+		Git: worktrees{root}}
+	p := r.Pass(t.Context())
+	if got := fx.Calls(); !slices.Equal(got, []string{"dispatch 00001"}) {
+		t.Errorf("calls = %q, want only the dispatch already running", got)
+	}
+	var waits []string
+	for _, w := range p.Waiting {
+		waits = append(waits, string(w.Kind)+" "+w.ID.String())
+	}
+	if !slices.Contains(waits, "limited 00002") {
+		t.Errorf("waiting = %q", waits)
 	}
 }

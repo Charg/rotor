@@ -4,9 +4,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -92,5 +96,33 @@ func TestQuitDuringAction(t *testing.T) {
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Error("q when idle: want tea.Quit")
+	}
+}
+
+// Under the account hold the board shows a LIMITED band and p offers and runs resume
+// (action.Resume), which lowers the hold.
+func TestLimitedBandAndResume(t *testing.T) {
+	b := newActionBoard(t, Options{})
+	a := limit.Agent{Terminal: "w1", Role: hc.RoleWorker, Job: "00004", Turn: 2}
+	if _, err := limit.Raise(b.root, cost.Refused{Kind: cost.RefusalLimit, RateLimitType: "five_hour"}, a, limit.Backoff{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b.reload(t)
+	if s := b.screen(); !strings.Contains(s, "LIMITED") || !strings.Contains(s, "usage limit (five_hour)") {
+		t.Errorf("no LIMITED band:\n%s", s)
+	}
+	if !hasHint(b.boardHints(), "p resume") {
+		t.Errorf("limited hints %v", b.boardHints())
+	}
+	b.keys(t, "p")
+	b.reload(t)
+	if s, err := limit.Read(b.root); err != nil || s.Up() {
+		t.Errorf("hold after p = %+v, %v", s, err)
+	}
+	if strings.Contains(b.screen(), "LIMITED") {
+		t.Errorf("band still shown:\n%s", b.screen())
+	}
+	if _, ok, _ := pause.Read(b.root); ok {
+		t.Error("p paused instead of resuming")
 	}
 }
