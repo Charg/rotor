@@ -28,6 +28,11 @@ project = %q
 # Jobs worked at once.
 # max_workers = 3
 
+# The weight of ad-hoc jobs (those of no running goal) when goals share max_workers: each goal
+# gets weight/(sum of weights) of the workers and borrows idle ones. 0: ad-hoc jobs run only on
+# borrowed workers. Whole-project: in a project with a project.toml, set it there.
+# adhoc_weight = 1
+
 # Tries per job before it fails.
 # max_attempts = 3
 

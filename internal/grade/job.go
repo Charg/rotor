@@ -740,11 +740,17 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 			}
 			text = UnitFeedback(n, limit, fid, grading, len(f.Tickets) == 0, items[0].Feedback)
 		}
-		told, err := g.sendFeedback(ctx, f.Serial, f.Worker, text)
+		told, err := g.sendFeedback(ctx, f, text)
 		if err != nil {
 			return err
 		}
 		switch told {
+		case dispatch.Parked:
+			// The goal is held: the worker hears of it once the goal is active again.
+			if err := ticket.SaveFeedback(data, fid, text); err != nil {
+				return err
+			}
+			detail += "; " + dispatch.ParkedDetail(f.Goal, "feedback")
 		case dispatch.Gone:
 			// The reconciler replaces the worker; its successor gets the feedback in its first prompt.
 			if err := ticket.SaveFeedback(data, fid, text); err != nil {

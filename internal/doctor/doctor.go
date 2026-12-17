@@ -158,6 +158,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(CheckStale(stale, err))
 	}
 	add(CheckSlots(cfg, stale.OrphanSlots))
+	add(CheckGoalShares(cfg))
 
 	// The agent CLIs of every role of every repo, each distinct program once.
 	roles := agentRoles(cfg, true)

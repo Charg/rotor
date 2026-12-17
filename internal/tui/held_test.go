@@ -119,6 +119,28 @@ func TestHeldSlots(t *testing.T) {
 	}
 }
 
+// A goal's share and a held goal show their reasons on the card, a share of 0 saying the goal runs
+// only on borrowed slots.
+func TestHeldGoal(t *testing.T) {
+	for _, tc := range []struct {
+		w    reconcile.Wait
+		want string
+	}{
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitShare, Goal: "port", Reason: reconcile.ShareReason("port", 2, 4, 1)},
+			"⚠ held: goal port at its share (2 of 4 workers); 1 free slot owed to other goals"},
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitShare, Goal: "port", Reason: reconcile.ShareReason("port", 0, 2, 2)},
+			"⚠ held: goal port has no share of its own (0 of 2 workers): it runs only on borrowed slots; 2 free slots owed to other goals"},
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitGoal, Goal: "port", Reason: "goal port held: budget"},
+			"⚠ held: goal port held: budget"},
+	} {
+		m := heldBoard(t, now.Add(-time.Hour))
+		send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{tc.w}}})
+		if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != tc.want {
+			t.Errorf("held line %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // A leftover hold shows its short reason (the first unsafe leftover and the fix) on the card and in
 // the callout, and the expanded pane lists every leftover.
 func TestGoldenHeldLeftover(t *testing.T) {

@@ -130,7 +130,8 @@ No code path dispatches, grades or reviews a single ticket.
 - Messages to a live agent go through `dispatch.Tell` (typed when idle, queued in the job's inbox
   when busy, gone reported; a busy worker is never an error or retry). Only `Tell` and the first
   prompt type into terminals, besides the inbox pointer, the resume note and the escalation relay,
-  all through `hc.SendWhenReady`. See `internal/dispatch`.
+  all through `hc.SendWhenReady`. A send-back tells the worker through `dispatch.TellJob`, which
+  parks the text (`dispatch.Parked`) while the job's goal is held. See `internal/dispatch`.
 - No code path starts an agent while the account hold holds: the plan holds it as `WaitLimited`,
   and a step that starts one itself checks `limit.Held`. An idle agent's turn is read for a refusal
   only through `limit.Check`; a refused judging agent is left as it is. See `internal/limit`.
@@ -140,6 +141,10 @@ No code path dispatches, grades or reviews a single ticket.
   (`job.CheckNotSuperseded`). See `internal/job`.
 - A ready job never starts while an active job's touches overlap its own, except a `diff_holds`
   release past a merging job. See `internal/reconcile`.
+- A held goal's jobs never start a worker (ready jobs and dead workers wait as `WaitGoal`, send-backs
+  park their feedback through `dispatch.TellJob`); shares never stop a running job: goals split
+  `max_workers` by weight (`goal.Shares`, `adhoc_weight`) only at dispatch (`WaitShare`), and a
+  borrowed slot comes back when its job leaves the active statuses. See `internal/reconcile`.
 - Talk to herdr-core only through `internal/hc` (never the `hc` CLI, which starts a core) and to
   the desktop app through `internal/app`, treating `app.ErrUnavailable` as headless. Open and close
   agent tabs only with `app.OpenTerminalTab` / `app.CloseTerminalTab`.

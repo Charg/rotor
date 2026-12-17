@@ -36,5 +36,7 @@
 //
 // CheckSlots reports slots once per project (internal/slot). CheckStale warns about what
 // reconcile.Stale finds, through the Doctor.Stale finder cmd/rotor wires (doctor can't import
-// reconcile). CheckSkills reports the installed skills for the primary repo only (skills.Check).
+// reconcile). CheckGoalShares reports how max_workers splits between running goals and ad-hoc
+// jobs (goal.Weights, goal.Shares, the same split the reconciler uses) and warns for a goal whose
+// share rounds to 0. CheckSkills reports the installed skills for the primary repo only (skills.Check).
 package doctor

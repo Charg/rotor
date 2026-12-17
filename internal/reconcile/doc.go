@@ -56,6 +56,29 @@
 // The plan holds a dispatch with no free slot as WaitSlots (internal/slot), and every
 // agent-starting action as WaitLimited while the account hold holds.
 //
+// Goals share max_workers (share.go). Observe gathers GoalFacts (goalFacts: goal.List, each job's
+// goal field, config's adhoc_weight); with no goal active, held or confirm (goal.Status.Shared)
+// GoalFacts.On is unset and Decide dispatches exactly as without goals. Otherwise goal.Shares
+// splits max_workers by weight between those goals and ad-hoc jobs (goal.AdHoc: jobs of no goal,
+// or of a draft, done or abandoned one). In the dispatch loop, after the blocker check: a held
+// goal's ready job waits as WaitGoal (before leftovers, overlap and the rest); then leftovers,
+// overlap and max_workers hold as ever; then a goal under its share dispatches, and one at or
+// over it borrows an idle slot only when more slots are free than the other goals are owed (each
+// goal under its share is owed min(share - active, its dispatchable ready jobs), demand), else it
+// waits as WaitShare (ShareReason); slots, pause, the hold and backoff come after. Nothing is
+// preempted: a borrowed slot returns when its job leaves the active statuses, and the goal owed
+// it takes it first. A goal whose share rounds to 0 runs only on borrowed slots (doctor warns).
+//
+// A held goal's jobs start no worker: besides their ready jobs, an in-progress job's dead or
+// bricked worker isn't replaced (WaitGoal, step 4; one past MaxRedispatches still fails). Grading,
+// review and merging go on, and their send-backs park the feedback (dispatch.TellJob,
+// dispatch.Parked) instead of telling the worker. Once the goal is no longer held (active again, or
+// abandoned: it asks goal.Holding, not GoalFacts), deliverParked (parked.go, each pass before Plan
+// beside deliverMail, none while the account hold holds, a failed send backed off) tells a live
+// worker its parked feedback (marked with ticket.MarkSending first, cleared once told, logged as
+// ParkedDeliveredDetail); a dead one's replacement gets it in its first prompt. A goal whose goal.md
+// can't be read (goal.List's problems) counts as held, as it might be.
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's

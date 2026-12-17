@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
@@ -274,6 +275,8 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+	// parkedFail backs off a job whose parked feedback failed to send (deliverParked).
+	parkedFail map[ticket.ID]time.Time
 
 	// last is the last Record written (or read back at the first pass, when loaded is set).
 	last   *Record
@@ -326,6 +329,13 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
+	goals, problems, err := goal.List(data)
+	if err != nil {
+		// Without the goals, shares and holds can't be told: better to wait than to start a held
+		// goal's job.
+		return State{}, err
+	}
+	s.Goals = goalFacts(goals, problems, store.Jobs, r.Config.AdhocWeight)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -634,6 +644,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	// A worker that went idle with mail its hooks never handed over is pointed at it.
 	if err := r.deliverMail(ctx, s); err != nil {
 		p.Done = append(p.Done, Outcome{Kind: DeliverMail, Err: err})
+	}
+	// A resumed goal's worker gets the feedback a send-back parked while the goal was held.
+	if err := r.deliverParked(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: DeliverParked, Err: err})
 	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
