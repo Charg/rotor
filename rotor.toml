@@ -6,6 +6,17 @@ project = "rotor"
 # Features worked at once.
 max_workers = 2
 
+# Files jobs mostly add their own lines to (a convention, a README section, a command's
+# registration, pinned phrases). Jobs still list them in their touches, but they no longer make
+# two jobs overlap; a rare clash goes to the merge-time conflict send-back.
+shared_touches = [
+  "AGENTS.md",
+  "README.md",
+  "docs/agents/issue-tracker.md",
+  "cmd/rotor/main.go",
+  "skills/skills_test.go",
+]
+
 # Tries per feature before it fails.
 # max_attempts = 3
 
