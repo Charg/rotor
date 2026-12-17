@@ -172,6 +172,15 @@ func TestReviewWorktreeSlot(t *testing.T) {
 	if recs := slotRecords(t, data); len(recs) != 0 {
 		t.Errorf("records after failed setup = %+v", recs)
 	}
+
+	// A worktree git can't add frees its slot too.
+	e.d.Config.Setup = nil
+	if err := e.d.AddReviewWorktree(t.Context(), f, path, strings.Repeat("0", 40)); err == nil {
+		t.Fatal("add at a missing commit succeeded")
+	}
+	if recs := slotRecords(t, data); len(recs) != 0 {
+		t.Errorf("records after a failed add = %+v", recs)
+	}
 }
 
 // A failing setup removes the new worktree (teardown first) and reports the failure; a failing

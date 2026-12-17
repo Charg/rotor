@@ -47,17 +47,22 @@ type Record struct {
 	// Waiting says why the agent hasn't started (no free slot for its review worktree,
 	// internal/slot); the step tries again next pass. A waiting record has no State.
 	Waiting string `json:"waiting,omitempty"`
+	// Replaces and ReplacesSession, on a waiting record, are the bricked agent its start
+	// replaces (limit.Replaced): a replacement that waits for a slot is still one when it starts.
+	Replaces        string `json:"replaces,omitempty"`
+	ReplacesSession string `json:"replaces_session,omitempty"`
 	// Sent, on the judge's record, marks the changes requested as delivered to the worker (or
 	// parked for the next one).
 	Sent bool `json:"sent,omitempty"`
 }
 
 // next is the record an agent of round starts with, reviewing sha: a fresh one, or, when r waits
-// for a slot in that round, one that keeps its retries and problem.
+// for a slot in that round, one that keeps its retries, problem and the agent it replaces.
 func (r Record) next(round int, sha string) Record {
 	n := Record{Round: round, SHA: sha}
 	if r.Round == round && r.Waiting != "" {
 		n.Retries, n.Problem = r.Retries, r.Problem
+		n.Replaces, n.ReplacesSession = r.Replaces, r.ReplacesSession
 	}
 	return n
 }

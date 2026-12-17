@@ -198,6 +198,20 @@ func TestReviewExpandedInReview(t *testing.T) {
 	}
 }
 
+// A judge waiting for a slot shows on the card and in the expanded pane.
+func TestReviewJudgeWaitsForSlot(t *testing.T) {
+	b := reviewBoard(t)
+	b.files.Reviews[12].Records[review.Judge] = review.Record{Round: 1, Waiting: "no free slot in 1..2"}
+	if got := ansi.Strip(b.reviewState(b.files.Jobs[12])); got != "● judging · ⚠ no free slot in 1..2" {
+		t.Errorf("card state = %q", got)
+	}
+	b.pickJob(t, 12)
+	send(t, b.Model, tea.WindowSizeMsg{Width: 140, Height: 44}, key("tab"))
+	if pane := strings.Join(paneLines(t, b.Render(), "─ 00012"), "\n"); !strings.Contains(pane, "⚠ judge waits: no free slot in 1..2") {
+		t.Errorf("pane:\n%s", pane)
+	}
+}
+
 // W on a job failed at review asks for the reason and waives it to merging; on a job in another
 // status there is no hint and the key does nothing.
 func TestWaiveKey(t *testing.T) {
