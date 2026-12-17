@@ -7,9 +7,9 @@ P      park               enter  open               tab    detail             g 
 a      answer             /      filter             s      screen             g m    mgmt
 T      tell               esc    clear filter       b      drafts             g p    planner
 f      focus              i      inbox              d      done               ?      keys
-B      brainstorm                                   M      mouse on           q      quit
-l      log
-x      fail
+B      brainstorm                                   y      copy               q      quit
+l      log                                          drag   copy text
+x      fail                                         M      mouse on
 R      retry
 W      waive
 m      merge

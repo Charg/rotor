@@ -224,6 +224,12 @@ func applyTheme(t Theme) {
 		stPill = bold.Reverse(true)
 	}
 	stKey = fg(bold, t.Accent)
+	// Selected text (select.go): the theme's base on its accent, or reversed when it has no
+	// base or accent (ansi).
+	stSelect = base.Reverse(true)
+	if t.Accent != nil && t.Base != nil {
+		stSelect = base.Foreground(t.Base).Background(t.Accent)
+	}
 
 	phaseStyles = map[hc.Phase]lipgloss.Style{
 		hc.PhaseBooting: t.muted(base),

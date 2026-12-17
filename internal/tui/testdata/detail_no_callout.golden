@@ -4,8 +4,8 @@
  ┃ 00003  Ask the human                                     │ ● grading · 44m   graders 1 working 1 idle
  ┃ ●○ 1/2 · 33m · ◆ needs input                             │
  ┃                                                          │ Tickets  ✓ 01  ○ 02 Parallel graders
- ┃ 00007  Gave up                                           │ Verdict  01 ✓ satisfied 1/1  ·  02 ✗ needs_revision 1/2 ·…
- ┃ ●○ 1/2 · 1h · try 3 · ✗ failed                           │
+ ┃ 00007  Gave up                                           │ Verdict  01 ✓ satisfied 1/1  ·  02 ✗
+ ┃ ●○ 1/2 · 1h · try 3 · ✗ failed                           │          needs_revision 1/2 · graders run in parallel
                                                             │
  ┃ Running  3                                               │
  ┃ 00001  Board shows features                              │
