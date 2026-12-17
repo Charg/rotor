@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -23,7 +24,8 @@ func addTransitionCmds(parent *cobra.Command, a *app) {
 }
 
 // caller returns who is running the command: with $ROTOR_JOB set (non-empty) a job's
-// worker (see jobScope), otherwise a human.
+// worker (see jobScope), with $ROTOR_ROLE=director a goal director's tick (role.Director),
+// otherwise a human.
 func caller() (ticket.Actor, error) {
 	serial, err := jobScope()
 	if err != nil {
@@ -31,6 +33,9 @@ func caller() (ticket.Actor, error) {
 	}
 	if serial != 0 {
 		return ticket.Worker, nil
+	}
+	if os.Getenv(role.Env) == role.Director {
+		return ticket.Director, nil
 	}
 	return ticket.Human, nil
 }

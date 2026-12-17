@@ -12,7 +12,9 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
+	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // stateProject creates a repo with a draft (01), a ready (02) and a done (03) ticket and a linked
@@ -110,6 +112,26 @@ func TestTicketTransitionCommands(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// caller tells a job's worker, a goal director's tick and a person apart; $ROTOR_JOB wins.
+func TestCaller(t *testing.T) {
+	for _, c := range []struct {
+		job, role string
+		want      ticket.Actor
+	}{
+		{"", "", ticket.Human},
+		{"", "mgmt", ticket.Human},
+		{"", "director", ticket.Director},
+		{"00002", "", ticket.Worker},
+		{"00002", "director", ticket.Worker},
+	} {
+		t.Setenv(envJob, c.job)
+		t.Setenv(role.Env, c.role)
+		if got, err := caller(); err != nil || got != c.want {
+			t.Errorf("caller() with %s=%q %s=%q = %q, %v; want %q", envJob, c.job, role.Env, c.role, got, err, c.want)
+		}
 	}
 }
 

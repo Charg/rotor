@@ -18,4 +18,8 @@
 // skill, and for a shaper the job and, when set, the job's repo and checkout, even when recording
 // fails. Change what a role session is told there; keep it a pointer to the skill, not a copy of
 // it.
+//
+// A goal director's tick runs with Env set to Director and GoalEnv and TickEnv naming its goal
+// and tick; it has no session record here. The CLI maps it to the ticket.Director actor
+// (cmd/rotor's caller).
 package role
