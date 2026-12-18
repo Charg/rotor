@@ -71,7 +71,7 @@ func TestGoldenProposalExpanded(t *testing.T) {
 	out := b.Render()
 	golden(t, "proposal_expanded", out)
 	pane := strings.Join(paneLines(t, out, "─ 00021"), "\n")
-	for _, w := range []string{"Proposals", "2 open of 3", "P1 open feature Cache the parse", "P2 open chore Watch fewer files",
+	for _, w := range []string{"Proposals  2 open of 3", "P1 open feature Cache the parse", "P2 open chore Watch fewer files",
 		"P3 closed feature Rewrite the board · won't do: too big"} {
 		if !strings.Contains(pane, w) {
 			t.Errorf("pane lacks %q:\n%s", w, pane)

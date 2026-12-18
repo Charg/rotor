@@ -6,7 +6,7 @@
                                                             │ ┃ 2 proposals to triage: Reloading every file on each event; cache the parse.
  ┃ Drafts  1                                                │ ┃                                       B brainstorm · X close all · e report
  ┃ 00001  rotor                                             │
- ┃ ●○○ 1/3                                                  │ Proposals2 open of 3
+ ┃ ●○○ 1/3                                                  │ Proposals  2 open of 3
                                                             │   P1 open feature Cache the parse
  ┃ Done  1  (d to show)                                     │   P2 open chore Watch fewer files
                                                             │   P3 closed feature Rewrite the board · won't do: too big

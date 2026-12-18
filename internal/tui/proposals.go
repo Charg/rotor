@@ -47,7 +47,7 @@ func (m *Model) proposalLines(f *job.Job) []string {
 		return nil
 	}
 	open := len(proposal.OpenOf(ps))
-	lines := []string{label("Proposals") + stDim.Render(fmt.Sprintf("%d open of %d", open, len(ps)))}
+	lines := []string{stBold.Render("Proposals") + "  " + stDim.Render(fmt.Sprintf("%d open of %d", open, len(ps)))}
 	for _, p := range ps {
 		status := stWarn.Render(string(p.Status))
 		if p.Status == proposal.Closed {
