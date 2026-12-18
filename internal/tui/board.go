@@ -7,6 +7,7 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/doctor"
 	"github.com/Charg/rotor/internal/escalate"
@@ -88,7 +89,7 @@ func NewDispatcher(cfg config.Config, core hc.API, a app.App) *dispatch.Dispatch
 
 // NewReconciler returns the reconciler a board hosts, carrying out its actions with d: real
 // dispatch, reap and grading through the core and app, merging by merge_policy through git and gh,
-// delivery of waiting answers, and escalations to mgmt.
+// delivery of waiting answers, escalations to mgmt, and goal directors' ticks and measures.
 func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 	cfg, core := d.Config, d.Core
 	return &reconcile.Reconciler{Config: cfg, Core: core, Git: gitx.Git{}, Effects: reconcile.Live{D: d},
@@ -96,7 +97,8 @@ func NewReconciler(d *dispatch.Dispatcher) *reconcile.Reconciler {
 		Reviewer:    &review.Stage{D: d},
 		Merger:      &merge.Watcher{Config: cfg, Git: gitx.Git{}, GH: doctor.GHCLI{}, Core: core, Verifier: merge.TerminalVerifier{D: d}},
 		Answers:     answerRelay{data: cfg.Data, core: core},
-		Escalations: escalationRelay{&escalate.Relay{Data: cfg.Data, Project: cfg.Project, Core: core}}}
+		Escalations: escalationRelay{&escalate.Relay{Data: cfg.Data, Project: cfg.Project, Core: core}},
+		Director:    director.Hook{Ticker: director.Ticker{D: d}, Measurer: director.Measurer{D: d}}}
 }
 
 // answerRelay is the reconciler's answer hook: action.DeliverAnswers.

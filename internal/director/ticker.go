@@ -74,6 +74,8 @@ type Ticker struct {
 	D *dispatch.Dispatcher
 	// Now is the clock (default time.Now).
 	Now func() time.Time
+	// Cost is a session's dollars (default: its transcript, internal/cost).
+	Cost func(session string) (float64, error)
 }
 
 func (t Ticker) now() time.Time {
@@ -149,7 +151,9 @@ func (t Ticker) claim(ctx context.Context, slug string, a Action) (g *goal.Goal,
 	}
 	var errs []error
 	for _, term := range terms {
-		if term.Live() {
+		// A collected tick's terminal whose close failed is closed below; any other live one runs.
+		collected := hadOld && old.State != "" && term.Address == old.Terminal
+		if term.Live() && !collected {
 			return nil, rec, old, false, fmt.Errorf("goal %s: %w in terminal %s", slug, ErrTicking, term.Address)
 		}
 	}

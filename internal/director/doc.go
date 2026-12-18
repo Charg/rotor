@@ -43,6 +43,19 @@
 // puts the old record back. A goal reaches a checkpoint through its result's "checkpoint" field:
 // no command holds a goal at one.
 //
+// Ticker.Collect reads an ended tick (Collect action). With no result from an agent whose turn
+// ended, limit.Interrupted rules first: a turn the account hold refused is left as it is, the record
+// taking that turn so the tick reads as running until limit's resumeAgents tells it to carry on; a
+// session the hold bricked (or that exited while it held) is TickRefused, ticked again with the
+// same triggers, no retry spent. Otherwise ParseResult judges the result against LoggedOf (the
+// events stamped with the goal and tick, read back as commands): usable is TickDone (its notes
+// counted seen in NotesSeen; a checkpoint it names holds the goal, goal.HoldCheckpoint), unusable
+// TickFailed with its problem. It writes the tick's log (TickLogPath, ticks/<NNNN>.json: triggers,
+// session, times, cost, summary, phase, actions with reasons, unreported commands, notes
+// acknowledged, measure before and after, problem) and the record's state, each only on change,
+// then closes the terminal. Hook is the reconciler's director hook: Ticker for ticks, Measurer for
+// measures.
+//
 // Measurer.Start (rotor goal measure <slug>) starts the run in tab MeasureTab (m-<slug>): a plain
 // terminal running rotor goal measure --run <slug> in the measure repo's main checkout (goal.md's
 // repo, "" the primary), labelled hc.RoleMeasurer (a Judges() role) and hc.LabelGoal, never
