@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -75,8 +76,14 @@ func (r *Relay) Run(ctx context.Context) []Result {
 	for _, rec := range recs {
 		known[rec.Key] = true
 	}
+	found := Detect(store, evs)
+	gs, err := goalEscalations(r.Data, evs)
+	if err != nil {
+		return []Result{{Err: err}}
+	}
+	found = append(found, gs...)
 	current := map[string]bool{}
-	for _, e := range Detect(store, evs) {
+	for _, e := range found {
 		current[e.Key] = true
 		if known[e.Key] || deliveredSince(recs, e) {
 			continue
@@ -130,6 +137,8 @@ func (r *Relay) end(res Result) error {
 		Detail: fmt.Sprintf("escalation %s %s: %s", res.Event, res.State, res.Detail)}
 	if res.Event == Failed || res.Event == Concern {
 		ev.Ticket = res.Subject
+	} else if isGoal(res.Event) {
+		ev.Ticket = goal.EventKey(res.Subject)
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)
 	}
@@ -178,4 +187,22 @@ func deliveredSince(recs []Record, e Escalation) bool {
 func keyTime(k string) (time.Time, bool) {
 	at, err := time.Parse(time.RFC3339Nano, k[strings.LastIndexByte(k, ' ')+1:])
 	return at, err == nil
+}
+
+// goalEscalations are DetectGoals for the project's goals; a goal whose goal.md doesn't parse
+// raises nothing.
+func goalEscalations(data string, evs []events.Event) ([]Escalation, error) {
+	goals, _, err := goal.List(data)
+	if err != nil {
+		return nil, err
+	}
+	measures := map[string][]goal.Point{}
+	for _, g := range goals {
+		ps, err := goal.Measures(data, g.Slug)
+		if err != nil {
+			return nil, err
+		}
+		measures[g.Slug] = ps
+	}
+	return DetectGoals(goals, evs, measures), nil
 }

@@ -8,6 +8,12 @@
 // doesn't matter which code path failed a job. Each escalation has a key built from the event that
 // caused it; the queue file records every key ever queued and how it ended, so a board that
 // restarts neither repeats nor loses one.
+//
+// Goals escalate too (goal.go, DetectGoals, from goal.md, the event log and the measure history):
+// "rotor: goal-<hold> <slug> <reason>" for each hold but paused, "rotor: goal-budget-warn",
+// "rotor: goal-confirm <slug>" (a person accepts it) and "rotor: goal-measure-broken <slug>" (no
+// number twice at one head). Their Subject is the goal's slug, their delivery is logged on the
+// goal's event key (goal.EventKey), and one whose goal left that state before delivery is dropped.
 package escalate
 
 import (
@@ -138,6 +144,9 @@ type Escalation struct {
 	// checks that keep being cancelled there.
 	Head   string `json:"head,omitempty"`
 	Checks string `json:"checks,omitempty"`
+	// Reason is set on a goal escalation (Subject the goal's slug): why it is held, the budget
+	// warning, or the broken measure's error.
+	Reason string `json:"reason,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
@@ -153,6 +162,9 @@ type Escalation struct {
 
 // Line is the message mgmt is sent.
 func (e Escalation) Line() string {
+	if isGoal(e.Event) {
+		return e.goalLine()
+	}
 	see := "rotor job show " + e.Subject
 	switch e.Event {
 	case Failed:
@@ -195,6 +207,19 @@ func (e Escalation) limitedLine() string {
 	}
 	return fmt.Sprintf("rotor: %s %s - the account hit its usage limit; no agent starts until %s, then rotor resumes "+
 		"the interrupted ones - see rotor limit", e.Event, what, e.Lifts.Local().Format("2006-01-02 15:04"))
+}
+
+// goalLine is a goal escalation's line: "rotor: goal-<event> <slug> <reason> - see ...".
+func (e Escalation) goalLine() string {
+	what := e.Subject
+	if r := strings.Join(strings.Fields(e.Reason), " "); r != "" {
+		what += " " + r
+	}
+	see := "see rotor goal status " + e.Subject
+	if e.Event == GoalConfirm {
+		see = "a person accepts it with rotor goal accept " + e.Subject + " - " + see
+	}
+	return fmt.Sprintf("rotor: %s %s - %s", e.Event, what, see)
 }
 
 func (e Escalation) String() string { return string(e.Event) + " " + e.Subject }
