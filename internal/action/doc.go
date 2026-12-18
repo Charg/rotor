@@ -62,7 +62,10 @@
 // take over the planner's record). A shaper is neither Terminal.Judges() nor the job's worker: code
 // that finds a job's worker or leftovers among its terminals skips Terminal.Shapes(). rotor never
 // closes a live shaper's tab: the human does. Whether a job can be shaped is Shapeable, for the
-// command and the board alike.
+// command and the board alike. A done spike with open proposals (Triage, OpenProposals) gets the
+// same session, tab, labels, record and env to triage them with the human; Shape.Proposal (`rotor job
+// shape --proposal P<n>`, one of its open proposals) adds ROTOR_SHAPING_PROPOSAL (role.ShapingProposalEnv),
+// and its session start (role.TriageContext) says it triages rather than shapes.
 //
 // A done spike's proposals (internal/proposal) are triaged through ListProposals, CloseProposal,
 // ReopenProposal and DraftProposal (`rotor proposal`, and the board's X, which closes every open one

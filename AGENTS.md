@@ -163,6 +163,11 @@ No code path dispatches, grades or reviews a single ticket.
 - Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings. Find
   terminals by label (`Terminal.Job()`, `hc.ListJob`), tell a judging agent by `Terminal.Judges()`
   and a shaping session by `Terminal.Shapes()`. See `internal/hc`.
+- `rotor job shape` (board `B`) opens one planner session per job through `action.ShapeJob`: a
+  draft's shaping session, or a done spike's triage session when it has open proposals
+  (`action.Shapeable` decides, `action.Triage` tells them apart; `--proposal P<n>` sets
+  `ROTOR_SHAPING_PROPOSAL`). Its session start comes from `role.Context` or `role.TriageContext`,
+  chosen in `cmd/rotor` from the job's status. See `internal/action`.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
 - A goal's measure runs only in its measurer terminal (`director.Measurer.Start`, `rotor goal

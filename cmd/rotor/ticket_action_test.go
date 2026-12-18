@@ -158,4 +158,38 @@ func TestJobShape(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "job", "shape", "00001"); err == nil || !strings.Contains(err.Error(), "needs-input") {
 		t.Errorf("shaping a job that isn't a draft: %v", err)
 	}
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00002", "--proposal", "P1"); err == nil || !strings.Contains(err.Error(), "not a done spike") {
+		t.Errorf("--proposal on a draft: %v", err)
+	}
+}
+
+// rotor job shape on a done spike opens its triage session; --proposal names an open proposal.
+func TestJobShapeTriage(t *testing.T) {
+	core := hctest.New()
+	withCore(t, core, nil) // no app: headless
+	repo := askingProject(t, "t9")
+	data := dataDir(t, repo)
+	testutil.WriteFile(t, data, "jobs/why-00003/spec.md", "---\nstatus: done\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n")
+	testutil.WriteFile(t, data, "jobs/why-00003/proposals/P1-a.md", "---\ntitle: A\nstatus: open\n---\n")
+	testutil.WriteFile(t, data, "jobs/why-00003/proposals/P2-b.md", "---\ntitle: B\nstatus: closed\noutcome: no\n---\n")
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00003", "--proposal", "P2"); err == nil || !strings.Contains(err.Error(), "no open proposal P2") {
+		t.Errorf("--proposal naming a closed proposal: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00003", "--proposal", "x"); err == nil || !strings.Contains(err.Error(), "want P<n>") {
+		t.Errorf("--proposal x: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00003", "--proposal", "P1"); err != nil {
+		t.Fatal(err)
+	}
+	runs := core.CallsTo("terminal.run")
+	if len(runs) != 1 {
+		t.Fatalf("%d terminals started, want 1", len(runs))
+	}
+	if p := runs[0].(hc.RunParams); p.Labels[hc.LabelJob] != "00003" || p.Env["ROTOR_SHAPING_PROPOSAL"] != "P1" {
+		t.Errorf("run %+v", p)
+	}
+	testutil.WriteFile(t, data, "jobs/why-00003/proposals/P1-a.md", "---\ntitle: A\nstatus: closed\noutcome: no\n---\n")
+	if _, _, err := run(t, "-C", repo, "job", "shape", "00003"); err == nil || !strings.Contains(err.Error(), "no open proposals") {
+		t.Errorf("shaping a spike with nothing to triage: %v", err)
+	}
 }

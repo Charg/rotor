@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -33,6 +34,10 @@ type Shape struct {
 	// Transcript finds a Claude Code session's transcript (cost.Find, the default when nil),
 	// wrapping cost.ErrNoTranscript when it is gone.
 	Transcript func(id string) (string, error)
+	// Proposal, when not 0, is the number of the open proposal a done spike's triage session
+	// starts with (`rotor job shape --proposal P<n>`): its env's role.ShapingProposalEnv. Only a
+	// triage session takes one.
+	Proposal int
 }
 
 // ShapeResult says what ShapeJob did.
@@ -73,16 +78,30 @@ func (r ShapeResult) String() string {
 	return s
 }
 
-// Shapeable says why job f can't have a shaping session, or nil when it can: only a draft is
-// shaped, and never the concern inbox. The board offers B exactly when it is nil.
+// Shapeable says why job f can't have a shaping session, or nil when it can: a draft is shaped,
+// and a done spike (a kind that delivers a report) with open proposals gets a triage session
+// (Triage); never the concern inbox. The board offers B exactly when it is nil.
 func Shapeable(f *job.Job) error {
 	if job.IsInbox(f) {
 		return fmt.Errorf("job %s is the concern inbox: it is never shaped", f.ID())
 	}
+	if Triage(f) {
+		if len(OpenProposals(f)) == 0 {
+			return fmt.Errorf("job %s is a done %s with no open proposals: there is nothing to triage", f.ID(), f.Playbook().Kind)
+		}
+		return nil
+	}
 	if f.Status != ticket.Draft {
-		return fmt.Errorf("job %s is %s: only a %s job is shaped", f.ID(), f.Status, ticket.Draft)
+		return fmt.Errorf("job %s is %s: only a %s job is shaped, or a done spike with open proposals triaged", f.ID(), f.Status, ticket.Draft)
 	}
 	return nil
+}
+
+// Triage reports whether job f's shaping session would triage its proposals rather than shape
+// it: f is a done job whose kind delivers a report (a spike). Shapeable says whether it has any
+// open proposals to triage.
+func Triage(f *job.Job) bool {
+	return f.Status == ticket.Done && f.Playbook().Deliverable == job.DeliverReport
 }
 
 // ShapeTab is the name of the tab a job's shaping session runs in.
@@ -91,10 +110,12 @@ func ShapeTab(serial string) string { return "s-" + serial }
 // ShapeJob opens draft job serial's shaping session (`rotor job shape`, board key B): the
 // planner's agent, told by its SessionStart hook (`rotor role session`) which job it shapes, in a
 // tab of its own in the primary repo's main checkout (told the job's repo and its checkout when the
-// job is another repo's). A live shaping session of the job is focused.
+// job is another repo's). A done spike with open proposals gets the same session to triage them
+// (Triage; its session start says so), told the proposal to start with when s.Proposal is set. A
+// live shaping session of the job is focused.
 // Otherwise the session recorded in state/shapers/<NNNNN>.json is resumed with the planner's
 // resume command when its transcript still exists, or the planner's command starts fresh; the
-// job's finished shaping terminals are closed first. Only a draft is shaped.
+// job's finished shaping terminals are closed first. Only a Shapeable job is shaped.
 func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 	f, err := job.Find(s.Data, serial)
 	if err != nil {
@@ -103,6 +124,14 @@ func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 	res := ShapeResult{Job: f.ID()}
 	if err := Shapeable(f); err != nil {
 		return res, err
+	}
+	if s.Proposal != 0 {
+		if !Triage(f) {
+			return res, fmt.Errorf("job %s is %s: --proposal is only for a done spike's triage session", f.ID(), f.Status)
+		}
+		if p := proposal.Find(OpenProposals(f), s.Proposal); p == nil {
+			return res, fmt.Errorf("spike %s has no open proposal %s", f.ID(), proposal.Ref(s.Proposal))
+		}
 	}
 	labels := map[string]string{hc.LabelProject: s.Config.Project, hc.LabelRole: hc.RoleShaper}
 	ts, err := hc.ListJob(ctx, s.Core, hc.ListParams{All: true, Labels: labels}, f.ID())
@@ -143,6 +172,9 @@ func ShapeJob(ctx context.Context, s Shape, serial int) (ShapeResult, error) {
 	}
 	if !config.SamePath(cfg.Root, prim.Root) {
 		env[role.ShapingRepoEnv], env[role.ShapingCheckoutEnv] = cfg.Repo, cfg.Root
+	}
+	if s.Proposal != 0 {
+		env[role.ShapingProposalEnv] = proposal.Ref(s.Proposal)
 	}
 	p := hc.RunParams{
 		Argv:   argv,

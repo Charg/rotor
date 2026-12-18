@@ -13,6 +13,7 @@ import (
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
 )
@@ -270,5 +271,95 @@ func TestShapeJobRefusesNonDraft(t *testing.T) {
 	}
 	if n := len(e.core.CallsTo("terminal.run")); n != 0 {
 		t.Errorf("%d terminals started", n)
+	}
+}
+
+// shapeSpikes adds done spike 00011 with open proposals P1 and P2, done spike 00012 whose only
+// proposal is closed, done spike 00013 with no proposals/ and done feature 00014.
+func shapeSpikes(t *testing.T, data string) {
+	t.Helper()
+	spike := "---\nstatus: done\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n"
+	testutil.WriteFile(t, data, "jobs/why-00011/spec.md", spike)
+	testutil.WriteFile(t, data, "jobs/why-00011/proposals/P1-a.md", "---\ntitle: A\nstatus: open\n---\n")
+	testutil.WriteFile(t, data, "jobs/why-00011/proposals/P2-b.md", "---\ntitle: B\nstatus: open\n---\n")
+	testutil.WriteFile(t, data, "jobs/how-00012/spec.md", spike)
+	testutil.WriteFile(t, data, "jobs/how-00012/proposals/P1-a.md", "---\ntitle: A\nstatus: closed\noutcome: no\n---\n")
+	testutil.WriteFile(t, data, "jobs/old-00013/spec.md", spike)
+	testutil.WriteFile(t, data, "jobs/feat-00014/spec.md", "---\nstatus: done\n---\n# Feat\n")
+}
+
+func TestShapeable(t *testing.T) {
+	e := newShapeEnv(t)
+	shapeSpikes(t, e.data)
+	for serial, want := range map[int]string{
+		7:  "",
+		8:  "only a draft job is shaped",
+		9:  "concern inbox",
+		11: "",
+		12: "no open proposals",
+		13: "no open proposals",
+		14: "is done: only a draft job is shaped",
+	} {
+		f, err := job.Find(e.data, serial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = Shapeable(f)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("Shapeable(%05d) = %v, want %q", serial, err, want)
+		}
+	}
+}
+
+// A done spike's triage session is a shaping session: same tab, labels and env, plus the
+// proposal it starts with.
+func TestShapeJobTriage(t *testing.T) {
+	e := newShapeEnv(t)
+	shapeSpikes(t, e.data)
+	e.s.Proposal = 2
+	res, err := ShapeJob(t.Context(), e.s, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := e.shapers()
+	if len(runs) != 1 {
+		t.Fatalf("%d shaping sessions started, want 1", len(runs))
+	}
+	p := runs[0]
+	for k, v := range map[string]string{hc.LabelProject: "proj", hc.LabelRole: hc.RoleShaper, hc.LabelJob: "00011"} {
+		if p.Labels[k] != v {
+			t.Errorf("label %s = %q, want %q", k, p.Labels[k], v)
+		}
+	}
+	for k, v := range map[string]string{role.Env: "shaper", role.ShapingEnv: "00011", role.ShapingProposalEnv: "P2"} {
+		if p.Env[k] != v {
+			t.Errorf("env %s = %q, want %q", k, p.Env[k], v)
+		}
+	}
+	tabs := map[string]string{}
+	for _, s := range e.app.Layout().Spaces {
+		for _, tab := range s.Tabs {
+			tabs[tab.ID] = tab.Name
+		}
+	}
+	if tabs[res.Tab] != "s-00011" {
+		t.Errorf("tab %s is named %q, want s-00011", res.Tab, tabs[res.Tab])
+	}
+
+	e.s.Proposal = 5
+	if _, err := ShapeJob(t.Context(), e.s, 12); err == nil || !strings.Contains(err.Error(), "no open proposals") {
+		t.Errorf("triage with nothing open: %v", err)
+	}
+	e.s.Proposal = 3
+	if _, err := ShapeJob(t.Context(), e.s, 11); err == nil || !strings.Contains(err.Error(), "no open proposal P3") {
+		t.Errorf("a proposal the spike hasn't open: %v", err)
+	}
+	e.s.Proposal = 1
+	if again, err := ShapeJob(t.Context(), e.s, 11); err != nil || !again.Focused || len(e.shapers()) != 1 {
+		t.Errorf("a live triage session: %+v, %v; want it focused", again, err)
+	}
+	e.s.Proposal = 1
+	if _, err := ShapeJob(t.Context(), e.s, 7); err == nil || !strings.Contains(err.Error(), "only for a done spike") {
+		t.Errorf("--proposal on a draft: %v", err)
 	}
 }
