@@ -14,6 +14,7 @@ import (
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -353,15 +354,23 @@ func (d *Dispatcher) startJob(ctx context.Context, serial int, how start) (res R
 			prompt += "\n\n" + WaitingJobAnswerNote + "\n\n" + waiting
 		}
 	}
+	env := map[string]string{
+		EnvJob:    f.ID(),
+		EnvRoot:   root,
+		EnvResult: job.ResultPath(data, serial),
+	}
+	if f.Playbook().Deliverable == job.DeliverReport {
+		dir := proposal.Dir(data, serial)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return res, fmt.Errorf("make the proposals directory: %w", err)
+		}
+		env[EnvProposals] = dir
+	}
 	err = d.launch(ctx, launch{
 		reuse:    reuse,
 		settings: JobWorkerSettings(serial, plan.Branch, plan.Worktree, d.Config.Verify),
 		prompt:   prompt,
-		env: AgentEnv(map[string]string{
-			EnvJob:    f.ID(),
-			EnvRoot:   root,
-			EnvResult: job.ResultPath(data, serial),
-		}),
+		env:      AgentEnv(env),
 		// Record where the texts are going before they go, so a restart after the send doesn't
 		// send them twice (settleCarryover). A failed start closes the worker, so they wait again.
 		beforeSend: func(addr string) error {

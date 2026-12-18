@@ -23,6 +23,9 @@ import (
 const (
 	EnvRoot   = "ROTOR_ROOT"
 	EnvResult = "ROTOR_RESULT"
+	// EnvProposals is the directory a spike's worker writes its proposals in (proposal.Dir), set
+	// only for a kind whose playbook delivers a report.
+	EnvProposals = "ROTOR_PROPOSALS"
 )
 
 // Setup and teardown environment (HookEnv), besides EnvRoot and EnvJob.

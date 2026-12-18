@@ -104,6 +104,11 @@ No code path dispatches, grades or reviews a single ticket.
 - Job and ticket state change only through `internal/job` and `internal/ticket` transitions; never
   edit frontmatter ad hoc. Jobs are the unit of work: `reconcile`, `merge`, `grade`, `action` and
   the answer/feedback files take `ticket.JobID(serial)` and reject ticket IDs (`id.IsJob()`).
+- A spike returns its recommended follow-ups as proposals, not concerns: its worker writes
+  `P<n>-<slug>.md` files in `$ROTOR_PROPOSALS` (`proposal.Dir`, `state/proposals/<NNNNN>/`), checked by
+  `proposal.Check` on submit, and the move to done keeps them in the spike's `proposals/`
+  (`proposal.KeptDir`). Their IDs are `<NNNNN>/P<n>`; only `internal/proposal` changes a kept
+  proposal's `status`, `outcome` and `jobs`. See `internal/proposal`.
 - Goals (what a goal director works toward) live in the data directory's `goals/<slug>/`
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
