@@ -375,6 +375,7 @@ func (r *Reconciler) goalSpend(g *GoalFacts, goals []*goal.Goal, jobs []*job.Job
 	r.mu.Lock()
 	if r.spend == nil {
 		r.spend = cost.NewSpendCache(cost.ConfigDir(), r.data())
+		r.spend.Fresh, r.spend.Now = cost.SpendFresh, r.now
 	}
 	cache := r.spend
 	r.mu.Unlock()
@@ -383,13 +384,7 @@ func (r *Reconciler) goalSpend(g *GoalFacts, goals []*goal.Goal, jobs []*job.Job
 		if !gl.Status.Shared() {
 			continue
 		}
-		in := cost.Goal{Slug: gl.Slug}
-		for _, f := range jobs {
-			if f.Goal == gl.Slug {
-				in.Jobs = append(in.Jobs, f.Serial)
-			}
-		}
-		sp, err := cost.GoalSpend(evs, in, cache)
+		sp, err := cost.GoalSpend(evs, cost.Goal{Slug: gl.Slug, Jobs: job.GoalSerials(jobs, gl.Slug)}, cache)
 		if err != nil {
 			g.SpendErr[gl.Slug] = err.Error()
 			continue

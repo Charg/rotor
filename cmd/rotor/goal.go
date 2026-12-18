@@ -293,8 +293,8 @@ func newGoalStatusCmd(a *app) *cobra.Command {
 			}
 			fmt.Fprintf(w, "done by:\t%s\n", done)
 			fmt.Fprintf(w, "budget:\t%s\n", goalBudgetText(st))
-			if st.Spend > 0 || st.Spent.Missing > 0 {
-				fmt.Fprintf(w, "spend:\t%s\n", goalSpendText(st.Spent))
+			if st.Spend > 0 || st.SpendDetail.Missing > 0 {
+				fmt.Fprintf(w, "spend:\t%s\n", goalSpendText(st.SpendDetail))
 			}
 			if st.Goal.Measure != nil {
 				m := "none yet"

@@ -74,18 +74,7 @@ func GoalSpend(data, slug string) (cost.Spend, error) {
 	if err != nil {
 		return cost.Spend{}, err
 	}
-	return cost.GoalSpend(evs, SpendGoal(slug, store.Jobs), cost.NewSpendCache(cost.ConfigDir(), data))
-}
-
-// SpendGoal is goal slug as cost.GoalSpend sums it: the serials of jobs whose goal field names it.
-func SpendGoal(slug string, jobs []*job.Job) cost.Goal {
-	g := cost.Goal{Slug: slug}
-	for _, f := range jobs {
-		if f.Goal == slug {
-			g.Jobs = append(g.Jobs, f.Serial)
-		}
-	}
-	return g
+	return cost.GoalSpend(evs, cost.Goal{Slug: slug, Jobs: job.GoalSerials(store.Jobs, slug)}, cost.NewSpendCache(cost.ConfigDir(), data))
 }
 
 // ResumeGoal moves held goal slug back to active (`rotor goal resume`). A budget hold resumes only once
@@ -169,10 +158,10 @@ type GoalStatus struct {
 	Goal  goal.Frontmatter `json:"goal"`
 	// Jobs are the jobs whose goal field names this goal, by status, in serial order.
 	Jobs map[ticket.Status][]GoalJob `json:"jobs"`
-	// Spend is what the goal has spent, in dollars (GoalSpend).
+	// Spend is what the goal has spent, in dollars (GoalSpend): SpendDetail.Dollars().
 	Spend float64 `json:"spend"`
-	// Spent is Spend by jobs and ticks, with the sessions no transcript or digest gives.
-	Spent cost.Spend `json:"spent"`
+	// SpendDetail is Spend by jobs and ticks, with the sessions no transcript or digest gives.
+	SpendDetail cost.Spend `json:"spend_detail"`
 	// Measure is the goal's last usable measure point, nil with none.
 	Measure *goal.Point `json:"measure,omitempty"`
 	// Measures is the goal's measure history, oldest first, err points included.
@@ -232,11 +221,11 @@ func goalStatus(data string, g *goal.Goal, jobs []*job.Job, evs []events.Event, 
 			st.Jobs[f.Status] = append(st.Jobs[f.Status], GoalJob{ID: f.ID(), Slug: f.Slug, Title: f.Title(), CreatedBy: f.CreatedBy})
 		}
 	}
-	spend, err := cost.GoalSpend(evs, SpendGoal(g.Slug, jobs), cache)
+	spend, err := cost.GoalSpend(evs, cost.Goal{Slug: g.Slug, Jobs: job.GoalSerials(jobs, g.Slug)}, cache)
 	if err != nil {
 		return st, err
 	}
-	st.Spend, st.Spent = spend.Dollars(), spend
+	st.Spend, st.SpendDetail = spend.Dollars(), spend
 	if st.Measures, err = goal.Measures(data, g.Slug); err != nil {
 		return st, err
 	}

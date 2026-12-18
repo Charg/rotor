@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,12 +57,21 @@ func GoalRefs(evs []events.Event, slug string) []Ref {
 // SpendCache keeps what live spend has read, so a pass reads only what changed: session → its
 // transcript's path (found once, and again only once that path is gone), path → (size, mtime,
 // Session) (summarised again only when the file's size or mtime changed), and each digest by
-// (size, mtime). It is safe for concurrent use.
+// (size, mtime). A session with no transcript is looked for again only after MissRetry, and with
+// Fresh set a changed transcript is summarised again at most once per Fresh. It is safe for
+// concurrent use.
 type SpendCache struct {
+	// Fresh is how long a transcript's summary stands although the transcript grew: 0 summarises
+	// it again on every change; the reconciler, which asks every pass, sets it (SpendFresh).
+	Fresh time.Duration
+	// Now is the clock (nil: time.Now).
+	Now func() time.Time
+
 	dir, data string
 
 	mu      sync.Mutex
-	paths   map[string]string // session → transcript
+	paths   map[string]string    // session → transcript
+	misses  map[string]time.Time // session → when no transcript was found
 	files   map[string]cachedSession
 	digests map[string]cachedDigest
 	// summaries and finds count Summarize and Find calls, for tests.
@@ -75,8 +85,17 @@ type stamp struct {
 
 type cachedSession struct {
 	stamp
-	s Session
+	at time.Time // when it was summarised
+	s  Session
 }
+
+// MissRetry is how long a SpendCache trusts that a session has no transcript before it looks again
+// (a glob over every project directory).
+const MissRetry = time.Minute
+
+// SpendFresh is the Fresh the reconciler gives its SpendCache: a running agent's spend is at most
+// this old, and its transcript is read at most this often.
+const SpendFresh = 30 * time.Second
 
 type cachedDigest struct {
 	stamp
@@ -88,15 +107,23 @@ type cachedDigest struct {
 func NewSpendCache(dir, data string) *SpendCache {
 	return &SpendCache{
 		dir: dir, data: data,
-		paths: map[string]string{}, files: map[string]cachedSession{}, digests: map[string]cachedDigest{},
+		paths: map[string]string{}, misses: map[string]time.Time{}, files: map[string]cachedSession{}, digests: map[string]cachedDigest{},
 	}
 }
 
 // Session is session id's transcript totals, summarised again only when its transcript's size or
-// mtime changed since the last call. The error wraps ErrNoTranscript when there is none.
+// mtime changed since the last call (and Fresh has passed). The error wraps ErrNoTranscript when
+// there is none.
 func (c *SpendCache) Session(id string) (Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := time.Now()
+	if c.Now != nil {
+		now = c.Now()
+	}
+	if t, ok := c.misses[id]; ok && now.Sub(t) < MissRetry {
+		return Session{}, fmt.Errorf("session %s: %w", id, ErrNoTranscript)
+	}
 	path, known := c.paths[id]
 	var st fs.FileInfo
 	var err error
@@ -110,15 +137,19 @@ func (c *SpendCache) Session(id string) (Session, error) {
 	if !known {
 		c.finds++
 		if path, err = FindIn(c.dir, id); err != nil {
+			if errors.Is(err, ErrNoTranscript) {
+				c.misses[id] = now
+			}
 			return Session{}, err
 		}
+		delete(c.misses, id)
 		if st, err = os.Stat(path); err != nil {
 			return Session{}, err
 		}
 		c.paths[id] = path
 	}
 	k := stamp{st.Size(), st.ModTime()}
-	if e, ok := c.files[path]; ok && e.stamp == k {
+	if e, ok := c.files[path]; ok && (e.stamp == k || now.Sub(e.at) < c.Fresh) {
 		return e.s, nil
 	}
 	c.summaries++
@@ -126,7 +157,7 @@ func (c *SpendCache) Session(id string) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	c.files[path] = cachedSession{k, s}
+	c.files[path] = cachedSession{k, now, s}
 	return s, nil
 }
 
@@ -193,6 +224,13 @@ func GoalSpend(evs []events.Event, g Goal, cache *SpendCache) (Spend, error) {
 		}
 		*to = to.Add(amountOf(&s))
 	}
+	byJob := map[string][]events.Event{} // the log read once, not once per job
+	if len(g.Jobs) > 0 {
+		for _, e := range evs {
+			id, _, _ := strings.Cut(e.Ticket, "/")
+			byJob[id] = append(byJob[id], e)
+		}
+	}
 	for _, n := range g.Jobs {
 		d, ok, err := cache.Digest(n)
 		if err != nil {
@@ -206,7 +244,7 @@ func GoalSpend(evs []events.Event, g Goal, cache *SpendCache) (Spend, error) {
 				}
 			}
 		}
-		for _, ref := range Refs(evs, n) {
+		for _, ref := range Refs(byJob[fmt.Sprintf("%05d", n)], n) {
 			add(&sp.Jobs, ref, digested)
 		}
 	}

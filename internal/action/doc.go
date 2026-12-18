@@ -73,7 +73,7 @@
 // rules enforce. AbandonGoal parks the goal's never-dispatched ready jobs (ParkJob) and fails those
 // dispatched before (FailJob, AbandonDetail); its draft, running and merging jobs are left alone. GoalStatus
 // is the read model (`rotor goal status --json`) the director and the board share; GoalSpend is the goal's
-// live spend (cost.GoalSpend over its jobs, SpendGoal, and its ticks). ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
+// live spend (cost.GoalSpend over its jobs, job.GoalSerials, and its ticks). ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
 // hc.LabelGoal (never hc.LabelJob), env ROTOR_SHAPING_GOAL (role.ShapingGoalEnv), its session
 // recorded under role.GoalShaper(slug).
 package action

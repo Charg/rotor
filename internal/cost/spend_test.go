@@ -76,6 +76,8 @@ func TestGoalSpend(t *testing.T) {
 		{Ticket: "goal:port", Detail: "director fork of tick 1 t6, session f1"},
 	}
 	c := cost.NewSpendCache(dir, data)
+	clock := time.Now()
+	c.Now = func() time.Time { return clock }
 	g := cost.Goal{Slug: "port", Jobs: []int{7, 8}}
 	sp, err := cost.GoalSpend(evs, g, c)
 	if err != nil {
@@ -95,12 +97,20 @@ func TestGoalSpend(t *testing.T) {
 		t.Errorf("summaries = %d, want 3", sums)
 	}
 
-	// Unchanged: nothing is found or summarised again but the missing session.
+	// Unchanged: nothing is found or summarised again, the missing session neither until
+	// MissRetry has passed.
 	if again, err := cost.GoalSpend(evs, g, c); err != nil || !reflect.DeepEqual(again, sp) {
 		t.Fatalf("second pass = %+v, %v; want %+v", again, err, sp)
 	}
+	if f, s := c.Counts(); s != sums || f != finds {
+		t.Errorf("second pass: finds %d → %d, summaries %d → %d; want none", finds, f, sums, s)
+	}
+	clock = clock.Add(cost.MissRetry)
+	if again, err := cost.GoalSpend(evs, g, c); err != nil || !reflect.DeepEqual(again, sp) {
+		t.Fatalf("pass after MissRetry = %+v, %v; want %+v", again, err, sp)
+	}
 	if f, s := c.Counts(); s != sums || f != finds+1 {
-		t.Errorf("second pass: finds %d → %d, summaries %d → %d; want only the missing one found again", finds, f, sums, s)
+		t.Errorf("after MissRetry: finds %d → %d, summaries %d → %d; want the missing one looked for again", finds, f, sums, s)
 	}
 
 	// The running worker spent more: only it is summarised again.
@@ -120,6 +130,12 @@ func TestGoalSpend(t *testing.T) {
 	if err := os.Chtimes(running, later, later); err != nil {
 		t.Fatal(err)
 	}
+	// With Fresh, the growth waits until the summary is that old.
+	c.Fresh = time.Hour
+	if stale, err := cost.GoalSpend(evs, g, c); err != nil || !reflect.DeepEqual(stale, sp) {
+		t.Errorf("within Fresh = %+v, %v; want the old %+v", stale, err, sp)
+	}
+	clock = clock.Add(time.Hour)
 	grown, err := cost.GoalSpend(evs, g, c)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +145,28 @@ func TestGoalSpend(t *testing.T) {
 	}
 	if _, s := c.Counts(); s != sums+1 {
 		t.Errorf("summaries = %d, want %d: only the grown session again", s, sums+1)
+	}
+
+	// A rewritten digest is read again; a deleted one leaves its gone session missing.
+	reaped.Dollars.Total = 6
+	if _, err := cost.Write(data, cost.Digest{Serial: 8, Sessions: []cost.Entry{
+		{ID: "w2", Role: cost.RoleWorker, Round: 1, Session: &reaped},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(cost.DigestPath(data, 8), later, later); err != nil {
+		t.Fatal(err)
+	}
+	redone, err := cost.GoalSpend(evs, g, c)
+	if err != nil || !near(redone.Dollars(), grown.Dollars()+1) {
+		t.Errorf("after the digest changed = $%v, %v; want $%v", redone.Dollars(), err, grown.Dollars()+1)
+	}
+	if err := os.Remove(cost.DigestPath(data, 8)); err != nil {
+		t.Fatal(err)
+	}
+	undigested, err := cost.GoalSpend(evs, g, c)
+	if err != nil || !near(undigested.Dollars(), grown.Dollars()-5) || undigested.Missing != 2 {
+		t.Errorf("without the digest = $%v, missing %d, %v; want $%v, 2 missing", undigested.Dollars(), undigested.Missing, err, grown.Dollars()-5)
 	}
 }
 

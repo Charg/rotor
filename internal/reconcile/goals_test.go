@@ -271,7 +271,9 @@ func TestObserveGoalSpend(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := &reconcile.Reconciler{Config: newConfig(root, 2), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root}}
+	clock := time.Now()
+	r := &reconcile.Reconciler{Config: newConfig(root, 2), Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{root},
+		Now: func() time.Time { return clock }}
 	s, err := r.Observe(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -300,6 +302,14 @@ func TestObserveGoalSpend(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(claude, "projects/-wt/w1.jsonl"), later, later); err != nil {
 		t.Fatal(err)
 	}
+	// A pass within cost.SpendFresh keeps the summary it has; a later one reads the growth.
+	if s, err = r.Observe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Goals.Spend["port"].Dollars(); math.Abs(got-2*one) > 1e-9 {
+		t.Errorf("within SpendFresh: $%v, want the summary's $%v", got, 2*one)
+	}
+	clock = clock.Add(cost.SpendFresh)
 	if s, err = r.Observe(t.Context()); err != nil {
 		t.Fatal(err)
 	}
