@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -62,8 +63,9 @@ var unitPrompts = map[string]struct{ name, text string }{
 }
 
 // SpikePrompt is the built-in prompt of the grader judging a spike's report: every question
-// answered with evidence, the recommendation following from it, and the follow-ups raised as
-// concerns.
+// answered with evidence, the recommendation following from it, a ## Conclusion consistent with
+// them, and a proposal (internal/proposal) for every recommended follow-up, each grounded in the
+// report.
 //
 //go:embed spike-grader-prompt.md
 var SpikePrompt string
@@ -92,6 +94,9 @@ type UnitPromptData struct {
 	Problem string
 	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
 	Repo string
+	// Proposals is the worker's proposals directory (proposal.Dir), set for a kind that delivers
+	// a report (a spike).
+	Proposals string
 }
 
 // UnitTicket is one ticket in a whole-unit grader's prompt.
@@ -589,6 +594,9 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	for _, t := range f.Tickets {
 		pd.Tickets = append(pd.Tickets, UnitTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
 	}
+	if f.Playbook().Deliverable == job.DeliverReport {
+		pd.Proposals = proposal.Dir(data, f.Serial)
+	}
 	prompt, err := RenderUnitPrompt(f.Playbook().Kind, pd)
 	if err != nil {
 		return "", err
@@ -676,6 +684,9 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 		if report {
 			return g.finishJob(f, satisfied, "satisfied: report kept, "+criteria, func(f *job.Job) error {
 				if err := job.KeepReport(data, f); err != nil {
+					return err
+				}
+				if err := proposal.Keep(proposal.Dir(data, f.Serial), proposal.KeptDir(f)); err != nil {
 					return err
 				}
 				return g.keepPrototypes(ctx, f)

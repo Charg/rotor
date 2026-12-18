@@ -145,3 +145,38 @@ func TestCloseNotKept(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestKeep(t *testing.T) {
+	from := validSet(t)
+	to := filepath.Join(t.TempDir(), "jobs", "why-00087", "proposals")
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, to, "P9-earlier.md", "---\ntitle: Earlier\nstatus: open\n---\n")
+	if err := proposal.Keep(from, to); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := proposal.Load(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 3 || proposal.Find(ps, 9) != nil {
+		t.Fatalf("kept %d proposals, earlier left: %v", len(ps), proposal.Find(ps, 9) != nil)
+	}
+	for _, p := range ps {
+		if p.Status != proposal.Open || p.ID.Spike != 87 {
+			t.Errorf("%s: status %q", p.ID, p.Status)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(to, "P1-parser.md")); !strings.Contains(string(b), "status: open\n---\n\nWhy.\n") {
+		t.Errorf("P1 = %q", b)
+	}
+
+	// None: no proposals directory.
+	if err := proposal.Keep(filepath.Join(t.TempDir(), "none"), to); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(to); !os.IsNotExist(err) {
+		t.Errorf("proposals dir left with none: %v", err)
+	}
+}

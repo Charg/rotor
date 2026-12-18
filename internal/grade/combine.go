@@ -265,7 +265,7 @@ func UnitFeedback(attempt, limit int, id ticket.ID, grading job.Grading, ticketl
 // update.
 func ReportFeedback(attempt, limit int, feedback string) string {
 	return fmt.Sprintf("rotor: revision attempt %d/%d. The grader judged the report and asks for a revision; its "+
-		"feedback follows. Address it (answer what is missing with evidence, and raise any follow-up not yet raised "+
-		"with `rotor concern`), update $ROTOR_RESULT and run `rotor job submit` again.\n\n%s",
+		"feedback follows. Address it (answer what is missing with evidence, and fix the "+
+		"## Conclusion and the proposals in $ROTOR_PROPOSALS), update $ROTOR_RESULT and run `rotor job submit` again.\n\n%s",
 		attempt, limit, strings.TrimSpace(feedback))
 }

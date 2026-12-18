@@ -32,6 +32,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -150,6 +151,11 @@ type Escalation struct {
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
+	// Conclusion and Proposals are set on a done spike's job-done: its report's ## Conclusion
+	// (job.Conclusion) and how many proposals it kept (internal/proposal). A spike done before
+	// proposals has no conclusion, and its line names only the report.
+	Conclusion string `json:"conclusion,omitempty"`
+	Proposals  int    `json:"proposals,omitempty"`
 	// rekeyed is set on a job-done for a job with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
 	// this one (see Relay.Run). A derived job's key never moved, so it is never set there.
@@ -172,6 +178,10 @@ func (e Escalation) Line() string {
 			return fmt.Sprintf("rotor: %s %s at %s - see %s and %s", e.Event, e.Subject, e.Stage, e.Report, see)
 		}
 	case JobDone:
+		if e.Report != "" && e.Conclusion != "" {
+			return fmt.Sprintf("rotor: %s %s (%s, %s) - %s - see %s", e.Event, e.Subject, e.Kind,
+				proposalCount(e.Proposals), oneLine(e.Conclusion, conclusionMax), e.Report)
+		}
 		if e.Report != "" {
 			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
 		}
@@ -189,6 +199,30 @@ func (e Escalation) Line() string {
 		return fmt.Sprintf("rotor: %s %s - required checks keep being cancelled on %s: %s - see %s", e.Event, e.Subject, head, e.Checks, see)
 	}
 	return fmt.Sprintf("rotor: %s %s - see %s", e.Event, e.Subject, see)
+}
+
+// conclusionMax is how many characters of a spike's conclusion its job-done line carries.
+const conclusionMax = 200
+
+// proposalCount is "no proposals", "1 proposal" or "<n> proposals".
+func proposalCount(n int) string {
+	switch n {
+	case 0:
+		return "no proposals"
+	case 1:
+		return "1 proposal"
+	}
+	return fmt.Sprintf("%d proposals", n)
+}
+
+// oneLine collapses s's whitespace to single spaces and cuts it to at most limit characters,
+// ending a cut one with "…".
+func oneLine(s string, limit int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > limit {
+		return strings.TrimSpace(string(r[:limit-1])) + "…"
+	}
+	return s
 }
 
 // limitedLine is a limited escalation's line.
@@ -238,7 +272,8 @@ func key(ev Event, subject string, at time.Time) string {
 //     code review names the stage and the review report;
 //   - job-done, for each other job that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
-//     key. A kind that delivers a report (a spike) names its kind and report.md. A job whose tickets are all done but which is still in progress, grading or in
+//     key. A kind that delivers a report (a spike) names its kind and report.md, and,
+//     when the report has a ## Conclusion, its kept proposal count and the conclusion on one line. A job whose tickets are all done but which is still in progress, grading or in
 //     merging raises nothing. A job without frontmatter (status derived, done*) is done exactly
 //     when its tickets all parsed and are all done; it is keyed by the last of their transitions
 //     into done, so a ticket added later and done again makes a new key;
@@ -353,6 +388,12 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 				e := Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data, rekeyed: true, since: since[f.ID()]}
 				if p := f.Playbook(); p.Deliverable == job.DeliverReport {
 					e.Kind, e.Report = p.Kind, job.ReportPath(f)
+					if b, err := os.ReadFile(e.Report); err == nil {
+						e.Conclusion = job.Conclusion(b)
+					}
+					// The count is of the kept proposals that parse; the rest surface in triage.
+					ps, _ := proposal.LoadKept(f)
+					e.Proposals = len(ps)
 				}
 				out = append(out, found{e, at})
 			}

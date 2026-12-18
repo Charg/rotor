@@ -425,3 +425,46 @@ func or(s, def string) string {
 	}
 	return s
 }
+
+// Keep copies the proposals in from (a spike worker's Dir) to to (its KeptDir), each with status
+// open, replacing any proposals kept there before. With none in from it leaves no to directory.
+// On an error the earlier ones stay. Grading calls it, beside job.KeepReport, within the move of a
+// spike from grading to done.
+func Keep(from, to string) error {
+	ps, err := Load(from)
+	if err != nil {
+		return fmt.Errorf("keep the proposals: %w", err)
+	}
+	if len(ps) == 0 {
+		if err := os.RemoveAll(to); err != nil {
+			return fmt.Errorf("keep the proposals: %w", err)
+		}
+		return nil
+	}
+	parent := filepath.Dir(to)
+	tmp, err := os.MkdirTemp(parent, ".proposals-*")
+	if err != nil {
+		return fmt.Errorf("keep the proposals: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	for _, p := range ps {
+		p.Status, p.Outcome, p.Jobs = Open, "", nil
+		p.fm.SetPlain("status", string(Open))
+		p.fm.Delete("outcome")
+		p.fm.Delete("jobs")
+		p.Path = filepath.Join(tmp, filepath.Base(p.Path))
+		if err := p.write(); err != nil {
+			return fmt.Errorf("keep the proposals: %w", err)
+		}
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return fmt.Errorf("keep the proposals: %w", err)
+	}
+	if err := os.RemoveAll(to); err != nil {
+		return fmt.Errorf("keep the proposals: %w", err)
+	}
+	if err := os.Rename(tmp, to); err != nil {
+		return fmt.Errorf("keep the proposals: %w", err)
+	}
+	return nil
+}
