@@ -173,6 +173,16 @@ func NamedGoal(cfg config.Config, base string) (slug string, ok bool) {
 	return slug, true
 }
 
+// defaultRef is the ref of the default branch def that jobs are cut from and the measure runs
+// at: remote's, or the local branch under merge_policy local without local_push, where merges
+// land only there.
+func defaultRef(rc config.Config, remote, def string) string {
+	if rc.MergePolicy == config.MergeLocal && !rc.LocalPush {
+		return "refs/heads/" + def
+	}
+	return "refs/remotes/" + remote + "/" + def
+}
+
 // DefaultHead is the commit at the head of repo rc's default branch: its remote's, fetched first
 // (the last fetched one when the fetch fails), or the local default branch under merge_policy
 // local without local_push; with no remote, the main checkout's HEAD.
@@ -193,10 +203,7 @@ func (d *Dispatcher) DefaultHead(ctx context.Context, rc config.Config) (string,
 	fctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	ferr := d.Git.Fetch(fctx, root, remote, def)
 	cancel()
-	ref := "refs/remotes/" + remote + "/" + def
-	if rc.MergePolicy == config.MergeLocal && !rc.LocalPush {
-		ref = "refs/heads/" + def
-	}
+	ref := defaultRef(rc, remote, def)
 	sha, err := d.Git.Run(ctx, root, "rev-parse", "--verify", ref+"^{commit}")
 	if err != nil {
 		return "", errors.Join(err, ferr)

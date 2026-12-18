@@ -27,8 +27,9 @@
 // while a slot stays free beside it for its review worktrees (unit.reviewed); otherwise jobs in
 // review could hold every slot and wait for good.
 //
-// A new detached worktree (dispatch's AddDetached: review, landing, a goal's measure) claims one before `worktree add` and fails
-// with ErrNone when none is free; RemoveReviewWorktree frees it after teardown. On ErrNone
+// A new detached worktree (dispatch's AddDetached: review, landing, a goal's measure) claims one
+// before `worktree add` and fails with ErrNone when none is free; RemoveDetached (for a job's,
+// through RemoveReviewWorktree) frees it after teardown. On ErrNone
 // review.Stage starts nothing for that agent and keeps the wait on its record (internal/review).
 // The board shows the wait on the card's review state and in the expanded pane ((*Model).slotWait).
 // `rotor doctor` reports slots once per project (doctor.CheckSlots: the range, each slot in use, a

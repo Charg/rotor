@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/app"
-	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
@@ -199,11 +198,7 @@ func (d *Dispatcher) base(ctx context.Context, plan Plan) (string, error) {
 		err = d.Git.Fetch(fctx, root, remote, def)
 		cancel()
 		if err == nil {
-			ref := "refs/remotes/" + remote + "/" + def
-			if d.Config.MergePolicy == config.MergeLocal && !d.Config.LocalPush {
-				ref = "refs/heads/" + def
-			}
-			return ref, d.fastForward(ctx, plan, remote, def)
+			return defaultRef(d.Config, remote, def), d.fastForward(ctx, plan, remote, def)
 		}
 		err = fmt.Errorf("fetch %s %s failed: %w", remote, def, err)
 	} else {

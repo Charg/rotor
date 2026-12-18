@@ -10,6 +10,7 @@ import (
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
@@ -160,6 +161,49 @@ func TestReapStaleSlot(t *testing.T) {
 	}
 	if exists(t, slot.Path(data, 2)) {
 		t.Error("slot record kept")
+	}
+}
+
+// reap --stale --yes removes a goal's measure worktree no measurer runs in: teardown first, then
+// the worktree, and the goal's slot is freed.
+func TestReapStaleMeasure(t *testing.T) {
+	repo, _, _, _ := staleRepo(t)
+	fakeCore(t)
+	torn := filepath.Join(t.TempDir(), "torn")
+	toml, err := os.ReadFile(filepath.Join(repo, config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, repo, config.FileName, string(toml)+"teardown = [\"touch "+torn+"\"]\n[slots]\nmin = 1\nmax = 3\n")
+	cfg, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &dispatch.Dispatcher{Config: cfg, Git: gitx.Git{}}
+	path := dispatch.MeasureWorktree(cfg, "port")
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	if err := d.AddDetached(t.Context(), cfg, path, head, dispatch.GoalOwner("port")); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := slot.List(cfg.Data)
+	if err != nil || len(recs) != 1 || recs[0].Goal != "port" {
+		t.Fatalf("slots = %+v, %v; want the goal's", recs, err)
+	}
+	out, _, err := run(t, "-C", repo, "reap", "--stale", "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "goal port: " + path + ": removed"; !strings.Contains(out, want) {
+		t.Errorf("--yes output lacks %q:\n%s", want, out)
+	}
+	if exists(t, path) || gitLists(t, repo, path) {
+		t.Error("measure worktree kept")
+	}
+	if !exists(t, torn) {
+		t.Error("teardown didn't run")
+	}
+	if recs, err := slot.List(cfg.Data); err != nil || len(recs) != 0 {
+		t.Errorf("slots = %+v, %v; want none", recs, err)
 	}
 }
 

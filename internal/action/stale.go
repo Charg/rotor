@@ -18,9 +18,9 @@ import (
 // `git worktree prune` per repo (teardown can't run there); a job's leftovers go through Reap
 // (teardown, its digest, its PR snapshot; it still refuses a job that has become active), a
 // stale review worktree through RemoveReviewWorktree, a stale measure worktree through
-// RemoveDetached and an orphan through RemoveOrphanWorktree, each with teardown first, and an orphaned slot record is freed
-// (slot.Release). It returns one line per item, removed or
-// skipped with the reason, and the failures joined. The caller holds the board lock.
+// RemoveDetached and an orphan through RemoveOrphanWorktree, each with teardown first, and an
+// orphaned slot record is freed (slot.Release). It returns one line per item, removed or skipped
+// with the reason, and the failures joined. The caller holds the board lock.
 func ReapStale(ctx context.Context, d *dispatch.Dispatcher, rep reconcile.StaleReport, force bool) ([]string, error) {
 	var lines []string
 	var errs []error
