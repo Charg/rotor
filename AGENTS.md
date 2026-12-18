@@ -160,7 +160,7 @@ No code path dispatches, grades or reviews a single ticket.
   `director.Measurer.Run` (`goal.AppendMeasure`), and a run without a number is an `err` point,
   never progress or a regression. See `internal/director`.
 - A goal director's tick starts only from `director.PlanGoal`'s decision in a reconciler pass
-  (`Decision.Goals`, run through `director.Ticker`): its records are `state/director/<slug>/`
+  (`planGoals` adds it to `Decision.Actions` with `Goal` set; `director.Ticker` runs it): its records are `state/director/<slug>/`
   (`tick.json` the current tick, `ticks/` one per collected tick, `results/` the agents' results),
   written only by `internal/director`. Its command is read only through `cfg.DirectorCommand`. A
   tick reaches a checkpoint with its result's `checkpoint` field, never a command of its own, and
