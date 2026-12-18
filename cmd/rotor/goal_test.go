@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
@@ -340,5 +342,49 @@ func TestGoalMeasureRun(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// status shows a measure in progress and caps the history at its last measureRows points.
+func TestGoalStatusMeasuring(t *testing.T) {
+	repo, data := goalProject(t)
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: echo 1\n---\n# parser - Port the parser\n")
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for i := range measureRows + 2 {
+		if err := goal.AppendMeasure(data, "parser", goal.Point{TS: start.Add(time.Duration(i) * time.Minute), Passing: float64(i), Total: 20}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.WriteFile(t, data, "state/director/parser/measure.json",
+		`{"head":"0123456789abcdef","started":"2026-12-01T11:00:00Z","terminal":"term-7"}`)
+	out, _, err := run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"measuring:", "0123456789ab since", "(terminal term-7)",
+		fmt.Sprintf("measure history (last %d of %d):", measureRows, measureRows+2)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, " 1/20") || !strings.Contains(out, " 2/20") {
+		t.Errorf("history isn't the last %d points:\n%s", measureRows, out)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "status", "--json", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		Measuring *struct {
+			Head, Terminal string
+		} `json:"measuring"`
+		Measures []goal.Point `json:"measures"`
+	}
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if st.Measuring == nil || st.Measuring.Terminal != "term-7" || len(st.Measures) != measureRows+2 {
+		t.Errorf("--json = %+v", st)
 	}
 }

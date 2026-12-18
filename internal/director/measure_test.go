@@ -284,3 +284,25 @@ func TestStartFailureRemovesRecord(t *testing.T) {
 		t.Errorf("start after a failed one: %v", err)
 	}
 }
+
+// A run killed before its cleanup leaves its worktree, dirty, at the head the next run measures:
+// that run starts from a clean worktree, with setup.
+func TestRunReplacesLeftoverWorktree(t *testing.T) {
+	m, _, root := measureEnv(t, "cat score.txt")
+	marker := filepath.Join(t.TempDir(), "setup")
+	m.D.Config.Setup = []string{"touch " + marker}
+	path := dispatch.MeasureWorktree(m.D.Config, "port")
+	head := testutil.Git(t, root, "rev-parse", "origin/main")
+	testutil.Git(t, root, "worktree", "add", "-q", "--detach", path, head)
+	testutil.WriteFile(t, path, "score.txt", "99\n")
+	p, err := m.Run(t.Context(), "port", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Err != "" || p.Passing != 7 || p.Head != head {
+		t.Errorf("point = %s (err %q) at %s, want 7 at %s", p, p.Err, p.Head, head)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("setup didn't run: %v", err)
+	}
+}

@@ -66,7 +66,7 @@ func TestRunNothing(t *testing.T) {
 	}
 }
 
-// Output returns a command's stdout, without its stderr, on success and on failure; a failure is
+// OutputTo returns a command's stdout, without its stderr, on success and on failure; a failure is
 // the same *Error as Run's; OutputTo copies both streams as they come.
 func TestOutput(t *testing.T) {
 	var tee strings.Builder
@@ -82,7 +82,7 @@ func TestOutput(t *testing.T) {
 		t.Errorf("tee = %q", tee.String())
 	}
 
-	out, err = hook.Output(t.Context(), t.TempDir(), nil, "echo partial; echo boom >&2; exit 2", 0)
+	out, err = hook.OutputTo(t.Context(), t.TempDir(), nil, "echo partial; echo boom >&2; exit 2", 0, nil)
 	var he *hook.Error
 	if !errors.As(err, &he) || !strings.Contains(he.Err.Error(), "exit status 2") || !strings.Contains(he.Tail, "boom") {
 		t.Fatalf("err = %v, want a *hook.Error with the tail", err)
@@ -91,8 +91,19 @@ func TestOutput(t *testing.T) {
 		t.Errorf("stdout of a failure = %q", out)
 	}
 
-	_, err = hook.Output(t.Context(), t.TempDir(), nil, "sleep 5", 100*time.Millisecond)
+	_, err = hook.OutputTo(t.Context(), t.TempDir(), nil, "sleep 5", 100*time.Millisecond, nil)
 	if err == nil || !strings.Contains(err.Error(), "timed out after 100ms") {
 		t.Errorf("err = %v, want a timeout", err)
+	}
+}
+
+// OutputTo keeps only the last MaxOutput bytes of a long output, its last line whole.
+func TestOutputTail(t *testing.T) {
+	out, err := hook.OutputTo(t.Context(), t.TempDir(), nil, "head -c 200000 /dev/zero | tr '\\0' x; echo; echo 42", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != hook.MaxOutput || !strings.HasSuffix(string(out), "x\n42\n") {
+		t.Errorf("kept %d bytes ending %q, want %d ending in 42", len(out), out[max(0, len(out)-10):], hook.MaxOutput)
 	}
 }

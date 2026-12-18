@@ -11,7 +11,8 @@
 // (RecordPath: the head, (*dispatch.Dispatcher).DefaultHead of the measure repo, and the start
 // time) and then the terminal and tab once started. A failed start removes the record.
 //
-// Measurer.Run (--run, inside the terminal) adds the measure worktree (dispatch.MeasureWorktree,
+// Measurer.Run (--run, inside the terminal) removes any measure worktree a killed run left
+// (RemoveDetached, teardown first: never measure a leftover tree), adds the measure worktree (dispatch.MeasureWorktree,
 // AddDetached owned by the goal, detached at the record's head; the repo's setup and teardown run
 // unless measure.hooks is false), runs measure.command there through hook.OutputTo with
 // measure.timeout (DefaultTimeout when unset), removes the worktree (teardown first, on

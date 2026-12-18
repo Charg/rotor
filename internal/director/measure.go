@@ -324,7 +324,17 @@ func (m Measurer) run(ctx context.Context, g *goal.Goal, rc config.Config, head 
 	path := dispatch.MeasureWorktree(rc, g.Slug)
 	owner := dispatch.GoalOwner(g.Slug)
 	fmt.Fprintf(w, "measuring goal %s at %s in %s\n", g.Slug, short(head), path)
-	if err := m.D.AddDetached(ctx, rc, path, head, owner); err != nil {
+	// A run killed before its cleanup leaves its worktree, with whatever the measure wrote: remove
+	// it rather than let AddDetached reuse it at the same head, so every run starts clean, setup
+	// included.
+	note, err := m.D.RemoveDetached(ctx, rc, path, owner)
+	if note != "" {
+		fmt.Fprintln(w, note)
+	}
+	if err == nil {
+		err = m.D.AddDetached(ctx, rc, path, head, owner)
+	}
+	if err != nil {
 		p.Err = "worktree: " + oneLine(err)
 		fmt.Fprintln(w, p.Err)
 		return p

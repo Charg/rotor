@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -54,21 +53,16 @@ func Run(ctx context.Context, dir string, env map[string]string, commands []stri
 	return nil
 }
 
-// Output runs command through sh -c in dir with env added to rotor's own environment, as Run
+// OutputTo runs command through sh -c in dir with env added to rotor's own environment, as Run
 // does (timeout, Timeout when zero, and the same *Error on failure, its Tail of the combined
-// output), and returns its stdout, also when it failed. A goal's measure runs through it
-// (internal/director).
-func Output(ctx context.Context, dir string, env map[string]string, command string, timeout time.Duration) ([]byte, error) {
-	return OutputTo(ctx, dir, env, command, timeout, nil)
-}
-
-// OutputTo is Output that also copies the command's stdout and stderr to w as they come (nil: no
-// copy), so a terminal running it shows its progress.
+// output), and returns the last MaxOutput bytes of its stdout, also when it failed. It copies the
+// command's stdout and stderr to w as they come (nil: no copy), so a terminal running it shows
+// its progress. A goal's measure runs through it (internal/director).
 func OutputTo(ctx context.Context, dir string, env map[string]string, command string, timeout time.Duration, w io.Writer) ([]byte, error) {
 	if timeout <= 0 {
 		timeout = Timeout
 	}
-	var stdout syncBuffer
+	stdout := tailBuffer{max: MaxOutput}
 	err := run(ctx, dir, environ(env), command, timeout, &stdout, w)
 	return []byte(stdout.String()), err
 }
@@ -96,7 +90,7 @@ func run(ctx context.Context, dir string, environ []string, command string, time
 	// A command that leaves a child holding its output open (a backgrounded server) must not hang
 	// Run past the timeout.
 	cmd.WaitDelay = 5 * time.Second
-	var buf syncBuffer
+	buf := tailBuffer{max: MaxOutput}
 	var out, errs io.Writer = &buf, &buf
 	if tee != nil {
 		tee = &syncWriter{w: tee}
@@ -118,22 +112,36 @@ func run(ctx context.Context, dir string, environ []string, command string, time
 	return &Error{Command: command, Err: err, Tail: lastLines(buf.String(), TailLines)}
 }
 
-// syncBuffer serialises the writes of a command's stdout and stderr.
-type syncBuffer struct {
+// MaxOutput is how much of a command's output, its last bytes, OutputTo returns and an Error's
+// Tail is cut from: a verbose command's output is never held whole.
+const MaxOutput = 64 << 10
+
+// tailBuffer keeps the last max bytes written to it, serialising the writes of a command's
+// stdout and stderr.
+type tailBuffer struct {
 	mu  sync.Mutex
-	buf bytes.Buffer
+	max int
+	buf []byte
 }
 
-func (s *syncBuffer) Write(p []byte) (int, error) {
+func (s *tailBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.buf.Write(p)
+	if len(p) >= s.max {
+		s.buf = append(s.buf[:0], p[len(p)-s.max:]...)
+		return len(p), nil
+	}
+	if drop := len(s.buf) + len(p) - s.max; drop > 0 {
+		s.buf = append(s.buf[:0], s.buf[drop:]...)
+	}
+	s.buf = append(s.buf, p...)
+	return len(p), nil
 }
 
-func (s *syncBuffer) String() string {
+func (s *tailBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.buf.String()
+	return string(s.buf)
 }
 
 // syncWriter serialises writes to w from a command's two streams.
