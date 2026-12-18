@@ -30,6 +30,9 @@ func TestParseMeasure(t *testing.T) {
 		{"{\"passing\":60,\"total\":50}", 0, 0, true},
 		{"{\"passing\":1}", 0, 0, true},
 		{"FAIL\n", 0, 0, true},
+		{"NaN\n", 0, 0, true},
+		{"-Inf\n", 0, 0, true},
+		{"{\"passing\":1,\"total\":1e400}", 0, 0, true},
 	} {
 		p, tot, err := director.ParseMeasure([]byte(tc.out))
 		if (err != nil) != tc.bad || p != tc.passing || tot != tc.total {
@@ -118,8 +121,10 @@ func TestRunErrPoints(t *testing.T) {
 	}{
 		{"crash", "echo 3; exit 2", nil, "", "exit status 2"},
 		{"timeout", "sleep 5", []string{"  timeout: 100ms"}, "", "timed out after 100ms"},
-		{"unparseable", "echo all good", nil, "", "neither JSON nor a number"},
+		{"unparseable", "echo all good", nil, "", "neither JSON nor a finite number"},
 		{"setup", "echo 3", nil, "false", "worktree: "},
+		{"nan", "echo NaN", nil, "", "finite number"},
+		{"inf", "echo +Inf", nil, "", "finite number"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, _ := measureEnv(t, tc.command, tc.extra...)
@@ -224,5 +229,58 @@ func TestNoMeasure(t *testing.T) {
 	}
 	if _, err := m.Run(t.Context(), "plain", nil); !errors.Is(err, director.ErrNoMeasure) {
 		t.Errorf("Run = %v, want ErrNoMeasure", err)
+	}
+}
+
+// A huge last line is clipped in Err, and the history stays readable.
+func TestRunLongOutput(t *testing.T) {
+	m, _, _ := measureEnv(t, "head -c 70000 /dev/zero | tr '\\0' x; echo")
+	p, err := m.Run(t.Context(), "port", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Err == "" || len([]rune(p.Err)) > 2*director.MaxErr {
+		t.Errorf("err is %d characters, want an err of at most about %d", len(p.Err), director.MaxErr)
+	}
+	if pts := points(t, m.D.Config.Data); len(pts) != 1 || pts[0].Err != p.Err {
+		t.Errorf("measure.jsonl = %d points", len(pts))
+	}
+}
+
+// Run measures the head Start recorded, even after the default branch moved on; once that record
+// finished, a later run measures the default branch's new head.
+func TestRunAtRecordedHead(t *testing.T) {
+	m, _, root := measureEnv(t, "cat score.txt")
+	rec, err := m.Start(t.Context(), "port")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, root, "score.txt", "9\n")
+	testutil.Git(t, root, "commit", "-q", "-am", "better")
+	testutil.Git(t, root, "push", "-q", "origin", "main")
+	newHead := testutil.Git(t, root, "rev-parse", "origin/main")
+	p, err := m.Run(t.Context(), "port", nil)
+	if err != nil || p.Head != rec.Head || p.Passing != 7 {
+		t.Fatalf("first run = %s at %s (%q), %v; want 7 at %s", p, p.Head, p.Err, err, rec.Head)
+	}
+	p, err = m.Run(t.Context(), "port", nil)
+	if err != nil || p.Head != newHead || p.Passing != 9 {
+		t.Fatalf("second run = %s at %s (%q), %v; want 9 at %s", p, p.Head, p.Err, err, newHead)
+	}
+}
+
+// A start whose terminal fails leaves no record, so the next start isn't refused.
+func TestStartFailureRemovesRecord(t *testing.T) {
+	m, core, _ := measureEnv(t, "echo 1")
+	core.Fail("terminal.run", errors.New("boom"))
+	if _, err := m.Start(t.Context(), "port"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("start = %v, want boom", err)
+	}
+	if _, ok, err := director.ReadRecord(m.D.Config.Data, "port"); ok || err != nil {
+		t.Errorf("record left after a failed start: %v, %v", ok, err)
+	}
+	core.Fail("terminal.run", nil)
+	if _, err := m.Start(t.Context(), "port"); err != nil {
+		t.Errorf("start after a failed one: %v", err)
 	}
 }

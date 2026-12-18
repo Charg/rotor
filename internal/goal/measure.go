@@ -62,6 +62,7 @@ func Measures(data, slug string) ([]Point, error) {
 	}
 	var out []Point
 	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(nil, len(b)+1) // a line may be as long as the file
 	for n := 1; sc.Scan(); n++ {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {

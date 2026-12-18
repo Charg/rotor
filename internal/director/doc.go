@@ -18,6 +18,7 @@
 // app.Rollback's context) and appends a goal.Point (head, time, passing/total) to measure.jsonl
 // (goal.AppendMeasure); the record gets its finish time and point. The output's last non-empty line
 // is the result (ParseMeasure): {"passing":N,"total":M} with 0 <= N <= M and M > 0, or a bare
-// number. A worktree or setup failure, a crash, a timeout or output ParseMeasure rejects is a point
-// with Err: no data, never progress and never a regression.
+// finite number. A worktree or setup failure, a crash, a timeout or output ParseMeasure rejects is
+// a point with Err (at most MaxErr characters, so measure.jsonl lines stay short): no data, never
+// progress and never a regression.
 package director

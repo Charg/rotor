@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -54,16 +55,32 @@ func ParseMeasure(out []byte) (passing, total float64, err error) {
 		if err := json.Unmarshal([]byte(last), &v); err != nil {
 			return 0, 0, errors.New("measure's last line is not JSON: " + err.Error())
 		}
-		if v.Passing == nil || v.Total == nil || *v.Total <= 0 || *v.Passing < 0 || *v.Passing > *v.Total {
-			return 0, 0, errors.New("measure's JSON needs 0 <= passing <= total and total > 0: " + last)
+		if v.Passing == nil || v.Total == nil || !finite(*v.Passing) || !finite(*v.Total) ||
+			*v.Total <= 0 || *v.Passing < 0 || *v.Passing > *v.Total {
+			return 0, 0, errors.New("measure's JSON needs 0 <= passing <= total and total > 0: " + clip(last))
 		}
 		return *v.Passing, *v.Total, nil
 	}
 	n, err := strconv.ParseFloat(last, 64)
-	if err != nil {
-		return 0, 0, errors.New("measure's last line is neither JSON nor a number: " + last)
+	if err != nil || !finite(n) {
+		return 0, 0, errors.New("measure's last line is neither JSON nor a finite number: " + clip(last))
 	}
 	return n, 0, nil
+}
+
+// finite reports whether v is neither NaN nor infinite: a point must marshal to JSON.
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+// MaxErr is the most characters of a run's output or error a Point's Err keeps, so measure.jsonl
+// lines stay short.
+const MaxErr = 200
+
+// clip is s cut to MaxErr characters, marked when cut.
+func clip(s string) string {
+	if r := []rune(s); len(r) > MaxErr {
+		return string(r[:MaxErr]) + "…"
+	}
+	return s
 }
 
 // MeasureTab is the app tab of goal slug's measure.
@@ -337,6 +354,7 @@ func (m Measurer) run(ctx context.Context, g *goal.Goal, rc config.Config, head 
 			p.Err = err.Error()
 		}
 	}
+	p.Err = clip(p.Err)
 	if p.Err != "" {
 		fmt.Fprintln(w, "measure failed:", p.Err)
 	} else {
