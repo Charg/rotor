@@ -231,9 +231,10 @@ type Pass struct {
 	// Done are the actions the pass took.
 	Done []Outcome
 	// Next are the actions the state after the pass still calls for: what the next pass will do.
-	// Waiting are the jobs held back.
+	// Waiting are the jobs held back, Goals the goals whose tick is held back.
 	Next    []Action
 	Waiting []Wait
+	Goals   []Wait
 	// RecordErr is a failure to write the decision to RecordPath.
 	RecordErr error
 }
@@ -259,6 +260,9 @@ type Reconciler struct {
 	Answers AnswerRelay
 	// Escalations tells mgmt about failures and finished jobs; nil leaves that step out.
 	Escalations EscalationRelay
+	// Director starts, collects and measures goal directors' ticks; nil leaves ticks and measures
+	// out (goal holds and budget warnings are still planned).
+	Director Director
 
 	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
 	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
@@ -276,6 +280,8 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+	// goalBackoff backs off a goal whose tick, collection or measure failed, by slug.
+	goalBackoff map[string]failure
 	// parkedFail backs off a job whose parked feedback failed to send (deliverParked).
 	parkedFail map[ticket.ID]time.Time
 
@@ -329,6 +335,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s := State{
 		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs), Retries: Retries(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviewer != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
+		Directing: r.Director != nil, GoalBackoff: map[string]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
@@ -357,9 +364,15 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}})
 	// After the terminals: a job with only an exited worker left still needs its branch checked.
 	s.Git = gitFacts(ctx, r.Git, r.Config, s)
+	if s.CoreErr == nil {
+		r.directorFacts(ctx, &s, goals, store.Jobs, evs)
+	}
 	r.mu.Lock()
 	for id, f := range r.backoff {
 		s.Backoff[id] = f.until
+	}
+	for slug, f := range r.goalBackoff {
+		s.GoalBackoff[slug] = f.until
 	}
 	r.mu.Unlock()
 	return s, nil
@@ -695,7 +708,12 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		if r.Progress != nil {
 			r.Progress(a, true)
 		}
-		err := r.execute(ctx, a)
+		var err error
+		if a.Goal != "" {
+			err = r.executeGoal(ctx, a)
+		} else {
+			err = r.execute(ctx, a)
+		}
 		if r.Progress != nil {
 			r.Progress(a, false)
 		}
@@ -712,10 +730,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		return p
 	}
 	d := Decide(s)
-	p.Next, p.Waiting = d.Actions, d.Waiting
+	p.Next, p.Waiting, p.Goals = d.Actions, d.Waiting, d.Goals
 	var rec Record
 	rec, p.RecordErr = r.record(p)
-	p.Waiting = rec.Waiting
+	p.Waiting, p.Goals = rec.Waiting, rec.Goals
 	return p
 }
 

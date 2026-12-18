@@ -63,8 +63,9 @@ func TestSaveWritesOnlyChanges(t *testing.T) {
 
 func TestContext(t *testing.T) {
 	for r, want := range map[string][]string{
-		"planner": {"rotor-planner", "ticket", "issue", "bug", "$ROTOR_JOBS", "not in GitHub issues"},
-		"mgmt":    {"rotor-mgmt", "rotor: ", "planner tab"},
+		"planner":     {"rotor-planner", "ticket", "issue", "bug", "$ROTOR_JOBS", "not in GitHub issues"},
+		"mgmt":        {"rotor-mgmt", "rotor: ", "planner tab"},
+		role.Director: {"rotor-director", "$ROTOR_GOAL", "$ROTOR_TICK", "$ROTOR_RESULT", "only through rotor commands"},
 	} {
 		got := role.Context(r, "", "", "")
 		for _, w := range want {

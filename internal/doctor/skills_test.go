@@ -23,58 +23,64 @@ func TestCheckSkills(t *testing.T) {
 	for name, c := range map[string]struct {
 		prep  func(t *testing.T, root string)
 		files doctor.FileLister
-		want  [2]want
+		want  [3]want
 	}{
 		"current": {
 			prep: func(t *testing.T, root string) {
 				testutil.WriteFile(t, root, skills.Path(skills.MgmtName), string(skills.Mgmt))
 				testutil.WriteFile(t, root, skills.Path(skills.PlannerName), string(skills.Planner))
+				testutil.WriteFile(t, root, skills.Path(skills.DirectorName), string(skills.Director))
 			},
 			files: none,
-			want:  [2]want{{doctor.Pass, "current", ""}, {doctor.Pass, "current", ""}},
+			want:  [3]want{{doctor.Pass, "current", ""}, {doctor.Pass, "current", ""}, {doctor.Pass, "current", ""}},
 		},
 		"missing and outdated": {
 			prep: func(t *testing.T, root string) {
 				testutil.WriteFile(t, root, skills.Path(skills.PlannerName), "rotor feature ls")
 			},
 			files: none,
-			want: [2]want{
+			want: [3]want{
 				{doctor.Warn, "missing", "rotor init"},
 				{doctor.Warn, "differs from this rotor's version", "rotor init"},
+				{doctor.Warn, "missing", "rotor init"},
 			},
 		},
 		"linked": {
 			prep: func(t *testing.T, root string) {
 				testutil.WriteFile(t, root, "skills/rotor-mgmt/SKILL.md", "source")
 				testutil.WriteFile(t, root, skills.Path(skills.PlannerName), string(skills.Planner))
+				testutil.WriteFile(t, root, skills.Path(skills.DirectorName), string(skills.Director))
 				if err := os.Symlink("../../skills/rotor-mgmt", filepath.Join(root, skills.Dir(skills.MgmtName))); err != nil {
 					t.Fatal(err)
 				}
 			},
 			// A tracked symlink is rotor's own repo: fine.
 			files: func(context.Context, string) ([]string, error) { return []string{".claude/skills/rotor-mgmt"}, nil },
-			want:  [2]want{{doctor.Pass, "symlink", ""}, {doctor.Pass, "current", ""}},
+			want:  [3]want{{doctor.Pass, "symlink", ""}, {doctor.Pass, "current", ""}, {doctor.Pass, "current", ""}},
 		},
 		"tracked": {
 			prep: func(t *testing.T, root string) {
 				testutil.WriteFile(t, root, skills.Path(skills.MgmtName), string(skills.Mgmt))
 				testutil.WriteFile(t, root, skills.Path(skills.PlannerName), "old")
+				testutil.WriteFile(t, root, skills.Path(skills.DirectorName), string(skills.Director))
 			},
 			files: func(context.Context, string) ([]string, error) {
 				return []string{".claude/skills/rotor-mgmt/SKILL.md", ".claude/skills/rotor-planner/SKILL.md"}, nil
 			},
-			want: [2]want{
+			want: [3]want{
 				{doctor.Warn, "git tracks it", "git rm -r --cached .claude/skills/rotor-mgmt"},
 				{doctor.Warn, "differs from this rotor's version; git tracks it", "session start); untrack it with `git rm -r --cached .claude/skills/rotor-planner`"},
+				{doctor.Pass, "current", ""},
 			},
 		},
 		"listing fails": {
 			prep: func(t *testing.T, root string) {
 				testutil.WriteFile(t, root, skills.Path(skills.MgmtName), string(skills.Mgmt))
 				testutil.WriteFile(t, root, skills.Path(skills.PlannerName), string(skills.Planner))
+				testutil.WriteFile(t, root, skills.Path(skills.DirectorName), string(skills.Director))
 			},
 			files: func(context.Context, string) ([]string, error) { return nil, errors.New("not a repo") },
-			want:  [2]want{{doctor.Warn, "not a repo", ""}, {doctor.Warn, "not a repo", ""}},
+			want:  [3]want{{doctor.Warn, "not a repo", ""}, {doctor.Warn, "not a repo", ""}, {doctor.Warn, "not a repo", ""}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -82,7 +88,7 @@ func TestCheckSkills(t *testing.T) {
 			c.prep(t, root)
 			before := tree(t, root)
 			rs := doctor.CheckSkills(t.Context(), root, c.files)
-			if len(rs) != 2 {
+			if len(rs) != len(skills.All) {
 				t.Fatalf("CheckSkills = %+v, want one result per skill", rs)
 			}
 			for i, r := range rs {

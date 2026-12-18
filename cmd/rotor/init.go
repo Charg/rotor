@@ -27,8 +27,8 @@ func newInitCmd(a *app) *cobra.Command {
 			"Writes a commented rotor.toml if there is none, with verify set to the justfile's lint and\n" +
 			"test recipes (through `nix develop -c` when just isn't on PATH but flake.nix is there), or\n" +
 			"left unset with a warning; with a rotor.toml, warns when its verify commands won't run.\n" +
-			"Adds .claude/settings.local.json and the skills to .gitignore, writes the rotor-mgmt and\n" +
-			"rotor-planner skills under .claude/skills/ when they are missing or differ from this rotor's\n" +
+			"Adds .claude/settings.local.json and the skills to .gitignore, writes the rotor-mgmt,\n" +
+			"rotor-planner and rotor-director skills under .claude/skills/ when they are missing or differ from this rotor's\n" +
 			"(rotor owns them: put project rules in AGENTS.md; a symlinked skill is left alone, and one git\n" +
 			"still tracks gets the git rm --cached command to untrack it, which init never runs), installs a Claude\n" +
 			"Code SessionStart hook in .claude/settings.local.json that records the mgmt and planner sessions\n" +

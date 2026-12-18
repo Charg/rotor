@@ -159,6 +159,12 @@ No code path dispatches, grades or reviews a single ticket.
   measure`), never inline in a reconciler pass; its history is appended only by
   `director.Measurer.Run` (`goal.AppendMeasure`), and a run without a number is an `err` point,
   never progress or a regression. See `internal/director`.
+- A goal director's tick starts only from `director.PlanGoal`'s decision in a reconciler pass
+  (`planGoals` adds it to `Decision.Actions` with `Goal` set; `director.Ticker` runs it): its records are `state/director/<slug>/`
+  (`tick.json` the current tick, `ticks/` one per collected tick, `results/` the agents' results),
+  written only by `internal/director`. Its command is read only through `cfg.DirectorCommand`. A
+  tick reaches a checkpoint with its result's `checkpoint` field, never a command of its own, and
+  the person's goal commands stay `action.PersonOnly`. See `internal/director`.
 - Every `gh api` call passes `--hostname` (`doctor.RepoHost`, or a PR URL's host).
 - Make and remove detached worktrees (review, landing, a goal's measure) only with
   `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers
@@ -217,7 +223,7 @@ No code path dispatches, grades or reviews a single ticket.
   `t.TempDir()`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
-  - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
+  - `TestPlannerSkill` / `TestMgmtSkill` / `TestDirectorSkill` (`skills/skills_test.go`): phrases of the embedded
     `SKILL.md` bodies; keep a pinned phrase on one line. The frontmatter has
     `TestPlannerSkillDescription`.
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of

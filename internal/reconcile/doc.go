@@ -84,6 +84,22 @@
 // running agent's spend lags by at most that); a goal whose spend can't be read
 // gets a GoalFacts.SpendErr and never fails the pass.
 //
+// Goal directors (director.go): Observe gathers director.Facts for each active goal and each goal
+// whose last tick isn't collected (directorFacts: the tick record joined with its terminal, the
+// event log through director.FromLog, the measure history, the measure repo's default head through
+// Git, live spend and the spend of sessions since the best measure through the cost cache, the
+// goal's share, [director] quiet and gap); a goal whose facts can't be read is left out
+// (State.DirectorErr) and waits as WaitGoalFacts, as does a tick of a goal whose spend can't be
+// (GoalFacts.SpendErr). Decide's step 3c (planGoals, after review and before dispatch) adds
+// director.PlanGoal's actions as Actions with Goal set and ID zero: GoalHold and GoalWarn always,
+// Tick, CollectTick and Measure only with a Director hook (State.Directing). Tick starts an agent
+// (mayStartAgent): a pause or the account hold keeps it back as a goal Wait of kind WaitPaused or
+// WaitLimited, its debounce as WaitTick with Until; goal waits are Decision.Goals (Pass.Goals,
+// Record.Goals), never Waiting. Run arms a timer to the earliest goal Until (nextGoalWake).
+// executeGoal moves a held goal through goal.Transition (actor rotor), logs a warning on the goal's
+// event key (goal.EventKey), and calls the Director for the rest, logging its detail there; a failed
+// one backs the goal off (State.GoalBackoff).
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
@@ -69,6 +70,10 @@ type Action struct {
 	Resume bool
 	// Replaces is the terminal of the bricked worker a Replace replaces (limit.Replaced).
 	Replaces string
+	// Goal is set on a goal director's action (Tick, CollectTick, Measure, GoalHold, GoalWarn), whose
+	// ID is zero; Director is the action as director.PlanGoal planned it.
+	Goal     string
+	Director *director.Action
 }
 
 // mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
@@ -76,13 +81,16 @@ type Action struct {
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
-	case Dispatch, Redispatch, Replace, Grade, Review:
+	case Dispatch, Redispatch, Replace, Grade, Review, Tick:
 		return true
 	}
 	return false
 }
 
 func (a Action) String() string {
+	if a.Goal != "" {
+		return a.Director.String()
+	}
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Resume {
 		s += " resume"
@@ -152,7 +160,7 @@ func (w Wait) String() string { return w.ID.String() + " " + w.Reason }
 
 // same reports whether w and o are the same hold: the same job, kind and blockers.
 func (w Wait) same(o Wait) bool {
-	return w.ID == o.ID && w.Kind == o.Kind && slices.Equal(w.On, o.On)
+	return w.ID == o.ID && w.Kind == o.Kind && w.Goal == o.Goal && slices.Equal(w.On, o.On)
 }
 
 // State is everything Plan looks at.
@@ -201,16 +209,26 @@ type State struct {
 	Goals GoalFacts
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
-	Now     time.Time
+	// Directors are the goal director facts of each goal a pass may act on (directorFacts), and
+	// DirectorErr why a goal's couldn't be read. Directing says the Director hook is installed:
+	// without it, Decide plans only goal holds and budget warnings. GoalBackoff holds a goal whose
+	// last tick, collection or measure failed until the given time.
+	Directors   []director.Facts
+	DirectorErr map[string]string
+	Directing   bool
+	GoalBackoff map[string]time.Time
+	Now         time.Time
 	// Grading, Reviewing and Merging say whether the grade, review and merge hooks are installed;
 	// without one, Plan doesn't plan its actions.
 	Grading, Reviewing, Merging bool
 }
 
-// Decision is what Plan decided: the actions to take now, and the jobs it holds back.
+// Decision is what Plan decided: the actions to take now, the jobs it holds back, and the goals
+// whose tick it holds back (Wait.Goal set, ID zero).
 type Decision struct {
 	Actions []Action
 	Waiting []Wait
+	Goals   []Wait
 }
 
 // Plan returns the actions s calls for, in the order to take them.
@@ -301,6 +319,10 @@ func Decide(s State) Decision {
 			act(id, Review, "")
 		}
 	}
+	// 3c. Goal directors: collect ended ticks, then for each active goal its stop triggers, a
+	// measure after a merge, and a tick once its triggers settled (director.PlanGoal). A hold planned
+	// here keeps the goal's ready jobs back from the next pass on.
+	s.planGoals(&d, limited)
 	// 4. Replace dead workers once, then fail the job.
 	for _, u := range s.units() {
 		if u.status != ticket.InProgress {

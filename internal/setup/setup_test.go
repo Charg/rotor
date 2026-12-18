@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -145,7 +146,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
 	}
-	if got := files[".gitignore"]; got != ".claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
+	if got := files[".gitignore"]; got != ".claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n.claude/skills/rotor-director/\n" {
 		t.Fatalf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
@@ -448,7 +449,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	if files[config.FileName] != toml {
 		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
 	}
-	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n.claude/skills/rotor-director/\n" {
 		t.Errorf(".gitignore = %q", got)
 	}
 	// The config's project names the terminals.
@@ -590,16 +591,16 @@ func TestInitTrackedSkills(t *testing.T) {
 }
 
 func TestMissingIgnores(t *testing.T) {
-	const settings, mgmt, planner = ".claude/settings.local.json", ".claude/skills/rotor-mgmt/", ".claude/skills/rotor-planner/"
+	const settings, mgmt, planner, director = ".claude/settings.local.json", ".claude/skills/rotor-mgmt/", ".claude/skills/rotor-planner/", ".claude/skills/rotor-director/"
 	for _, tc := range []struct {
 		in   string
 		want []string
 	}{
-		{"", []string{settings, mgmt, planner}},
-		{settings + "\n" + mgmt + "\n" + planner + "\n", nil},
-		{"/.claude/settings.local.json\n.claude/skills/rotor-mgmt\n/.claude/skills/rotor-planner/", nil},
-		{"rotor\n# .claude/settings.local.json\n" + mgmt, []string{settings, planner}},
-		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{settings, mgmt, planner}},
+		{"", []string{settings, mgmt, planner, director}},
+		{settings + "\n" + mgmt + "\n" + planner + "\n" + director + "\n", nil},
+		{"/.claude/settings.local.json\n.claude/skills/rotor-mgmt\n/.claude/skills/rotor-planner/\n.claude/skills/rotor-director", nil},
+		{"rotor\n# .claude/settings.local.json\n" + mgmt, []string{settings, planner, director}},
+		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{settings, mgmt, planner, director}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)
@@ -641,6 +642,9 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Planner.Command, want.Planner.Command) ||
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
+	}
+	if !reflect.DeepEqual(un.Director, want.Director) {
+		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
 	}
 	if !un.Review.Enabled || !un.Review.Isolate || un.MaxReviewRounds != 2 || len(un.Reviewers()) != 5 ||
 		!slices.Equal(un.ReviewCommand(), want.Grader.Command) || !slices.Equal(un.JudgeCommand(), want.Grader.Command) {

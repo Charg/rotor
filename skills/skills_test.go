@@ -10,6 +10,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Charg/rotor/internal/escalate"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/skills"
 )
@@ -63,6 +64,9 @@ func TestMgmtSkill(t *testing.T) {
 		"`state/reports/<NNNNN>.json`", "`blocking` ones", "`rejected` ones", "max_review_rounds",
 		"write the human a short recommendation, or retry", "a waive, with your reasoning",
 		"**mgmt never runs `rotor job waive`; only the person does.**", "`rotor job waive <NNNNN> --reason \"<why>\"`",
+		// Goals: what mgmt may do, and the failures an abandoned goal causes.
+		"## `rotor: goal-<event> <slug>`", "**mgmt never raises a budget or accepts a goal.**", "rotor goal note <slug>",
+		"rotor goal pause <slug> --reason", "rotor goal status <slug>", "detail `goal abandoned`", "Fold those jobs into one short note",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
@@ -74,6 +78,31 @@ func TestMgmtSkill(t *testing.T) {
 		if strings.Contains(body, gone) {
 			t.Errorf("SKILL.md still has %q", gone)
 		}
+	}
+}
+
+func TestDirectorSkill(t *testing.T) {
+	body := parse(t, skills.Director, skills.DirectorName)
+	for _, want := range []string{
+		"rotor installs and updates this skill, so local edits are overwritten", "project-specific rules in the project's `AGENTS.md`",
+		"## The one rule", "**Act only through `rotor` commands.**", "never touch jobs you didn't create",
+		"## Read first", "acknowledge each one by id in your result", "`rotor goal status <slug> --json`",
+		"## Deciding", "queue_depth", "rotor-planner skill", "`rotor job retry <NNNNN>`", "--fresh",
+		"`rotor job supersede <NNNNN> --by <NNNNN>[,<NNNNN>...]`", "name it in your result's `checkpoint`", "`idle`",
+		"## Writing jobs", "`rotor job new --kind <kind> --slug <slug> --title \"<title>\"`", "`rotor job ready <NNNNN>`",
+		"`rotor job relate <yours> --blocked-by|--merges-after <NNNNN>`", "`rotor concern \"<title>\" --body-file <file>`",
+		"## What you can't do", "You can't waive review, raise the budget, accept, pause, resume or abandon the goal",
+		"## Done", "`rotor goal done <slug> --summary \"<why>\"`", "`done: confirm`", "`done: director`",
+		"## notes.md", "`Phase:` line first", "## Result", "`$ROTOR_RESULT`", "\"checkpoint\"",
+		"a second unusable result holds the goal (`tick-failed`)",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+	// A tick never moves its goal itself: no checkpoint command exists.
+	if strings.Contains(body, "rotor goal checkpoint") {
+		t.Error("SKILL.md names rotor goal checkpoint")
 	}
 }
 
@@ -145,7 +174,7 @@ func TestPlannerSkillDescription(t *testing.T) {
 
 // The repository's own project skills are symlinks to the embedded files.
 func TestProjectSkillsLinkEmbedded(t *testing.T) {
-	for name, embedded := range map[string][]byte{skills.MgmtName: skills.Mgmt, skills.PlannerName: skills.Planner} {
+	for name, embedded := range map[string][]byte{skills.MgmtName: skills.Mgmt, skills.PlannerName: skills.Planner, skills.DirectorName: skills.Director} {
 		dir := filepath.Join("..", ".claude", "skills", name)
 		target, err := os.Readlink(dir)
 		if err != nil {
@@ -176,12 +205,26 @@ func TestMgmtSkillMatchesLines(t *testing.T) {
 			t.Errorf("SKILL.md has no section for %q", head)
 		}
 	}
+	// Goal lines are rows of the goal section's table.
+	goalLines := []escalate.Escalation{{Event: escalate.GoalBudgetWarn, Subject: "<slug>", Reason: "<reason>"},
+		{Event: escalate.GoalConfirm, Subject: "<slug>"}, {Event: escalate.GoalMeasureBroken, Subject: "<slug>", Reason: "<reason>"}}
+	for _, h := range goal.Holds {
+		if h != goal.HoldPaused {
+			goalLines = append(goalLines, escalate.Escalation{Event: escalate.GoalHold(h), Subject: "<slug>", Reason: "<reason>"})
+		}
+	}
+	for _, e := range goalLines {
+		head, _, _ := strings.Cut(e.Line(), " - ")
+		if !bytes.Contains(skills.Mgmt, []byte("| `"+head+"` |")) {
+			t.Errorf("SKILL.md's goal table has no row for %q", head)
+		}
+	}
 }
 
 // The skills find jobs at $ROTOR_JOBS and state beside it: neither names the directories rotor
 // kept in the main checkout before (rotor migrate moves them).
 func TestSkillsNameNoLegacyPaths(t *testing.T) {
-	for name, md := range map[string][]byte{skills.MgmtName: skills.Mgmt, skills.PlannerName: skills.Planner} {
+	for name, md := range map[string][]byte{skills.MgmtName: skills.Mgmt, skills.PlannerName: skills.Planner, skills.DirectorName: skills.Director} {
 		for _, gone := range []string{home.LegacyJobs, home.LegacyState + "/"} {
 			if bytes.Contains(md, []byte(gone)) {
 				t.Errorf("%s names %s", name, gone)

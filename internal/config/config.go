@@ -101,6 +101,8 @@ type Config struct {
 	// Slots is the whole-project [slots] section: the numbered slots rotor hands its worktrees
 	// (internal/slot). Zero hands out none.
 	Slots Slots `toml:"slots"`
+	// Director is the whole-project [director] section: a goal director's tick agent and pacing.
+	Director Director `toml:"director"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
 	// ReviewCommand, JudgeCommand), never its fields' raw values.
 	Review Review `toml:"review"`
@@ -174,6 +176,7 @@ func Default(root string) Config {
 		Mgmt:              Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Planner:           Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Review:            Review{Enabled: true, Isolate: true},
+		Director:          Director{Quiet: DefaultDirectorQuiet, Gap: DefaultDirectorGap},
 		Root:              root,
 	}
 	cfg.Data, _ = home.Project(cfg.DataName())
@@ -337,6 +340,7 @@ func (c Config) validateProject() error {
 	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
 	errs = append(errs, c.Tracker.validate()...)
 	errs = append(errs, c.Slots.validate()...)
+	errs = append(errs, c.Director.validate()...)
 	return errors.Join(errs...)
 }
 

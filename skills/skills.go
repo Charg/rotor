@@ -28,6 +28,14 @@ const PlannerName = "rotor-planner"
 //go:embed rotor-planner/SKILL.md
 var Planner []byte
 
+// DirectorName is a goal director tick's skill: how to work one tick of a goal.
+const DirectorName = "rotor-director"
+
+// Director is skills/rotor-director/SKILL.md.
+//
+//go:embed rotor-director/SKILL.md
+var Director []byte
+
 // Skill is one skill rotor installs.
 type Skill struct {
 	Name string
@@ -40,10 +48,12 @@ type Skill struct {
 var All = []Skill{
 	{MgmtName, "how mgmt handles escalations", Mgmt},
 	{PlannerName, "how the planner shapes and readies jobs", Planner},
+	{DirectorName, "how a goal director's tick works its goal", Director},
 }
 
 // Dir is where skill name is installed, relative to the main checkout, slash-separated: a project
-// skill, which the Claude Code sessions in the mgmt and planner tabs (started there) load.
+// skill, which the Claude Code sessions in the mgmt and planner tabs and goal directors' ticks
+// (started there) load.
 func Dir(name string) string { return path.Join(".claude", "skills", name) }
 
 // Path is the installed SKILL.md of skill name, relative to the main checkout, slash-separated.

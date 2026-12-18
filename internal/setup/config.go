@@ -152,6 +152,15 @@ project = %q
 #   busy = "docker compose -p myproj-$ROTOR_SLOT ps -q | grep -q ."
 [slots]
 
+# A goal director's ticks: triggers (a goal job finished, failed or was sent back) settle for
+# quiet before a tick starts, and ticks start at least gap apart. Stop triggers (budget, a
+# regression, failures) never wait. Each tick runs command, which defaults to [planner]'s and then
+# [mgmt]'s; a claude command gets --session-id {session} added, and goal.md's model its --model.
+# Whole-project: in a project with a project.toml, set it there.
+[director]
+# quiet = "2m"
+# gap = "5m"
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.

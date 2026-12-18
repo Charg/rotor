@@ -163,7 +163,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	// The agent CLIs of every role of every repo, each distinct program once.
 	roles := agentRoles(cfg, true)
 	if p.Path != "" {
-		roles = []agentRole{{"mgmt", cfg.Mgmt.Command}, {"planner", cfg.Planner.Command}}
+		roles = []agentRole{{"mgmt", cfg.Mgmt.Command}, {"planner", cfg.Planner.Command}, {"director", cfg.DirectorCommand("")}}
 		for _, r := range p.Repos {
 			roles = append(roles, agentRoles(r.Config, false)...)
 		}
@@ -176,7 +176,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(CheckSkills(ctx, cfg.Root, GitFiles(d.Git))...)
 		return rs
 	}
-	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command))
+	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command), d.command("director", cfg.DirectorCommand("")))
 	add(<-agents...)
 	for i, r := range p.Repos {
 		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false, nil)...)
@@ -258,7 +258,7 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, 
 		roleAgents = append(roleAgents, []struct {
 			name string
 			config.Agent
-		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}}...)
+		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}, {"director", config.Agent{Command: cfg.DirectorCommand("")}}}...)
 	}
 	for _, a := range roleAgents {
 		add(d.command(a.name, a.Command))
