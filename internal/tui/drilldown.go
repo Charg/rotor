@@ -247,12 +247,15 @@ func (m *Model) viewContent(f *job.Job, w, h, x0, y0 int) []string {
 	return out
 }
 
-// specLines is the spec as the view shows it: the facts, a done spike's report path and first
-// lines, its question and answer, then its body.
+// specLines is the spec as the view shows it: the facts, a done spike's conclusion, report path
+// and first lines, its question and answer, then its body.
 func (m *Model) specLines(f *job.Job, w int) []string {
 	facts := m.jobFacts(f)
 	lines := slices.Clone(facts)
 	if r, ok := m.report(f); ok {
+		if c := m.conclusion(f); c != "" {
+			lines = append(lines, "", stBold.Render("conclusion")+" "+c)
+		}
 		lines = append(lines, "", stBold.Render("report")+" "+r.Path+stDim.Render(" · e opens it"))
 		for _, l := range r.Preview {
 			lines = append(lines, stDim.Render("  "+l))

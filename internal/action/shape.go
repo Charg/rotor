@@ -81,12 +81,16 @@ func (r ShapeResult) String() string {
 // Shapeable says why job f can't have a shaping session, or nil when it can: a draft is shaped,
 // and a done spike (a kind that delivers a report) with open proposals gets a triage session
 // (Triage); never the concern inbox. The board offers B exactly when it is nil.
-func Shapeable(f *job.Job) error {
+func Shapeable(f *job.Job) error { return ShapeableWith(f, OpenProposals(f)) }
+
+// ShapeableWith is Shapeable with f's open proposals already read (the board's Files), so it
+// reads no files.
+func ShapeableWith(f *job.Job, open []*proposal.Proposal) error {
 	if job.IsInbox(f) {
 		return fmt.Errorf("job %s is the concern inbox: it is never shaped", f.ID())
 	}
 	if Triage(f) {
-		if len(OpenProposals(f)) == 0 {
+		if len(open) == 0 {
 			return fmt.Errorf("job %s is a done %s with no open proposals: there is nothing to triage", f.ID(), f.Playbook().Kind)
 		}
 		return nil

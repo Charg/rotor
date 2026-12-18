@@ -33,6 +33,7 @@ const (
 	modeAnswer          // the answer form
 	modeWaive           // the waive form: the reason for waiving review
 	modeTell            // the tell form: a message for the job's worker
+	modeCloseAll        // the close-all form: the note closing a done spike's open proposals
 	modeConfirm         // a y/n confirmation of a destructive action
 	modeLog             // the selected ticket's event log
 	modeGoalNote        // a steering note for the selected goal (goal_keys.go)
@@ -134,6 +135,8 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		return m.focus(id, addr)
 	case "B":
 		return m.shape(f)
+	case "X":
+		return m.closeAll(f)
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
@@ -193,7 +196,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "P", "a", "T", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
+	case "r", "P", "a", "T", "f", "B", "X", "l", "x", "R", "W", "m", "o", "t", "D", "e":
 		return true
 	}
 	return false
@@ -379,6 +382,27 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd
 		}
+	case modeCloseAll:
+		switch key {
+		case "esc":
+			m.mode = modeBoard
+			m.answer.Blur()
+			m.notice, m.noticeErr = "close all cancelled", false
+		case "ctrl+s":
+			note := strings.TrimSpace(m.answer.Value())
+			if note == "" {
+				m.answerErr = "give a note: type one, or esc to cancel"
+				return m, nil
+			}
+			m.mode = modeBoard
+			m.answer.Blur()
+			return m, m.closeAllRun(m.target.Job, note)
+		default:
+			m.answerErr = ""
+			var cmd tea.Cmd
+			m.answer, cmd = m.answer.Update(msg)
+			return m, cmd
+		}
 	case modeTell:
 		switch key {
 		case "esc":
@@ -456,7 +480,9 @@ func (m *Model) actionHints() []string {
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(f.Status == ticket.InProgress, "T tell")
 		add(hasWorker || f.Worker != "", "f focus")
-		add(action.Shapeable(f) == nil, "B brainstorm")
+		open := m.openProposals(f)
+		add(action.ShapeableWith(f, open) == nil, "B brainstorm")
+		add(len(open) > 0, "X close all")
 		add(true, "l log")
 		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
 		add(f.Status == ticket.Failed, "R retry")
@@ -473,7 +499,7 @@ func (m *Model) actionHints() []string {
 // modalPane renders the open form (answer or log) in place of the detail pane: as tall as it needs,
 // in at most max lines. It returns nil on the board.
 func (m *Model) modalPane(w, maxH int) []string {
-	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeLog && !isGoalForm(m.mode)) || maxH < 2 {
+	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeCloseAll && m.mode != modeLog && !isGoalForm(m.mode)) || maxH < 2 {
 		return nil
 	}
 	title := m.target.String()
@@ -507,6 +533,17 @@ func (m *Model) modalPane(w, maxH int) []string {
 	case modeWaive:
 		title = "waive review of " + title
 		body = append(body, stBold.Render("reason"), stDim.Render("  the job moves to merging; the reason goes in the event log, and the PR body lists the waived findings"))
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
+	case modeCloseAll:
+		n := 0
+		if ft != nil {
+			n = len(m.openProposals(ft))
+		}
+		title = "close every open proposal of " + title
+		body = append(body, stBold.Render("note"), stDim.Render("  closes all "+proposalsText(n)+" with this outcome, for none of them taken up"))
 		body = append(body, strings.Split(m.answer.View(), "\n")...)
 		if m.answerErr != "" {
 			body = append(body, stErrText.Render(m.answerErr))
@@ -587,6 +624,8 @@ func (m *Model) modalKeys() string {
 		return "ctrl+s send · enter new line · esc cancel"
 	case modeWaive:
 		return "ctrl+s waive · enter new line · esc cancel"
+	case modeCloseAll:
+		return "ctrl+s close all · enter new line · esc cancel"
 	case modeTell, modeGoalNote, modeGoalReopen:
 		return "ctrl+s send · enter new line · esc cancel"
 	case modeGoalBudget:

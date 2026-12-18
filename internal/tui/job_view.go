@@ -283,6 +283,9 @@ func (m *Model) cardState(f *job.Job) (string, []hit) {
 	if active(f.Status) && m.core == coreUp {
 		return stErrText.Render(glyphFailed + " no worker"), nil
 	}
+	if c := m.conclusion(f); c != "" {
+		return stDim.Render(c), nil
+	}
 	return "", nil
 }
 

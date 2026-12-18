@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -65,6 +66,9 @@ type Files struct {
 	// Reports are the reports of done jobs whose kind delivers one (a spike), by job
 	// serial: only those with a report.md.
 	Reports map[int]Report
+	// Proposals are the kept proposals (internal/proposal) of done jobs whose kind delivers a
+	// report (a spike), open and closed, by job serial: only those with any.
+	Proposals map[int][]*proposal.Proposal
 	// Reviews are the jobs' code reviews (a report, or records while in review), by job serial:
 	// only those with one.
 	Reviews map[int]Review
@@ -97,6 +101,18 @@ func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
 				f.Reports = map[int]Report{}
 			}
 			f.Reports[ft.Serial] = r
+		}
+		if action.Triage(ft) {
+			ps, err := proposal.LoadKept(ft)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("spike %s: %w", ft.ID(), err))
+			}
+			if len(ps) > 0 {
+				if f.Proposals == nil {
+					f.Proposals = map[int][]*proposal.Proposal{}
+				}
+				f.Proposals[ft.Serial] = ps
+			}
 		}
 		switch r, ok, err := readReview(data, ft); {
 		case err != nil:
@@ -194,6 +210,8 @@ func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
 type Report struct {
 	Path    string
 	Preview []string
+	// Conclusion is the report's ## Conclusion (job.Conclusion), "" for a report without one.
+	Conclusion string
 }
 
 // ReportPreview is how many of a report's first lines the board keeps.
@@ -211,7 +229,7 @@ func readReport(f *job.Job) (Report, bool) {
 		return Report{}, false
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	return Report{Path: path, Preview: lines[:min(len(lines), ReportPreview)]}, true
+	return Report{Path: path, Preview: lines[:min(len(lines), ReportPreview)], Conclusion: job.Conclusion(data)}, true
 }
 
 func readVerdict(data string, id ticket.ID) (Verdict, error) {
