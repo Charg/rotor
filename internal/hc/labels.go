@@ -69,12 +69,6 @@ func (t Terminal) Measures(slug string) bool {
 	return t.Label(LabelRole) == RoleMeasurer && t.Label(LabelGoal) == slug && t.Live()
 }
 
-// Directs reports whether the terminal is a director tick of goal slug (RoleDirector, LabelGoal),
-// live or not.
-func (t Terminal) Directs(slug string) bool {
-	return t.Label(LabelRole) == RoleDirector && t.Label(LabelGoal) == slug
-}
-
 // Job returns the job serial the terminal is labelled with (LabelJob).
 func (t Terminal) Job() string { return t.Label(LabelJob) }
 
