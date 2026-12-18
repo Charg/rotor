@@ -25,7 +25,7 @@ func newGoalCmd(a *app) *cobra.Command {
 	group(cmd)
 	cmd.AddCommand(newGoalNewCmd(a), newGoalShapeCmd(a), newGoalStartCmd(a), newGoalPauseCmd(a), newGoalResumeCmd(a),
 		newGoalBudgetCmd(a), newGoalNoteCmd(a), newGoalStatusCmd(a), newGoalLsCmd(a), newGoalMeasureCmd(a),
-		newGoalDoneCmd(a), newGoalAcceptCmd(a), newGoalReopenCmd(a), newGoalAbandonCmd(a))
+		newGoalDoneCmd(a), newGoalAcceptCmd(a), newGoalReopenCmd(a), newGoalAbandonCmd(a), newGoalTickCmd(a))
 	return cmd
 }
 

@@ -36,8 +36,9 @@ func (m *Model) helpGroups() []helpGroup {
 	return []helpGroup{
 		{"Job", jobHints},
 		{"Board", []string{"←→↑↓ move", "enter open", "/ filter", "esc clear filter", "i inbox"}},
+		{"Goal", goalHelp},
 		{"View", []string{"v kanban", "tab detail", "s screen", "b drafts", "d done", "y copy", "drag copy text", m.mouseHint()}},
-		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g m mgmt", "g p planner", "? keys", "q quit"})},
+		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g g goals", "g m mgmt", "g p planner", "? keys", "q quit"})},
 	}
 }
 

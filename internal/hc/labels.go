@@ -45,6 +45,10 @@ const (
 	// RoleDirector is a goal director's tick, labelled with LabelGoal and LabelTick, never LabelJob:
 	// it works toward a goal, not on a job.
 	RoleDirector = "director"
+	// RoleFork is a person's fork of a director tick's session, questioning it from the board (c
+	// in the Goals view, rotor goal tick --fork), labelled with LabelGoal and LabelTick. It is no
+	// tick: the director's guards and the reconciler leave it alone.
+	RoleFork = "fork"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a

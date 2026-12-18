@@ -1,31 +1,31 @@
                                                                                                         ● core · 4 terms
 
 ─ keys (? or esc closes) ───────────────────────────────────────────────────────────────────────────────────────────────
-Job                       Board                     View                      App
-r      ready              ←→↑↓   move               v      kanban             p      pause
-P      park               enter  open               tab    detail             g      go to
-a      answer             /      filter             s      screen             g m    mgmt
-T      tell               esc    clear filter       b      drafts             g p    planner
-f      focus              i      inbox              d      done               ?      keys
-B      brainstorm                                   y      copy               q      quit
-l      log                                          drag   copy text
-x      fail                                         M      mouse on
-R      retry
-W      waive
-m      merge
-o      open PR
-t      tracker
-D      reap
-e      report
+Job                       Board                     Goal                      View
+r      ready              ←→↑↓   move               g g    goals              v      kanban
+P      park               enter  open               ↑↓     select goal        tab    detail
+a      answer             /      filter             tab    expand tick        s      screen
+T      tell               esc    clear filter       [      older tick         b      drafts
+f      focus              i      inbox              ]      newer tick         d      done
+B      brainstorm                                   n      note               y      copy
+l      log                                          p      pause/resume       drag   copy text
+x      fail                                         a      accept             M      mouse on
+R      retry                                        r      reopen
+W      waive                                        b      budget
+m      merge                                        l      transcript
+o      open PR                                      c      fork tick
+t      tracker                                      s      tick screen
+D      reap                                         J      goal's jobs
+e      report                                       esc    back
 
-
-
-
-
-
-
-
-
+App
+p      pause
+g      go to
+g g    goals
+g m    mgmt
+g p    planner
+?      keys
+q      quit
 
 
 

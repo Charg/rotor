@@ -72,6 +72,9 @@ func (m *Model) Render() string {
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
 	}
+	if m.goalFilter != "" {
+		top = append(top, m.goalFilterLine(w))
+	}
 	if m.height >= minGapHeight {
 		top = append(top, "")
 	}
@@ -80,7 +83,7 @@ func (m *Model) Render() string {
 
 	rest := m.height - len(top) - len(foot)
 	var detail []string
-	onBoard := m.viewing == 0 && !m.helpOpen && !m.inboxOpen && m.showDetail && m.selectedJob() != nil
+	onBoard := m.viewing == 0 && !m.helpOpen && !m.inboxOpen && !m.goalsOpen && m.showDetail && m.selectedJob() != nil
 	var board []string
 	if pane := m.modalPane(w, rest-1); pane != nil {
 		detail = pane
@@ -112,6 +115,8 @@ func (m *Model) Render() string {
 			board = m.helpView(w, rest, len(top))
 		case m.viewing != 0:
 			board = m.jobView(w, rest, len(top))
+		case m.goalsOpen:
+			board = m.goalsView(w, rest, len(top))
 		case m.inboxOpen:
 			board = m.inboxView(w, rest, len(top))
 		case !m.kanban:
@@ -190,6 +195,9 @@ func (m *Model) footerHints() []string {
 	if m.helpOpen {
 		return []string{"esc close", "q quit"}
 	}
+	if m.goalsOpen {
+		return slices.Concat(m.goalHints(m.selectedGoal()), goalsNavHints)
+	}
 	if m.inboxOpen {
 		return inboxHints(m.mouseHint())
 	}
@@ -205,6 +213,9 @@ func (m *Model) footerGroups() [][]string {
 		return [][]string{hints}
 	}
 	n := len(m.actionHints())
+	if m.goalsOpen {
+		n = len(m.goalHints(m.selectedGoal()))
+	}
 	if n == 0 {
 		return [][]string{hints}
 	}
@@ -594,7 +605,7 @@ func (m *Model) stacked(w, h, y0 int) []string {
 // sectionHead is an attention list section's heading: its title as a pill, its card count and
 // how many of them are held.
 func (m *Model) sectionHead(s group) string {
-	head := stPill.Render(" "+s.title+" ") + stDim.Render(fmt.Sprintf(" %d", len(s.cards)))
+	head := stPill.Render(" "+s.title+" ") + stDim.Render(fmt.Sprintf(" %d", len(s.goals)+len(s.cards)))
 	if n := m.heldCount(column{cards: s.cards}); n > 0 {
 		head += stHeld.Render(fmt.Sprintf(" (%d held)", n))
 	}
@@ -672,6 +683,9 @@ func (m *Model) sectionBlocks(s group, i, w int, line func(target) [][]hit) []bl
 		return []block{{lines: []string{head + stDim.Render("  (d to show)")}, hits: headHit}}
 	}
 	blocks = append(blocks, block{lines: []string{head}, hits: headHit})
+	for _, g := range s.goals {
+		blocks = append(blocks, m.goalCalloutBlock(g, w))
+	}
 	for _, f := range s.cards {
 		lines, hits := m.jobCardHits(f, w)
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})

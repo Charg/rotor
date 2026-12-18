@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
@@ -67,6 +68,9 @@ type Files struct {
 	// Reviews are the jobs' code reviews (a report, or records while in review), by job serial:
 	// only those with one.
 	Reviews map[int]Review
+	// Goals are the project's goals (internal/goal), by slug, each with its live spend, measure
+	// history and director records (loadGoals).
+	Goals []GoalInfo
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
 	// decision. The tickets are still usable.
 	Err error
@@ -74,7 +78,11 @@ type Files struct {
 
 // LoadFiles reads the board's files under the main checkout root. Only a failure to list the
 // tickets is an error; a bad event log or verdict lands in Files.Err.
-func LoadFiles(data string) (Files, error) {
+func LoadFiles(data string) (Files, error) { return loadFiles(data, nil) }
+
+// loadFiles is LoadFiles reading goal spend through cache (nil: a fresh one), which the file
+// watcher keeps between loads so a reload summarises only the transcripts that grew.
+func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
 	jobs, err := job.Load(data)
 	if err != nil {
 		return Files{}, err
@@ -139,6 +147,12 @@ func LoadFiles(data string) (Files, error) {
 	if f.Decision, err = reconcile.LoadRecord(data); err != nil {
 		errs = append(errs, err)
 	}
+	if cache == nil {
+		cache = cost.NewSpendCache(cost.ConfigDir(), data)
+	}
+	var gerrs []error
+	f.Goals, gerrs = loadGoals(data, jobs.Jobs, f.Events, cache)
+	errs = append(errs, gerrs...)
 	f.PRs = merge.LoadPRSnapshots(data)
 	f.Autos = merge.LoadAutoLands(data)
 	for _, t := range store.Tickets {

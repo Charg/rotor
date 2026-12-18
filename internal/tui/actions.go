@@ -29,12 +29,15 @@ const FailReason = "failed from the board"
 type mode int
 
 const (
-	modeBoard   mode = iota
-	modeAnswer       // the answer form
-	modeWaive        // the waive form: the reason for waiving review
-	modeTell         // the tell form: a message for the job's worker
-	modeConfirm      // a y/n confirmation of a destructive action
-	modeLog          // the selected ticket's event log
+	modeBoard      mode = iota
+	modeAnswer          // the answer form
+	modeWaive           // the waive form: the reason for waiving review
+	modeTell            // the tell form: a message for the job's worker
+	modeConfirm         // a y/n confirmation of a destructive action
+	modeLog             // the selected ticket's event log
+	modeGoalNote        // a steering note for the selected goal (goal_keys.go)
+	modeGoalReopen      // the reopen form: what a goal proposed done still misses
+	modeGoalBudget      // the goal budget form
 )
 
 // confirmation is a destructive action waiting for y.
@@ -324,6 +327,9 @@ func (m *Model) attach(addr, what string) tea.Cmd {
 // modalKey handles a key while a form is open.
 func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if isGoalForm(m.mode) {
+		return m.goalFormKey(msg)
+	}
 	switch m.mode {
 	case modeConfirm:
 		run := m.confirm.run
@@ -467,7 +473,7 @@ func (m *Model) actionHints() []string {
 // modalPane renders the open form (answer or log) in place of the detail pane: as tall as it needs,
 // in at most max lines. It returns nil on the board.
 func (m *Model) modalPane(w, maxH int) []string {
-	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeLog) || maxH < 2 {
+	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeLog && !isGoalForm(m.mode)) || maxH < 2 {
 		return nil
 	}
 	title := m.target.String()
@@ -477,6 +483,12 @@ func (m *Model) modalPane(w, maxH int) []string {
 	}
 	var body []string
 	switch m.mode {
+	case modeGoalNote, modeGoalReopen, modeGoalBudget:
+		title, body = m.goalFormPane()
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
 	case modeAnswer:
 		title = "answer " + title
 		q := ""
@@ -575,8 +587,10 @@ func (m *Model) modalKeys() string {
 		return "ctrl+s send · enter new line · esc cancel"
 	case modeWaive:
 		return "ctrl+s waive · enter new line · esc cancel"
-	case modeTell:
+	case modeTell, modeGoalNote, modeGoalReopen:
 		return "ctrl+s send · enter new line · esc cancel"
+	case modeGoalBudget:
+		return "ctrl+s set · esc cancel"
 	case modeLog:
 		return "jk scroll · esc close"
 	case modeConfirm:

@@ -88,6 +88,11 @@ type Options struct {
 	Attach func(addr string) tea.Cmd
 	// Edit, if set, replaces running $EDITOR on a file, such as a spike's report (tests).
 	Edit func(path string) tea.Cmd
+	// Page, if set, replaces running $PAGER on text, such as a tick's transcript (tests).
+	Page func(title, text string) tea.Cmd
+	// Transcript finds a Claude Code session's transcript (cost.Find when nil): a tick's for l
+	// and c in the Goals view.
+	Transcript func(id string) (string, error)
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
@@ -144,6 +149,19 @@ type Model struct {
 	// to return to.
 	inboxOpen bool
 	boardSel  ticket.ID
+
+	// goalsOpen shows the Goals view (g g, goals.go) in place of the board, its cursor on goal
+	// goalSel (a slug) and its timeline on tick tickSel (0: the newest). It keeps the board's
+	// selection in boardSel, as the inbox view does.
+	goalsOpen bool
+	goalSel   string
+	tickSel   int
+	// tickOpen expands the timeline's selected tick (tab in the Goals view, ticks.go).
+	tickOpen bool
+	// goalTarget is the goal a goal form (note, reopen, budget) is for.
+	goalTarget string
+	// goalFilter limits the job list to one goal's jobs (J in the Goals view); esc clears it.
+	goalFilter string
 
 	// helpOpen shows the help overlay, which lists every board key, in place of the board.
 	helpOpen bool
@@ -260,6 +278,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.readSelected()
 	case CoreMsg:
 		return m, m.applyCore(msg.Event)
+	case pagedMsg:
+		return m, m.page(msg)
 	case screenMsg:
 		delete(m.reading, msg.addr)
 		m.screens[msg.addr] = screen{text: msg.text, err: msg.err}
@@ -317,7 +337,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleKey(msg)
 	default:
-		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell {
+		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell || isGoalForm(m.mode) {
 			var cmd tea.Cmd
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd
@@ -391,6 +411,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	} else if cmd, ok := m.goKey(key); ok {
 		return m, cmd
 	}
+	if m.goalsOpen {
+		if cmd, ok := m.goalsKey(key); ok {
+			return m, cmd
+		}
+	}
 	if cmd, ok := m.actionKey(key); ok {
 		return m, cmd
 	}
@@ -414,6 +439,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.inboxOpen && m.filter.Value() == "" {
 			m.closeInbox()
 			break
+		}
+		if m.filter.Value() == "" {
+			m.goalFilter = ""
 		}
 		m.filter.SetValue("")
 		m.fixSelection()
@@ -537,6 +565,8 @@ type group struct {
 	done bool
 	// rail is the style of the rail along the section's rows, chosen by what the section means.
 	rail *lipgloss.Style
+	// goals are the goals with a goalCallout, at the top of Needs you (only there).
+	goals []*GoalInfo
 }
 
 // ids are the selection keys of the section's cards, in order.
@@ -549,8 +579,9 @@ func (s group) ids() []ticket.ID {
 }
 
 // sections returns the attention list's sections in order, after the done toggle and the filter:
-// Needs you (every job with a jobCallout, whatever its status), Running, Queued, Drafts and Done.
-// Empty sections are left out, except Needs you while the inbox has open concerns.
+// Needs you (every goal with a goalCallout, then every job with a jobCallout, whatever its
+// status), Running, Queued, Drafts and Done. Empty sections are left out, except Needs you while
+// the inbox has open concerns.
 func (m *Model) sections() []group {
 	needs := group{title: "Needs you", rail: &stRailWarn}
 	running := group{title: "Running", rail: &stRailInfo}
@@ -577,7 +608,8 @@ func (m *Model) sections() []group {
 		}
 	}
 	var out []group
-	if len(needs.cards) > 0 || len(m.openConcerns()) > 0 {
+	needs.goals = m.goalCalloutGoals()
+	if len(needs.cards) > 0 || len(needs.goals) > 0 || len(m.openConcerns()) > 0 {
 		out = append(out, needs)
 	}
 	for _, s := range []group{running, queued, drafts, done} {
@@ -650,6 +682,9 @@ func (m *Model) closeInbox() {
 // matches reports whether a job passes the filter, on its id, title, slug or status or any of
 // its tickets' titles.
 func (m *Model) matches(f *job.Job) bool {
+	if m.goalFilter != "" && f.Goal != m.goalFilter {
+		return false
+	}
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
@@ -669,6 +704,10 @@ func (m *Model) matches(f *job.Job) bool {
 // selectable returns the cards the cursor can visit, column by column (on the attention list,
 // section by section): in the inbox view, its concerns as one column.
 func (m *Model) selectable() [][]ticket.ID {
+	if m.goalsOpen {
+		// The Goals view's cursor is goalSel: no job is selected there.
+		return nil
+	}
 	if m.inboxOpen {
 		var ids []ticket.ID
 		for _, t := range m.shownConcerns() {
@@ -707,8 +746,12 @@ func (m *Model) position(cols [][]ticket.ID) (int, int) {
 	return -1, -1
 }
 
-// fixSelection keeps the cursor on a visible card, falling back to the first one.
+// fixSelection keeps the cursor on a visible card, falling back to the first one; in the Goals
+// view, on a listed goal (fixGoalSel).
 func (m *Model) fixSelection() {
+	if m.goalsOpen {
+		m.fixGoalSel()
+	}
 	cols := m.selectable()
 	if ci, _ := m.position(cols); ci >= 0 {
 		return
@@ -768,6 +811,9 @@ func (m *Model) selectedJob() *job.Job {
 
 // selectedWorker returns the worker terminal of the selected card.
 func (m *Model) selectedWorker() (hc.Terminal, bool) {
+	if m.goalsOpen {
+		return m.tickTerminal(m.selectedGoal())
+	}
 	if f := m.selectedJob(); f != nil {
 		return m.jobWorker(f)
 	}
