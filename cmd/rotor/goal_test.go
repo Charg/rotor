@@ -307,3 +307,38 @@ func TestGoalSpendLive(t *testing.T) {
 		t.Errorf("resume once raised = %q, %v", out, err)
 	}
 }
+
+// goal measure --run measures the goal here and appends the point; status shows the history, err
+// points included.
+func TestGoalMeasureRun(t *testing.T) {
+	repo, data := goalProject(t)
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: |-\n    echo checking; echo 3\n---\n# parser - Port the parser\n")
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	out, _, err := run(t, "-C", repo, "goal", "measure", "--run", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "checking") || !strings.Contains(out, "measure: 3") {
+		t.Errorf("--run printed:\n%s", out)
+	}
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: exit 4\n---\n# parser - Port the parser\n")
+	if _, _, err := run(t, "-C", repo, "goal", "measure", "--run", "parser"); err == nil || !strings.Contains(err.Error(), "exit status 4") {
+		t.Errorf("--run of a crashing measure: %v", err)
+	}
+	pts, err := goal.Measures(data, "parser")
+	if err != nil || len(pts) != 2 || pts[0].Passing != 3 || pts[0].Head != head || pts[1].Err != "exit status 4" {
+		t.Fatalf("history = %+v, %v", pts, err)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(fields(out), "\n")
+	for _, want := range []string{"measure: 3 (exit 4)", "MEASURED HEAD RESULT", head[:12] + " 3", head[:12] + " err: exit status 4"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
+	}
+}

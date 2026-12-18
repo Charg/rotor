@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
@@ -174,6 +175,11 @@ type GoalStatus struct {
 	Spent cost.Spend `json:"spent"`
 	// Measure is the goal's last usable measure point, nil with none.
 	Measure *goal.Point `json:"measure,omitempty"`
+	// Measures is the goal's measure history, oldest first, err points included.
+	Measures []goal.Point `json:"measures,omitempty"`
+	// Measuring is the record of a measure run started and not finished (director.Record), nil
+	// with none.
+	Measuring *director.Record `json:"measuring,omitempty"`
 }
 
 // GoalStatusOf reads goal slug's GoalStatus.
@@ -231,12 +237,21 @@ func goalStatus(data string, g *goal.Goal, jobs []*job.Job, evs []events.Event, 
 		return st, err
 	}
 	st.Spend, st.Spent = spend.Dollars(), spend
-	p, ok, err := goal.LastMeasure(data, g.Slug)
+	if st.Measures, err = goal.Measures(data, g.Slug); err != nil {
+		return st, err
+	}
+	for i := len(st.Measures) - 1; i >= 0; i-- {
+		if st.Measures[i].Err == "" {
+			st.Measure = &st.Measures[i]
+			break
+		}
+	}
+	rec, ok, err := director.ReadRecord(data, g.Slug)
 	if err != nil {
 		return st, err
 	}
-	if ok {
-		st.Measure = &p
+	if ok && rec.Finished == nil {
+		st.Measuring = &rec
 	}
 	return st, nil
 }

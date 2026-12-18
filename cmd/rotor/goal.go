@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -23,7 +24,7 @@ func newGoalCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "goal", Short: "Write, start, steer and inspect goals a director works toward"}
 	group(cmd)
 	cmd.AddCommand(newGoalNewCmd(a), newGoalShapeCmd(a), newGoalStartCmd(a), newGoalPauseCmd(a), newGoalResumeCmd(a),
-		newGoalBudgetCmd(a), newGoalNoteCmd(a), newGoalStatusCmd(a), newGoalLsCmd(a),
+		newGoalBudgetCmd(a), newGoalNoteCmd(a), newGoalStatusCmd(a), newGoalLsCmd(a), newGoalMeasureCmd(a),
 		newGoalDoneCmd(a), newGoalAcceptCmd(a), newGoalReopenCmd(a), newGoalAbandonCmd(a))
 	return cmd
 }
@@ -302,8 +303,14 @@ func newGoalStatusCmd(a *app) *cobra.Command {
 				}
 				fmt.Fprintf(w, "measure:\t%s (%s)\n", m, st.Goal.Measure.Command)
 			}
+			if r := st.Measuring; r != nil {
+				fmt.Fprintf(w, "measuring:\t%s since %s (terminal %s)\n", shortSHA(r.Head), r.Started.Local().Format(time.DateTime), r.Terminal)
+			}
 			fmt.Fprintf(w, "jobs:\t%s\n", goalJobCounts(st))
 			if err := w.Flush(); err != nil {
+				return err
+			}
+			if err := a.printMeasures(st.Measures); err != nil {
 				return err
 			}
 			var rows [][]string
@@ -328,6 +335,35 @@ func newGoalStatusCmd(a *app) *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
+
+// measureRows is how many of a goal's latest measure points rotor goal status shows.
+const measureRows = 10
+
+// printMeasures prints the last measureRows points of a goal's measure history, newest last:
+// time, head and the result or why it has none.
+func (a *app) printMeasures(pts []goal.Point) error {
+	if len(pts) == 0 {
+		return nil
+	}
+	fmt.Fprintln(a.stdout)
+	if n := len(pts) - measureRows; n > 0 {
+		fmt.Fprintf(a.stdout, "measure history (last %d of %d):\n", measureRows, len(pts))
+		pts = pts[n:]
+	}
+	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "MEASURED\tHEAD\tRESULT")
+	for _, p := range pts {
+		res := p.String()
+		if p.Err != "" {
+			res = "err: " + p.Err
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", p.TS.Local().Format(time.DateTime), shortSHA(p.Head), res)
+	}
+	return w.Flush()
+}
+
+// shortSHA is a commit's first 12 characters.
+func shortSHA(sha string) string { return sha[:min(12, len(sha))] }
 
 func newGoalLsCmd(a *app) *cobra.Command {
 	var asJSON bool

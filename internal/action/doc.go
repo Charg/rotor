@@ -66,7 +66,8 @@
 //
 // Goals (goal*.go) are worked the same way: each `rotor goal` command calls one function here
 // (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal,
-// DoneGoal, AcceptGoal, ReopenGoal, AbandonGoal), which moves the goal only through goal.Transition
+// DoneGoal, AcceptGoal, ReopenGoal, AbandonGoal, MeasureGoal and RunGoalMeasure, the latter two
+// through internal/director's Measurer), which moves the goal only through goal.Transition
 // or goal.Update. The caller guards who may run it: PersonOnly for start, resume, budget, accept,
 // reopen and abandon, PersonOrMgmt for pause, NotMgmt for new; done is the director's, which the
 // rules enforce. AbandonGoal parks the goal's never-dispatched ready jobs (ParkJob) and fails those

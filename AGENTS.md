@@ -155,6 +155,10 @@ No code path dispatches, grades or reviews a single ticket.
   and a shaping session by `Terminal.Shapes()`. See `internal/hc`.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
+- A goal's measure runs only in its measurer terminal (`director.Measurer.Start`, `rotor goal
+  measure`), never inline in a reconciler pass; its history is appended only by
+  `director.Measurer.Run` (`goal.AppendMeasure`), and a run without a number is an `err` point,
+  never progress or a regression. See `internal/director`.
 - Every `gh api` call passes `--hostname` (`doctor.RepoHost`, or a PR URL's host).
 - Make and remove detached worktrees (review, landing, a goal's measure) only with
   `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers

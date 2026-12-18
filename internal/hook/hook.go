@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -44,24 +45,50 @@ func Run(ctx context.Context, dir string, env map[string]string, commands []stri
 	if timeout <= 0 {
 		timeout = Timeout
 	}
-	environ := os.Environ()
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		environ = append(environ, k+"="+env[k])
-	}
+	environ := environ(env)
 	for _, c := range commands {
-		if err := run(ctx, dir, environ, c, timeout); err != nil {
+		if err := run(ctx, dir, environ, c, timeout, nil, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func run(ctx context.Context, dir string, environ []string, command string, timeout time.Duration) error {
+// Output runs command through sh -c in dir with env added to rotor's own environment, as Run
+// does (timeout, Timeout when zero, and the same *Error on failure, its Tail of the combined
+// output), and returns its stdout, also when it failed. A goal's measure runs through it
+// (internal/director).
+func Output(ctx context.Context, dir string, env map[string]string, command string, timeout time.Duration) ([]byte, error) {
+	return OutputTo(ctx, dir, env, command, timeout, nil)
+}
+
+// OutputTo is Output that also copies the command's stdout and stderr to w as they come (nil: no
+// copy), so a terminal running it shows its progress.
+func OutputTo(ctx context.Context, dir string, env map[string]string, command string, timeout time.Duration, w io.Writer) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = Timeout
+	}
+	var stdout syncBuffer
+	err := run(ctx, dir, environ(env), command, timeout, &stdout, w)
+	return []byte(stdout.String()), err
+}
+
+// environ is rotor's environment with env added, in key order.
+func environ(env map[string]string) []string {
+	out := os.Environ()
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
+// run runs command; its stdout also goes to stdout and both streams to tee when they are set.
+func run(ctx context.Context, dir string, environ []string, command string, timeout time.Duration, stdout, tee io.Writer) error {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "sh", "-c", command)
@@ -70,7 +97,15 @@ func run(ctx context.Context, dir string, environ []string, command string, time
 	// Run past the timeout.
 	cmd.WaitDelay = 5 * time.Second
 	var buf syncBuffer
-	cmd.Stdout, cmd.Stderr = &buf, &buf
+	var out, errs io.Writer = &buf, &buf
+	if tee != nil {
+		tee = &syncWriter{w: tee}
+		out, errs = io.MultiWriter(out, tee), io.MultiWriter(errs, tee)
+	}
+	if stdout != nil {
+		out = io.MultiWriter(out, stdout)
+	}
+	cmd.Stdout, cmd.Stderr = out, errs
 	err := cmd.Run()
 	if err == nil {
 		return nil
@@ -99,6 +134,18 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+// syncWriter serialises writes to w from a command's two streams.
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
 }
 
 // lastLines returns the last n lines of s, trimmed.

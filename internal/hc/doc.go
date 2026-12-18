@@ -10,8 +10,8 @@
 // (LabelProject, LabelJob, LabelGrades, LabelReviewer, RoleWorker, RoleReviewer, RoleJudge,
 // RoleVerifier, RoleShaper, ...), never inline strings. Find terminals by label, not name: a job's
 // through Terminal.Job or ListJob. Terminal.Judges is true for a terminal that judges a job's work
-// rather than doing it (grader, reviewer, judge, landing verifier); Terminal.Shapes for a shaping
-// session. SendWhenReady types into a terminal; its terminal.send if accepts only idle or working,
+// rather than doing it (grader, reviewer, judge, landing verifier, a goal's measurer, labelled
+// LabelGoal: Terminal.Measures); Terminal.Shapes for a shaping session. SendWhenReady types into a terminal; its terminal.send if accepts only idle or working,
 // so a done terminal needs a status check first.
 //
 // hctest is an in-memory API and an in-process socket server, as strict as the real core (it

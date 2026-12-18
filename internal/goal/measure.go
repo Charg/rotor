@@ -15,7 +15,7 @@ import (
 )
 
 // MeasureFile is goal slug's measure history, one Point per line, under the project's data
-// directory data. The measure runner (a later job) appends to it.
+// directory data. The measure runner (internal/director) appends to it (AppendMeasure).
 func MeasureFile(data, slug string) string {
 	return filepath.Join(data, StateDir, slug, "measure.jsonl")
 }
@@ -23,10 +23,12 @@ func MeasureFile(data, slug string) string {
 // Point is one run of a goal's measure. Total is 0 for a measure that prints a bare number. A run
 // that failed has Err and no usable value.
 type Point struct {
-	TS      time.Time `json:"ts"`
-	Passing float64   `json:"passing"`
-	Total   float64   `json:"total,omitempty"`
-	Err     string    `json:"err,omitempty"`
+	TS time.Time `json:"ts"`
+	// Head is the commit the measure ran at: the measure repo's default branch's head.
+	Head    string  `json:"head,omitempty"`
+	Passing float64 `json:"passing"`
+	Total   float64 `json:"total,omitempty"`
+	Err     string  `json:"err,omitempty"`
 }
 
 func (p Point) String() string {
@@ -39,13 +41,26 @@ func (p Point) String() string {
 // LastMeasure returns goal slug's last usable measure point (no Err); ok is false when there is
 // none.
 func LastMeasure(data, slug string) (p Point, ok bool, err error) {
+	pts, err := Measures(data, slug)
+	for _, q := range pts {
+		if q.Err == "" {
+			p, ok = q, true
+		}
+	}
+	return p, ok, err
+}
+
+// Measures returns goal slug's measure history, oldest first, err points included; none when it
+// has never been measured.
+func Measures(data, slug string) ([]Point, error) {
 	b, err := os.ReadFile(MeasureFile(data, slug))
 	if errors.Is(err, fs.ErrNotExist) {
-		return Point{}, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return Point{}, false, err
+		return nil, err
 	}
+	var out []Point
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for n := 1; sc.Scan(); n++ {
 		line := bytes.TrimSpace(sc.Bytes())
@@ -54,13 +69,29 @@ func LastMeasure(data, slug string) (p Point, ok bool, err error) {
 		}
 		var q Point
 		if err := json.Unmarshal(line, &q); err != nil {
-			return Point{}, false, fmt.Errorf("%s:%d: %w", MeasureFile(data, slug), n, err)
+			return nil, fmt.Errorf("%s:%d: %w", MeasureFile(data, slug), n, err)
 		}
-		if q.Err == "" {
-			p, ok = q, true
-		}
+		out = append(out, q)
 	}
-	return p, ok, sc.Err()
+	return out, sc.Err()
+}
+
+// AppendMeasure appends p to goal slug's measure history (MeasureFile), one JSON line.
+func AppendMeasure(data, slug string, p Point) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	path := MeasureFile(data, slug)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	return errors.Join(err, f.Close())
 }
 
 // Met reports whether p meets done_when expr: a comparison (==, !=, >=, <=, >, <) of two products
