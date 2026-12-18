@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.0](https://github.com/Charg/rotor/compare/v0.6.0...v0.7.0) (2026-12-18)
+
+
+### Features
+
+* **director-authority:** Goal director 2/6: what a director may do to jobs ([#144](https://github.com/Charg/rotor/issues/144)) ([e468a72](https://github.com/Charg/rotor/commit/e468a72967617f25cf13c3e7a9a89b6cff1ad5ca))
+* **director-ticks:** Goal director 5/6: director ticks ([#147](https://github.com/Charg/rotor/issues/147)) ([c4454c1](https://github.com/Charg/rotor/commit/c4454c11351008d40f31df5649f496676c7dde47))
+* **goal-shares:** Goal director 3/6: weighted worker shares and goal holds ([#145](https://github.com/Charg/rotor/issues/145)) ([1fdc2ed](https://github.com/Charg/rotor/commit/1fdc2ed228b8af04c97d4c3b351a93c147a1fc26))
+* **goal-spend-measure:** Goal director 4/6: live goal spend and the measure runner ([#146](https://github.com/Charg/rotor/issues/146)) ([bed1c6e](https://github.com/Charg/rotor/commit/bed1c6ea0bd8eaf9d4941b8becdeaddf4f61aa6d))
+* **goals-board:** Goal director 6/6: the Goals view on the board ([#148](https://github.com/Charg/rotor/issues/148)) ([7d407fd](https://github.com/Charg/rotor/commit/7d407fd341bbe687341fe8884e5a075ae37a5619))
+* **goals-model:** Goal director 1/6: goals, their state machine and rotor goal commands ([#142](https://github.com/Charg/rotor/issues/142)) ([17a30af](https://github.com/Charg/rotor/commit/17a30aff66bde4ab20b508d1c7c94c3341801bc4))
+* **spike-proposals:** Spikes return proposals, triaged with the planner ([#149](https://github.com/Charg/rotor/issues/149)) ([7e39bdc](https://github.com/Charg/rotor/commit/7e39bdce9eed281e073346b5a076fcf4ed48107d))
+* **tui-copy:** Select and copy text in the board's right-hand pane ([#139](https://github.com/Charg/rotor/issues/139)) ([74b41fc](https://github.com/Charg/rotor/commit/74b41fc49adeb995e897a9734e384803457ac425))
+
+
+### Performance Improvements
+
+* **cost-find-fast:** Find a session's transcript without globbing every Claude project dir ([#141](https://github.com/Charg/rotor/issues/141)) ([3fa62e8](https://github.com/Charg/rotor/commit/3fa62e8d3a2ccf642688202ceae2e54f9a067a76))
+
 ## [0.6.0](https://github.com/Charg/rotor/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
