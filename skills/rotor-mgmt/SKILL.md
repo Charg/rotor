@@ -162,13 +162,15 @@ What you add is what one worker can't see: gotchas that several workers had to d
 6. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
    in **Anything you notice**, not into a new job.
 
-A spike's line is `rotor: job-done <job> (spike) - see $ROTOR_JOBS/<job>/report.md`, with the
-path spelled out. A spike answers questions with a report instead of a PR, so there is nothing
-merged to learn from in the usual way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in
-`$EDITOR`). Tell the human the report is ready, with its path and a two- or three-line gist of
-its recommendation, and that its follow-ups are in the concern inbox for the planner (they arrive
-as `rotor: concern` lines of their own; handle those as usual). Steps 2 to 5 still apply to
-anything the spike's worker learned about working in this repository: a spike's worker doesn't
+A spike's line is `rotor: job-done <job> (spike, <n> proposals) - <conclusion> - see $ROTOR_JOBS/<job>/report.md`,
+with the path spelled out (`no proposals` and `1 proposal` for zero and one; a spike with no
+`## Conclusion` has the older `rotor: job-done <job> (spike) - see ...`). A spike answers
+questions with a report instead of a PR, so there is nothing merged to learn from in the usual
+way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in `$EDITOR`). Tell
+the human the report is ready, with its path and its conclusion, and that its proposals wait for
+triage: `B` on the board, or the planner (`rotor proposal ls`). You never draft, close or reopen a
+proposal: rotor refuses mgmt, and triage is the human's with the planner. Steps 2 to 5 still apply
+to anything the spike's worker learned about working in this repository: a spike's worker doesn't
 touch `AGENTS.md`, so a gotcha it hit reaches it only this way.
 
 ## `rotor: concern <id>`
