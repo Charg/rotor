@@ -1,7 +1,10 @@
 package escalate_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +167,42 @@ func TestGoalEscalationOnceAcrossRestarts(t *testing.T) {
 	e.run(t)
 	if got := e.pending(t); len(got) != 0 {
 		t.Errorf("pending after the resume = %q", got)
+	}
+}
+
+// A goal whose measure history is torn gives an error result, but job escalations still reach mgmt
+// and the goal's queued escalation is kept, not dropped as no longer applying.
+func TestGoalMeasuresUnreadable(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	writeGoal(t, e.root, "port", "status: held\nhold: failures\n")
+	goalEvent(t, e.root, events.Event{TS: t0, Ticket: goal.EventKey("port"), From: "active", To: "held", Actor: string(ticket.Rotor),
+		Detail: "hold: failures; 3 goal jobs failed in a row"})
+	e.run(t)
+	if err := os.MkdirAll(filepath.Dir(goal.MeasureFile(e.root, "port")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goal.MeasureFile(e.root, "port"), []byte("{torn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.fail(t, 1, t0.Add(time.Minute))
+	e.status(t, addr, hc.StatusIdle)
+	res := e.relay.Run(t.Context())
+	var errs int
+	for _, r := range res {
+		if r.Err != nil {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("results = %+v, want one error for port", res)
+	}
+	if got := e.core.Sent(addr); len(got) != 1 || !strings.HasPrefix(got[0], "rotor: goal-failures port") {
+		t.Errorf("sent %q, want the queued goal escalation first", got)
+	}
+	e.status(t, addr, hc.StatusIdle)
+	e.relay.Run(t.Context())
+	if got := e.core.Sent(addr); len(got) != 2 || !strings.HasPrefix(got[1], "rotor: failed 00001") {
+		t.Errorf("sent %q, want the job escalation next", got)
 	}
 }

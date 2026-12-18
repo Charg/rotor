@@ -77,11 +77,14 @@ func (r *Relay) Run(ctx context.Context) []Result {
 		known[rec.Key] = true
 	}
 	found := Detect(store, evs)
-	gs, err := goalEscalations(r.Data, evs)
-	if err != nil {
-		return []Result{{Err: err}}
-	}
+	// A goal whose files can't be read gives an error result, never stops the job escalations,
+	// and keeps its queued escalations (unread) rather than dropping them as no longer applying.
+	gs, unread, gerrs := goalEscalations(r.Data, evs)
 	found = append(found, gs...)
+	var out []Result
+	for _, err := range gerrs {
+		out = append(out, Result{Err: err})
+	}
 	current := map[string]bool{}
 	for _, e := range found {
 		current[e.Key] = true
@@ -95,10 +98,9 @@ func (r *Relay) Run(ctx context.Context) []Result {
 		recs = append(recs, rec)
 	}
 
-	var out []Result
 	var pending []Pending
 	for _, p := range PendingOf(recs) {
-		if current[p.Key] {
+		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) {
 			pending = append(pending, p)
 			continue
 		}
@@ -189,20 +191,26 @@ func keyTime(k string) (time.Time, bool) {
 	return at, err == nil
 }
 
-// goalEscalations are DetectGoals for the project's goals; a goal whose goal.md doesn't parse
-// raises nothing.
-func goalEscalations(data string, evs []events.Event) ([]Escalation, error) {
+// goalEscalations is DetectGoals over the data directory's goals. A goal whose measure history
+// can't be read is left out with an error, unread reporting it (every goal when the goals can't be
+// listed at all).
+func goalEscalations(data string, evs []events.Event) (_ []Escalation, unread func(slug string) bool, errs []error) {
 	goals, _, err := goal.List(data)
 	if err != nil {
-		return nil, err
+		return nil, func(string) bool { return true }, []error{fmt.Errorf("goal escalations: %w", err)}
 	}
+	bad := map[string]bool{}
 	measures := map[string][]goal.Point{}
+	var ok []*goal.Goal
 	for _, g := range goals {
 		ps, err := goal.Measures(data, g.Slug)
 		if err != nil {
-			return nil, err
+			bad[g.Slug] = true
+			errs = append(errs, fmt.Errorf("goal %s escalations: %w", g.Slug, err))
+			continue
 		}
 		measures[g.Slug] = ps
+		ok = append(ok, g)
 	}
-	return DetectGoals(goals, evs, measures), nil
+	return DetectGoals(ok, evs, measures), func(slug string) bool { return bad[slug] }, errs
 }
