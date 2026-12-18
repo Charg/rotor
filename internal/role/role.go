@@ -20,6 +20,12 @@ const Env = "ROTOR_ROLE"
 // Shaper is Env's value on a draft job's shaping session (hc.RoleShaper). ShapingEnv names the job.
 const Shaper = "shaper"
 
+// Planner and Mgmt are Env's values on the project's planner and mgmt terminals.
+const (
+	Planner = "planner"
+	Mgmt    = "mgmt"
+)
+
 // Director is Env's value on a goal director's tick: the CLI's caller is then ticket.Director
 // (unless $ROTOR_JOB is also set), and GoalEnv and TickEnv name the goal and the tick, which the
 // tick's commands log on every event they cause (internal/events) and stamp on the jobs it creates.
@@ -140,7 +146,7 @@ func Context(role, job, repo, checkout string) string {
 				": read that repo's code there, not in this checkout."
 		}
 		return c
-	case "planner":
+	case Planner:
 		return "This terminal is the project's rotor planner. For any request to create, file, add or " +
 			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
 			"concern inbox, use the rotor-planner skill. Tickets and jobs live in rotor's local tracker " +
@@ -149,7 +155,7 @@ func Context(role, job, repo, checkout string) string {
 		return "This terminal is a rotor goal director's tick for goal $" + GoalEnv + " (tick $" + TickEnv + "): " +
 			"work it with the rotor-director skill, acting only through rotor commands, and write your " +
 			"result to $ROTOR_RESULT before you stop. Jobs live under $ROTOR_JOBS (outside the repository)."
-	case "mgmt":
+	case Mgmt:
 		return "This terminal is the project's rotor mgmt agent. For a line starting `rotor: ` or a " +
 			"request to look after rotor jobs, use the rotor-mgmt skill. Planning jobs happens in the " +
 			"planner tab, not here."

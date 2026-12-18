@@ -119,6 +119,15 @@ type fields struct {
 	Jobs    []string `yaml:"jobs"`
 }
 
+// KindName is p's kind as a job's playbook names it ("feature" for none); its kind field as
+// written when no playbook has it.
+func (p *Proposal) KindName() string {
+	if pb, ok := job.PlaybookFor(p.Kind); ok {
+		return pb.Kind
+	}
+	return p.Kind
+}
+
 // Open reports whether p is kept and not yet triaged.
 func (p *Proposal) Open() bool { return p.Status == Open }
 

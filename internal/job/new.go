@@ -33,6 +33,12 @@ type NewRequest struct {
 	Tick int
 	// Actor is who creates it, for the event log.
 	Actor ticket.Actor
+	// Body, when set, is the spec's body after its heading in place of the kind's skeleton
+	// sections, and Touches and BlockedBy its frontmatter's: a job drafted from a spike's proposal
+	// (action.DraftProposal).
+	Body      string
+	Touches   []string
+	BlockedBy []int
 }
 
 // CreatedDetail is the detail of the event New logs: "created (<kind>)".
@@ -100,6 +106,9 @@ func New(data string, req NewRequest) (*Job, events.Event, error) {
 		createdBy = CreatedByTick(req.Tick)
 	}
 	spec := Skeleton(p.Kind, req.Slug, serial, req.Title, req.Repo, req.Goal, createdBy)
+	if req.Body != "" {
+		spec = drafted(p.Kind, req, serial, createdBy)
+	}
 	if err := ticket.WriteAtomic(filepath.Join(dir, SpecFile), spec); err != nil {
 		return nil, events.Event{}, errors.Join(err, os.RemoveAll(dir))
 	}
@@ -131,6 +140,43 @@ func NextSerial(data string) (int, error) {
 		}
 	}
 	return top + 1, nil
+}
+
+// drafted is a new draft spec.md with req's body, touches and blocked_by: the frontmatter
+// Skeleton writes, then the heading and req.Body.
+func drafted(kind string, req NewRequest, serial int, createdBy string) []byte {
+	var b strings.Builder
+	b.WriteString("---\nstatus: draft\n")
+	if kind != KindFeature {
+		b.WriteString("kind: " + kind + "\n")
+	}
+	refs := make([]string, len(req.BlockedBy))
+	for i, n := range req.BlockedBy {
+		refs[i] = strconv.Quote(FormatSerial(n))
+	}
+	b.WriteString("blocked_by: [" + strings.Join(refs, ", ") + "]\n")
+	if len(req.Touches) > 0 {
+		globs := make([]string, len(req.Touches))
+		for i, g := range req.Touches {
+			globs[i] = strconv.Quote(g)
+		}
+		b.WriteString("touches: [" + strings.Join(globs, ", ") + "]\n")
+	}
+	if req.Repo != "" {
+		fmt.Fprintf(&b, "repo: %q\n", req.Repo)
+	}
+	if req.Goal != "" {
+		fmt.Fprintf(&b, "goal: %q\n", req.Goal)
+	}
+	if createdBy != "" {
+		fmt.Fprintf(&b, "created_by: %q\n", createdBy)
+	}
+	title := req.Title
+	if title == "" {
+		title = "<one-line title>"
+	}
+	fmt.Fprintf(&b, "---\n\n# %s-%s - %s\n\n%s\n", req.Slug, FormatSerial(serial), title, strings.TrimSpace(req.Body))
+	return []byte(b.String())
 }
 
 // Skeleton is a new draft spec.md for a job of kind (canonical, "feature" for a feature): its

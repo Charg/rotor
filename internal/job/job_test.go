@@ -560,3 +560,20 @@ func TestReviewLoads(t *testing.T) {
 		t.Errorf("spec = %q", data)
 	}
 }
+
+// origin names the proposal a job came from; SetOrigin writes it.
+func TestOrigin(t *testing.T) {
+	data := t.TempDir()
+	testutil.WriteFile(t, data, "jobs/feat-00002/spec.md", "---\nstatus: draft\n---\n# Feat\n")
+	f, err := job.Find(data, 2)
+	if err != nil || f.Origin != "" {
+		t.Fatalf("origin = %q, %v", f.Origin, err)
+	}
+	f.SetOrigin("00001/P3")
+	if err := job.WriteFile(f); err != nil {
+		t.Fatal(err)
+	}
+	if f, err = job.Find(data, 2); err != nil || f.Origin != "00001/P3" {
+		t.Errorf("origin after write = %q, %v", f.Origin, err)
+	}
+}

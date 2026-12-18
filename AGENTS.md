@@ -109,6 +109,11 @@ No code path dispatches, grades or reviews a single ticket.
   `proposal.Check` on submit, and the move to done keeps them in the spike's `proposals/`
   (`proposal.KeptDir`). Their IDs are `<NNNNN>/P<n>`; only `internal/proposal` changes a kept
   proposal's `status`, `outcome` and `jobs`. See `internal/proposal`.
+- `rotor proposal ls|close|reopen|draft` (`action.ListProposals`, `CloseProposal`, `ReopenProposal`,
+  `DraftProposal`, shared with the board) triage a done spike's proposals; only a person or the planner
+  runs the changing ones (`action.ProposalTriager`: refused for mgmt, a director, `$ROTOR_JOB`,
+  `$ROTOR_GRADING`). A job's `origin` (the proposal it came from) is set only by closing a proposal
+  into it (`CloseProposal`, which `draft` calls). See `internal/action`.
 - Goals (what a goal director works toward) live in the data directory's `goals/<slug>/`
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
