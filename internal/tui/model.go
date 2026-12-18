@@ -88,6 +88,11 @@ type Options struct {
 	Attach func(addr string) tea.Cmd
 	// Edit, if set, replaces running $EDITOR on a file, such as a spike's report (tests).
 	Edit func(path string) tea.Cmd
+	// Page, if set, replaces running $PAGER on text, such as a tick's transcript (tests).
+	Page func(title, text string) tea.Cmd
+	// Transcript finds a Claude Code session's transcript (cost.Find when nil): a tick's for l
+	// and c in the Goals view.
+	Transcript func(id string) (string, error)
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
@@ -153,6 +158,10 @@ type Model struct {
 	tickSel   int
 	// tickOpen expands the timeline's selected tick (tab in the Goals view, ticks.go).
 	tickOpen bool
+	// goalTarget is the goal a goal form (note, reopen, budget) is for.
+	goalTarget string
+	// goalFilter limits the job list to one goal's jobs (J in the Goals view); esc clears it.
+	goalFilter string
 
 	// helpOpen shows the help overlay, which lists every board key, in place of the board.
 	helpOpen bool
@@ -269,6 +278,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.readSelected()
 	case CoreMsg:
 		return m, m.applyCore(msg.Event)
+	case pagedMsg:
+		return m, m.page(msg)
 	case screenMsg:
 		delete(m.reading, msg.addr)
 		m.screens[msg.addr] = screen{text: msg.text, err: msg.err}
@@ -326,7 +337,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleKey(msg)
 	default:
-		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell {
+		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell || isGoalForm(m.mode) {
 			var cmd tea.Cmd
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd
@@ -428,6 +439,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.inboxOpen && m.filter.Value() == "" {
 			m.closeInbox()
 			break
+		}
+		if m.filter.Value() == "" {
+			m.goalFilter = ""
 		}
 		m.filter.SetValue("")
 		m.fixSelection()
@@ -668,6 +682,9 @@ func (m *Model) closeInbox() {
 // matches reports whether a job passes the filter, on its id, title, slug or status or any of
 // its tickets' titles.
 func (m *Model) matches(f *job.Job) bool {
+	if m.goalFilter != "" && f.Goal != m.goalFilter {
+		return false
+	}
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
@@ -794,6 +811,9 @@ func (m *Model) selectedJob() *job.Job {
 
 // selectedWorker returns the worker terminal of the selected card.
 func (m *Model) selectedWorker() (hc.Terminal, bool) {
+	if m.goalsOpen {
+		return m.tickTerminal(m.selectedGoal())
+	}
 	if f := m.selectedJob(); f != nil {
 		return m.jobWorker(f)
 	}

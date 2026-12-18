@@ -7,16 +7,16 @@ P      park               enter  open               ↑↓     select goal      
 a      answer             /      filter             tab    expand tick        s      screen
 T      tell               esc    clear filter       [      older tick         b      drafts
 f      focus              i      inbox              ]      newer tick         d      done
-B      brainstorm                                   esc    back               y      copy
-l      log                                                                    drag   copy text
-x      fail                                                                   M      mouse on
-R      retry
-W      waive
-m      merge
-o      open PR
-t      tracker
-D      reap
-e      report
+B      brainstorm                                   n      note               y      copy
+l      log                                          p      pause/resume       drag   copy text
+x      fail                                         a      accept             M      mouse on
+R      retry                                        r      reopen
+W      waive                                        b      budget
+m      merge                                        l      transcript
+o      open PR                                      c      fork tick
+t      tracker                                      s      tick screen
+D      reap                                         J      goal's jobs
+e      report                                       esc    back
 
 App
 p      pause

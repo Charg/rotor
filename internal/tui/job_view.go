@@ -95,9 +95,14 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 		try = fmt.Sprintf("try %d", f.Attempts)
 	}
 	repo, refs := m.jobRepo(f), cardRefs(f)
+	var gtag string
+	if f.Goal != "" && m.goalFilter == "" {
+		gtag = stDim.Render(glyphGoal + " " + f.Goal)
+	}
 	var meta string
 	for _, parts := range [][]string{
-		{repo, refs, dots, ago, try}, {repo, refs, dots, ago}, {repo, refs, count, ago}, {repo, refs, count}, {repo, refs}, {repo}, nil,
+		{repo, gtag, refs, dots, ago, try}, {repo, gtag, refs, dots, ago}, {repo, gtag, refs, count, ago}, {repo, gtag, refs, count},
+		{repo, gtag, refs}, {repo, gtag}, {repo}, nil,
 	} {
 		var keep []string
 		for _, p := range parts {

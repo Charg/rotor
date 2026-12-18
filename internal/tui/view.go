@@ -72,6 +72,9 @@ func (m *Model) Render() string {
 	if m.filtering || m.filter.Value() != "" {
 		top = append(top, fit(m.filter.View(), w))
 	}
+	if m.goalFilter != "" {
+		top = append(top, m.goalFilterLine(w))
+	}
 	if m.height >= minGapHeight {
 		top = append(top, "")
 	}

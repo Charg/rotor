@@ -385,7 +385,7 @@ func (m *Model) goalCallout(g *GoalInfo) (callout, bool) {
 		}
 		switch gl.Hold {
 		case goal.HoldTickFailed:
-			return callout{text: text, keys: keys("l transcript", "c ask", "p resume")}, true
+			return callout{text: text, keys: keys("l transcript", "c fork", "p resume")}, true
 		}
 		return callout{text: text, keys: keys("p resume", "n note")}, true
 	case goal.Confirm:
@@ -424,9 +424,6 @@ func (m *Model) goalEventDetail(slug, to string) string {
 	}
 	return ""
 }
-
-// goalHints are the action keys that apply to goal g in the Goals view, for the footer.
-func (m *Model) goalHints(g *GoalInfo) []string { return nil }
 
 // goalCalloutGoals are the goals with a goalCallout that pass the filter, which the attention
 // list puts at the top of Needs you.
@@ -631,7 +628,27 @@ func (m *Model) goalPane(x0, w, h, y0 int) []string {
 		}
 	}
 	m.addLineHits(hits[:min(len(hits), body)], x0, y0+1, w)
+	if scr := m.tickScreen(g, w, body/2); len(scr) > 0 {
+		copy(lines[body-len(scr):], scr)
+	}
 	return append([]string{fit(head, w)}, lines...)
+}
+
+// tickScreen is the running tick's screen (s) at the foot of the Goals view's pane, w cells wide
+// and at most h lines: a rule naming the tick, then the screen's last lines. It is nil when s is
+// off or goal g has no running tick.
+func (m *Model) tickScreen(g *GoalInfo, w, h int) []string {
+	if !m.showScreen || h < 2 || !m.tickRunning(g) {
+		return nil
+	}
+	title := fmt.Sprintf("─ tick %d screen ", g.Tick.N)
+	out := []string{stPaneTitle.Render(title) + stDim.Render(strings.Repeat("─", max(w-ansi.StringWidth(title), 0)))}
+	scr := m.screenLines()
+	scr = scr[max(len(scr)-(h-1), 0):]
+	for _, l := range scr {
+		out = append(out, fit(l, w))
+	}
+	return out
 }
 
 // goalKey names the Goals view's detail pane content, for its text region.
@@ -899,7 +916,8 @@ func (m *Model) goalsPart() (string, bool) {
 var goalsNavHints = []string{"↑↓ select", "tab tick", "/ filter", "esc back", "? keys", "q quit"}
 
 // goalHelp is the help overlay's Goal group: the Goals view's keys.
-var goalHelp = []string{"g g goals", "↑↓ select goal", "tab expand tick", "[ older tick", "] newer tick", "esc back"}
+var goalHelp = []string{"g g goals", "↑↓ select goal", "tab expand tick", "[ older tick", "] newer tick",
+	"n note", "p pause/resume", "a accept", "r reopen", "b budget", "l transcript", "c fork tick", "s tick screen", "J goal's jobs", "esc back"}
 
 // goalsKey handles a key in the Goals view. ok is false for the keys it leaves to the board (quit,
 // help, filter, mouse); every other board key is swallowed, since no job is selected here.
@@ -925,6 +943,10 @@ func (m *Model) goalsKey(key string) (cmd tea.Cmd, ok bool) {
 		}
 		m.closeGoals()
 		return m.readSelected(), true
+	default:
+		if cmd, ok := m.goalAction(key); ok {
+			return cmd, true
+		}
 	}
 	return nil, true
 }

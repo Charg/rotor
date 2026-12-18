@@ -51,7 +51,14 @@
 // needs a person there. The header's goals part ("2 goals · $212/$450") drops before the inbox.
 // The pane ends with the goal's tick timeline (ticks.go: the uncollected record, then the
 // collected ticks' logs, newest first); [ and ] select a tick (tickSel) and tab (tickOpen)
-// expands it under the timeline.
+// expands it under the timeline. The view's action keys (goal_keys.go) are goalHints, offered by
+// the goal's status and selected tick, each through the internal/action function its `rotor goal`
+// command calls: n note, p pause/resume, a accept, r reopen and b budget (n, r and b open the goal
+// forms, modeGoalNote, modeGoalReopen, modeGoalBudget, in the answer form's text area; a read-only
+// board refuses these five), l the selected tick's transcript in $PAGER (Options.Page in tests),
+// c a fork of its session (action.ForkTick), s a running tick's screen (selectedWorker is that
+// tick's terminal while the view is open), J the job list filtered to the goal (goalFilter, its own
+// line under the header, esc clears it). Job cards carry a muted goal tag outside that filter.
 //
 // The detail pane (detail.go) leads with what needs a person. Anything a job waits on a person for
 // (a question, a failure, a PR to review or merge, a worker to reap) is a case of jobCallout, whose
