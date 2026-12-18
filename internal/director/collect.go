@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,8 +56,10 @@ type TickLog struct {
 
 // Collect reads goal slug's ended tick (TickRecord.Last says TickEnded; any other is left alone)
 // and closes it. With no result from an agent that went idle or exited, limit.Interrupted
-// rules first: a turn the account hold refused is left as it is (the record takes that turn, so
-// the tick runs on, and limit's resumeAgents tells it to carry on once the hold lifts), and a
+// rules first: a turn that raised the account hold itself is left as it is (the record takes that
+// turn, so the tick runs on, and limit's resumeAgents tells it to carry on once the hold lifts); a
+// tick whose turn didn't but that another agent's hold stops retrying is left uncollected, for a
+// pass after the hold lifts to judge (it is in limit.State.Interrupted only in the first case); and a
 // session the hold bricked is refused (TickRefused: PlanGoal ticks again with the same triggers,
 // no retry spent). Otherwise the result is judged (ParseResult, against LoggedOf): usable is
 // TickDone, its acknowledged notes counted seen and a checkpoint it names holding the goal
@@ -93,6 +96,16 @@ func (t Ticker) Collect(ctx context.Context, slug string) (string, error) {
 			return "", err
 		}
 		if wait && idle {
+			// Only a tick whose own turn raised the hold is told to carry on when it lifts
+			// (resumeAgents tells limit.State.Interrupted). Another agent's hold only stops its
+			// retry: it is left as it is, and a pass after the hold lifts collects it.
+			s, err := limit.Read(data)
+			if err != nil {
+				return "", err
+			}
+			if !slices.ContainsFunc(s.Interrupted, func(a limit.Agent) bool { return a.Terminal == rec.Terminal }) {
+				return "", nil
+			}
 			rec.Turn = term.Turn
 			if err := writeJSON(TickPath(data, slug), rec); err != nil {
 				return "", err

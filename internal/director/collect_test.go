@@ -2,6 +2,7 @@ package director_test
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -178,14 +179,14 @@ func TestCollectRefusedWaits(t *testing.T) {
 	tk, core := collectEnv(t)
 	data := tk.D.Config.Data
 	rec := startTick(t, tk, director.Action{})
-	if _, err := limit.Raise(data, cost.Refused{Kind: cost.RefusalLimit, Text: "limit"}, limit.Agent{Terminal: "t9", Role: "worker"},
-		limit.Backoff{Limit: time.Hour}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	transcript(t, rec.Session, limitRefusal)
 	endTurn(t, tk, core, rec, "")
 	detail, err := tk.Collect(t.Context(), "port")
 	if err != nil || !strings.Contains(detail, "account hold") {
 		t.Fatalf("collect = %q, %v", detail, err)
+	}
+	if s, err := limit.Read(data); err != nil || len(s.Interrupted) != 1 || s.Interrupted[0].Terminal != rec.Terminal {
+		t.Fatalf("hold = %+v, %v; want the tick interrupted", s, err)
 	}
 	if got := lastOf(t, tk, core); got.State != director.TickRunning {
 		t.Errorf("a refused tick reads %s, want running", got.State)
@@ -203,6 +204,40 @@ func TestCollectRefusedWaits(t *testing.T) {
 	endTurn(t, tk, core, rec, `{"summary":"carried on","idle":"waiting on grading","notes":[{"id":"n1","response":"ok"},{"id":"n2","response":"ok"}]}`)
 	if detail, err := tk.Collect(t.Context(), "port"); err != nil || detail != "tick 1 done: carried on" {
 		t.Errorf("collect after the resume = %q, %v", detail, err)
+	}
+}
+
+// A tick that ended without a result on a turn of its own while another agent's hold is up isn't
+// interrupted (nothing will tell it to carry on): it is left uncollected, and once the hold lifts
+// the next collect judges it, with nobody resuming it by hand.
+func TestCollectForeignHold(t *testing.T) {
+	tk, core := collectEnv(t)
+	data := tk.D.Config.Data
+	rec := startTick(t, tk, director.Action{})
+	if _, err := limit.Raise(data, cost.Refused{Kind: cost.RefusalLimit, Text: "limit"}, limit.Agent{Terminal: "t9", Role: "worker"},
+		limit.Backoff{Limit: time.Hour}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, tk, core, rec, "")
+	if detail, err := tk.Collect(t.Context(), "port"); err != nil || detail != "" {
+		t.Fatalf("collect under another agent's hold = %q, %v; want it left", detail, err)
+	}
+	if s, _ := limit.Read(data); len(s.Interrupted) != 1 || s.Interrupted[0].Terminal != "t9" {
+		t.Errorf("interrupted = %+v, want only t9", s.Interrupted)
+	}
+	if after, _, _ := director.ReadTick(data, "port"); after.Turn != rec.Turn || after.State != "" {
+		t.Errorf("record = %+v, want it untouched", after)
+	}
+	if _, err := limit.Clear(data); err != nil {
+		t.Fatal(err)
+	}
+	if detail, err := tk.Collect(t.Context(), "port"); err != nil || !strings.HasPrefix(detail, "tick 1 unusable") {
+		t.Fatalf("collect after the hold lifted = %q, %v", detail, err)
+	}
+	last := lastOf(t, tk, core)
+	d := director.PlanGoal(director.Facts{Slug: "port", Goal: goal.Frontmatter{Status: goal.Active}, Last: last, Now: time.Now()})
+	if last.State != director.TickFailed || len(d.Actions) != 1 || !d.Actions[0].Retry {
+		t.Errorf("last %s, plan %+v: want the tick retried", last.State, d.Actions)
 	}
 }
 
@@ -244,5 +279,23 @@ func TestCollectCheckpoint(t *testing.T) {
 	}
 	if g.Status != goal.Held || g.Hold != goal.HoldCheckpoint {
 		t.Errorf("goal = %s/%s, want held at the checkpoint", g.Status, g.Hold)
+	}
+}
+
+// limitRefusal is the last entry of a session Claude Code refused on the account's five-hour
+// limit (see internal/cost/testdata).
+const limitRefusal = `{"type":"assistant","timestamp":"2026-12-01T10:00:10.000Z","message":{"model":"<synthetic>","role":"assistant",` +
+	`"content":[{"type":"text","text":"You've hit your session limit · resets 2am (America/New_York)"}]},"error":"rate_limit",` +
+	`"isApiErrorMessage":true,"quotaLimits":{"status":"rejected","rateLimitType":"five_hour"}}` + "\n"
+
+// transcript writes session's transcript under the test's Claude Code config directory.
+func transcript(t *testing.T, session, body string) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-wt", session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
