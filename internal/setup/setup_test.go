@@ -642,6 +642,9 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+	if un.Director != want.Director {
+		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
+	}
 	if !un.Review.Enabled || !un.Review.Isolate || un.MaxReviewRounds != 2 || len(un.Reviewers()) != 5 ||
 		!slices.Equal(un.ReviewCommand(), want.Grader.Command) || !slices.Equal(un.JudgeCommand(), want.Grader.Command) {
 		t.Errorf("uncommented review = %+v, max_review_rounds %d, %d reviewers; want the defaults", un.Review, un.MaxReviewRounds, len(un.Reviewers()))

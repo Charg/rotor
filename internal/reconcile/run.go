@@ -39,11 +39,20 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 	tick := time.NewTicker(resync)
 	defer tick.Stop()
 	for {
-		report(r.Pass(ctx))
+		p := r.Pass(ctx)
+		report(p)
+		// A goal's settling tick may start before the next resync: wake for it.
+		var wake <-chan time.Time
+		var timer *time.Timer
+		if at, ok := nextGoalWake(p.Goals, r.now()); ok {
+			timer = time.NewTimer(at.Sub(r.now()))
+			wake = timer.C
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-wake:
 		case <-kick:
 			if !sleep(ctx, debounce) {
 				return
@@ -53,6 +62,9 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 			case <-kick:
 			default:
 			}
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 	}
 }
