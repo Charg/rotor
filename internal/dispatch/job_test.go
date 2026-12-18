@@ -78,6 +78,9 @@ func TestDispatchJob(t *testing.T) {
 	if _, ok := run.Env["ROTOR_TICKET"]; ok {
 		t.Errorf("a feature worker got ROTOR_TICKET: %v", run.Env)
 	}
+	if _, ok := run.Env["ROTOR_PROPOSALS"]; ok {
+		t.Errorf("a feature worker got ROTOR_PROPOSALS: %v", run.Env)
+	}
 
 	b, err := os.ReadFile(dispatch.SettingsPath(e.d.Config.Data, plan.ID))
 	if err != nil {
@@ -273,5 +276,23 @@ func TestDispatchJobRefuses(t *testing.T) {
 				t.Errorf("worker record left behind (%v)", err)
 			}
 		})
+	}
+}
+
+// A spike's worker gets $ROTOR_PROPOSALS, the proposals directory, made before it starts.
+func TestDispatchSpikeProposalsEnv(t *testing.T) {
+	e := newEnv(t)
+	e.must(os.RemoveAll(filepath.Join(e.root, "jobs/rotor-00001/issues")))
+	testutil.WriteFile(t, e.root, "jobs/rotor-00001/spec.md",
+		"---\nstatus: ready\nkind: spike\n---\n# rotor-00001 - Can we?\n\n## Questions\n\n1. Can we?\n")
+	if _, err := e.d.DispatchJob(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(e.root, "state/proposals/00001")
+	if got := e.runCall(t).Env["ROTOR_PROPOSALS"]; got != want {
+		t.Errorf("ROTOR_PROPOSALS = %q, want %q", got, want)
+	}
+	if fi, err := os.Stat(want); err != nil || !fi.IsDir() {
+		t.Errorf("proposals dir: %v", err)
 	}
 }

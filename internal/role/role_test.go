@@ -132,3 +132,28 @@ func TestShaper(t *testing.T) {
 		t.Errorf("shaper context without a job = %q, want empty", got)
 	}
 }
+
+// A done spike's shaping session triages its proposals; the draft wording stays for a draft.
+func TestTriageContext(t *testing.T) {
+	got := role.TriageContext("00087", "", "", "")
+	for _, w := range []string{"triage session for done spike 00087's proposals", "rotor proposal ls 00087",
+		"rotor job report 00087", "rotor-planner skill", "some, all or none", "rotor proposal draft",
+		"rotor proposal close", "won't do: <reason>"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("TriageContext lacks %q: %s", w, got)
+		}
+	}
+	if strings.Contains(got, "Start with proposal") || strings.Contains(got, "draft job") {
+		t.Errorf("unfocused triage context: %s", got)
+	}
+	if got := role.TriageContext("00087", "P3", "api", "/src/api"); !strings.Contains(got, "Start with proposal 00087/P3.") ||
+		!strings.Contains(got, "api repo") {
+		t.Errorf("focused triage context: %s", got)
+	}
+	if got := role.TriageContext("", "P3", "", ""); got != "" || role.TriageHookOutput("", "", "", "") != nil {
+		t.Errorf("no job: %q", got)
+	}
+	if got := role.Context(role.Shaper, "00063", "", ""); !strings.Contains(got, "draft job 00063") || strings.Contains(got, "triage") {
+		t.Errorf("draft wording changed: %s", got)
+	}
+}

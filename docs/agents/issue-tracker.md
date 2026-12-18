@@ -71,12 +71,19 @@ its own). Projects that kept them in the main checkout's `.scratch/` and `.rotor
   "which of A or B?". Its spec's `## Questions` lists the questions; it has no tickets, and rotor
   refuses to ready one without the section or with ticket files. Its worker answers each question
   with evidence (code references, command output, measurements, prototype commits), writes the
-  report to its result file and raises each recommended follow-up with `rotor concern`, so the
-  follow-ups arrive as concerns in the inbox. One grader checks every question is answered with
-  evidence and the follow-ups were raised. A satisfied spike goes from grading straight to done,
-  never through merging or a PR: rotor copies the result to `report.md` in the spike's directory
-  and the files its branch changed to `prototypes/<repo path>` beside it, and the reap deletes
-  its branch. Anything meant to land in the repository
+  report to its result file, opening with a `## Conclusion`, and writes each recommended follow-up
+  as a proposal: a spec-shaped file without tickets, `P<n>-<slug>.md` in `$ROTOR_PROPOSALS`
+  (frontmatter `kind`, `title`, `touches`, `repo`, `after`), which `rotor job submit` checks.
+  Zero proposals is fine when the conclusion says why; by-catch outside its questions is still a
+  concern. One grader checks every question is answered with evidence and every recommended
+  follow-up has a grounded proposal. A satisfied spike goes from grading straight to done,
+  never through merging or a PR: rotor copies the result to `report.md` in the spike's directory,
+  the files its branch changed to `prototypes/<repo path>` and its proposals to `proposals/`
+  (each `status: open`) beside it, and the reap deletes its branch. A done spike with open
+  proposals waits under Needs you until they are triaged with the planner (`rotor proposal ls`,
+  `draft`, `close`, `reopen`; a triage session is `rotor job shape` on the spike): each is drafted
+  into a job, closed into jobs written by hand (`--jobs`, recorded as the job's `origin`) or closed
+  `"won't do: <reason>"`. Anything meant to land in the repository
   (an ADR, docs) is a feature, not a spike.
 - A job's PR title and merge commit are a conventional commit, `<type>(<job-slug>)[!]:
   <title>`, where `<title>` is the spec's `# ` heading without its `<job-slug>-<NNNNN> - `

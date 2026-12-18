@@ -104,6 +104,16 @@ No code path dispatches, grades or reviews a single ticket.
 - Job and ticket state change only through `internal/job` and `internal/ticket` transitions; never
   edit frontmatter ad hoc. Jobs are the unit of work: `reconcile`, `merge`, `grade`, `action` and
   the answer/feedback files take `ticket.JobID(serial)` and reject ticket IDs (`id.IsJob()`).
+- A spike returns its recommended follow-ups as proposals, not concerns: its worker writes
+  `P<n>-<slug>.md` files in `$ROTOR_PROPOSALS` (`proposal.Dir`, `state/proposals/<NNNNN>/`), checked by
+  `proposal.Check` on submit, and the move to done keeps them in the spike's `proposals/`
+  (`proposal.KeptDir`). Their IDs are `<NNNNN>/P<n>`; only `internal/proposal` changes a kept
+  proposal's `status`, `outcome` and `jobs`. See `internal/proposal`.
+- `rotor proposal ls|close|reopen|draft` (`action.ListProposals`, `CloseProposal`, `ReopenProposal`,
+  `DraftProposal`, shared with the board) triage a done spike's proposals; only a person or the planner
+  runs the changing ones (`action.ProposalTriager`: refused for mgmt, a director, `$ROTOR_JOB`,
+  `$ROTOR_GRADING`). A job's `origin` (the proposal it came from) is set only by closing a proposal
+  into it (`CloseProposal`, which `draft` calls). See `internal/action`.
 - Goals (what a goal director works toward) live in the data directory's `goals/<slug>/`
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
@@ -153,6 +163,11 @@ No code path dispatches, grades or reviews a single ticket.
 - Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings. Find
   terminals by label (`Terminal.Job()`, `hc.ListJob`), tell a judging agent by `Terminal.Judges()`
   and a shaping session by `Terminal.Shapes()`. See `internal/hc`.
+- `rotor job shape` (board `B`) opens one planner session per job through `action.ShapeJob`: a
+  draft's shaping session, or a done spike's triage session when it has open proposals
+  (`action.Shapeable` decides, `action.Triage` tells them apart; `--proposal P<n>` sets
+  `ROTOR_SHAPING_PROPOSAL`). Its session start comes from `role.Context` or `role.TriageContext`,
+  chosen in `cmd/rotor` from the job's status. See `internal/action`.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
 - A goal's measure runs only in its measurer terminal (`director.Measurer.Start`, `rotor goal

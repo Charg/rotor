@@ -8,15 +8,16 @@ a      answer             /      filter             tab    expand tick        s 
 T      tell               esc    clear filter       [      older tick         b      drafts
 f      focus              i      inbox              ]      newer tick         d      done
 B      brainstorm                                   n      note               y      copy
-l      log                                          p      pause/resume       drag   copy text
-x      fail                                         a      accept             M      mouse on
-R      retry                                        r      reopen
-W      waive                                        b      budget
-m      merge                                        l      transcript
-o      open PR                                      c      fork tick
-t      tracker                                      s      tick screen
-D      reap                                         J      goal's jobs
-e      report                                       esc    back
+X      close all                                    p      pause/resume       drag   copy text
+l      log                                          a      accept             M      mouse on
+x      fail                                         r      reopen
+R      retry                                        b      budget
+W      waive                                        l      transcript
+m      merge                                        c      fork tick
+o      open PR                                      s      tick screen
+t      tracker                                      J      goal's jobs
+D      reap                                         esc    back
+e      report
 
 App
 p      pause
@@ -26,7 +27,6 @@ g m    mgmt
 g p    planner
 ?      keys
 q      quit
-
 
 
 

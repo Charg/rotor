@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -19,6 +20,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -630,12 +632,17 @@ func newJobSubmitCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			root, data, err := a.dirs(cmd.Context())
+			cfg, err := a.open(cmd.Context())
 			if err != nil {
 				return err
 			}
+			root, data := cfg.Root, cfg.Data
 			// internal/job can't import internal/merge: the replies to a PR review round are checked here.
 			if err := merge.CheckReplies(data, serial); err != nil {
+				return err
+			}
+			// Nor internal/proposal, which imports internal/job: a spike's proposals and conclusion too.
+			if err := checkReport(data, cfg.ProjectOf().Names(), serial); err != nil {
 				return err
 			}
 			ev, err := job.Submit(cmd.Context(), gitx.Git{}, root, data, serial)
@@ -646,6 +653,40 @@ func newJobSubmitCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// checkReport refuses to submit job serial, when its kind delivers a report (a spike), until its
+// result has a "## Conclusion" and the proposals in its $ROTOR_PROPOSALS pass proposal.Check,
+// naming every problem. A missing result is left to job.Submit.
+func checkReport(data string, repos []string, serial int) error {
+	f, err := job.Find(data, serial)
+	if err != nil {
+		return err
+	}
+	if f.Playbook().Deliverable != job.DeliverReport {
+		return nil
+	}
+	var problems []string
+	result, err := os.ReadFile(job.ResultPath(data, serial))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case job.Conclusion(result) == "":
+		problems = append(problems, fmt.Sprintf("the result %s has no %q section: sum up the answer in one or two lines",
+			job.ResultPath(data, serial), "## "+job.ConclusionHeading))
+	}
+	dir := proposal.Dir(data, serial)
+	if err := proposal.Check(dir, repos); err != nil {
+		for line := range strings.SplitSeq(err.Error(), "\n") {
+			problems = append(problems, "proposal "+line)
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("not submitted (proposals in %s):\n  - %s", dir, strings.Join(problems, "\n  - "))
+	}
+	return nil
 }
 
 // workerJob returns $ROTOR_JOB for a job-worker-only command. args may repeat that

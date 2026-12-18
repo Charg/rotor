@@ -255,3 +255,18 @@ func TestTicketCommits(t *testing.T) {
 		t.Errorf("commits = %q, %v; want [%s %s]", shas, err, second, first)
 	}
 }
+
+func TestConclusion(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"present", "# Report\n\n## Answers\n\nYes.\n\n## Conclusion\n\nDo it in two steps.\nThen stop.\n\n## Notes\n\nx\n",
+			"Do it in two steps.\nThen stop."},
+		{"last", "## Conclusion\n\nNo.\n", "No."},
+		{"absent", "# Report\n\n## Answers\n\nYes.\n", ""},
+		{"empty", "## Conclusion\n\n## Notes\n", ""},
+		{"fenced", "```\n## Conclusion\nfake\n```\n", ""},
+	} {
+		if got := job.Conclusion([]byte(tc.in)); got != tc.want {
+			t.Errorf("%s: Conclusion = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

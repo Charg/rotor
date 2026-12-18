@@ -62,7 +62,19 @@
 // take over the planner's record). A shaper is neither Terminal.Judges() nor the job's worker: code
 // that finds a job's worker or leftovers among its terminals skips Terminal.Shapes(). rotor never
 // closes a live shaper's tab: the human does. Whether a job can be shaped is Shapeable, for the
-// command and the board alike.
+// command and the board alike. A done spike with open proposals (Triage, OpenProposals) gets the
+// same session, tab, labels, record and env to triage them with the human; Shape.Proposal (`rotor job
+// shape --proposal P<n>`, one of its open proposals) adds ROTOR_SHAPING_PROPOSAL (role.ShapingProposalEnv),
+// and its session start (role.TriageContext) says it triages rather than shapes.
+//
+// A done spike's proposals (internal/proposal) are triaged through ListProposals, CloseProposal,
+// ReopenProposal and DraftProposal (`rotor proposal`, and the board's X, which closes every open one
+// with one note). Only a person or the planner runs the ones that change a proposal
+// (ProposalTriager): never mgmt, a goal director, a job's worker or a judging agent. Closing a
+// proposal into jobs sets each one's origin (job.SetOrigin), the only code that does; DraftProposal
+// writes a draft job (job.New with the proposal's kind, slug, title, touches, repo and body, its
+// after as blocked_by where the proposal it comes after went into exactly one job) and closes the
+// proposal into it. Each change logs an event keyed by the proposal's ID.
 //
 // Goals (goal*.go) are worked the same way: each `rotor goal` command calls one function here
 // (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal,

@@ -17,7 +17,9 @@
 // (HookOutput) whose additionalContext (Context(role, job, repo, checkout)) names the role and its
 // skill, and for a shaper the job and, when set, the job's repo and checkout, even when recording
 // fails. Change what a role session is told there; keep it a pointer to the skill, not a copy of
-// it.
+// it. A shaper whose job is a done spike is a triage session and is told TriageContext instead
+// (TriageHookOutput, with ShapingProposalEnv's proposal when set): cmd/rotor decides that from the
+// job's status, so both stay pure.
 //
 // A goal director's tick runs with Env set to Director and GoalEnv and TickEnv naming its goal
 // and tick; it has no session record here. The CLI maps it to the ticket.Director actor

@@ -52,7 +52,8 @@ func TestMgmtSkill(t *testing.T) {
 		"## `rotor: needs-input <NNNNN>`", "Don't answer on your own", "rotor job answer",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes jobs",
-		"(spike) - see $ROTOR_JOBS/<job>/report.md", "`$ROTOR_JOBS/../state/`", "the report is ready", "concern inbox for the planner",
+		"(spike, <n> proposals) - <conclusion> - see $ROTOR_JOBS/<job>/report.md", "`$ROTOR_JOBS/../state/`", "the report is ready",
+		"its proposals wait for", "You never draft, close or reopen a", "`rotor proposal ls`",
 		// job-done: workers record their own conventions; mgmt adds recurring gotchas to a standing PR.
 		"in the job's own PR", "two or more jobs", "`docs/agents-md`", "its own worktree",
 		"gh pr list --head docs/agents-md", "`docs: conventions learned from jobs`", "origin/<default>",
@@ -74,7 +75,8 @@ func TestMgmtSkill(t *testing.T) {
 	}
 	// mgmt no longer shapes jobs: that is the planner's.
 	// mgmt no longer shows an AGENTS.md diff and waits for approval: the standing PR is the review.
-	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human", "Show the diff and wait", "unless the human approves", "in review"} {
+	for _, gone := range []string{"/to-spec", "/to-tickets", "Group its tickets into\nreal features with the human", "Show the diff and wait", "unless the human approves", "in review",
+		"concern inbox for the planner"} {
 		if strings.Contains(body, gone) {
 			t.Errorf("SKILL.md still has %q", gone)
 		}
@@ -125,7 +127,9 @@ func TestPlannerSkill(t *testing.T) {
 		"## Writing a bug", "kind: bug", "## Reproduction", "a test can show it", "`Rotor-Ticket: <NNNNN>`",
 		"A concern that is a bug", "## Writing a chore", "kind: chore", "becomes a `kind: chore`",
 		"## Writing a spike", "kind: spike", "## Questions", "a question to answer, not a change to make",
-		"questions, not tickets", "follow-ups arrive as concerns", "report.md", "becomes a `kind: spike`",
+		"questions, not tickets", "Its follow-ups arrive as proposals of the done spike, not as concerns", "report.md", "becomes a `kind: spike`",
+		"## Proposals", "rotor proposal ls", "rotor proposal draft <NNNNN>/P<n>", "rotor proposal close <NNNNN>/P<n>", "rotor proposal reopen",
+		"some, all or none", "`\"won't do: <reason>\"`", "`rotor job shape <NNNNN>` on a done spike",
 		// Pointers: the worker starts from the planner's reading, and the tests that pin the change.
 		"**Where to look:**", "## Where to look", "`path:line`", "grep for the tests that assert",
 		// "Create a ticket": the human's word for a job.
@@ -151,6 +155,12 @@ func TestPlannerSkill(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("SKILL.md lacks %q", want)
+		}
+	}
+	// A spike's follow-ups are proposals now, not concerns.
+	for _, gone := range []string{"follow-ups arrive as concerns", "raises each follow-up it recommends with", "Concerns a spike raised are its follow-ups"} {
+		if strings.Contains(body, gone) {
+			t.Errorf("SKILL.md still has %q", gone)
 		}
 	}
 }

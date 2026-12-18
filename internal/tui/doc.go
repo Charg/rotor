@@ -99,6 +99,14 @@
 // ((*Model).slotWait); merges_after waits and auto-accept holds are mergeWaiting and autoStatus /
 // autoCallout.
 //
+// A done spike's proposals (proposals.go) come from Files.Proposals (proposal.LoadKept) and its
+// report's ## Conclusion from Report.Conclusion; the board never reads them in a render. A done
+// spike with open proposals is the jobCallout case "<n> proposals to triage" with B brainstorm
+// (the triage session, action.ShapeableWith), X close all and e report; its card state is the
+// conclusion. X opens the close-all form (modeCloseAll) for one note that closes every open
+// proposal through action.CloseProposal, as rotor proposal close does. The expanded pane lists the
+// proposals with status and outcome.
+//
 // Colours come from the slots of a Theme (theme.go: text, muted, surface, border, accent, info, ok,
 // warn, held, err), chosen by meaning. Every style is built in applyTheme; never write a
 // lipgloss.Color(...) or a glamour colour string outside theme.go. A new style gets its slot there.

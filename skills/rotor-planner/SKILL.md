@@ -20,7 +20,7 @@ questions, new concerns) go to the mgmt tab (skill `rotor-mgmt`). The boundary:
 
 rotor installs and updates this skill, so local edits are overwritten: put project-specific rules in the project's `AGENTS.md`.
 
-A shaping session (`rotor job shape <NNNNN>`, board key `B`) works one draft job only: the job its session start names. Shape that job with the human, write nothing for any other, and ready it only when they agree.
+A shaping session (`rotor job shape <NNNNN>`, board key `B`) works one draft job only: the job its session start names. Shape that job with the human, write nothing for any other, and ready it only when they agree. On a done spike it is a triage session for that spike's proposals instead: see **Proposals**.
 
 ## The one rule
 
@@ -44,6 +44,10 @@ The commands you use:
 | `rotor ticket ready <id>` | one draft ticket → ready |
 | `rotor concern ls [--all] [--json]` | the open concerns in the inbox |
 | `rotor concern resolve <NN> "<note>"` | close a concern, recording where it went |
+| `rotor proposal ls [<NNNNN>] [--all] [--json]` | the open proposals of done spikes |
+| `rotor proposal draft <NNNNN>/P<n>` | a proposal good as written → a draft job, the proposal closed into it |
+| `rotor proposal close <NNNNN>/P<n> "<note>" [--jobs <NNNNN>,...]` | close a proposal, recording what became of it |
+| `rotor proposal reopen <NNNNN>/P<n>` | open a closed proposal again |
 
 ## Shaping
 
@@ -248,8 +252,8 @@ touches: ["go.mod", "go.sum"]   # only when it has no tickets
 Write a `kind: spike` when the work is a question to answer, not a change to make: "can we do
 X?", "why is Y slow?", "which of A or B?". A spike produces a report, never a PR. Its worker
 answers each question with evidence (code references, command output, measurements, prototype
-commits), writes the report and raises each follow-up it recommends with `rotor concern`. Its
-commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done,
+commits), writes the report, with a `## Conclusion`, and returns each follow-up it recommends as a
+proposal. Its commits are prototypes: nothing is merged, and rotor deletes the branch when the spike is done,
 keeping the files it changed under `prototypes/` in the spike's directory.
 A grader checks every question is answered with evidence; rotor then keeps the report as
 `report.md` in the spike's directory: `rotor job report <NNNNN>` prints its path. If the outcome should land in the repository (an ADR,
@@ -281,8 +285,8 @@ What we need to know, and why now.
 - rotor won't ready a spike without a `## Questions` section, or with any ticket files: a spike
   has questions, not tickets. Write each question so evidence can settle it.
 - A spike has no commit type: it never opens a PR.
-- Its follow-ups arrive as concerns in the inbox, like any other: shape them into features,
-  bugs or chores with the human, as in **Concerns**. Read the report (`rotor job report <NNNNN>`) alongside them.
+- Its follow-ups arrive as proposals of the done spike, not as concerns: triage them with the
+  human, as in **Proposals**. Read the report (`rotor job report <NNNNN>`) alongside them.
 
 ## Writing a goal
 
@@ -386,11 +390,33 @@ duplicates. It is never readied or dispatched.
    ticket of an existing draft job) together, as above. A concern that is a bug (something
    broken that a test can show) becomes a `kind: bug`, with its Reproduction taken from the
    concern; one that is mechanical with no behaviour change becomes a `kind: chore`. A concern
-   that is an open question becomes a `kind: spike`. Concerns a spike raised are its follow-ups:
-   its `report.md` says why each one matters.
+   that is an open question becomes a `kind: spike`. A spike's follow-ups are proposals, not
+   concerns (**Proposals**); a concern a spike's worker raised is something it noticed by the way.
 3. Once a concern has a home, close it with where it went:
    `rotor concern resolve <NN> "<where it went, e.g. 00012/03>"`. A concern the human decides
    not to do is resolved with `"won't do: <reason>"`.
+
+## Proposals
+
+A done spike returns its recommended follow-ups as proposals: spec-shaped files without tickets,
+kept in the spike's `proposals/` directory, each `open` until triaged. Their IDs are
+`<NNNNN>/P<n>`. The spike sits under Needs you on the board until none is open.
+
+1. `rotor proposal ls` lists the open ones (`--all` for closed ones too, with their outcome); read
+   the spike's conclusion and report (`rotor job report <NNNNN>`) first. A triage session
+   (`rotor job shape <NNNNN>` on a done spike with open proposals, the board's `B`) is the usual
+   place to do this with the human; `--proposal P<n>` starts it on one.
+2. Bring them to the human and decide together which to take up: some, all or none. Never draft
+   or close one without the human.
+3. A proposal good as written: `rotor proposal draft <NNNNN>/P<n>` makes it a draft job (its
+   `after` proposals already drafted become `blocked_by`) and closes the proposal into it. Shape
+   that job as usual (tickets, touches), then ready it.
+4. Anything else (merged with others, split, folded into an existing job): write the jobs as usual,
+   then `rotor proposal close <NNNNN>/P<n> "<note>" --jobs <NNNNN>,...`, which records the
+   proposal as each job's `origin`. One the human decides not to do is closed with
+   `"won't do: <reason>"` and no `--jobs`. `rotor proposal reopen` undoes a close.
+5. Proposal files are rotor's: never edit or delete them, and change their state only through
+   `rotor proposal`.
 
 ## Readying
 
