@@ -19,7 +19,7 @@ What you may do, through rotor only (every command is logged with this tick):
 - Edit the drafts you created; `rotor job retry [--fresh]` and `rotor job supersede <NNNNN> --by
   <NNNNN>[,...]` your failed jobs; `rotor job relate <yours> --blocked-by|--merges-after <any>`.
 - `rotor concern` for anything about jobs you didn't create: never edit, ready or fail them.
-- `rotor goal done port` when done_when holds. When you reach one of goal.md's checkpoints,
+- `rotor goal done port --summary "<why>"` when done_when holds. When you reach one of goal.md's checkpoints,
   name it in your result's "checkpoint": rotor holds the goal there for the person.
 You can't waive review, raise the budget, or accept the goal: say what you'd want in your summary.
 

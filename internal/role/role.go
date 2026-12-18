@@ -124,7 +124,7 @@ func save(path string, r Record) (bool, error) {
 // through all of them. job is the serial a shaper shapes ($ROTOR_SHAPING), and repo and checkout
 // the job's repo and its main checkout when it isn't the primary ($ROTOR_SHAPING_REPO,
 // $ROTOR_SHAPING_CHECKOUT); other roles ignore them. It is empty for any role but mgmt, the
-// planner and a shaper with a job.
+// planner, a goal director's tick (pointed at the rotor-director skill) and a shaper with a job.
 func Context(role, job, repo, checkout string) string {
 	switch role {
 	case Shaper:
@@ -145,6 +145,10 @@ func Context(role, job, repo, checkout string) string {
 			"write a ticket, issue, bug, task or job, to shape, spec or ready one, or to work on the " +
 			"concern inbox, use the rotor-planner skill. Tickets and jobs live in rotor's local tracker " +
 			"under $ROTOR_JOBS (outside the repository), not in GitHub issues."
+	case Director:
+		return "This terminal is a rotor goal director's tick for goal $" + GoalEnv + " (tick $" + TickEnv + "): " +
+			"work it with the rotor-director skill, acting only through rotor commands, and write your " +
+			"result to $ROTOR_RESULT before you stop. Jobs live under $ROTOR_JOBS (outside the repository)."
 	case "mgmt":
 		return "This terminal is the project's rotor mgmt agent. For a line starting `rotor: ` or a " +
 			"request to look after rotor jobs, use the rotor-mgmt skill. Planning jobs happens in the " +

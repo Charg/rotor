@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: needs-input', 'rotor: concern' or 'rotor: limited' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: needs-input', 'rotor: concern', 'rotor: limited' or 'rotor: goal-' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -278,6 +278,41 @@ left it idle in its terminal. The job's state hasn't changed.
 2. Tell the human which agent of which job is stuck and suggest a next step: `rotor job retry
    <NNNNN>` to restart the job's worker on its branch, or waiting for the account to recover. Don't
    run it yourself.
+
+## `rotor: goal-<event> <slug>`
+
+A goal is an objective a director works toward in short ticks: it writes and readies jobs, and
+rotor stops it when something needs a person. These lines are about goal `<slug>`:
+
+| Line | What happened |
+|---|---|
+| `rotor: goal-budget <slug> <reason>` | held: its spend reached budget.total |
+| `rotor: goal-regressed <slug> <reason>` | held: the measure went down after a merge |
+| `rotor: goal-stalled <slug> <reason>` | held: no better measure in too many jobs or dollars |
+| `rotor: goal-failures <slug> <reason>` | held: too many of its jobs failed in a row |
+| `rotor: goal-job-cap <slug> <reason>` | held: it created max_jobs jobs |
+| `rotor: goal-tick-failed <slug> <reason>` | held: a director tick gave an unusable result twice |
+| `rotor: goal-checkpoint <slug> <reason>` | held: the director reached a checkpoint for the person to judge |
+| `rotor: goal-budget-warn <slug> <reason>` | its spend crossed budget.warn; it keeps going |
+| `rotor: goal-confirm <slug>` | the director says done_when holds: a person accepts it |
+| `rotor: goal-measure-broken <slug> <reason>` | its measure gave no number twice at one head |
+
+A held goal starts no tick and no new job; its running jobs finish.
+
+1. `rotor goal status <slug>` (and `--json`): goal.md's fields, its jobs by status, spend and the
+   last measure. The goal's files are in `$ROTOR_JOBS/../goals/<slug>/`: notes.md has the
+   director's phase and rules, `$ROTOR_JOBS/../state/director/<slug>/ticks/` its ticks' records.
+2. Tell the human in a few lines what stopped the goal and what they can do: `rotor goal resume
+   <slug>`, `rotor goal budget <slug> <dollars>`, `rotor goal accept <slug>`, or `rotor goal
+   abandon <slug>`. Those are the person's: **mgmt never raises a budget or accepts a goal.**
+3. You may add a steering note the human asks for (`rotor goal note <slug> "<text>"`, the
+   director's next tick acknowledges it), pause an active goal (`rotor goal pause <slug> --reason
+   "<why>"`), and raise concerns about what you find.
+
+When a person abandons a goal, rotor fails its ready jobs that had already run, each with the
+detail `goal abandoned`, and you get a `rotor: failed <NNNNN>` line for each. Check the last
+event with `rotor job log <NNNNN>`: when it is `goal abandoned`, write no handoff and suggest
+no retry. Fold those jobs into one short note to the human naming the goal and the jobs.
 
 ## Anything you notice
 
