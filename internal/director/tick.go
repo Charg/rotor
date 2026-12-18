@@ -1,6 +1,7 @@
 package director
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // TickPath is goal slug's current tick record, <data>/state/director/<slug>/tick.json.
@@ -62,6 +64,23 @@ func ReadTick(data, slug string) (r TickRecord, ok bool, err error) {
 		return TickRecord{}, false, fmt.Errorf("%s: %w", TickPath(data, slug), err)
 	}
 	return r, true, nil
+}
+
+// writeJSON writes v to path as indented JSON, only when that changes the file: any write under
+// state/ wakes the reconciler.
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return ticket.WriteAtomic(path, b)
 }
 
 // Last is the record as PlanGoal's LastTick, joined with its terminal: term, when found says the

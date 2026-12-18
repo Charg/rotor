@@ -304,7 +304,7 @@ func agentRoles(cfg config.Config, roles bool) []agentRole {
 		rs = append(rs, agentRole{"judge", cfg.JudgeCommand()})
 	}
 	if roles {
-		rs = append(rs, agentRole{"mgmt", cfg.Mgmt.Command}, agentRole{"planner", cfg.Planner.Command})
+		rs = append(rs, agentRole{"mgmt", cfg.Mgmt.Command}, agentRole{"planner", cfg.Planner.Command}, agentRole{"director", cfg.DirectorCommand("")})
 	}
 	return rs
 }

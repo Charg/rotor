@@ -325,7 +325,7 @@ func TestDoctor(t *testing.T) {
 				"default branch": doctor.Pass, "gh": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
-				"setup": doctor.Pass, "teardown": doctor.Pass,
+				"director command": doctor.Pass, "setup": doctor.Pass, "teardown": doctor.Pass,
 				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass,
 			},
 		},
@@ -529,6 +529,12 @@ func TestDoctor(t *testing.T) {
 			name:   "grader command missing",
 			setup:  setup{remote: true, gh: ghOK, toml: "[grader]\ncommand = [\"codex\"]", missing: []string{"codex"}},
 			want:   map[string]doctor.Level{"worker command": doctor.Pass, "grader command": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "director command missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[director]\ncommand = [\"codex\"]", missing: []string{"codex"}},
+			want:   map[string]doctor.Level{"planner command": doctor.Pass, "director command": doctor.Fail},
 			failed: true,
 		},
 		{

@@ -154,7 +154,9 @@ project = %q
 
 # A goal director's ticks: triggers (a goal job finished, failed or was sent back) settle for
 # quiet before a tick starts, and ticks start at least gap apart. Stop triggers (budget, a
-# regression, failures) never wait. Whole-project: in a project with a project.toml, set it there.
+# regression, failures) never wait. Each tick runs command, which defaults to [planner]'s and then
+# [mgmt]'s; a claude command gets --session-id {session} added, and goal.md's model its --model.
+# Whole-project: in a project with a project.toml, set it there.
 [director]
 # quiet = "2m"
 # gap = "5m"

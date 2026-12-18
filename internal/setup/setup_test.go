@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -642,7 +643,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
-	if un.Director != want.Director {
+	if !reflect.DeepEqual(un.Director, want.Director) {
 		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
 	}
 	if !un.Review.Enabled || !un.Review.Isolate || un.MaxReviewRounds != 2 || len(un.Reviewers()) != 5 ||

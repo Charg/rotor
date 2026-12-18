@@ -31,6 +31,18 @@
 // ended. Pending triggers come from the log, never stored, so a restart neither loses nor repeats
 // one. A tick's start note is StartNote on the goal's event key; TickStarts reads the numbers back.
 //
+// Ticker.Start starts a tick: under the ticket lock it refuses (ErrTicking) while a director
+// terminal of the goal is live or the last record is uncollected or starting, closes the goal's
+// finished director terminals, and writes the record before anything starts (n one more than the
+// log's start notes and the last record; the steering notes above NotesSeen, SteeringNotes, to
+// acknowledge). The agent is config's DirectorCommand with goal.md's model, in the primary repo's
+// main checkout, tab TickTab (d-<slug>), labelled hc.RoleDirector, hc.LabelGoal and hc.LabelTick
+// (never hc.LabelJob), with ROTOR_ROLE=director, ROTOR_GOAL, ROTOR_TICK, ROTOR_RESULT
+// (ResultPath), ROTOR_PROJECT and ROTOR_JOBS. Its first prompt is prompts/tick.md
+// (RenderTickPrompt; goldens in testdata, go test ./internal/director -update). A failed start
+// puts the old record back. A goal reaches a checkpoint through its result's "checkpoint" field:
+// no command holds a goal at one.
+//
 // Measurer.Start (rotor goal measure <slug>) starts the run in tab MeasureTab (m-<slug>): a plain
 // terminal running rotor goal measure --run <slug> in the measure repo's main checkout (goal.md's
 // repo, "" the primary), labelled hc.RoleMeasurer (a Judges() role) and hc.LabelGoal, never

@@ -26,7 +26,8 @@
 // (min..max, optional busy probe) is the worktree slot range, zero being off. local_accept = "auto"
 // (AcceptAuto) is valid only with merge_policy = "local" and local_push: ask Config.AutoAccept,
 // never the keys. SharedTouches and DiffHolds are per repo (internal/reconcile). Director paces a
-// goal director's ticks (quiet, gap; internal/director).
+// goal director's ticks (quiet, gap; internal/director) and names their agent: read it only through
+// DirectorCommand, which falls back to the planner's command, then mgmt's.
 //
 // Personal choices (the board's theme) go in the user config file, User (user.go,
 // $XDG_CONFIG_HOME/rotor/config.toml), never in the project's checked-in rotor.toml.

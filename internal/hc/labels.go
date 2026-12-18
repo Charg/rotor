@@ -17,6 +17,8 @@ const (
 	// LabelGoal names the goal (its slug) a goal's shaping session shapes (rotor goal shape), or
 	// whose measure a measurer runs (rotor goal measure).
 	LabelGoal = "rotor.goal"
+	// LabelTick is a goal director's tick number, on its RoleDirector terminal.
+	LabelTick = "rotor.tick"
 )
 
 // Values of LabelRole.
@@ -40,6 +42,9 @@ const (
 	// RoleMeasurer runs a goal's measure (rotor goal measure --run) in its measure worktree,
 	// labelled with LabelGoal, never LabelJob.
 	RoleMeasurer = "measurer"
+	// RoleDirector is a goal director's tick, labelled with LabelGoal and LabelTick, never LabelJob:
+	// it works toward a goal, not on a job.
+	RoleDirector = "director"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
@@ -62,6 +67,12 @@ func (t Terminal) Shapes() bool { return t.Label(LabelRole) == RoleShaper }
 // LabelGoal).
 func (t Terminal) Measures(slug string) bool {
 	return t.Label(LabelRole) == RoleMeasurer && t.Label(LabelGoal) == slug && t.Live()
+}
+
+// Directs reports whether the terminal is a director tick of goal slug (RoleDirector, LabelGoal),
+// live or not.
+func (t Terminal) Directs(slug string) bool {
+	return t.Label(LabelRole) == RoleDirector && t.Label(LabelGoal) == slug
 }
 
 // Job returns the job serial the terminal is labelled with (LabelJob).

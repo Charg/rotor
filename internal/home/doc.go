@@ -21,7 +21,7 @@
 //
 // Every terminal rotor starts gets $ROTOR_PROJECT when rotor has it (PassEnv, through
 // dispatch.AgentEnv for agents): the core starts terminals with its own environment. mgmt and the
-// planner also get $ROTOR_JOBS (JobsEnv), and `rotor init` lists the data directory in
+// planner (and a goal director's tick) also get $ROTOR_JOBS (JobsEnv), and `rotor init` lists the data directory in
 // .claude/settings.local.json's permissions.additionalDirectories so they can work on the jobs;
 // skills name $ROTOR_JOBS, never a path.
 package home
