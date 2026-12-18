@@ -40,6 +40,16 @@
 // is listed in the ? overlay's groups (helpGroups, help.go): a new key goes there, and a new card
 // action also in jobHints.
 //
+// The Goals view (goals.go, g g; a click on the header's goals part or a goal callout) is a mode
+// like the inbox view: goal cards in the list column (Needs you, Goals, Closed), the selected
+// goal's detail pane beside or under them, its cursor goalSel (a slug) while m.sel holds no job,
+// and the board's selection kept in boardSel. What the board knows of a goal is Files.Goals
+// (GoalInfo: goal.md, live spend read through the file watcher's cost.SpendCache, the measure
+// history and the director's records under state/director/, which the watcher also watches). A
+// goal is under Needs you, in the Goals view and at the top of the attention list's Needs you
+// (as a card that opens the Goals view), exactly when goalCallout returns a callout: change what
+// needs a person there. The header's goals part ("2 goals · $212/$450") drops before the inbox.
+//
 // The detail pane (detail.go) leads with what needs a person. Anything a job waits on a person for
 // (a question, a failure, a PR to review or merge, a worker to reap) is a case of jobCallout, whose
 // keys are a subset of actionHints; facts only needed when digging (PR refs and checks, every

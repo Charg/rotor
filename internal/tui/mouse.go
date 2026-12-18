@@ -30,6 +30,7 @@ const (
 	hitRole                        // a project terminal's state (key is its role): focuses it
 	hitInbox                       // the header's inbox badge, or the narrow list's inbox line: opens the inbox view
 	hitDetail                      // the detail pane's body: a press there starts a text selection (select.go)
+	hitGoal                        // a goal's card or callout (key is its slug): selects it in the Goals view, opening it
 )
 
 // target is what a hit acts on.
@@ -153,6 +154,9 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		return m, m.focusRole(t.key)
 	case hitInbox:
 		m.openInbox()
+	case hitGoal:
+		m.openGoals(t.key)
+		return m, m.readSelected()
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)

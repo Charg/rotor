@@ -1,0 +1,39 @@
+2 goals · $213/$450                                             ● core · 0 terms
+
+   Needs you  1
+   ◎ docs-site  Move the docs to the new site
+   ▆▆▆▆▆▆▆▆░░ 8/10 · $101/$100 · ○ 0/1 · held: budget
+
+   Goals  1
+   ◎ port-to-go  Rewrite X from Python to Go
+   ▆▆▆▆▆░░░░░ 62/120 · $111/$350 · ●● 2/2 · tick in 3m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─ port-to-go  Rewrite X from Python to Go ──────────────────────────────────────
+◎ active · phase: parser · director tick in 3m · tick settling: job-done
+
+Measure  ▃▄▄▄▄▄▅▅  62/120 passing  ████████████████░░░░░░░░░░░░░░  52%
+Spend    $111.40 of $350  ██████████··············│·····│  32%
+Workers  2 running, share 2 of 4 (weight 2 of 4)
+
+Jobs     ● 00121 in progress · ● 00122 grading · ⧗ 00123 ready · 1
+         draft · ✓ 2 done
+               ↑↓ select · / filter · esc back · ? keys · q quit

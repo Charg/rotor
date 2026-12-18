@@ -1,0 +1,29 @@
+2 goals · $213/$450                                                                                                                   ● core · 0 terms
+
+ ┃ Needs you  2                                             │ ─ 00130  Docs navigation ───────────────────────────────────────────────────────────────
+ ┃ ◎ docs-site  Move the docs to the new site (g g)         │ ✗ failed · 20m
+ ┃ ◆ held: budget · spent $101.20 of $100: raise the budge… │
+ ┃                                                          │ ┃ failed
+ ┃ 00130  Docs navigation                                   │ ┃                                                                       l log · R retry
+ ┃ 20m · ✗ failed                                           │
+                                                            │ Tickets  none
+ ┃ Running  3                                               │
+ ┃ 00121  Parser                                            │
+ ┃ 20m · ✗ no worker                                        │
+ ┃                                                          │
+ ┃ 00122  Parse errors                                      │
+ ┃ 20m · ✗ no worker                                        │
+ ┃                                                          │
+ ┃ 00140  An ad-hoc job                                     │
+ ┃ 20m · ✗ no worker                                        │
+                                                            │
+ ┃ Queued  1                                                │
+ ┃ 00123  CLI flags                                         │
+ ┃ 20m                                                      │
+                                                            │
+ ┃ Drafts  1                                                │
+ ┃ 00124  AST dump                                          │
+ ┃ 20m                                                      │
+                                                            │
+ ┃ Done  2  (d to show)                                     │
+                                        l log · R retry  │  v kanban · enter open · / filter · ? keys · q quit
