@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
@@ -261,5 +263,128 @@ func TestGoalStatusAndLs(t *testing.T) {
 	}
 	if _, _, err := run(t, "-C", repo, "goal", "status", "missing"); err == nil {
 		t.Error("status of a missing goal succeeded")
+	}
+}
+
+// status shows the live spend of a goal's jobs and ticks against its budget, and resume of a
+// budget hold refuses while the budget isn't above it.
+func TestGoalSpendLive(t *testing.T) {
+	repo, data := goalProject(t)
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	opus, err := os.ReadFile("../../internal/cost/testdata/opus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, claude, "projects/-wt/w1.jsonl", string(opus))
+	testutil.WriteFile(t, claude, "projects/-wt/t1.jsonl", string(opus))
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: held\nhold: budget\ndone_when: \"all ported\"\nbudget:\n  total: 0.04\n---\n# parser - Port the parser\n")
+	for _, ev := range []events.Event{
+		{Ticket: "00003", From: "ready", To: "in-progress", Detail: "worker t1, session w1"},
+		{Ticket: "00003", Detail: "grade: grader t3 for 00003, session gone"},
+		{Ticket: "goal:parser", Detail: "director tick 1 t2, session t1"},
+	} {
+		if err := events.Append(data, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, err := run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"budget: $0.04 spent of $0.04 (109%; warns at 80%)",
+		"spend: $0.02 on jobs (1 session), $0.02 on ticks (1 session); 1 session without a transcript"} {
+		if !strings.Contains(strings.Join(fields(out), "\n"), want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if _, _, err := run(t, "-C", repo, "goal", "resume", "parser"); err == nil || !strings.Contains(err.Error(), "spent $0.04 of $0.04") {
+		t.Fatalf("resume over budget: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "goal", "budget", "parser", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, "-C", repo, "goal", "resume", "parser"); err != nil || out != "goal:parser: held → active\n" {
+		t.Errorf("resume once raised = %q, %v", out, err)
+	}
+}
+
+// goal measure --run measures the goal here and appends the point; status shows the history, err
+// points included.
+func TestGoalMeasureRun(t *testing.T) {
+	repo, data := goalProject(t)
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: |-\n    echo checking; echo 3\n---\n# parser - Port the parser\n")
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	out, _, err := run(t, "-C", repo, "goal", "measure", "--run", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "checking") || !strings.Contains(out, "measure: 3") {
+		t.Errorf("--run printed:\n%s", out)
+	}
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: exit 4\n---\n# parser - Port the parser\n")
+	if _, _, err := run(t, "-C", repo, "goal", "measure", "--run", "parser"); err == nil || !strings.Contains(err.Error(), "exit status 4") {
+		t.Errorf("--run of a crashing measure: %v", err)
+	}
+	pts, err := goal.Measures(data, "parser")
+	if err != nil || len(pts) != 2 || pts[0].Passing != 3 || pts[0].Head != head || pts[1].Err != "exit status 4" {
+		t.Fatalf("history = %+v, %v", pts, err)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(fields(out), "\n")
+	for _, want := range []string{"measure: 3 (exit 4)", "MEASURED HEAD RESULT", head[:12] + " 3", head[:12] + " err: exit status 4"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// status shows a measure in progress and caps the history at its last measureRows points.
+func TestGoalStatusMeasuring(t *testing.T) {
+	repo, data := goalProject(t)
+	testutil.WriteFile(t, data, "goals/parser/goal.md",
+		"---\nstatus: active\ndone_when: \"passing == total\"\nbudget:\n  total: 100\nmeasure:\n  command: echo 1\n---\n# parser - Port the parser\n")
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for i := range measureRows + 2 {
+		if err := goal.AppendMeasure(data, "parser", goal.Point{TS: start.Add(time.Duration(i) * time.Minute), Passing: float64(i), Total: 20}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.WriteFile(t, data, "state/director/parser/measure.json",
+		`{"head":"0123456789abcdef","started":"2026-12-01T11:00:00Z","terminal":"term-7"}`)
+	out, _, err := run(t, "-C", repo, "goal", "status", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"measuring:", "0123456789ab since", "(terminal term-7)",
+		fmt.Sprintf("measure history (last %d of %d):", measureRows, measureRows+2)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, " 1/20") || !strings.Contains(out, " 2/20") {
+		t.Errorf("history isn't the last %d points:\n%s", measureRows, out)
+	}
+	out, _, err = run(t, "-C", repo, "goal", "status", "--json", "parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		Measuring *struct {
+			Head, Terminal string
+		} `json:"measuring"`
+		Measures []goal.Point `json:"measures"`
+	}
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if st.Measuring == nil || st.Measuring.Terminal != "term-7" || len(st.Measures) != measureRows+2 {
+		t.Errorf("--json = %+v", st)
 	}
 }

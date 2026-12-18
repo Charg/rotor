@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
@@ -281,6 +282,9 @@ type Reconciler struct {
 	// last is the last Record written (or read back at the first pass, when loaded is set).
 	last   *Record
 	loaded bool
+
+	// spend caches what goalSpend read of transcripts and digests between passes.
+	spend *cost.SpendCache
 }
 
 type failure struct {
@@ -336,6 +340,7 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	s.Goals = goalFacts(goals, problems, store.Jobs, r.Config.AdhocWeight)
+	r.goalSpend(&s.Goals, goals, store.Jobs, evs)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -358,6 +363,34 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// goalSpend fills g's Spend with each sharing goal's live spend, read through the Reconciler's
+// cache so a pass summarises only the transcripts that changed. A goal whose spend can't be read
+// gets a SpendErr instead: spend never stops a pass.
+func (r *Reconciler) goalSpend(g *GoalFacts, goals []*goal.Goal, jobs []*job.Job, evs []events.Event) {
+	if !g.On {
+		return
+	}
+	r.mu.Lock()
+	if r.spend == nil {
+		r.spend = cost.NewSpendCache(cost.ConfigDir(), r.data())
+		r.spend.Fresh, r.spend.Now = cost.SpendFresh, r.now
+	}
+	cache := r.spend
+	r.mu.Unlock()
+	g.Spend, g.SpendErr = map[string]cost.Spend{}, map[string]string{}
+	for _, gl := range goals {
+		if !gl.Status.Shared() {
+			continue
+		}
+		sp, err := cost.GoalSpend(evs, cost.Goal{Slug: gl.Slug, Jobs: job.GoalSerials(jobs, gl.Slug)}, cache)
+		if err != nil {
+			g.SpendErr[gl.Slug] = err.Error()
+			continue
+		}
+		g.Spend[gl.Slug] = sp
+	}
 }
 
 // slotFacts gathers SlotFacts for cfg's project: the jobs whose worktree holds a slot, and how

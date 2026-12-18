@@ -155,7 +155,15 @@ No code path dispatches, grades or reviews a single ticket.
   and a shaping session by `Terminal.Shapes()`. See `internal/hc`.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
+- A goal's measure runs only in its measurer terminal (`director.Measurer.Start`, `rotor goal
+  measure`), never inline in a reconciler pass; its history is appended only by
+  `director.Measurer.Run` (`goal.AppendMeasure`), and a run without a number is an `err` point,
+  never progress or a regression. See `internal/director`.
 - Every `gh api` call passes `--hostname` (`doctor.RepoHost`, or a PR URL's host).
+- Make and remove detached worktrees (review, landing, a goal's measure) only with
+  `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers
+  `AddReviewWorktree` / `RemoveReviewWorktree`): setup, teardown, rollback and slots come with
+  them. See `internal/dispatch`.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
@@ -170,7 +178,7 @@ No code path dispatches, grades or reviews a single ticket.
 - Code review settings are read only through `cfg.Reviewers()`, `cfg.ReviewCommand()` and
   `cfg.JudgeCommand()` (`internal/config/review.go`).
 - Read Claude Code transcripts only through `internal/cost`; a new agent role's start note must
-  match a `cost.Refs` pattern. Past grading verdicts come from `state/rounds/`, never transcripts.
+  match a `cost.Refs` pattern (a goal director's tick or fork, `cost.GoalRefs`). Past grading verdicts come from `state/rounds/`, never transcripts.
 - rotor never calls an issue tracker's API: a job's refs are references only (`internal/job`).
 - Import cycles: `reconcile` imports `grade`, `dispatch` and (through it) `doctor`; `review`
   imports `dispatch`. Compute an input where both are importable (`cmd/rotor`, `reconcile.Live`)

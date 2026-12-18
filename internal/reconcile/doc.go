@@ -79,13 +79,20 @@
 // ParkedDeliveredDetail); a dead one's replacement gets it in its first prompt. A goal whose goal.md
 // can't be read (goal.List's problems) counts as held, as it might be.
 //
+// Observe also fills each sharing goal's live spend (GoalFacts.Spend, goalSpend: cost.GoalSpend
+// through the Reconciler's cost.SpendCache, kept across passes, with Fresh cost.SpendFresh, so a
+// running agent's spend lags by at most that); a goal whose spend can't be read
+// gets a GoalFacts.SpendErr and never fails the pass.
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's
 // WorktreeDir whose name dispatch.NamedSerial reads and no job of that repo has; a job directory
 // whose spec doesn't parse still counts as its job in every repo; unsafe with a live terminal
 // labelled with its serial, when dirty, when its branch has commits or when git fails) and entries
-// whose directory is gone (StaleMissing), then slot records whose worktree is gone (StaleSlot,
+// whose directory is gone (StaleMissing), a goal's measure worktree (dispatch.NamedGoal) while no
+// live terminal measures that goal (StaleMeasure, hc.Terminal.Measures; unsafe without a core),
+// then slot records whose worktree is gone (StaleSlot,
 // always safe, freed by slot.Release). An active job's own worktree, a review worktree of a job in
 // review, or a merging job's landing worktree is never an item, even with its directory gone.
 // Whether a path git lists sits right under a repo's worktree_root is dispatch.UnderWorktreeDir.

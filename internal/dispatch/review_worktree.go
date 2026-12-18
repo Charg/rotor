@@ -2,15 +2,11 @@ package dispatch
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
-	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/job"
 )
 
@@ -78,86 +74,25 @@ func resolve(p string) string {
 	return filepath.Clean(p)
 }
 
-// reviewPlan is the Plan the setup and teardown commands of job f's review worktree at path see:
-// ROTOR_WORKTREE is the review worktree, ROTOR_BRANCH the job's branch.
-func (d *Dispatcher) reviewPlan(f *job.Job, path string) Plan {
-	plan := JobPlanFor(d.Config, f)
-	plan.Worktree, plan.Branch = path, or(f.Branch, plan.Branch)
-	return plan
-}
-
-// AddReviewWorktree makes path a review worktree of job f detached at sha, and runs the project's
-// setup commands in it (HookEnv). A worktree already at path is kept when it is checked out at
-// sha (a shared review worktree, isolate off), else replaced. A new one claims a slot first when
-// the project has [slots]; with none free it fails with slot.ErrNone and makes nothing. A failed
-// setup removes the new worktree, teardown first, on app.Rollback's context, and reports the
-// setup's error.
+// AddReviewWorktree makes path a review worktree of job f detached at sha (AddDetached in f's repo,
+// owned by f): setup runs with ROTOR_WORKTREE the review worktree and ROTOR_BRANCH the job's
+// branch. A worktree already at path is kept when it is checked out at sha (a shared review
+// worktree, isolate off), else replaced; a new one claims a slot first, failing with slot.ErrNone
+// when none is free; a failed setup removes it on app.Rollback's context.
 func (d *Dispatcher) AddReviewWorktree(ctx context.Context, f *job.Job, path, sha string) error {
-	d, err := d.ForJob(f)
+	jd, err := d.ForJob(f)
 	if err != nil {
 		return err
 	}
-	root := d.root()
-	paths, err := d.Git.Worktrees(ctx, root)
-	if err != nil {
-		return err
-	}
-	if HasWorktree(paths, path) {
-		head, err := d.Git.Run(ctx, path, "rev-parse", "HEAD")
-		if err == nil && head == sha {
-			return nil
-		}
-		if _, err := d.RemoveReviewWorktree(ctx, f, path); err != nil {
-			return err
-		}
-	} else if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s exists and is not a worktree: remove it", path)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	n, err := d.claimSlot(ctx, path, f.ID())
-	if err != nil {
-		return fmt.Errorf("review worktree %s: %w", path, err)
-	}
-	if _, err := d.Git.Run(ctx, root, "worktree", "add", "--quiet", "--detach", path, sha); err != nil {
-		return errors.Join(fmt.Errorf("add review worktree %s: %w", path, err), d.releaseSlot(path))
-	}
-	if len(d.Config.Setup) == 0 {
-		return nil
-	}
-	plan := d.reviewPlan(f, path)
-	plan.Slot = n
-	if err := hook.Run(ctx, path, HookEnv(root, plan), d.Config.Setup, d.HookTimeout); err != nil {
-		cleanup, cancel := app.Rollback(ctx)
-		defer cancel()
-		_, rerr := d.RemoveReviewWorktree(cleanup, f, path)
-		return errors.Join(err, rerr)
-	}
-	return nil
+	return d.AddDetached(ctx, jd.Config, path, sha, JobOwner(f))
 }
 
-// RemoveReviewWorktree removes job f's review worktree at path, running the project's teardown
-// commands in it first, then frees its slot. A failed teardown never keeps the worktree: it comes
-// back as note (teardownNote), and err is only a failure to remove it. A path git doesn't list is
-// skipped, its slot freed.
+// RemoveReviewWorktree removes job f's review worktree at path (RemoveDetached in f's repo):
+// teardown first, never keeping it, then its slot is freed. A path git doesn't list is skipped.
 func (d *Dispatcher) RemoveReviewWorktree(ctx context.Context, f *job.Job, path string) (note string, err error) {
-	if d, err = d.ForJob(f); err != nil {
-		return "", err
-	}
-	root := d.root()
-	paths, err := d.Git.Worktrees(ctx, root)
+	jd, err := d.ForJob(f)
 	if err != nil {
 		return "", err
 	}
-	if !HasWorktree(paths, path) {
-		return "", d.releaseSlot(path)
-	}
-	if len(d.Config.Teardown) > 0 {
-		note = teardownNote(d.teardown(ctx, d.reviewPlan(f, path)))
-	}
-	if err := d.Git.RemoveWorktree(ctx, root, path); err != nil {
-		return note, err
-	}
-	return note, d.releaseSlot(path)
+	return d.RemoveDetached(ctx, jd.Config, path, JobOwner(f))
 }

@@ -49,9 +49,10 @@ func SlotEnv(env map[string]string, data, worktree string) map[string]string {
 	return env
 }
 
-// claimSlot claims the lowest free slot of the project's [slots] for worktree, of job serial, and
-// returns it; 0 when the project has no slots. A worktree that already holds one keeps it.
-func (d *Dispatcher) claimSlot(ctx context.Context, worktree, serial string) (int, error) {
+// claimSlot claims the lowest free slot of the project's [slots] for worktree, of job serial or
+// goal goalSlug (the other ""), and returns it; 0 when the project has no slots. A worktree that
+// already holds one keeps it.
+func (d *Dispatcher) claimSlot(ctx context.Context, worktree, serial, goalSlug string) (int, error) {
 	s := d.Config.Slots
 	if !s.Enabled() {
 		return 0, nil
@@ -61,7 +62,7 @@ func (d *Dispatcher) claimSlot(ctx context.Context, worktree, serial string) (in
 		return n, nil
 	}
 	r, err := slot.Take(ctx, d.data(), s.Min, s.Max, SlotBusy(d.Config),
-		slot.Record{Repo: cmp.Or(d.Config.Repo, d.Config.ProjectOf().Primary().Name), Worktree: worktree, Job: serial})
+		slot.Record{Repo: cmp.Or(d.Config.Repo, d.Config.ProjectOf().Primary().Name), Worktree: worktree, Job: serial, Goal: goalSlug})
 	return r.Slot, err
 }
 

@@ -19,4 +19,16 @@
 // (dispatch.ReapResult.Digest) without stopping the reap. A new agent role's start note must match
 // a Refs pattern, or its cost goes uncounted. `rotor stats` sums the digests (Load, Sum), with
 // review (reviewers and judge) as its own column.
+//
+// A goal's spend is live (spend.go): GoalSpend sums the sessions the event log records for the
+// goal's jobs (Refs) and its director's ticks and the board's forks of them (GoalRefs: the start
+// notes "director tick <n> <addr>, session <id>" and "director fork of tick <n> ...", on events
+// keyed goal:<slug>, which Refs never reads), running sessions included. A session a job's digest
+// summarised comes from the digest (a reaped job's transcript may be gone); any other from its
+// transcript. It reads through a SpendCache, kept between calls by a long-lived caller (the
+// reconciler): session → path (Find once, again only when the path is gone) and path → (size,
+// mtime, Session), so a pass summarises only transcripts that grew; a session with no transcript
+// is looked for again only after MissRetry, and the reconciler's cache (Fresh = SpendFresh)
+// summarises a growing transcript at most every 30s. A goal's jobs are job.GoalSerials. A tick's
+// start note must match GoalRefs's pattern, or its cost goes uncounted.
 package cost

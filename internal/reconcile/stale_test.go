@@ -254,3 +254,57 @@ func TestStaleUnreadJobAndLiveOrphan(t *testing.T) {
 		t.Errorf("items = %+v, want only orphan 00007, unsafe for its live terminal", rep.Items)
 	}
 }
+
+// A goal's measure worktree is stale while no measurer of its goal is live; a live one's isn't,
+// and neither is the slot its record holds. Without a core it is listed unsafe.
+func TestStaleMeasure(t *testing.T) {
+	p := newProject(t, 3)
+	p.cfg.WorktreeRoot = filepath.Join(t.TempDir(), "wt")
+	for _, slug := range []string{"port", "docs"} {
+		testutil.Git(t, p.root, "worktree", "add", "-q", "--detach", dispatch.MeasureWorktree(p.cfg, slug), "HEAD")
+	}
+	if _, err := p.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RoleMeasurer, hc.LabelGoal: "docs",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(p.cfg.WorktreeDir(), "proj-goal-web-measure")
+	for _, rec := range []slot.Record{
+		{Slot: 1, Worktree: gone, Goal: "web"},
+		{Slot: 2, Worktree: filepath.Join(p.cfg.WorktreeDir(), "proj-goal-api-measure"), Goal: "docs"},
+	} {
+		if err := slot.Claim(p.cfg.Data, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := job.Load(p.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := reconcile.Stale(t.Context(), p.cfg, p.core, gitx.Git{}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range rep.Items {
+		got = append(got, itemLine(it)+" "+it.Goal)
+	}
+	want := []string{"measure 00000 proj-goal-port-measure safe port", "slot 00000 proj-goal-web-measure safe web"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("items:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if s := rep.Items[0].String(); s != "goal port: "+dispatch.MeasureWorktree(p.cfg, "port") {
+		t.Errorf("String = %q", s)
+	}
+	if n, _ := rep.Count(reconcile.StaleMeasure); reconcile.StaleMeasure.Noun(n) != "stale measure worktree" {
+		t.Errorf("noun = %q", reconcile.StaleMeasure.Noun(n))
+	}
+
+	rep, err = reconcile.Stale(t.Context(), p.cfg, nil, gitx.Git{}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, unsafe := rep.Count(reconcile.StaleMeasure); n != 2 || unsafe != 2 {
+		t.Errorf("without a core: %d measure worktrees (%d unsafe), want 2 (2)", n, unsafe)
+	}
+}

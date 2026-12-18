@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -23,6 +24,10 @@ type GoalFacts struct {
 	Weight map[string]int
 	// Held are the held goals, with why (their hold reason): their jobs start no worker.
 	Held map[string]string
+	// Spend is each sharing goal's live spend (cost.GoalSpend, through the Reconciler's cache), and
+	// SpendErr why a goal's couldn't be read; the director ticks' triggers read them.
+	Spend    map[string]cost.Spend
+	SpendErr map[string]string
 }
 
 // goalFacts gathers GoalFacts from the project's goals and jobs; adhoc is config's adhoc_weight.
