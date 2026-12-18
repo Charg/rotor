@@ -3,6 +3,7 @@ package reconcile_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
+	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/limit"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
@@ -24,6 +28,8 @@ import (
 type fakeDirector struct {
 	mu    sync.Mutex
 	calls []string
+	// tickErr is what Tick fails with, nil for success.
+	tickErr error
 }
 
 func (f *fakeDirector) add(s string) {
@@ -42,7 +48,7 @@ func (f *fakeDirector) Tick(_ context.Context, a director.Action) (string, error
 		s += " retry"
 	}
 	f.add(s)
-	return "", nil
+	return "", f.tickErr
 }
 
 func (f *fakeDirector) Collect(_ context.Context, slug string) (string, error) {
@@ -172,6 +178,68 @@ func TestPassTickPaused(t *testing.T) {
 	}
 	if len(p.Goals) != 1 || p.Goals[0].Kind != reconcile.WaitPaused {
 		t.Errorf("goal waits = %+v, want port paused", p.Goals)
+	}
+}
+
+// The account hold holds a due tick back as WaitLimited, until the hold lifts.
+func TestPassTickLimited(t *testing.T) {
+	root := t.TempDir()
+	writeGoal(t, root, "port", "active")
+	now := time.Now()
+	if _, err := limit.Raise(root, cost.Refused{Kind: cost.RefusalLimit}, limit.Agent{Terminal: "other", Role: hc.RoleGrader},
+		limit.Backoff{Limit: time.Hour}, now); err != nil {
+		t.Fatal(err)
+	}
+	r, fd := directorReconciler(root, now.Add(time.Minute))
+	p := r.Pass(t.Context())
+	if p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if got := fd.got(); len(got) != 0 {
+		t.Errorf("limited: director calls %q", got)
+	}
+	if len(p.Goals) != 1 || p.Goals[0].Kind != reconcile.WaitLimited || p.Goals[0].Until.IsZero() {
+		t.Errorf("goal waits = %+v, want port limited until the hold lifts", p.Goals)
+	}
+}
+
+// A tick that fails to start backs the goal off: the next pass waits as WaitBackoff and starts none.
+func TestPassTickBackoff(t *testing.T) {
+	root := t.TempDir()
+	writeGoal(t, root, "port", "active")
+	r, fd := directorReconciler(root, time.Now())
+	fd.tickErr = errors.New("no core")
+	r.Pass(t.Context())
+	if got := fd.got(); len(got) != 1 {
+		t.Fatalf("director calls = %q, want one tick", got)
+	}
+	p := r.Pass(t.Context())
+	if got := fd.got(); len(got) != 1 {
+		t.Errorf("backed off: director calls %q, want no second tick", got)
+	}
+	if len(p.Goals) != 1 || p.Goals[0].Kind != reconcile.WaitBackoff || p.Goals[0].Goal != "port" {
+		t.Errorf("goal waits = %+v, want port backing off", p.Goals)
+	}
+}
+
+// A goal whose spend can't be read starts no tick (its budget and stall triggers can't be judged),
+// and one whose facts can't be read plans nothing: both wait as WaitGoalFacts.
+func TestDecideGoalFactsUnknown(t *testing.T) {
+	now := time.Now()
+	s := reconcile.State{Now: now, Directing: true,
+		Directors:   []director.Facts{{Slug: "port", Goal: goal.Frontmatter{Status: goal.Active}, Now: now}},
+		DirectorErr: map[string]string{"docs": "bad tick.json"}}
+	if d := reconcile.Decide(s); len(d.Actions) != 1 || d.Actions[0].Kind != reconcile.Tick {
+		t.Fatalf("decide = %+v, want port's tick", d)
+	}
+	s.Goals.SpendErr = map[string]string{"port": "no transcripts"}
+	d := reconcile.Decide(s)
+	if len(d.Actions) != 0 {
+		t.Errorf("actions = %+v, want no tick with spend unknown", d.Actions)
+	}
+	if len(d.Goals) != 2 || d.Goals[0].Goal != "docs" || d.Goals[0].Kind != reconcile.WaitGoalFacts ||
+		d.Goals[1].Goal != "port" || d.Goals[1].Kind != reconcile.WaitGoalFacts || !strings.Contains(d.Goals[1].Reason, "no transcripts") {
+		t.Errorf("goal waits = %+v", d.Goals)
 	}
 }
 

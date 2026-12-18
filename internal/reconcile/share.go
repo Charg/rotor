@@ -25,7 +25,7 @@ type GoalFacts struct {
 	// Held are the held goals, with why (their hold reason): their jobs start no worker.
 	Held map[string]string
 	// Spend is each sharing goal's live spend (cost.GoalSpend, through the Reconciler's cache), and
-	// SpendErr why a goal's couldn't be read; the director ticks' triggers read them.
+	// SpendErr why a goal's couldn't be read; planGoals starts no tick for such a goal (WaitGoalFacts).
 	Spend    map[string]cost.Spend
 	SpendErr map[string]string
 }

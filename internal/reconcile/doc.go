@@ -89,7 +89,8 @@
 // event log through director.FromLog, the measure history, the measure repo's default head through
 // Git, live spend and the spend of sessions since the best measure through the cost cache, the
 // goal's share, [director] quiet and gap); a goal whose facts can't be read is left out
-// (State.DirectorErr). Decide's step 3c (planGoals, after review and before dispatch) adds
+// (State.DirectorErr) and waits as WaitGoalFacts, as does a tick of a goal whose spend can't be
+// (GoalFacts.SpendErr). Decide's step 3c (planGoals, after review and before dispatch) adds
 // director.PlanGoal's actions as Actions with Goal set and ID zero: GoalHold and GoalWarn always,
 // Tick, CollectTick and Measure only with a Director hook (State.Directing). Tick starts an agent
 // (mayStartAgent): a pause or the account hold keeps it back as a goal Wait of kind WaitPaused or

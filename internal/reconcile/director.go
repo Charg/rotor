@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/Charg/rotor/internal/cost"
@@ -33,6 +35,11 @@ const (
 // the last tick); its Until is when it may start.
 const WaitTick WaitKind = "tick"
 
+// WaitGoalFacts is a goal rotor can't plan: its facts couldn't be read (State.DirectorErr, no
+// action at all), or its spend couldn't (GoalFacts.SpendErr: no tick, since the budget and stall
+// triggers can't be judged). Its Reason says which.
+const WaitGoalFacts WaitKind = "goal-facts"
+
 // Director takes a goal director's steps (director.Ticker and director.Measurer do them): start a
 // tick, collect an ended one, start a measure. Each returns a detail for the goal's event log, ""
 // when there is nothing worth logging.
@@ -52,7 +59,10 @@ func (r *Reconciler) directorFacts(ctx context.Context, s *State, goals []*goal.
 		if g.Status == goal.Draft {
 			continue
 		}
-		f, err := r.goalFacts(ctx, s, g, jobs, evs, heads)
+		f, skip, err := r.goalFacts(ctx, s, g, jobs, evs, heads)
+		if skip {
+			continue
+		}
 		if err != nil {
 			if s.DirectorErr == nil {
 				s.DirectorErr = map[string]string{}
@@ -60,40 +70,41 @@ func (r *Reconciler) directorFacts(ctx context.Context, s *State, goals []*goal.
 			s.DirectorErr[g.Slug] = err.Error()
 			continue
 		}
-		if g.Status != goal.Active && (f.Last.State != director.TickRunning && f.Last.State != director.TickEnded) {
-			continue
-		}
 		f.Share = shares[g.Slug]
 		s.Directors = append(s.Directors, f)
 	}
 }
 
-// goalFacts gathers goal g's director.Facts. heads caches each measure repo's head by its root.
-func (r *Reconciler) goalFacts(ctx context.Context, s *State, g *goal.Goal, jobs []*job.Job, evs []events.Event, heads map[string]string) (director.Facts, error) {
+// goalFacts gathers goal g's director.Facts. heads caches each measure repo's head by its root. skip
+// says g is a goal a pass doesn't act on (not active, with no tick to collect), read no further.
+func (r *Reconciler) goalFacts(ctx context.Context, s *State, g *goal.Goal, jobs []*job.Job, evs []events.Event, heads map[string]string) (_ director.Facts, skip bool, err error) {
 	data := r.data()
 	f := director.Facts{Slug: g.Slug, Goal: g.Frontmatter, Now: s.Now, Quiet: r.Config.Director.Quiet, Gap: r.Config.Director.Gap}
 	rec, ok, err := director.ReadTick(data, g.Slug)
 	if err != nil {
-		return f, err
+		return f, false, err
 	}
 	if ok {
 		term, found := terminalAt(s.Terminals, rec.Terminal)
 		f.Last = rec.Last(term, found, s.Now)
 	}
+	if g.Status != goal.Active && f.Last.State != director.TickRunning && f.Last.State != director.TickEnded {
+		return f, true, nil
+	}
 	if f.Measures, err = goal.Measures(data, g.Slug); err != nil {
-		return f, err
+		return f, false, err
 	}
 	lf := director.FromLog(evs, jobs, g, f.Last.Since, f.Measures)
 	f.Pending, f.Resumed, f.FailStreak, f.DoneSinceBest = lf.Pending, lf.Resumed, lf.FailStreak, lf.DoneSinceBest
 	f.Warned, f.Ready, f.Created = lf.Warned, lf.Ready, lf.Created
 	if g.Status != goal.Active {
-		return f, nil
+		return f, false, nil
 	}
 	if sp, ok := s.Goals.Spend[g.Slug]; ok {
 		f.Spend = sp.Dollars()
 	}
-	f.SpendSinceBest = r.spendSince(g, jobs, evs, lf.Floor)
 	if g.Measure != nil {
+		f.SpendSinceBest = r.spendSince(g, jobs, evs, lf.Floor)
 		f.Measuring = goalMeasuring(data, s, g.Slug)
 		if rc, err := r.Config.ForRepo(g.Repo); err == nil {
 			h, ok := heads[rc.Root]
@@ -106,7 +117,7 @@ func (r *Reconciler) goalFacts(ctx context.Context, s *State, g *goal.Goal, jobs
 			f.Head = h
 		}
 	}
-	return f, nil
+	return f, false, nil
 }
 
 // spendSince is what goal g's sessions started after floor have spent (cost.GoalSpend over the
@@ -158,13 +169,22 @@ func terminalAt(terms []hc.Terminal, addr string) (hc.Terminal, bool) {
 // planGoals adds each goal's director.PlanGoal to d: a hold or warning always; ticks, collections
 // and measures only with a Director (State.Directing). A tick that a pause or the account hold keeps
 // back waits as WaitPaused or WaitLimited, one its debounce keeps back as WaitTick; a goal action
-// whose last try failed waits out its backoff.
+// whose last try failed waits out its backoff. A goal whose facts or spend couldn't be read waits
+// as WaitGoalFacts: one with no facts plans nothing, one with unknown spend no tick.
 func (s State) planGoals(d *Decision, limited bool) {
+	for _, slug := range slices.Sorted(maps.Keys(s.DirectorErr)) {
+		d.Goals = append(d.Goals, Wait{Kind: WaitGoalFacts, Goal: slug, Reason: "can't read the goal: " + s.DirectorErr[slug]})
+	}
 	for _, f := range s.Directors {
 		f.Paused = s.Paused || limited
 		gd := director.PlanGoal(f)
+		spendErr := s.Goals.SpendErr[f.Slug]
 		for _, a := range gd.Actions {
 			if a.Kind != director.Hold && a.Kind != director.Warn && !s.Directing {
+				continue
+			}
+			if a.Kind == director.Tick && spendErr != "" {
+				d.Goals = append(d.Goals, Wait{Kind: WaitGoalFacts, Goal: a.Goal, Reason: "spend unknown, no tick: " + spendErr})
 				continue
 			}
 			if until, ok := s.GoalBackoff[a.Goal]; ok && s.Now.Before(until) && a.Kind != director.Hold && a.Kind != director.Warn {
