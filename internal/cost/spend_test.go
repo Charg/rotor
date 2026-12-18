@@ -170,6 +170,24 @@ func TestGoalSpend(t *testing.T) {
 	}
 }
 
+// A session logged on one of a job's tickets (<serial>/<NN>) counts toward the job.
+func TestGoalSpendTicketEvents(t *testing.T) {
+	dir, data := t.TempDir(), t.TempDir()
+	goalTranscript(t, dir, "w1", "testdata/opus.jsonl")
+	goalTranscript(t, dir, "w2", "testdata/opus.jsonl")
+	evs := []events.Event{
+		{Ticket: "00007/01", Detail: "worker t1, session w1"},
+		{Ticket: "00070/01", Detail: "worker t2, session w2"},
+	}
+	sp, err := cost.GoalSpend(evs, cost.Goal{Slug: "port", Jobs: []int{7}}, cost.NewSpendCache(dir, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp.Jobs.Sessions != 1 || !near(sp.Dollars(), 0.02186) {
+		t.Errorf("spend = %+v, want job 7's ticket session alone", sp)
+	}
+}
+
 // A transcript that moved is found again.
 func TestSpendCacheFindsMovedTranscript(t *testing.T) {
 	dir := t.TempDir()

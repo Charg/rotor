@@ -316,4 +316,13 @@ func TestObserveGoalSpend(t *testing.T) {
 	if got := s.Goals.Spend["port"].Dollars(); math.Abs(got-(2*one+0.02)) > 1e-9 {
 		t.Errorf("after the worker spent more: $%v, want $%v", got, 2*one+0.02)
 	}
+
+	// A digest that doesn't parse makes the goal's spend unreadable, not the pass.
+	testutil.WriteFile(t, r.Config.Data, strings.TrimPrefix(cost.DigestPath(r.Config.Data, 1), r.Config.Data+"/"), "{not json")
+	if s, err = r.Observe(t.Context()); err != nil {
+		t.Fatalf("a bad digest failed the pass: %v", err)
+	}
+	if _, ok := s.Goals.Spend["port"]; ok || s.Goals.SpendErr["port"] == "" {
+		t.Errorf("spend = %+v, errors = %v; want port's error", s.Goals.Spend, s.Goals.SpendErr)
+	}
 }
