@@ -151,6 +151,8 @@ type Model struct {
 	goalsOpen bool
 	goalSel   string
 	tickSel   int
+	// tickOpen expands the timeline's selected tick (tab in the Goals view, ticks.go).
+	tickOpen bool
 
 	// helpOpen shows the help overlay, which lists every board key, in place of the board.
 	helpOpen bool

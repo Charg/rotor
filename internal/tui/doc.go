@@ -49,6 +49,9 @@
 // goal is under Needs you, in the Goals view and at the top of the attention list's Needs you
 // (as a card that opens the Goals view), exactly when goalCallout returns a callout: change what
 // needs a person there. The header's goals part ("2 goals · $212/$450") drops before the inbox.
+// The pane ends with the goal's tick timeline (ticks.go: the uncollected record, then the
+// collected ticks' logs, newest first); [ and ] select a tick (tickSel) and tab (tickOpen)
+// expands it under the timeline.
 //
 // The detail pane (detail.go) leads with what needs a person. Anything a job waits on a person for
 // (a question, a failure, a PR to review or merge, a worker to reap) is a case of jobCallout, whose

@@ -31,6 +31,7 @@ const (
 	hitInbox                       // the header's inbox badge, or the narrow list's inbox line: opens the inbox view
 	hitDetail                      // the detail pane's body: a press there starts a text selection (select.go)
 	hitGoal                        // a goal's card or callout (key is its slug): selects it in the Goals view, opening it
+	hitTick                        // a tick of goal key's timeline (idx its number): selects and expands it
 )
 
 // target is what a hit acts on.
@@ -157,6 +158,9 @@ func (m *Model) click(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	case hitGoal:
 		m.openGoals(t.key)
 		return m, m.readSelected()
+	case hitTick:
+		m.openGoals(t.key)
+		m.tickSel, m.tickOpen = t.idx, true
 	case hitViewRow:
 		if t.idx != m.viewIdx {
 			m.moveView(t.idx - m.viewIdx)

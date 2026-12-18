@@ -9,6 +9,10 @@
  ┃ ▆▆▆▆▆░░░░░ 62/120 · $111/$350 · ●● 2/2 · tick in 3m      │
                                                             │ Jobs     ● 00121 in progress · ● 00122 grading · ⧗ 00123 ready · 1 draft · ✓ 2 done
                                                             │
+                                                            │ Ticks
+                                                            │   13  2h  job-done 00118 → split 00117's leftovers into 00122, 00123; queue 2
+                                                            │   12  3h  measure → readied 00121; note n3 acknowledged
+                                                            │   11  5h  job-failed 00117 → ✗ no result written
                                                             │
                                                             │
                                                             │
@@ -22,8 +26,4 @@
                                                             │
                                                             │
                                                             │
-                                                            │
-                                                            │
-                                                            │
-                                                            │
-                                                  ↑↓ select · / filter · esc back · ? keys · q quit
+                                             ↑↓ select · tab tick · / filter · esc back · ? keys · q quit

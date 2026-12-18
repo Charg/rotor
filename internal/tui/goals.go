@@ -225,7 +225,7 @@ func (m *Model) fixGoalSel() {
 			m.goalSel = order[0]
 		}
 	}
-	if g := m.selectedGoal(); g == nil || !slices.ContainsFunc(g.Ticks, func(t director.TickLog) bool { return t.N == m.tickSel }) {
+	if g := m.selectedGoal(); g == nil || !slices.ContainsFunc(timeline(g), func(t tickEntry) bool { return t.n == m.tickSel }) {
 		m.tickSel = 0
 	}
 }
@@ -636,13 +636,14 @@ func (m *Model) goalPane(x0, w, h, y0 int) []string {
 
 // goalKey names the Goals view's detail pane content, for its text region.
 func (m *Model) goalKey() string {
-	return fmt.Sprintf("goal %s %d %v", m.goalSel, m.tickSel, m.expanded)
+	return fmt.Sprintf("goal %s %d %v", m.goalSel, m.tickSel, m.tickOpen)
 }
 
 // goalDetailLines is the Goals view's detail pane body for goal g, w cells wide, with each line's
 // hits (x relative to the pane): the status line (status, phase, the director's state and why its
 // next tick waits), the callout, the measure (sparkline, point and bar), the spend against the
-// budget with its warn and hard marks, the workers, and the goal's jobs by status.
+// budget with its warn and hard marks, the workers, the goal's jobs by status, and its tick
+// timeline (ticks.go) with the selected tick expanded under it when tickOpen (tab).
 func (m *Model) goalDetailLines(g *GoalInfo, w int) ([]string, [][]hit) {
 	var lines []string
 	var hits [][]hit
@@ -675,6 +676,15 @@ func (m *Model) goalDetailLines(g *GoalInfo, w int) ([]string, [][]hit) {
 	}
 	add("", nil)
 	add(m.goalJobsLine(gl.Slug), nil)
+	add("", nil)
+	tl, th := m.tickLines(g, w)
+	lines, hits = append(lines, tl...), append(hits, th...)
+	if t, ok := m.selectedTick(g); ok && m.tickOpen {
+		add("", nil)
+		for _, l := range m.tickDetail(g, t, w) {
+			lines, hits = append(lines, l), append(hits, nil)
+		}
+	}
 	return lines, hits
 }
 
@@ -886,10 +896,10 @@ func (m *Model) goalsPart() (string, bool) {
 }
 
 // goalsNavHints are the Goals view's footer keys after the selected goal's actions.
-var goalsNavHints = []string{"↑↓ select", "/ filter", "esc back", "? keys", "q quit"}
+var goalsNavHints = []string{"↑↓ select", "tab tick", "/ filter", "esc back", "? keys", "q quit"}
 
 // goalHelp is the help overlay's Goal group: the Goals view's keys.
-var goalHelp = []string{"g g goals", "↑↓ select goal", "esc back"}
+var goalHelp = []string{"g g goals", "↑↓ select goal", "tab expand tick", "[ older tick", "] newer tick", "esc back"}
 
 // goalsKey handles a key in the Goals view. ok is false for the keys it leaves to the board (quit,
 // help, filter, mouse); every other board key is swallowed, since no job is selected here.
@@ -901,6 +911,12 @@ func (m *Model) goalsKey(key string) (cmd tea.Cmd, ok bool) {
 		m.moveGoal(1)
 	case "k", "up":
 		m.moveGoal(-1)
+	case "tab":
+		m.tickOpen = !m.tickOpen
+	case "[":
+		m.moveTick(1)
+	case "]":
+		m.moveTick(-1)
 	case "esc":
 		if m.filter.Value() != "" {
 			m.filter.SetValue("")

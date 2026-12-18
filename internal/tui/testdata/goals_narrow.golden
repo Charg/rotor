@@ -22,11 +22,6 @@
 
 
 
-
-
-
-
-
 ─ port-to-go  Rewrite X from Python to Go ──────────────────────────────────────
 ◎ active · phase: parser · director tick in 3m · tick settling: job-done
 
@@ -36,4 +31,9 @@ Workers  2 running, share 2 of 4 (weight 2 of 4)
 
 Jobs     ● 00121 in progress · ● 00122 grading · ⧗ 00123 ready · 1
          draft · ✓ 2 done
-               ↑↓ select · / filter · esc back · ? keys · q quit
+
+Ticks
+  13  2h  job-done 00118 → split 00117's leftovers into 00122, 00123; queue 2
+  12  3h  measure → readied 00121; note n3 acknowledged
+  11  5h  job-failed 00117 → ✗ no result written
+          ↑↓ select · tab tick · / filter · esc back · ? keys · q quit
