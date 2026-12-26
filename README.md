@@ -58,7 +58,7 @@ With nix:
 
 ```sh
 nix run github:Charg/rotor                      # run the latest main
-nix profile install github:Charg/rotor/v0.6.0   # install a release; x-release-please-version
+nix profile install github:Charg/rotor/v0.7.0   # install a release; x-release-please-version
 ```
 
 Or as a flake input (`overlays.default` adds `pkgs.rotor`):
