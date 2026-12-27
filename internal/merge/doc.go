@@ -124,6 +124,14 @@
 // target and pushes nothing. The run is stopped on app.Rollback in every outcome. A person's accept
 // never verifies.
 //
+// With [preview] on in the job's repo, the PR (and so auto-merge) under pr/auto, and the accept
+// notice and auto-accept under local, wait until the job's preview at its branch head has built
+// or was skipped (previewGate, preview.Record.Gate): the reconciler builds it (internal/ship). A
+// failed build at the head sends the job back like failing checks (previewBounce: in-progress with
+// PreviewFeedback and the output's tail, an attempt against max_attempts, failed once they are
+// spent), after marking the attempt bounced so it is sent once and built again when the job
+// returns to merging. A person's accept (MergeLocal) and a PR already recorded don't wait.
+//
 // Tests exercise git against a real repository with a bare origin (merge_test.go); canned gh output
 // is fine. The gh fakes answer by the joined arguments, so a new gh call on an existing path needs
 // a canned reply in every test that reaches it: add it to the shared helpers (compareCmd), not test

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +12,12 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/dispatch"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ship"
+	"github.com/Charg/rotor/internal/ship/preview"
+	"github.com/Charg/rotor/internal/slot"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 func newShipCmd(a *app) *cobra.Command {
@@ -119,18 +125,22 @@ func (a *app) shipRequest(cmd *cobra.Command, repo string) (config.Config, error
 
 // newShipRunCmd is what a ship terminal runs: the build or delivery itself, here.
 func newShipRunCmd(a *app) *cobra.Command {
-	var repo, sha, deliver string
+	var repo, sha, deliver, jobID string
 	cmd := &cobra.Command{
-		Use:   "run --sha <sha> | --deliver <sha>",
-		Short: "Build a commit, or deliver a kept build, here (what a ship terminal runs)",
+		Use:   "run [--job <NNNNN>] --sha <sha> | --deliver <sha>",
+		Short: "Build a commit, or deliver a kept build, here (what a ship or previewer terminal runs)",
 		Long: "Build commit --sha in the repo's ship worktree with [ship] build, or run [ship] deliver over\n" +
 			"the kept build of --deliver, here, holding the project's build lane, and record the outcome.\n" +
+			"With --job, build or deliver that merging job's preview ([preview]) in its worktree instead.\n" +
 			"The reconciler runs it in a terminal of its own; use rotor ship to ask for a build.",
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if (sha == "") == (deliver == "") {
 				return errors.New("give one of --sha and --deliver")
+			}
+			if jobID != "" {
+				return a.runPreview(cmd, jobID, sha, deliver)
 			}
 			rc, err := a.shipRepo(cmd, repo)
 			if err != nil {
@@ -165,7 +175,60 @@ func newShipRunCmd(a *app) *cobra.Command {
 	cmd.Flags().StringVar(&repo, "repo", "", "the repo (default: the one this runs in)")
 	cmd.Flags().StringVar(&sha, "sha", "", "build this commit")
 	cmd.Flags().StringVar(&deliver, "deliver", "", "deliver the kept build of this commit")
+	cmd.Flags().StringVar(&jobID, "job", "", "build or deliver this job's preview instead")
 	return cmd
+}
+
+// runPreview is rotor ship run --job: job id's preview build at sha, or the delivery of its
+// built preview at deliver, in its worktree.
+func (a *app) runPreview(cmd *cobra.Command, id, sha, deliver string) error {
+	serial, err := job.ParseSerial(id)
+	if err != nil {
+		return fmt.Errorf("--job %s: not a job", id)
+	}
+	tid := ticket.JobID(serial)
+	cfg, err := a.open(cmd.Context())
+	if err != nil {
+		return err
+	}
+	f, err := job.Find(cfg.Data, tid.Job)
+	if err != nil {
+		return err
+	}
+	rc, err := cfg.ForRepo(f.Repo)
+	if err != nil {
+		return err
+	}
+	if !rc.Preview.Enabled() {
+		return fmt.Errorf("repo %s: previews are off: add a [preview] section with build commands to %s", rc.Repo, filepath.Join(rc.Root, config.FileName))
+	}
+	for _, ref := range []*string{&sha, &deliver} {
+		if *ref == "" {
+			continue
+		}
+		full, err := a.git.Rev(cmd.Context(), rc.Root, *ref)
+		if err != nil || full == "" {
+			return fmt.Errorf("repo %s: no commit %s", rc.Repo, *ref)
+		}
+		*ref = full
+	}
+	plan := dispatch.JobPlanFor(rc, f)
+	wt := cmp.Or(f.Worktree, plan.Worktree)
+	p := ship.Previewer{Config: rc, Git: a.git, Out: a.stdout, Target: preview.Target{
+		ID: tid, Branch: cmp.Or(f.Branch, plan.Branch), Worktree: wt, Slot: slot.Of(cfg.Data, wt),
+	}}
+	if deliver != "" {
+		_, err := p.Deliver(cmd.Context(), deliver)
+		return err
+	}
+	att, err := p.Build(cmd.Context(), sha)
+	if err != nil {
+		return err
+	}
+	if att.Outcome != preview.Built {
+		return fmt.Errorf("job %s: preview build of %s failed", tid, ship.Short(sha))
+	}
+	return nil
 }
 
 // shipRepo is the config of repo (the one the command runs in when ""), refusing one with ship

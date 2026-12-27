@@ -114,6 +114,17 @@
 // its outcome to a later pass. It logs each start on the repo's key (ship.EventKey); a failed
 // start backs the repo off (State.ShipBackoff).
 //
+// Previews (ship.go, after ship): with the ShipHook, Observe also gathers ship.PreviewFacts for each
+// merging job of a repo with [preview] on and each job whose preview build or delivery is under way
+// (State.Previews). planPreviews (pure, after planShips and only when ship left the lane free, so
+// ship goes first) plans actions with the job's ID and SHA set: PreviewLost for a build or
+// delivery that ended without a result (the lane free, no live previewer of the job,
+// ship.StartingFor after it started), PreviewSkip from ship.NextPreview's skip, and at most one
+// Preview (ship.NextPreview's build) or PreviewDeliver (a merging job's due delivery) per pass,
+// shared with ship's one. executePreview starts them through ShipHook.StartPreview and returns; a
+// failed start backs the job's previews off (State.ShipBackoff under previewBackoffKey). The
+// merge watcher's gate (internal/merge) reads the record the build leaves.
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's

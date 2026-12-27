@@ -16,9 +16,12 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ship"
+	"github.com/Charg/rotor/internal/ship/preview"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // fakeShip is a ship hook over the real record: heads are each repo's default branch head, and
@@ -30,6 +33,37 @@ type fakeShip struct {
 	changed []string
 	starts  []string
 	start   func(repo, sha string, deliver bool) error
+	// previewHeads are the merging jobs' branch heads, by serial; previewStart runs on each
+	// StartPreview.
+	previewHeads map[int]string
+	previewStart func(id ticket.ID, sha string, deliver bool) error
+}
+
+func (f *fakeShip) ObservePreview(_ context.Context, rc config.Config, j *job.Job) ship.PreviewFacts {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := ticket.JobID(j.Serial)
+	rec, err := preview.Load(f.data, id)
+	pf := ship.PreviewFacts{ID: id, Repo: rc.Repo, Merging: j.Status == ticket.Merging, When: rc.Preview.When, Head: f.previewHeads[j.Serial], Record: rec}
+	if err != nil {
+		pf.Err = err.Error()
+	}
+	return pf
+}
+
+func (f *fakeShip) StartPreview(_ context.Context, id ticket.ID, sha string, deliver bool) error {
+	f.mu.Lock()
+	what := "preview"
+	if deliver {
+		what = "preview-deliver"
+	}
+	f.starts = append(f.starts, what+" "+id.String()+" "+sha)
+	start := f.previewStart
+	f.mu.Unlock()
+	if start == nil {
+		return nil
+	}
+	return start(id, sha, deliver)
 }
 
 func (f *fakeShip) Observe(_ context.Context, rc config.Config) ship.Facts {
@@ -279,4 +313,49 @@ func firstWords(detail string, commits map[string]string) string {
 		w = w[:2]
 	}
 	return strings.Join(w, " ")
+}
+
+// A pass starts a merging job's preview build; a restarted reconciler finds it claimed in the job's
+// preview record and starts no second build of the same head, and once it built nothing more.
+func TestPassPreviewRestartStartsNoSecondBuild(t *testing.T) {
+	cfg, _, head := shipProject(t)
+	cfg.Ship = config.Ship{Timeout: time.Minute, Keep: 5}
+	cfg.Preview = config.Preview{Build: []string{"build"}, Timeout: time.Minute}
+	writeJob(t, cfg.Data, 7, ticket.Merging, "branch: rotor/00007-x")
+	id := ticket.JobID(7)
+	fs := &fakeShip{data: cfg.Data, previewHeads: map[int]string{7: head}}
+	fs.previewStart = func(id ticket.ID, sha string, _ bool) error {
+		_, err := preview.Update(cfg.Data, id, func(r *preview.Record) error {
+			r.Attempt = &preview.Attempt{SHA: sha, Outcome: preview.Building, Started: time.Now()}
+			return nil
+		})
+		return err
+	}
+	newR := func() *reconcile.Reconciler {
+		return &reconcile.Reconciler{Config: cfg, Core: hctest.New(), Effects: &fakeEffects{}, Git: worktrees{cfg.Root}, Ship: fs}
+	}
+	if p := newR().Pass(t.Context()); p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if got := fs.started(); !slices.Equal(got, []string{"preview 00007 " + head}) {
+		t.Fatalf("starts = %q", got)
+	}
+	if p := newR().Pass(t.Context()); p.Err != nil || len(fs.started()) != 1 {
+		t.Fatalf("pass after a restart: %v, starts %q", p.Err, fs.started())
+	}
+	if _, err := preview.Update(cfg.Data, id, func(r *preview.Record) error {
+		r.Attempt.Outcome, r.Built = preview.Built, head
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p := newR().Pass(t.Context()); p.Err != nil || len(fs.started()) != 1 {
+		t.Fatalf("pass once built: %v, starts %q", p.Err, fs.started())
+	}
+	evs, _ := events.Read(cfg.Data)
+	if !slices.ContainsFunc(evs, func(e events.Event) bool {
+		return e.Ticket == "00007" && e.Detail == "preview: building "+ship.Short(head)+" (entered merging)"
+	}) {
+		t.Errorf("no start event in %+v", evs)
+	}
 }
