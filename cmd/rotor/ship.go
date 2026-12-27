@@ -12,7 +12,6 @@ import (
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/ship"
-	"github.com/Charg/rotor/internal/ticket"
 )
 
 func newShipCmd(a *app) *cobra.Command {
@@ -114,13 +113,6 @@ func newShipStatusCmd(a *app) *cobra.Command {
 func (a *app) shipRequest(cmd *cobra.Command, repo string) (config.Config, error) {
 	if err := action.PersonOnly(os.Getenv, "ask for a build or a delivery"); err != nil {
 		return config.Config{}, err
-	}
-	actor, err := caller()
-	if err != nil {
-		return config.Config{}, err
-	}
-	if actor != ticket.Human {
-		return config.Config{}, errors.New("only a person may ask for a build or a delivery: ask the person to run it")
 	}
 	return a.shipRepo(cmd, repo)
 }
