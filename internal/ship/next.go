@@ -81,14 +81,18 @@ func Backoff(n int) time.Duration {
 	return min(BackoffBase<<min(n-1, 10), BackoffMax)
 }
 
-// SkipTo records sha as shipped without a build (Decision Skip).
+// SkipTo records sha as shipped without a build (Decision Skip), and logs it.
 func SkipTo(data, repo, sha string, now time.Time) error {
+	skipped := false
 	_, err := Update(data, repo, func(r *Record) error {
 		if r.Building() || r.Shipped == sha {
 			return nil
 		}
-		r.Shipped, r.ShippedAt = sha, now.UTC()
+		r.Shipped, r.ShippedAt, skipped = sha, now.UTC(), true
 		return nil
 	})
-	return err
+	if err != nil || !skipped {
+		return err
+	}
+	return Log(data, repo, "skipped "+short(sha)+": no change matches when")
 }

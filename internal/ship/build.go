@@ -174,10 +174,13 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 		}
 		return nil
 	})
-	if err != nil || a.Outcome != Built {
+	if err != nil {
 		return a, err
 	}
-	return a, s.prune(drop, sha)
+	if a.Outcome != Built {
+		return a, Log(s.data(), s.repo(), "build of "+short(sha)+" failed: "+firstLine(a.Tail))
+	}
+	return a, errors.Join(s.prune(drop, sha), Log(s.data(), s.repo(), "built "+short(sha)))
 }
 
 // build moves the worktree to a.SHA, runs build and checks the artifacts. It returns why the
@@ -331,12 +334,7 @@ func (s Shipper) Deliver(ctx context.Context, sha string) (*Delivery, error) {
 		if r.Delivery == nil || r.Delivery.SHA != sha {
 			return nil // a newer build replaced it
 		}
-		r.Delivery.Started, r.Delivery.Terminal = time.Time{}, ""
-		r.Delivery.Attempts++
-		if r.Delivery.FirstFailure.IsZero() {
-			r.Delivery.FirstFailure = now
-		}
-		r.Delivery.Next, r.Delivery.Error = now.Add(Backoff(r.Delivery.Attempts)), tail
+		failDelivery(r.Delivery, now, tail)
 		c := *r.Delivery
 		d = &c
 		return nil
@@ -346,10 +344,14 @@ func (s Shipper) Deliver(ctx context.Context, sha string) (*Delivery, error) {
 	}
 	if tail != "" {
 		fmt.Fprintf(s.out(), "delivery failed: %s\n", tail)
-		return d, errors.New("deliver " + short(sha) + ": " + tail)
+		detail := "delivery of " + short(sha) + " failed: " + firstLine(tail)
+		if d != nil {
+			detail = fmt.Sprintf("delivery of %s failed (try %d, next at %s): %s", short(sha), d.Attempts, d.Next.Local().Format(time.TimeOnly), firstLine(tail))
+		}
+		return d, errors.Join(errors.New("deliver "+short(sha)+": "+tail), Log(s.data(), s.repo(), detail))
 	}
 	fmt.Fprintf(s.out(), "delivered %s\n", short(sha))
-	return nil, nil
+	return nil, Log(s.data(), s.repo(), "delivered "+short(sha))
 }
 
 // NotKept is ErrNotKept for sha, naming the builds rec keeps.

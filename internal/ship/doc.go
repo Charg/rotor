@@ -22,5 +22,19 @@
 // $ROTOR_ARTIFACTS (config.ShipArtifacts/<sha>), runs build with the environment Env names, fails
 // on an empty artifacts directory, keeps the newest config.Ship.Keep builds (deleting older ones'
 // directories) and queues their delivery, replacing any pending one. Shipper.Deliver runs deliver
-// over a kept build; a failure sets the next try with Backoff (1m doubling to a 15m cap).
+// over a kept build; a failure sets the next try with Backoff (1m doubling to a 15m cap). Both
+// run inside a ship terminal: rotor ship run --repo <repo> (--sha <sha> | --deliver <sha>).
+//
+// Hook is the reconciler's ship hook (reconcile.ShipHook). Observe reads a repo's Facts: its
+// record and default branch head (<remote>/<default>, fetched at most every DefaultFetchEvery, or
+// the local default branch without a remote or under merge_policy local without local_push).
+// Start claims the build (Attempt building) or delivery (Delivery.Started) in the record first,
+// refusing with ErrBusy while the lane is taken or a ship terminal of the repo is live, closes the
+// repo's finished ship terminals, then opens tab Tab (ship-<repo>): a plain terminal running rotor
+// ship run in the repo's main checkout, labelled hc.RoleShipper and hc.LabelRepo, never
+// hc.LabelJob. A failed start puts the record back. MarkLost ends a build or delivery whose process
+// went without a result: the build fails; the delivery counts a failed try.
+//
+// Every outcome is logged as "ship: ..." on the repo's event key (EventKey, ship:<repo>): a build
+// started (by the reconciler), built, failed, skipped, delivering, delivered and a failed delivery.
 package ship

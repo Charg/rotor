@@ -100,6 +100,19 @@
 // event key (goal.EventKey), and calls the Director for the rest, logging its detail there; a failed
 // one backs the goal off (State.GoalBackoff).
 //
+// Ship (ship.go): with a ShipHook (ship.Hook), Observe gathers ship.Facts for each repo with
+// [ship] on (the default branch's head, the record, the files changed since the last ship when
+// the repo has when globs) and whether a build or delivery holds the project's lane (State.Ships,
+// State.ShipLane). Decide's step 2c (planShips, pure) plans actions whose ID is zero and Repo and
+// SHA set: ShipLost for a build or delivery that ended without a result (the lane free, no live
+// ship terminal of the repo, ship.StartingFor after it started), ShipSkip from ship.Next's skip,
+// and at most one Ship (ship.Next's build) or, failing that, Deliver (ship.DeliveryDue) per pass,
+// none while one holds the lane or is starting. None starts an agent, so pause and the account
+// hold never hold them. executeShip starts builds and deliveries in a ship terminal through the
+// hook and returns: the pass never waits on one, and the record (written by internal/ship) carries
+// its outcome to a later pass. It logs each start on the repo's key (ship.EventKey); a failed
+// start backs the repo off (State.ShipBackoff).
+//
 // Stale (`rotor reap --stale`, stale.go) finds what rotor left behind, over every repo's worktrees:
 // a non-active job's blocking leftovers (StaleJob, safety by Leftovers.Unsafe), review worktrees of
 // an active job not in review (StaleReview), orphans (StaleOrphan: a worktree right under a repo's

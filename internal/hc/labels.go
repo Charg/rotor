@@ -19,6 +19,8 @@ const (
 	LabelGoal = "rotor.goal"
 	// LabelTick is a goal director's tick number, on its RoleDirector terminal.
 	LabelTick = "rotor.tick"
+	// LabelRepo names the repo (its [[repo]] name) a RoleShipper terminal builds or delivers.
+	LabelRepo = "rotor.repo"
 )
 
 // Values of LabelRole.
@@ -49,6 +51,9 @@ const (
 	// in the Goals view, rotor goal tick --fork), labelled with LabelGoal and LabelTick. It is no
 	// tick: the director's guards and the reconciler leave it alone.
 	RoleFork = "fork"
+	// RoleShipper builds or delivers a repo's default branch (rotor ship run, internal/ship),
+	// labelled with LabelRepo, never LabelJob: it works no job and judges none.
+	RoleShipper = "shipper"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
@@ -71,6 +76,12 @@ func (t Terminal) Shapes() bool { return t.Label(LabelRole) == RoleShaper }
 // LabelGoal).
 func (t Terminal) Measures(slug string) bool {
 	return t.Label(LabelRole) == RoleMeasurer && t.Label(LabelGoal) == slug && t.Live()
+}
+
+// Ships reports whether the terminal is live and builds or delivers repo's default branch
+// (RoleShipper, LabelRepo).
+func (t Terminal) Ships(repo string) bool {
+	return t.Label(LabelRole) == RoleShipper && t.Label(LabelRepo) == repo && t.Live()
 }
 
 // Job returns the job serial the terminal is labelled with (LabelJob).
