@@ -51,6 +51,8 @@ func TestPlanShips(t *testing.T) {
 			want: []string{"deliver app old"}},
 		{name: "delivery not yet due", ships: []ship.Facts{{Repo: "app", Head: "old", Record: ship.Record{Shipped: "old", Delivery: &ship.Delivery{SHA: "old", Attempts: 1, Next: now.Add(time.Minute)}}}}},
 		{name: "delivery waits for the lane", ships: []ship.Facts{{Repo: "app", Head: "old", Record: ship.Record{Shipped: "old", Delivery: &ship.Delivery{SHA: "old"}}}}, lane: true},
+		{name: "a requested build's delivery goes before the branch builds", ships: []ship.Facts{{Repo: "app", Head: "new", Record: ship.Record{Shipped: "old", Delivery: &ship.Delivery{SHA: "older"}}}},
+			want: []string{"deliver app older"}},
 		{name: "a build goes before a delivery", ships: []ship.Facts{{Repo: "app", Head: "new", Record: ship.Record{Shipped: "old", Delivery: &ship.Delivery{SHA: "old"}}}},
 			want: []string{"ship app new"}},
 		{name: "building, lane held", lane: true, ships: []ship.Facts{{Repo: "app", Head: "new",

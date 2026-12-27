@@ -153,7 +153,7 @@ func TestRestartDuringBuild(t *testing.T) {
 	cfg, repo, head := shipProject(t)
 	clock := time.Now().UTC()
 	if _, err := ship.Update(cfg.Data, repo, func(r *ship.Record) error {
-		r.Attempt = &ship.Attempt{SHA: head, Outcome: ship.Building, Started: clock.Add(-time.Hour)}
+		r.Attempt = &ship.Attempt{SHA: head, Outcome: ship.Building, Started: clock.Add(-time.Hour), Ran: true}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

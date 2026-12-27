@@ -76,7 +76,8 @@ func TestHookStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, _ := ship.Load(cfg.Data, cfg.Repo)
-	if !rec.Building() || rec.Attempt.SHA != head || rec.Attempt.Terminal == "" || rec.Request != nil {
+	// The request stays until the build runs, so a start lost before then is tried again.
+	if !rec.Building() || rec.Attempt.SHA != head || rec.Attempt.Terminal == "" || rec.Attempt.Ran || rec.Request == nil {
 		t.Fatalf("record = %+v", rec)
 	}
 	term, err := core.Get(t.Context(), rec.Attempt.Terminal)
@@ -123,7 +124,7 @@ func TestMarkLost(t *testing.T) {
 	data := t.TempDir()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if _, err := ship.Update(data, "app", func(r *ship.Record) error {
-		r.Attempt = &ship.Attempt{SHA: "a", Outcome: ship.Building, Started: now}
+		r.Attempt = &ship.Attempt{SHA: "a", Outcome: ship.Building, Started: now, Ran: true}
 		r.Delivery = &ship.Delivery{SHA: "b", Started: now}
 		return nil
 	}); err != nil {
@@ -135,5 +136,29 @@ func TestMarkLost(t *testing.T) {
 	rec, _ := ship.Load(data, "app")
 	if rec.Attempt.Outcome != ship.Failed || rec.Delivering() || rec.Delivery.Attempts != 1 || !rec.Delivery.Next.Equal(now.Add(time.Minute)) {
 		t.Fatalf("record = %+v / %+v", rec.Attempt, rec.Delivery)
+	}
+}
+
+// A build whose claim was written but which never ran isn't a failure: the claim is cleared, so the
+// next pass tries it again, and mgmt hears nothing.
+func TestMarkLostBeforeItRan(t *testing.T) {
+	data := t.TempDir()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if _, err := ship.Update(data, "app", func(r *ship.Record) error {
+		r.Shipped = "old"
+		r.Attempt = &ship.Attempt{SHA: "new", Outcome: ship.Building, Started: now}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ship.MarkLost(data, "app", now); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := ship.Load(data, "app")
+	if rec.Attempt != nil {
+		t.Fatalf("attempt = %+v, want the claim cleared", rec.Attempt)
+	}
+	if d := ship.Next(rec, "new", nil, nil); d.Step != ship.Build || d.SHA != "new" {
+		t.Errorf("Next = %+v, want the build tried again", d)
 	}
 }

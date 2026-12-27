@@ -232,10 +232,9 @@ func claim(r *Record, sha string, deliver bool, now time.Time) error {
 		return fmt.Errorf("%w: delivering %s", ErrBusy, short(r.Delivery.SHA))
 	}
 	if !deliver {
+		// The request stays until the build runs (Shipper.Build clears it), so a claim lost before
+		// that is tried again.
 		r.Attempt = &Attempt{SHA: sha, Prev: r.Shipped, Outcome: Building, Started: now}
-		if r.Request != nil && (r.Request.SHA == "" || r.Request.SHA == sha) {
-			r.Request = nil
-		}
 		return nil
 	}
 	if _, ok := r.Build(sha); !ok {
@@ -252,19 +251,26 @@ func claim(r *Record, sha string, deliver bool, now time.Time) error {
 func unclaim(r *Record, old Record, sha string, deliver bool, now time.Time) {
 	switch {
 	case !deliver && r.Building() && r.Attempt.SHA == sha && r.Attempt.Started.Equal(now):
-		r.Attempt, r.Request = old.Attempt, old.Request
+		r.Attempt = old.Attempt
 	case deliver && r.Delivery != nil && r.Delivery.SHA == sha && r.Delivery.Started.Equal(now):
 		r.Delivery = old.Delivery
 	}
 }
 
 // MarkLost ends repo's build or delivery that a pass found ended without a result (its process
-// gone: the lane free and no live terminal, StartingFor after it started): the build fails; the
+// gone: the lane free and no live terminal, StartingFor after it started): the build fails, unless
+// only its claim was written (Attempt.Ran unset), which is cleared so the build is tried again; the
 // delivery counts a failed try. It logs the outcome.
 func MarkLost(data, repo string, now time.Time) error {
 	var detail string
 	_, err := Update(data, repo, func(r *Record) error {
 		now := now.UTC()
+		if r.Building() && !r.Attempt.Ran {
+			// Claimed, but rotor went before the build started: it never ran, so it isn't a
+			// failure; the next pass tries it again.
+			detail = "start of the build of " + short(r.Attempt.SHA) + " was lost before it ran; trying again"
+			r.Attempt = nil
+		}
 		if r.Building() {
 			r.Attempt.Outcome, r.Attempt.Ended = Failed, now
 			r.Attempt.Tail = "the build ended without a result (its terminal is gone)"

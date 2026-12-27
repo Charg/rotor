@@ -36,8 +36,10 @@
 // refusing with ErrBusy while the lane is taken or a ship terminal of the repo is live, closes the
 // repo's finished ship terminals, then opens tab Tab (ship-<repo>): a plain terminal running rotor
 // ship run in the repo's main checkout, labelled hc.RoleShipper and hc.LabelRepo, never
-// hc.LabelJob. A failed start puts the record back. MarkLost ends a build or delivery whose process
-// went without a result: the build fails; the delivery counts a failed try.
+// hc.LabelJob. A failed start puts the record back. The claim leaves a Request in place: the build
+// clears it once it runs (Attempt.Ran). MarkLost ends a build or delivery whose process went
+// without a result: a build that ran fails, a claim that never ran is cleared so the next pass
+// tries it again (no ship-failed for a build that never ran), and the delivery counts a failed try.
 //
 // A person asks for work through RequestBuild (rotor ship, the board's S: a Request that Next
 // builds next, even a commit that failed) and Redeliver (rotor ship deliver, the board's L: the
