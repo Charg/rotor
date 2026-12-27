@@ -21,6 +21,7 @@ import (
 	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ship"
+	"github.com/Charg/rotor/internal/ship/preview"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -78,6 +79,8 @@ type Files struct {
 	Goals []GoalInfo
 	// Ships are the repos' ship records (internal/ship), by repo: only those with one.
 	Ships map[string]ship.Record
+	// Previews are the jobs' preview records (internal/ship/preview), by job: only those with one.
+	Previews map[ticket.ID]preview.Record
 	// Err is a failure to read the event log, verdicts, escalation queue, pause flag or reconciler
 	// decision. The tickets are still usable.
 	Err error
@@ -173,6 +176,9 @@ func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
 	f.Goals, gerrs = loadGoals(data, jobs.Jobs, f.Events, cache)
 	errs = append(errs, gerrs...)
 	if f.Ships, err = loadShips(data); err != nil {
+		errs = append(errs, err)
+	}
+	if f.Previews, err = loadPreviews(data); err != nil {
 		errs = append(errs, err)
 	}
 	f.PRs = merge.LoadPRSnapshots(data)

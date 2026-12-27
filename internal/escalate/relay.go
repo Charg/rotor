@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,8 +86,11 @@ func (r *Relay) Run(ctx context.Context) []Result {
 	// Likewise a ship record that can't be read.
 	ss, shipUnread, serrs := shipEscalations(r.Data, r.now())
 	found = append(found, ss...)
+	// And a job's preview record.
+	ps, previewUnread, perrs := previewEscalations(r.Data, r.now())
+	found = append(found, ps...)
 	var out []Result
-	for _, err := range append(gerrs, serrs...) {
+	for _, err := range slices.Concat(gerrs, serrs, perrs) {
 		out = append(out, Result{Err: err})
 	}
 	current := map[string]bool{}
@@ -104,7 +108,8 @@ func (r *Relay) Run(ctx context.Context) []Result {
 
 	var pending []Pending
 	for _, p := range PendingOf(recs) {
-		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) || (isShip(p.Event) && shipUnread(p.Repo)) {
+		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) || (p.isPreview() && previewUnread(p.Job)) ||
+			(isShip(p.Event) && !p.isPreview() && shipUnread(p.Repo)) {
 			pending = append(pending, p)
 			continue
 		}
@@ -145,6 +150,8 @@ func (r *Relay) end(res Result) error {
 		ev.Ticket = res.Subject
 	} else if isGoal(res.Event) {
 		ev.Ticket = goal.EventKey(res.Subject)
+	} else if res.isPreview() {
+		ev.Ticket = res.Job
 	} else if isShip(res.Event) {
 		ev.Ticket = ship.EventKey(res.Repo)
 	} else {

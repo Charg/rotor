@@ -96,10 +96,13 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
 // a failed job, W waives review for one in or failed at review (prompting for the reason), T tells
 // its worker a message (prompting for it), m accepts a merging job locally, o opens its PR in the browser, D reaps
-// what its workers left behind and e opens a done spike's report or the review report.
+// what its workers left behind, e opens a done spike's report or the review report, and V and U
+// rebuild and redeliver a merging job's preview (preview.go).
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	data, serial, id := m.opts.Data, f.Serial, ticket.JobID(f.Serial)
 	switch key {
+	case "V", "U":
+		return m.previewKey(key, f)
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
 			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
@@ -199,7 +202,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "P", "a", "T", "f", "B", "X", "l", "x", "R", "W", "m", "o", "t", "D", "e":
+	case "r", "P", "a", "T", "f", "B", "X", "l", "x", "R", "W", "m", "o", "t", "D", "e", "V", "U":
 		return true
 	}
 	return false
@@ -491,6 +494,8 @@ func (m *Model) actionHints() []string {
 		add(f.Status == ticket.Failed, "R retry")
 		add(m.waivable(f), "W waive")
 		add(f.Status == ticket.Merging, "m merge")
+		add(m.previewOn(f), "V rebuild preview")
+		add(m.previewOn(f), "U redeliver preview")
 		add(m.prURL(f) != "", "o open PR")
 		add(len(f.TrackerRefs()) > 0, "t tracker")
 		add(m.leftover(cardID(f)), "D reap")

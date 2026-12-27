@@ -34,6 +34,11 @@
 // deliver without build is an error. ShipWorktree and ShipArtifacts are where internal/ship builds
 // and keeps a repo's builds.
 //
+// [preview] (Preview, preview.go) is per repo too: build, deliver and teardown commands, when
+// globs and timeout (default DefaultPreviewTimeout); without build previews are off
+// (Preview.Enabled), and deliver or teardown without build is an error. PreviewArtifacts is where
+// internal/ship keeps each job's preview build.
+//
 // Personal choices (the board's theme) go in the user config file, User (user.go,
 // $XDG_CONFIG_HOME/rotor/config.toml), never in the project's checked-in rotor.toml.
 package config

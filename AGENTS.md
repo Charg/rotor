@@ -191,6 +191,14 @@ No code path dispatches, grades or reviews a single ticket.
   the project, holding its lane (`ship.TryLane`). A person's build or redelivery is a request in
   the record (`ship.RequestBuild`, `ship.Redeliver`), shared by `rotor ship` and the board's `S`/`L`;
   the reconciler starts the work. See `internal/ship`.
+- A merging job's preview ([preview]) has a record (`state/preview/<NNNNN>.json`) and artifacts
+  (`config.PreviewArtifacts`) written only by `internal/ship` and its leaf `internal/ship/preview`,
+  which `internal/dispatch` and `internal/merge` may import (`internal/ship` they can't). Previews
+  build through ship's lane, ship first; the merge watcher waits on `preview.Record.Gate` before
+  opening a PR, enabling auto-merge or the local accept notice. Previewer terminals are
+  `hc.RolePreviewer` with `hc.LabelPreview`, never `hc.LabelJob`. A person's rebuild or redelivery
+  is a request in the record (`preview.RequestBuild`, `preview.Redeliver`), shared by `rotor preview`
+  and the board's `V`/`U`. See `internal/ship`.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job

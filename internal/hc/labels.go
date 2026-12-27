@@ -21,6 +21,9 @@ const (
 	LabelTick = "rotor.tick"
 	// LabelRepo names the repo (its [[repo]] name) a RoleShipper terminal builds or delivers.
 	LabelRepo = "rotor.repo"
+	// LabelPreview names the job (NNNNN) whose preview a RolePreviewer terminal builds or delivers.
+	// It is not LabelJob: a previewer is neither the job's worker nor one of its judges.
+	LabelPreview = "rotor.preview"
 )
 
 // Values of LabelRole.
@@ -54,6 +57,9 @@ const (
 	// RoleShipper builds or delivers a repo's default branch (rotor ship run, internal/ship),
 	// labelled with LabelRepo, never LabelJob: it works no job and judges none.
 	RoleShipper = "shipper"
+	// RolePreviewer builds or delivers a merging job's preview (rotor ship run --job,
+	// internal/ship), labelled with LabelRepo and LabelPreview, never LabelJob.
+	RolePreviewer = "previewer"
 )
 
 // Judges reports whether the terminal judges a job's work rather than doing it: a grader, a
@@ -82,6 +88,12 @@ func (t Terminal) Measures(slug string) bool {
 // (RoleShipper, LabelRepo).
 func (t Terminal) Ships(repo string) bool {
 	return t.Label(LabelRole) == RoleShipper && t.Label(LabelRepo) == repo && t.Live()
+}
+
+// Previews reports whether the terminal is live and builds or delivers job id's preview
+// (RolePreviewer, LabelPreview).
+func (t Terminal) Previews(id string) bool {
+	return t.Label(LabelRole) == RolePreviewer && t.Label(LabelPreview) == id && t.Live()
 }
 
 // Job returns the job serial the terminal is labelled with (LabelJob).

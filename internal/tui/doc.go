@@ -15,7 +15,10 @@
 // Action keys (actions.go) run the same internal/action functions as the `rotor job` and `rotor
 // ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board. The ship
 // keys (ship.go: S rebuild, L redeliver, for every repo with [ship] on) run ship.RequestBuild and
-// ship.Redeliver, as `rotor ship` and `rotor ship deliver` do, and are refused there too.
+// ship.Redeliver, as `rotor ship` and `rotor ship deliver` do, and are refused there too. The
+// preview keys (preview.go: V rebuild, U redeliver, on a merging job of a repo with [preview] on)
+// run preview.RequestBuild and preview.Redeliver, as `rotor preview` and `rotor preview deliver`
+// do; a merging card ends its state with the job's preview badge (previewBadge, Files.Previews).
 //
 // The board names a job's repo on its card and takes per-job limits (max_attempts,
 // max_review_rounds, reviewers) from the job's repo ((*Model).repoConfig).

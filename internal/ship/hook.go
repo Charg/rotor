@@ -46,6 +46,7 @@ type HookGit interface {
 	Fetch(ctx context.Context, dir, remote, branch string) error
 	Rev(ctx context.Context, dir, ref string) (string, error)
 	ChangedBetween(ctx context.Context, dir, a, b string) ([]string, error)
+	DiffFiles(ctx context.Context, dir, base, branch string) ([]string, error)
 }
 
 // Hook is the reconciler's ship hook: it observes each repo's ship facts and starts builds and

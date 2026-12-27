@@ -20,6 +20,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hook"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/ship/preview"
+	"github.com/Charg/rotor/internal/slot"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -44,7 +46,8 @@ type ReapResult struct {
 	Digest string
 	// Teardown is a note for the reap's event detail when the project's teardown commands
 	// failed (`teardown failed: "<command>": <error>`), else "", also when there were none. A
-	// failed teardown doesn't stop the reap or keep the worktree.
+	// failed teardown doesn't stop the reap or keep the worktree. A failed [preview] teardown
+	// (preview.Finish) is joined to it with "; ".
 	Teardown string
 	// Root is the main checkout of the job's repo, where it was reaped.
 	Root string
@@ -83,7 +86,11 @@ func (d *Dispatcher) Reap(ctx context.Context, serial int, force bool) (ReapResu
 // BackupBranch instead of deleted, unless opts.DropBranch; a done job's work has merged. Anything already
 // gone is skipped, so ReapWith is safe to repeat. It doesn't change the job's status. Before removing
 // anything it writes the job's cost digest (writeDigest). Once the terminals are closed it runs
-// the project's teardown commands in the worktree, when it exists, before removing it.
+// the project's teardown commands in the worktree, when it exists, before removing it. The job's
+// previewer terminals (hc.LabelPreview) close with the rest, and its [preview] ends first
+// (preview.Finish: teardown once if a build ever ran, then its artifacts and record go), so a done
+// or failed job's preview is torn down on any reap; a failed preview teardown is a note in
+// Teardown and keeps nothing.
 func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions) (ReapResult, error) {
 	data := d.data()
 	f, err := job.Find(data, serial)
@@ -112,6 +119,12 @@ func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions)
 	if err != nil {
 		return res, err
 	}
+	// The job's previewers ([preview] builds and deliveries) go with it.
+	previewers, err := d.Core.List(ctx, hc.ListParams{All: true, Labels: map[string]string{hc.LabelProject: d.Config.Project, hc.LabelPreview: f.ID()}})
+	if err != nil {
+		return res, err
+	}
+	terms = append(terms, previewers...)
 	// Each terminal with the tab it runs in: from the record, else its herdr.tab label.
 	tabOf := map[string]string{}
 	var addrs []string
@@ -168,7 +181,15 @@ func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions)
 	if err != nil {
 		return res, err
 	}
-	if HasWorktree(paths, worktree) {
+	has := HasWorktree(paths, worktree)
+	// The job's preview ends first, while its worktree is still there to tear down in.
+	pc := d.Config
+	pc.Data = data
+	pnote, err := preview.Finish(ctx, pc, preview.Target{ID: ticket.JobID(f.Serial), Branch: branch, Worktree: worktree, Slot: slot.Of(data, worktree)})
+	if err != nil {
+		return res, err
+	}
+	if has {
 		res.Worktree = worktree
 		if len(d.Config.Teardown) > 0 {
 			hp := plan
@@ -176,6 +197,7 @@ func (d *Dispatcher) ReapWith(ctx context.Context, serial int, opts ReapOptions)
 			res.Teardown = teardownNote(d.teardown(ctx, hp))
 		}
 	}
+	res.Teardown = joinNotes(res.Teardown, pnote)
 	if err := d.Git.RemoveWorktree(ctx, root, worktree); err != nil {
 		return res, err
 	}
@@ -230,6 +252,11 @@ func (d *Dispatcher) backup(ctx context.Context, f *job.Job, branch string, opts
 		name = BackupBranch(f.Serial, sha, true)
 	}
 	return name, d.Git.RenameBranch(ctx, root, branch, name)
+}
+
+// joinNotes joins the non-empty notes with "; ".
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(s string) bool { return s == "" }), "; ")
 }
 
 // teardownNote is err, a failed teardown, as a one-line note for the reap's detail: the command

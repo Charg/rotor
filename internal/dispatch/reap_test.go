@@ -18,6 +18,7 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/ship/preview"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -342,6 +343,83 @@ func TestReapSkipsTeardown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// previewed gives job 00001 a preview built at sha, with its artifacts, and a live previewer.
+func previewed(t *testing.T, e *env, teardown string) (artifacts, previewer string) {
+	t.Helper()
+	e.d.Config.Preview = config.Preview{Build: []string{"true"}, Teardown: []string{teardown}, Timeout: time.Minute}
+	id := ticket.JobID(1)
+	if _, err := preview.Update(e.root, id, func(r *preview.Record) error {
+		r.Attempt = &preview.Attempt{SHA: "abc", Outcome: preview.Built, Ran: true}
+		r.Built = "abc"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	artifacts = preview.ArtifactsDir(e.d.Config, id)
+	testutil.WriteFile(t, artifacts, "app.apk", "apk")
+	term, err := e.core.Run(t.Context(), hc.RunParams{Labels: map[string]string{
+		hc.LabelProject: "proj", hc.LabelRole: hc.RolePreviewer, hc.LabelPreview: "00001",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return artifacts, term.Address
+}
+
+// Reaping a done or a failed job closes its previewer, runs [preview] teardown once in its
+// worktree with ROTOR_JOB set, then deletes the preview's artifacts and record.
+func TestReapFinishesPreview(t *testing.T) {
+	for _, status := range []ticket.Status{ticket.Done, ticket.Failed} {
+		t.Run(string(status), func(t *testing.T) {
+			e := newEnv(t)
+			res := reapable(t, e)
+			if status == ticket.Done {
+				spec := filepath.Join(e.root, "jobs/rotor-00001/spec.md")
+				b, err := os.ReadFile(spec)
+				e.must(err)
+				e.must(os.WriteFile(spec, []byte(strings.Replace(string(b), "status: failed", "status: done", 1)), 0o644))
+			}
+			log := filepath.Join(t.TempDir(), "torn")
+			artifacts, previewer := previewed(t, e, `test -e "$ROTOR_WORKTREE/.git" && test "$ROTOR_PREVIEW_SHA" = abc && echo "$ROTOR_JOB" >> `+log)
+			got, err := e.d.Reap(t.Context(), 1, false)
+			if err != nil || got.Teardown != "" || got.Worktree != res.Worktree {
+				t.Fatalf("reap = %+v, %v", got, err)
+			}
+			if b, err := os.ReadFile(log); err != nil || string(b) != "00001\n" {
+				t.Errorf("teardown log = %q, %v; want it run once with ROTOR_JOB", b, err)
+			}
+			if _, err := os.Stat(artifacts); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("artifacts left: %v", err)
+			}
+			if preview.Exists(e.root, ticket.JobID(1)) {
+				t.Error("preview record left")
+			}
+			if !slices.Contains(got.Terminals, previewer) {
+				t.Errorf("previewer %s not closed: %+v", previewer, got)
+			}
+			e.assertClean(t)
+		})
+	}
+}
+
+// A failing preview teardown is noted in the reap's result and still removes everything.
+func TestReapPreviewTeardownFails(t *testing.T) {
+	e := newEnv(t)
+	reapable(t, e)
+	artifacts, _ := previewed(t, e, "exit 4")
+	got, err := e.d.Reap(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `preview teardown failed: "exit 4": exit status 4`; got.Teardown != want {
+		t.Errorf("Teardown = %q, want %q", got.Teardown, want)
+	}
+	if _, err := os.Stat(artifacts); !errors.Is(err, os.ErrNotExist) || preview.Exists(e.root, ticket.JobID(1)) {
+		t.Errorf("artifacts or record left: %v", err)
+	}
+	e.assertClean(t)
 }
 
 // A job's live shaping session is a person's: reap leaves it running.

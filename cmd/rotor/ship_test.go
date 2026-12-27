@@ -2,13 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/ship"
+	"github.com/Charg/rotor/internal/ship/preview"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 // shipRepo is a git repo with [ship] on and its data directory.
@@ -209,5 +213,41 @@ func TestShipRun(t *testing.T) {
 	}
 	if rec, _ := ship.Load(data, name); rec.Attempt.Outcome != ship.Failed || rec.Shipped != head {
 		t.Errorf("record after the failure = %+v", rec)
+	}
+}
+
+// rotor ship run --job, what a previewer terminal runs: the job's preview built in its worktree with
+// ROTOR_JOB set, then delivered.
+func TestShipRunPreview(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	testutil.WriteFile(t, repo, config.FileName, "[preview]\nbuild = ['echo apk > \"$ROTOR_ARTIFACTS/app-j$ROTOR_JOB.apk\"']\n"+
+		"deliver = ['test -s \"$ROTOR_ARTIFACTS/app-j$ROTOR_JOB.apk\"']\n")
+	data := dataDir(t, repo)
+	testutil.WriteFile(t, data, "jobs/x-00007/spec.md", "---\nstatus: merging\nbranch: main\nworktree: "+repo+"\n---\n# X\n")
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--job", "00007/01", "--sha", "HEAD"); err == nil || !strings.Contains(err.Error(), "not a job") {
+		t.Errorf("ship run --job of a ticket: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--job", "00007", "--sha", "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	id := ticket.JobID(7)
+	rec, _ := preview.Load(data, id)
+	if rec.Built != head || rec.Gate(head) != preview.GateReady {
+		t.Fatalf("record after the build = %+v", rec)
+	}
+	cfg, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Data = data
+	if _, err := os.Stat(filepath.Join(preview.ArtifactsDir(cfg, id), "app-j00007.apk")); err != nil {
+		t.Fatalf("artifact: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--job", "00007", "--deliver", head); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := preview.Load(data, id); rec.Delivered != head {
+		t.Fatalf("record after the delivery = %+v", rec)
 	}
 }

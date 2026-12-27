@@ -721,6 +721,8 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		var err error
 		if a.Goal != "" {
 			err = r.executeGoal(ctx, a)
+		} else if a.Kind.previewKind() {
+			err = r.executePreview(ctx, a)
 		} else if a.Repo != "" {
 			err = r.executeShip(ctx, a)
 		} else {

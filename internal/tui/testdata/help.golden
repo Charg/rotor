@@ -18,6 +18,8 @@ o      open PR                                      s      tick screen
 t      tracker                                      J      goal's jobs
 D      reap                                         esc    back
 e      report
+V      rebuild preview
+U      redeliver preview
 
 App
 p      pause
@@ -27,8 +29,6 @@ g m    mgmt
 g p    planner
 ?      keys
 q      quit
-
-
 
 
 

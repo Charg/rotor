@@ -178,6 +178,24 @@ project = %q
 # timeout = "30m"
 # keep = 5
 
+# Builds a merging job's branch head in the job's own worktree before it lands, so you can try it
+# on a device first, delivers it and tears it down once the job is done or failed. build runs,
+# each command through sh -c, when a job enters merging (again at each new head) and copies its
+# outputs into $ROTOR_ARTIFACTS (an empty directory fails the build); the PR opens, auto-merge is
+# enabled or the local accept notice goes out only once it has built, and a failed build sends
+# the job back to its worker. deliver runs over the build like [ship]'s; teardown runs when the
+# job is reaped. All get [ship]'s environment with ROTOR_PREVIEW_SHA for ROTOR_SHIP_*, plus
+# ROTOR_JOB, ROTOR_BRANCH, ROTOR_WORKTREE and ROTOR_SLOT (with slots). With when (touches
+# globs), a job whose diff changes no matching file gets no preview. Previews share [ship]'s
+# build lane, ship first. Unset, there are no previews.
+[preview]
+# For example:
+#   build = ["just apk-preview"]
+#   deliver = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+#   teardown = ["adb uninstall com.example.app.j$ROTOR_JOB || true"]
+#   when = ["app/**"]
+# timeout = "30m"
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.

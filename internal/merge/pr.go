@@ -92,6 +92,10 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		if len(t.waiting) > 0 {
 			return wait, nil
 		}
+		// The accept notice, and an auto-accept, wait for the preview at the head ([preview]).
+		if ready, _, err := w.previewGate(ctx, t); !ready || err != nil {
+			return wait, err
+		}
 		if w.Config.AutoAccept() {
 			detail, err := w.autoLand(ctx, t, target)
 			return joinDetails(wait, detail), err
@@ -99,6 +103,10 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		note, err := w.notifyLocal(t, target)
 		return joinDetails(wait, note), err
 	case t.PR == "":
+		// The PR, and with it auto-merge, waits for the preview at the head ([preview]).
+		if ready, _, err := w.previewGate(ctx, t); !ready || err != nil {
+			return wait, err
+		}
 		url, err := w.open(ctx, t, target)
 		if err != nil {
 			return "", err

@@ -18,7 +18,10 @@
 // So do shipped repos (ship.go, DetectShips, from each repo's ship record): "rotor: ship-failed
 // <repo> <sha>" once per failed commit, and "rotor: deliver-failed <repo> <sha>" once a pending
 // delivery has failed for DeliverFailedAfter. Their delivery is logged on the repo's ship key
-// (ship.EventKey); one whose record moved on before delivery is dropped.
+// (ship.EventKey); one whose record moved on before delivery is dropped. A merging job's preview
+// delivery ([preview], preview.go, DetectPreviews) escalates the same way as "rotor:
+// deliver-failed <NNNNN> <sha> (preview of job <NNNNN>)", with Job set and Repo unset, logged on
+// the job's own key.
 package escalate
 
 import (
@@ -129,7 +132,7 @@ type Escalation struct {
 	Event Event  `json:"event"`
 	// Subject is a job serial (00003) for failed, stalled and needs-input, a job directory
 	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern, "<repo> <short sha>" for
-	// ship-failed and deliver-failed.
+	// ship-failed and deliver-failed, "<NNNNN> <short sha>" for a preview's deliver-failed.
 	Subject string `json:"subject"`
 	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
 	// kind, and the report's absolute path (<data>/jobs/<dir>/report.md). On a failed for a job
@@ -144,7 +147,8 @@ type Escalation struct {
 	RateLimitType string    `json:"rate_limit_type,omitempty"`
 	Lifts         time.Time `json:"lifts,omitzero"`
 	// Job and Agent are set on a limited poisoned escalation: the job whose agent's replacement
-	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain).
+	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain). Job
+	// alone is set on a preview's deliver-failed: the job whose preview it is.
 	Job   string `json:"job,omitempty"`
 	Agent string `json:"agent,omitempty"`
 	// Head and Checks are set on a cancelled escalation: the PR head and the labels of the
@@ -182,6 +186,9 @@ type Escalation struct {
 func (e Escalation) Line() string {
 	if isGoal(e.Event) {
 		return e.goalLine()
+	}
+	if e.isPreview() {
+		return e.previewLine()
 	}
 	if isShip(e.Event) {
 		return e.shipLine()

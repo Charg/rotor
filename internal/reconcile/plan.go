@@ -65,7 +65,25 @@ const (
 	Deliver  Kind = "deliver"
 	ShipSkip Kind = "ship-skip"
 	ShipLost Kind = "ship-lost"
+	// Preview starts a build of a merging job's preview at Action.SHA, its branch head, in a
+	// previewer terminal (internal/ship); PreviewDeliver starts the delivery of its built preview.
+	// Neither starts an agent. PreviewSkip records the head as needing no preview ([preview] when),
+	// and PreviewLost ends a preview build or delivery whose process went without a result. Their
+	// ID is the job's.
+	Preview        Kind = "preview"
+	PreviewDeliver Kind = "preview-deliver"
+	PreviewSkip    Kind = "preview-skip"
+	PreviewLost    Kind = "preview-lost"
 )
+
+// previewKind reports whether k is a preview action's.
+func (k Kind) previewKind() bool {
+	switch k {
+	case Preview, PreviewDeliver, PreviewSkip, PreviewLost:
+		return true
+	}
+	return false
+}
 
 // Action is one thing a pass will do to one job.
 type Action struct {
@@ -83,7 +101,8 @@ type Action struct {
 	// ID is zero; Director is the action as director.PlanGoal planned it.
 	Goal     string
 	Director *director.Action
-	// Repo and SHA are a ship action's (Ship, Deliver, ShipSkip, ShipLost), whose ID is zero.
+	// Repo and SHA are a ship action's (Ship, Deliver, ShipSkip, ShipLost), whose ID is zero. SHA is
+	// also a preview action's (Preview, PreviewDeliver, PreviewSkip, PreviewLost).
 	Repo string
 	SHA  string
 }
@@ -113,6 +132,9 @@ func (a Action) String() string {
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Resume {
 		s += " resume"
+	}
+	if a.SHA != "" {
+		s += " " + ship.Short(a.SHA)
 	}
 	if a.Reason != "" {
 		s += " (" + a.Reason + ")"
@@ -246,6 +268,10 @@ type State struct {
 	Ships       []ship.Facts
 	ShipLane    bool
 	ShipBackoff map[string]time.Time
+	// Previews are the preview facts of each merging job of a repo with [preview] on, and of each
+	// job whose preview build or delivery is under way (nil without the Ship hook). ShipBackoff
+	// holds a job whose last preview start failed under previewBackoffKey.
+	Previews []ship.PreviewFacts
 }
 
 // Decision is what Plan decided: the actions to take now, the jobs it holds back, and the goals
@@ -317,7 +343,10 @@ func Decide(s State) Decision {
 	d.Actions = append(d.Actions, s.collisions()...)
 	// 2c. Ship: builds and deliveries of the repos with [ship] on, one at a time (planShips). They
 	// start no agent, so neither pause nor the account hold holds them.
-	d.Actions = append(d.Actions, s.planShips()...)
+	// Previews of merging jobs share the lane, after ship (planPreviews).
+	ships, busy := s.planShips()
+	d.Actions = append(d.Actions, ships...)
+	d.Actions = append(d.Actions, s.planPreviews(busy)...)
 	// 3. Take the next grading step for submitted jobs unless every ticket's grader is busy or
 	// done with this round.
 	if s.Grading {
