@@ -243,8 +243,8 @@ No code path dispatches, grades or reviews a single ticket.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
   - `TestPlannerSkill` / `TestMgmtSkill` / `TestDirectorSkill` (`skills/skills_test.go`): phrases of the embedded
-    `SKILL.md` bodies; keep a pinned phrase on one line. The frontmatter has
-    `TestPlannerSkillDescription`.
+    `SKILL.md` bodies; keep a pinned phrase on one line. The frontmatters have
+    `TestPlannerSkillDescription` and `TestMgmtSkillDescription`.
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
     `rotor ticket` and `rotor job`.
   - `TestDefaultConfigLoads` (`internal/setup`): commented `# key = value` lines of the generated

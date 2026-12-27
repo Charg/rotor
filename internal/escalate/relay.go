@@ -11,6 +11,7 @@ import (
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/ship"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -81,8 +82,11 @@ func (r *Relay) Run(ctx context.Context) []Result {
 	// and keeps its queued escalations (unread) rather than dropping them as no longer applying.
 	gs, unread, gerrs := goalEscalations(r.Data, evs)
 	found = append(found, gs...)
+	// Likewise a ship record that can't be read.
+	ss, shipUnread, serrs := shipEscalations(r.Data, r.now())
+	found = append(found, ss...)
 	var out []Result
-	for _, err := range gerrs {
+	for _, err := range append(gerrs, serrs...) {
 		out = append(out, Result{Err: err})
 	}
 	current := map[string]bool{}
@@ -100,7 +104,7 @@ func (r *Relay) Run(ctx context.Context) []Result {
 
 	var pending []Pending
 	for _, p := range PendingOf(recs) {
-		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) {
+		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) || (isShip(p.Event) && shipUnread(p.Repo)) {
 			pending = append(pending, p)
 			continue
 		}
@@ -141,6 +145,8 @@ func (r *Relay) end(res Result) error {
 		ev.Ticket = res.Subject
 	} else if isGoal(res.Event) {
 		ev.Ticket = goal.EventKey(res.Subject)
+	} else if isShip(res.Event) {
+		ev.Ticket = ship.EventKey(res.Repo)
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)
 	}

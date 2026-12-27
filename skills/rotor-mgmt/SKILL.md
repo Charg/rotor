@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: needs-input', 'rotor: concern', 'rotor: limited' or 'rotor: goal-' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: ship-failed', 'rotor: deliver-failed', 'rotor: needs-input', 'rotor: concern', 'rotor: limited' or 'rotor: goal-' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -18,7 +18,7 @@ You have no loop. Handle the message, report to the human, and stop.
 rotor installs and updates this skill, so local edits are overwritten: put project-specific rules in the project's `AGENTS.md`.
 
 You handle escalations: a job that failed, is done, stalled in merging or waits on a worker's
-question, and a concern raised into the inbox. Job discussions with the human happen in the planner tab (skill
+question, a concern raised into the inbox, and a shipped repo's failed build or delivery. Job discussions with the human happen in the planner tab (skill
 `rotor-planner`): it shapes, writes and readies jobs. The boundary:
 **mgmt writes concerns, the planner writes jobs.** If the human starts a job discussion
 here, suggest moving it to the planner tab.
@@ -228,6 +228,32 @@ still runs. You hear about each PR head once.
 
 Same rule as everywhere else: don't change state or touch the PR yourself. No reruns, comments,
 merges or pushes.
+
+## `rotor: ship-failed <repo> <sha>`
+
+The repo has `[ship]` on, and rotor's build of its default branch at `<sha>` failed. The line
+carries the tail of the build's output. rotor doesn't retry a failed commit on its own: the next
+merge builds again, or a person runs `rotor ship`. You hear about each commit once.
+
+1. `rotor ship status --repo <repo>` for the attempt, and the full tail if the line cut it.
+2. Work out whether the default branch is broken (a merge that compiles alone but not together),
+   the build command or its tools are (an expired key, a missing SDK), or it was a flake.
+3. Tell the human in two or three lines what broke and propose the fix: a rebuild with
+   `rotor ship` for a flake, or, with their agreement, a concern for a fix job
+   (`rotor concern "<title>" --body-file <file>` with the tail and your reading).
+
+Never rebuild, deliver or edit the ship record yourself: `rotor ship` and `rotor ship deliver` are
+the human's.
+
+## `rotor: deliver-failed <repo> <sha>`
+
+A kept build's delivery has failed for about an hour. rotor keeps retrying it (backing off to every
+15 minutes) until it succeeds or a newer build replaces it; nothing is lost. You hear about each
+pending delivery once.
+
+1. `rotor ship status --repo <repo>` for the tries and the last error.
+2. Tell the human what the error points at (a phone offline or not plugged in, a store's
+   credentials, a full disk) and what they need to do. Retries continue on their own.
 
 ## `rotor: needs-input <NNNNN>`
 

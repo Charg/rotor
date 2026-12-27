@@ -36,8 +36,6 @@ type Attempt struct {
 	Tail string `json:"tail,omitempty"`
 	// Terminal is the core terminal running it, when the reconciler started it in one.
 	Terminal string `json:"terminal,omitempty"`
-	// Told is set once mgmt has been told it failed.
-	Told bool `json:"told,omitempty"`
 }
 
 // Kept is a build whose artifacts rotor keeps.
@@ -60,8 +58,6 @@ type Delivery struct {
 	// runs in, when the reconciler started it in one.
 	Started  time.Time `json:"started,omitzero"`
 	Terminal string    `json:"terminal,omitempty"`
-	// Told is set once mgmt has been told it keeps failing.
-	Told bool `json:"told,omitempty"`
 }
 
 // Request is a person's request for a build (rotor ship): of SHA, or of the head when "".
