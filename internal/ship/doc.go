@@ -35,6 +35,11 @@
 // hc.LabelJob. A failed start puts the record back. MarkLost ends a build or delivery whose process
 // went without a result: the build fails; the delivery counts a failed try.
 //
+// A person asks for work through RequestBuild (rotor ship, the board's S: a Request that Next
+// builds next, even a commit that failed) and Redeliver (rotor ship deliver, the board's D: the
+// pending delivery replaced by a kept build's, refused with ErrDelivering while a try runs). Both
+// only write the record; the reconciler starts the work.
+//
 // Every outcome is logged as "ship: ..." on the repo's event key (EventKey, ship:<repo>): a build
 // started (by the reconciler), built, failed, skipped, delivering, delivered and a failed delivery.
 package ship

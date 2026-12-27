@@ -4,21 +4,120 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/ship"
+	"github.com/Charg/rotor/internal/ticket"
 )
 
 func newShipCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ship",
-		Short: "Build the default branch's newest commit and deliver it ([ship] in rotor.toml)",
+		Short: "Build the default branch's newest commit now and deliver it ([ship] in rotor.toml)",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newShipRunCmd(a))
+	var repo, sha string
+	cmd.Long = "Ask the board's reconciler to build the default branch's head (or --sha) now, even a commit\n" +
+		"whose build failed before. The build runs in a ship terminal on the next pass; follow it with\n" +
+		"rotor ship status. Builds also start on their own when the default branch moves."
+	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		rc, err := a.shipRequest(cmd, repo)
+		if err != nil {
+			return err
+		}
+		if sha != "" {
+			full, err := a.git.Rev(cmd.Context(), rc.Root, sha)
+			if err != nil || full == "" {
+				return fmt.Errorf("repo %s: no commit %s", rc.Repo, sha)
+			}
+			sha = full
+		}
+		if err := ship.RequestBuild(rc.Data, rc.Repo, sha, time.Now()); err != nil {
+			return err
+		}
+		what := "the default branch's head"
+		if sha != "" {
+			what = ship.Short(sha)
+		}
+		fmt.Fprintf(a.stdout, "repo %s: build of %s queued\n", rc.Repo, what)
+		return nil
+	}
+	cmd.Flags().StringVar(&repo, "repo", "", "the repo (default: the one this runs in)")
+	cmd.Flags().StringVar(&sha, "sha", "", "build this commit instead of the head")
+	cmd.AddCommand(newShipDeliverCmd(a), newShipStatusCmd(a), newShipRunCmd(a))
 	return cmd
+}
+
+func newShipDeliverCmd(a *app) *cobra.Command {
+	var repo string
+	cmd := &cobra.Command{
+		Use:   "deliver [sha]",
+		Short: "Deliver a kept build again: the newest, or the one sha names",
+		Long: "Queue the delivery of a kept build (the newest by default) with [ship] deliver, replacing any\n" +
+			"pending delivery and its retries. The reconciler runs it on its next pass.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rc, err := a.shipRequest(cmd, repo)
+			if err != nil {
+				return err
+			}
+			if len(rc.Ship.Deliver) == 0 {
+				return fmt.Errorf("repo %s: [ship] has no deliver commands", rc.Repo)
+			}
+			var sha string
+			if len(args) == 1 {
+				sha = args[0]
+			}
+			got, err := ship.Redeliver(rc.Data, rc.Repo, sha)
+			if err != nil {
+				return fmt.Errorf("repo %s: %w", rc.Repo, err)
+			}
+			fmt.Fprintf(a.stdout, "repo %s: delivery of %s queued\n", rc.Repo, ship.Short(got))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&repo, "repo", "", "the repo (default: the one this runs in)")
+	return cmd
+}
+
+func newShipStatusCmd(a *app) *cobra.Command {
+	var repo string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show what was shipped, the build under way or failed, the pending delivery and the kept builds",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			rc, err := a.shipRepo(cmd, repo)
+			if err != nil {
+				return err
+			}
+			rec, err := ship.Load(rc.Data, rc.Repo)
+			if err != nil {
+				return err
+			}
+			return printShipStatus(a.stdout, rc.Repo, rec, asJSON)
+		},
+	}
+	cmd.Flags().StringVar(&repo, "repo", "", "the repo (default: the one this runs in)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the record as JSON")
+	return cmd
+}
+
+// shipRequest is shipRepo for a command that asks for a build or delivery: a person's, refused
+// for a job's worker or a goal director.
+func (a *app) shipRequest(cmd *cobra.Command, repo string) (config.Config, error) {
+	actor, err := caller()
+	if err != nil {
+		return config.Config{}, err
+	}
+	if actor != ticket.Human {
+		return config.Config{}, errors.New("only a person asks for a build or a delivery: tell the human")
+	}
+	return a.shipRepo(cmd, repo)
 }
 
 // newShipRunCmd is what a ship terminal runs: the build or delivery itself, here.

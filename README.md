@@ -143,4 +143,12 @@ until the branch moves again or you run `rotor ship`. A failed delivery is retri
 (`rotor: deliver-failed`) and the retries go on. A newer build replaces a delivery still pending.
 `rotor doctor` checks that the commands resolve, the ship worktree and the artifacts directory.
 
+| Command | What it does |
+|---|---|
+| `rotor ship [--repo R] [--sha X]` | build the head (or X) on the reconciler's next pass, even a commit that failed before |
+| `rotor ship deliver [--repo R] [sha]` | deliver a kept build again (the newest by default), replacing the pending delivery |
+| `rotor ship status [--repo R] [--json]` | what was shipped, the last build and its outcome, the pending delivery and its next try, the kept builds |
+
+`--repo` defaults to the repo the command runs in.
+
 For everything else, see `rotor --help` and `rotor doctor`.
