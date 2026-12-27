@@ -20,7 +20,10 @@
 //
 // A job's artifacts are ArtifactsDir (config.PreviewArtifacts/<NNNNN>): only the current head's
 // build, renamed there from StagingDir once it passed. Env is the environment build, deliver and
-// teardown commands get.
+// teardown commands get. Finish, called by the reap of a done or failed job (dispatch.ReapWith,
+// after the job's terminals and previewers are closed, before its worktree goes), runs [preview]
+// teardown once (when a build ever ran), then deletes the job's artifacts and record; a failed
+// teardown is a note, never retried.
 //
 // Events are logged as "preview: ..." on the job's own key (Log).
 package preview

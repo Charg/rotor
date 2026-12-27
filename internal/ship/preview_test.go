@@ -321,3 +321,65 @@ func TestHookStartPreview(t *testing.T) {
 		t.Errorf("deliver an unbuilt preview = %v, want ErrNotKept", err)
 	}
 }
+
+// A built preview is delivered with its artifacts; a failed try backs off (Backoff) and keeps
+// the first failure, until a try succeeds. A newer head's build replaces a pending delivery, and
+// a head that isn't kept can't be delivered.
+func TestPreviewDeliver(t *testing.T) {
+	e := newPreviewEnv(t)
+	if _, err := e.p.Build(t.Context(), "sha1"); err != nil {
+		t.Fatal(err)
+	}
+	offline := true
+	e.run.do = func(r run) error {
+		if r.command == "deliver" && offline {
+			return errors.New("adb: device offline")
+		}
+		if r.command == "build" {
+			return os.WriteFile(filepath.Join(r.env[preview.EnvArtifacts], r.env[preview.EnvSHA]+".apk"), nil, 0o644)
+		}
+		return nil
+	}
+	start := e.now
+	for try := 1; try <= 2; try++ {
+		d, err := e.p.Deliver(t.Context(), "")
+		if err == nil || d == nil || d.Attempts != try || !d.FirstFailure.Equal(start) || !d.Next.Equal(e.now.Add(ship.Backoff(try))) ||
+			!strings.Contains(d.Error, "device offline") {
+			t.Fatalf("try %d: Deliver = %+v, %v", try, d, err)
+		}
+		if ship.PreviewDeliveryDue(e.record(t), d.Next.Add(-time.Second)) {
+			t.Errorf("try %d: due before its backoff", try)
+		}
+		e.now = d.Next
+	}
+	last := e.run.runs[len(e.run.runs)-1]
+	if last.env[preview.EnvArtifacts] != preview.ArtifactsDir(e.p.Config, pid) || last.env[preview.EnvJob] != "00007" || last.dir != e.p.Target.Worktree {
+		t.Errorf("delivered in %s with %v", last.dir, last.env)
+	}
+	offline = false
+	if d, err := e.p.Deliver(t.Context(), "sha1"); err != nil || d != nil {
+		t.Fatalf("Deliver = %+v, %v", d, err)
+	}
+	if rec := e.record(t); rec.Delivered != "sha1" || rec.Delivery != nil {
+		t.Fatalf("record after the delivery = %+v", rec)
+	}
+
+	offline = true
+	e.git.head = "sha2"
+	if _, err := e.p.Build(t.Context(), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.p.Deliver(t.Context(), ""); err == nil {
+		t.Fatal("delivery while offline succeeded")
+	}
+	e.git.head = "sha3"
+	if _, err := e.p.Build(t.Context(), "sha3"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.record(t); rec.Delivery == nil || rec.Delivery.SHA != "sha3" || rec.Delivery.Attempts != 0 || !rec.Delivery.FirstFailure.IsZero() {
+		t.Fatalf("a newer build didn't replace the pending delivery: %+v", rec.Delivery)
+	}
+	if _, err := e.p.Deliver(t.Context(), "sha2"); !errors.Is(err, ship.ErrNotKept) {
+		t.Errorf("Deliver of a replaced build: %v", err)
+	}
+}

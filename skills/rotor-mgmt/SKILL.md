@@ -255,6 +255,10 @@ pending delivery once.
 2. Tell the human what the error points at (a phone offline or not plugged in, a store's
    credentials, a full disk) and what they need to do. Retries continue on their own.
 
+A merging job's preview delivery comes as `rotor: deliver-failed <NNNNN> <sha> (preview of job
+<NNNNN>)`: the same steps, with `rotor job show <NNNNN>` for the job. It stops when the job
+lands or fails and its preview is torn down.
+
 ## `rotor: needs-input <NNNNN>`
 
 The job's worker asked a question with `rotor job ask` and waits, idle, for a decision only a
