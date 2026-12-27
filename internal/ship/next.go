@@ -31,8 +31,8 @@ type Decision struct {
 // Next decides what a repo whose record is rec needs, its default branch at head. changed are
 // the files that differ between rec.Shipped and head, nil when they aren't known (then when
 // filters nothing); when are the repo's [ship] when globs. A person's request builds whatever
-// failed before; otherwise a failed attempt at head is not retried, and nothing starts while a
-// build runs.
+// failed before; otherwise an attempt that ended at head (failed, or built and pinned) is not
+// tried again, and nothing starts while a build runs.
 func Next(rec Record, head string, changed []string, when []string) Decision {
 	switch {
 	case rec.Building():
@@ -48,7 +48,8 @@ func Next(rec Record, head string, changed []string, when []string) Decision {
 		return Decision{Step: Build, SHA: sha, Reason: "requested"}
 	case head == "" || head == rec.Shipped:
 		return Decision{}
-	case rec.Attempt != nil && rec.Attempt.SHA == head && rec.Attempt.Outcome == Failed:
+	case rec.Attempt != nil && rec.Attempt.SHA == head && rec.Attempt.Outcome != Building:
+		// Built or failed at head already: never again on its own, even when Shipped is elsewhere.
 		return Decision{}
 	case rec.Shipped == "":
 		return Decision{Step: Build, SHA: head, Reason: "first ship"}
@@ -59,6 +60,13 @@ func Next(rec Record, head string, changed []string, when []string) Decision {
 		return Decision{Step: Skip, SHA: head, Reason: "no change matches when"}
 	}
 	return Decision{Step: Build, SHA: head, Reason: "the default branch moved"}
+}
+
+// needsChanged reports whether Next reads changed for rec at head: only a move past a shipped
+// commit that nothing else decides.
+func needsChanged(rec Record, head string) bool {
+	return !rec.Building() && rec.Request == nil && rec.Shipped != "" && head != "" && head != rec.Shipped &&
+		(rec.Attempt == nil || rec.Attempt.SHA != head)
 }
 
 // DeliveryDue reports whether rec's pending delivery is due at now and not already being tried.

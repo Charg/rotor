@@ -117,9 +117,6 @@ func (g *fakeGit) AddDetached(_ context.Context, _, path, sha string) error {
 	return nil
 }
 
-// IsAncestor: the fake's history is linear in the order of the commits' names.
-func (g *fakeGit) IsAncestor(_ context.Context, _, a, b string) (bool, error) { return a <= b, nil }
-
 func (g *fakeGit) CheckoutDetached(_ context.Context, path, sha string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -201,6 +198,10 @@ func TestBuild(t *testing.T) {
 	rec := e.record(t)
 	if rec.Shipped != "sha1" || rec.Attempt == nil || rec.Attempt.Outcome != ship.Built || rec.Delivery == nil || rec.Delivery.SHA != "sha1" {
 		t.Fatalf("record = %+v", rec)
+	}
+	// MarkLost tells a build that ran from a claim that didn't by Ran.
+	if !rec.Attempt.Ran || rec.Attempt.Pinned || rec.Delivery.Requested {
+		t.Fatalf("attempt = %+v, delivery = %+v", rec.Attempt, rec.Delivery)
 	}
 	wt := e.s.Config.ShipWorktree()
 	r := e.run.runs[0]
@@ -491,7 +492,7 @@ func TestOlderBuildKeepsShipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := e.record(t)
-	if rec.Shipped != "sha2" || rec.Delivery == nil || rec.Delivery.SHA != "sha1" || rec.Request != nil {
+	if rec.Shipped != "sha2" || rec.Delivery == nil || rec.Delivery.SHA != "sha1" || !rec.Delivery.Requested || !rec.Attempt.Pinned || rec.Request != nil {
 		t.Fatalf("record = %+v / %+v", rec, rec.Delivery)
 	}
 	if d := ship.Next(rec, "sha2", nil, nil); d.Step != ship.Nothing {
@@ -503,5 +504,38 @@ func TestOlderBuildKeepsShipped(t *testing.T) {
 	}
 	if rec := e.record(t); rec.Shipped != "sha3" {
 		t.Errorf("shipped = %s, want sha3", rec.Shipped)
+	}
+}
+
+// A rewritten default branch (a force-push: the new head doesn't descend from the shipped commit)
+// is shipped by its build, and not built again.
+func TestRewrittenBranchShipsOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	if _, err := e.s.Build(ctx, "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	builds := 0
+	for range 3 {
+		rec := e.record(t)
+		d := ship.Next(rec, "sha1b", nil, nil)
+		if d.Step != ship.Build {
+			continue
+		}
+		builds++
+		if _, err := e.s.Build(ctx, d.SHA); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := e.record(t); builds != 1 || rec.Shipped != "sha1b" {
+		t.Fatalf("built the rewritten head %d times, shipped %s", builds, rec.Shipped)
+	}
+}
+
+// A pinned build of the head itself leaves Shipped behind, and still isn't built again.
+func TestNextBuiltAtHead(t *testing.T) {
+	rec := ship.Record{Shipped: "old", Attempt: &ship.Attempt{SHA: "new", Outcome: ship.Built, Pinned: true}}
+	if d := ship.Next(rec, "new", nil, nil); d.Step != ship.Nothing {
+		t.Errorf("Next = %+v", d)
 	}
 }

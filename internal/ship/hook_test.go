@@ -162,3 +162,35 @@ func TestMarkLostBeforeItRan(t *testing.T) {
 		t.Errorf("Next = %+v, want the build tried again", d)
 	}
 }
+
+// A ship terminal that keeps going before its build starts fails the build after MaxLostStarts
+// lost claims in a row, so it stops being started and mgmt hears of it.
+func TestMarkLostRepeatedly(t *testing.T) {
+	data := t.TempDir()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for i := 1; i <= ship.MaxLostStarts; i++ {
+		if _, err := ship.Update(data, "app", func(r *ship.Record) error {
+			r.Request = &ship.Request{SHA: "new"}
+			r.Attempt = &ship.Attempt{SHA: "new", Outcome: ship.Building, Started: now}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ship.MarkLost(data, "app", now); err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := ship.Load(data, "app")
+		if i < ship.MaxLostStarts {
+			if rec.Attempt != nil || rec.LostStarts != i {
+				t.Fatalf("loss %d: %+v", i, rec)
+			}
+			continue
+		}
+		if rec.Attempt == nil || rec.Attempt.Outcome != ship.Failed || rec.Request != nil || rec.LostStarts != 0 {
+			t.Fatalf("loss %d: %+v", i, rec)
+		}
+		if d := ship.Next(rec, "new", nil, nil); d.Step != ship.Nothing {
+			t.Errorf("Next after the failure = %+v", d)
+		}
+	}
+}

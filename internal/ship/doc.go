@@ -23,9 +23,9 @@
 // (config.ShipArtifacts/<sha>) only once the build passed, so a failed rebuild of a kept commit
 // leaves that build whole. It fails on an empty artifacts directory, keeps the newest
 // config.Ship.Keep builds (deleting older ones' directories) and queues their delivery, replacing
-// any pending one. Shipped moves only forward: to a build of a commit that descends from it
-// (Git.IsAncestor), so a requested build of an older commit is kept and delivered while the head
-// stays shipped. Shipper.Deliver runs deliver
+// any pending one. A build of the branch's head always becomes Shipped, whatever its history (a
+// force-push included); a pinned build (Attempt.Pinned: a Request naming that commit, rotor ship
+// --sha) is kept and delivered first (Delivery.Requested) without moving Shipped. Shipper.Deliver runs deliver
 // over a kept build; a failure sets the next try with Backoff (1m doubling to a 15m cap). Both
 // run inside a ship terminal: rotor ship run --repo <repo> (--sha <sha> | --deliver <sha>).
 //

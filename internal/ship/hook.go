@@ -97,7 +97,7 @@ func (h *Hook) Observe(ctx context.Context, rc config.Config) Facts {
 		f.Err = "the default branch's head: " + err.Error()
 		return f
 	}
-	if len(f.When) > 0 && f.Record.Shipped != "" && f.Head != f.Record.Shipped {
+	if len(f.When) > 0 && needsChanged(f.Record, f.Head) {
 		if changed, err := h.git().ChangedBetween(ctx, rc.Root, f.Record.Shipped, f.Head); err == nil {
 			f.Changed = append([]string{}, changed...)
 		}
@@ -257,19 +257,38 @@ func unclaim(r *Record, old Record, sha string, deliver bool, now time.Time) {
 	}
 }
 
+// MaxLostStarts is how many claims in a row may be lost before their build runs before MarkLost
+// fails the build.
+const MaxLostStarts = 3
+
 // MarkLost ends repo's build or delivery that a pass found ended without a result (its process
 // gone: the lane free and no live terminal, StartingFor after it started): the build fails, unless
-// only its claim was written (Attempt.Ran unset), which is cleared so the build is tried again; the
+// only its claim was written (Attempt.Ran unset), which is cleared so the build is tried again (the
+// MaxLostStarts-th such loss in a row fails it, and drops the request it served); the
 // delivery counts a failed try. It logs the outcome.
 func MarkLost(data, repo string, now time.Time) error {
 	var detail string
 	_, err := Update(data, repo, func(r *Record) error {
 		now := now.UTC()
 		if r.Building() && !r.Attempt.Ran {
-			// Claimed, but rotor went before the build started: it never ran, so it isn't a
-			// failure; the next pass tries it again.
-			detail = "start of the build of " + short(r.Attempt.SHA) + " was lost before it ran; trying again"
-			r.Attempt = nil
+			r.LostStarts++
+			if r.LostStarts < MaxLostStarts {
+				// Claimed, but it went before the build started: it never ran, so it isn't a
+				// failure; the next pass tries it again.
+				detail = "start of the build of " + short(r.Attempt.SHA) + " was lost before it ran; trying again"
+				r.Attempt = nil
+				return nil
+			}
+			// It keeps going before it starts: a failure, so it stops and mgmt hears of it.
+			sha := r.Attempt.SHA
+			r.Attempt.Outcome, r.Attempt.Ended, r.LostStarts = Failed, now, 0
+			r.Attempt.Tail = fmt.Sprintf("its ship terminal ended %d times in a row before the build started: run rotor ship run --repo %s --sha %s by hand to see why",
+				MaxLostStarts, repo, sha)
+			if r.Request != nil && (r.Request.SHA == "" || r.Request.SHA == sha) {
+				r.Request = nil
+			}
+			detail = "build of " + short(sha) + " failed: " + r.Attempt.Tail
+			return nil
 		}
 		if r.Building() {
 			r.Attempt.Outcome, r.Attempt.Ended = Failed, now

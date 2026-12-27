@@ -36,7 +36,6 @@ type Git interface {
 	AddDetached(ctx context.Context, dir, path, sha string) error
 	CheckoutDetached(ctx context.Context, path, sha string) error
 	PruneWorktrees(ctx context.Context, dir string) error
-	IsAncestor(ctx context.Context, dir, a, b string) (bool, error)
 }
 
 // Runner runs one command through sh -c in dir with env added, bounded by timeout, copying its
@@ -131,10 +130,12 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 	var a Attempt
 	_, err = Update(s.data(), s.repo(), func(r *Record) error {
 		a = Attempt{SHA: sha, Prev: r.Shipped, Outcome: Building, Started: s.now(), Ran: true}
+		// Only an explicit request for this commit pins it; a build of the head ships it.
+		a.Pinned = r.Request != nil && r.Request.SHA == sha
 		if r.Building() && r.Attempt.SHA == sha {
 			a.Started, a.Terminal = r.Attempt.Started, r.Attempt.Terminal
 		}
-		r.Attempt = &a
+		r.Attempt, r.LostStarts = &a, 0
 		if r.Request != nil && (r.Request.SHA == "" || r.Request.SHA == sha) {
 			r.Request = nil
 		}
@@ -154,23 +155,15 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 		a.Outcome = Built
 		fmt.Fprintf(s.out(), "built %s\n", short(sha))
 	}
-	// Shipped moves only forward: a requested build of an older commit is kept and delivered, but
-	// the branch's head stays shipped.
-	forward := a.Prev == "" || a.Prev == sha
-	if !forward && a.Outcome == Built {
-		ok, err := s.Git.IsAncestor(ctx, s.Config.Root, a.Prev, sha)
-		if err != nil {
-			fmt.Fprintf(s.out(), "can't tell whether %s follows %s, leaving it shipped: %v\n", short(sha), short(a.Prev), err)
-		}
-		forward = ok
-	}
 	var drop []string
 	_, err = Update(s.data(), s.repo(), func(r *Record) error {
 		r.Attempt = &a
 		if a.Outcome != Built {
 			return nil
 		}
-		if forward || r.Shipped == "" {
+		// A build of the branch's head ships it, whatever its history; a pinned build (rotor ship
+		// --sha) is kept and delivered without moving what counts as shipped.
+		if !a.Pinned || r.Shipped == "" {
 			r.Shipped, r.ShippedAt = sha, end
 		}
 		r.Builds = slices.DeleteFunc(r.Builds, func(b Kept) bool { return b.SHA == sha })
@@ -182,7 +175,7 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 			r.Builds = r.Builds[:keep]
 		}
 		if len(s.Config.Ship.Deliver) > 0 {
-			r.Delivery = &Delivery{SHA: sha}
+			r.Delivery = &Delivery{SHA: sha, Requested: a.Pinned}
 		}
 		return nil
 	})

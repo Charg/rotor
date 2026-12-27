@@ -39,6 +39,9 @@ type Attempt struct {
 	Terminal string `json:"terminal,omitempty"`
 	// Ran is set once the build itself started (Shipper.Build), not only its claim (Hook.Start).
 	Ran bool `json:"ran,omitempty"`
+	// Pinned is set on a build of a commit a person named (rotor ship --sha): it is kept and
+	// delivered, but Shipped doesn't move to it.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // Kept is a build whose artifacts rotor keeps.
@@ -61,6 +64,9 @@ type Delivery struct {
 	// runs in, when the reconciler started it in one.
 	Started  time.Time `json:"started,omitzero"`
 	Terminal string    `json:"terminal,omitempty"`
+	// Requested is set on the delivery of a pinned build: it is tried before the branch builds
+	// again, which would replace it.
+	Requested bool `json:"requested,omitempty"`
 }
 
 // Request is a person's request for a build (rotor ship): of SHA, or of the head when "".
@@ -82,6 +88,8 @@ type Record struct {
 	Delivered   string    `json:"delivered,omitempty"`
 	DeliveredAt time.Time `json:"delivered_at,omitzero"`
 	Request     *Request  `json:"request,omitempty"`
+	// LostStarts counts the claims in a row lost before their build ran (MarkLost).
+	LostStarts int `json:"lost_starts,omitempty"`
 }
 
 // Building reports whether a build is under way (or starting).
