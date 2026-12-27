@@ -203,6 +203,12 @@ var defaultExec = map[string]string{
 
 func run(t *testing.T, s setup) []doctor.Result {
 	t.Helper()
+	return runPrepared(t, s, nil)
+}
+
+// runPrepared is run, calling prepare (when set) with the repo's loaded config before doctor runs.
+func runPrepared(t *testing.T, s setup, prepare func(config.Config)) []doctor.Result {
+	t.Helper()
 	repo := testutil.GitRepo(t)
 	if s.remote {
 		testutil.Git(t, repo, "remote", "add", "origin", "https://example.invalid/o/r.git")
@@ -213,6 +219,13 @@ func run(t *testing.T, s setup) []doctor.Result {
 		testutil.WriteFile(t, repo, "rotor.toml", s.toml)
 	}
 	cfg := config.Default(repo) // an invalid rotor.toml is doctor's to report; the data directory is the default project's
+	if prepare != nil {
+		loaded, err := config.Load(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepare(loaded)
+	}
 	if s.appJSON != "" {
 		testutil.WriteFile(t, cfg.Data, "state/app.json", s.appJSON)
 	}
@@ -326,6 +339,7 @@ func TestDoctor(t *testing.T) {
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
 				"director command": doctor.Pass, "setup": doctor.Pass, "teardown": doctor.Pass,
+				"ship build": doctor.Pass, "ship deliver": doctor.Pass,
 				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass,
 			},
 		},
@@ -333,6 +347,23 @@ func TestDoctor(t *testing.T) {
 			name:  "setup and teardown recipes exist",
 			setup: setup{remote: true, gh: ghOK, toml: "setup = [\"just worktree-setup\"]\nteardown = [\"just worktree-teardown\"]", recipes: []string{"worktree-setup", "worktree-teardown"}},
 			want:  map[string]doctor.Level{"setup": doctor.Pass, "teardown": doctor.Pass},
+		},
+		{
+			name:  "ship commands resolve",
+			setup: setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"just apk\"]\ndeliver = [\"tailscale file cp x phone:\"]", recipes: []string{"apk"}},
+			want:  map[string]doctor.Level{"ship build": doctor.Pass, "ship deliver": doctor.Pass, "ship worktree": doctor.Pass, "ship artifacts": doctor.Pass},
+		},
+		{
+			name:   "ship build recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"just apk\"]", recipes: []string{"lint"}},
+			want:   map[string]doctor.Level{"ship build": doctor.Fail, "ship deliver": doctor.Pass},
+			failed: true,
+		},
+		{
+			name:   "ship deliver program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"make apk\"]\ndeliver = [\"tailscale file cp x phone:\"]", missing: []string{"tailscale"}},
+			want:   map[string]doctor.Level{"ship build": doctor.Pass, "ship deliver": doctor.Fail},
+			failed: true,
 		},
 		{
 			name:   "setup recipe missing",
@@ -666,7 +697,7 @@ func TestCheckSetupTeardown(t *testing.T) {
 	for _, check := range []struct {
 		name string
 		fn   func(context.Context, string, []string, func(string) (string, error), doctor.RecipeLister) doctor.Result
-	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}} {
+	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}, {"ship build", doctor.CheckShipBuild}, {"ship deliver", doctor.CheckShipDeliver}} {
 		for _, tc := range []struct {
 			cmds   []string
 			want   doctor.Level

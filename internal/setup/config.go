@@ -161,6 +161,23 @@ project = %q
 # quiet = "2m"
 # gap = "5m"
 
+# Builds this repo's default branch at its newest commit after it moves (merges made outside rotor
+# count too) and delivers what the build made. build runs, each command through sh -c, in a
+# persistent ship worktree (<worktree_root>/ship) detached at that commit, and copies its outputs
+# into $ROTOR_ARTIFACTS (an empty directory fails the build); deliver then runs over them. Both get
+# ROTOR_ROOT, ROTOR_REPO, ROTOR_PROJECT, ROTOR_SHIP_SHA, ROTOR_SHIP_PREV (the last commit shipped)
+# and ROTOR_ARTIFACTS. A failed build goes to mgmt and isn't retried until the branch moves again
+# (or rotor ship); a failed delivery is retried with backoff. With when (touches globs), a move
+# that changes no matching file is recorded as shipped without a build. timeout bounds each
+# command; keep is how many builds' artifacts are kept. Unset, nothing ships.
+[ship]
+# For example:
+#   build = ["just apk"]
+#   deliver = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+#   when = ["app/**"]
+# timeout = "30m"
+# keep = 5
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.

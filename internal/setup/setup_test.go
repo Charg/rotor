@@ -643,6 +643,23 @@ func TestDefaultConfigLoads(t *testing.T) {
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
 	}
+	if !reflect.DeepEqual(un.Ship, want.Ship) || un.Ship.Enabled() {
+		t.Errorf("uncommented ship = %+v, want the defaults %+v", un.Ship, want.Ship)
+	}
+	// The example [ship] block loads too, and turns ship on.
+	shipHead, shipTail, ok := strings.Cut(text, "[ship]\n")
+	shipBlock, shipRest, ok2 := strings.Cut(shipTail, "\n\n")
+	if !ok || !ok2 {
+		t.Fatalf("default rotor.toml has no [ship] block:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, shipHead+"[ship]\n"+strings.ReplaceAll(shipBlock, "#   ", "")+"\n\n"+shipRest)
+	sh, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with the example [ship]: %v", err)
+	}
+	if !sh.Ship.Enabled() || !slices.Equal(sh.Ship.Build, []string{"just apk"}) || len(sh.Ship.Deliver) != 1 || !slices.Equal(sh.Ship.When, []string{"app/**"}) {
+		t.Errorf("example ship = %+v", sh.Ship)
+	}
 	if !reflect.DeepEqual(un.Director, want.Director) {
 		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
 	}

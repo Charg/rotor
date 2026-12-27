@@ -110,4 +110,37 @@ A **goal** is an outcome that takes many jobs ("port the parser"). The planner w
 `pause`, `resume`, `budget` and `note` inspect and steer it, and `accept`, `reopen` or `abandon`
 close it. Goals live beside the jobs in rotor's data directory.
 
+## Shipping
+
+rotor can build what lands and deliver it: an app to a phone over Tailscale, say. A repo's
+`[ship]` section in `rotor.toml` turns it on:
+
+```toml
+[ship]
+build   = ["just apk"]          # copies its outputs into $ROTOR_ARTIFACTS
+deliver = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+# when = ["app/**"]             # ship only when a matching file changed
+# timeout = "30m"               # per command
+# keep = 5                      # ship builds whose artifacts are kept
+```
+
+When the default branch (`<remote>/<default>`, or the local one without a remote) moves past
+the commit last shipped, merges made outside rotor included, the reconciler builds its newest
+commit; a burst of merges is one build. With no build yet, it ships the current head. Builds run
+one at a time across the project, in a persistent ship worktree (`<worktree_root>/ship`), never
+the main checkout, so build caches stay warm. With `when` set, a move that changes no matching
+file is recorded as shipped without a build.
+
+`build` and `deliver` are the project's own commands, each run through `sh -c` with
+`ROTOR_ROOT`, `ROTOR_REPO`, `ROTOR_PROJECT`, `ROTOR_SHIP_SHA`, `ROTOR_SHIP_PREV` (the
+commit last shipped, empty on the first) and `ROTOR_ARTIFACTS`: a fresh, empty directory under
+rotor's data directory (`state/artifacts/<repo>/ship/<sha>/`) that build fills and deliver reads.
+An empty directory after build is a failed build. rotor keeps the last `keep` builds.
+
+A failed build is told to mgmt (`rotor: ship-failed`) with its output's tail and isn't retried
+until the branch moves again or you run `rotor ship`. A failed delivery is retried with backoff
+(1 minute, doubling to 15); after about an hour of failures mgmt hears once
+(`rotor: deliver-failed`) and the retries go on. A newer build replaces a delivery still pending.
+`rotor doctor` checks that the commands resolve, the ship worktree and the artifacts directory.
+
 For everything else, see `rotor --help` and `rotor doctor`.
