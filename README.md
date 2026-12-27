@@ -149,6 +149,8 @@ until the branch moves again or you run `rotor ship`. A failed delivery is retri
 | `rotor ship deliver [--repo R] [sha]` | deliver a kept build again (the newest by default), replacing the pending delivery |
 | `rotor ship status [--repo R] [--json]` | what was shipped, the last build and its outcome, the pending delivery and its next try, the kept builds |
 
-`--repo` defaults to the repo the command runs in.
+`--repo` defaults to the repo the command runs in. The board's header shows each shipped repo's
+state (`ship abc1234 ✓`, `building …`, `ship failed …`, `delivering … (retry 14:05)`); `S` asks
+for a build and `L` delivers the newest kept build again.
 
 For everything else, see `rotor --help` and `rotor doctor`.

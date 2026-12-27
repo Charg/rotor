@@ -34,7 +34,7 @@ func (m *Model) boardHints() []string {
 	case m.opts.ReadOnly:
 		return nil
 	case m.files.Paused != nil || m.files.Limit != nil:
-		return []string{"p resume"}
+		return append([]string{"p resume"}, m.shipHints()...)
 	}
-	return []string{"p pause"}
+	return append([]string{"p pause"}, m.shipHints()...)
 }
