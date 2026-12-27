@@ -112,6 +112,10 @@ type Config struct {
 	// Ship is the repo's [ship] section: building and delivering the default branch's newest
 	// commit after it moves (internal/ship). Per repo; off without build commands.
 	Ship Ship `toml:"ship"`
+	// Preview is the repo's [preview] section: building a merging job's head in its worktree
+	// before it lands, delivering it and tearing it down (internal/ship). Per repo; off without
+	// build commands.
+	Preview Preview `toml:"preview"`
 
 	// Root is the main checkout the config belongs to: git, worktrees and the repo's own files.
 	Root string `toml:"-"`
@@ -181,6 +185,7 @@ func Default(root string) Config {
 		Review:            Review{Enabled: true, Isolate: true},
 		Director:          Director{Quiet: DefaultDirectorQuiet, Gap: DefaultDirectorGap},
 		Ship:              Ship{Timeout: DefaultShipTimeout, Keep: DefaultShipKeep},
+		Preview:           Preview{Timeout: DefaultPreviewTimeout},
 		Root:              root,
 	}
 	cfg.Data, _ = home.Project(cfg.DataName())
@@ -375,6 +380,7 @@ func (c Config) validateRepo() error {
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"worker": c.Worker, "grader": c.Grader}, "worker", "grader")...)
 	errs = append(errs, c.Ship.validate()...)
+	errs = append(errs, c.Preview.validate()...)
 	return errors.Join(errs...)
 }
 

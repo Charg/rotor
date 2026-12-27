@@ -660,6 +660,23 @@ func TestDefaultConfigLoads(t *testing.T) {
 	if !sh.Ship.Enabled() || !slices.Equal(sh.Ship.Build, []string{"just apk"}) || len(sh.Ship.Deliver) != 1 || !slices.Equal(sh.Ship.When, []string{"app/**"}) {
 		t.Errorf("example ship = %+v", sh.Ship)
 	}
+	if !reflect.DeepEqual(un.Preview, want.Preview) || un.Preview.Enabled() {
+		t.Errorf("uncommented preview = %+v, want the defaults %+v", un.Preview, want.Preview)
+	}
+	// The example [preview] block loads too, and turns previews on.
+	pvHead, pvTail, ok := strings.Cut(text, "[preview]\n")
+	pvBlock, pvRest, ok2 := strings.Cut(pvTail, "\n\n")
+	if !ok || !ok2 {
+		t.Fatalf("default rotor.toml has no [preview] block:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, pvHead+"[preview]\n"+strings.ReplaceAll(pvBlock, "#   ", "")+"\n\n"+pvRest)
+	pv, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with the example [preview]: %v", err)
+	}
+	if p := pv.Preview; !p.Enabled() || !slices.Equal(p.Build, []string{"just apk-preview"}) || len(p.Deliver) != 1 || len(p.Teardown) != 1 || !slices.Equal(p.When, []string{"app/**"}) {
+		t.Errorf("example preview = %+v", p)
+	}
 	if !reflect.DeepEqual(un.Director, want.Director) {
 		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
 	}

@@ -155,4 +155,36 @@ until the branch moves again or you run `rotor ship`. A failed delivery is retri
 state (`ship abc1234 ✓`, `building …`, `ship failed …`, `delivering … (retry 14:05)`); `S` asks
 for a build and `L` delivers the newest kept build again.
 
+### Previews
+
+To try a job's change on the device before it lands (best with `merge_policy = "local"`, where
+you accept it from the board), a repo's `[preview]` section builds each merging job's branch:
+
+```toml
+[preview]
+build    = ["just apk-preview"]   # e.g. applicationIdSuffix ".j$ROTOR_JOB", installs side by side
+deliver  = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+teardown = ["adb uninstall com.example.app.j$ROTOR_JOB || true"]
+# when = ["app/**"]               # preview only jobs whose diff changes a matching file
+# timeout = "30m"                 # per command
+```
+
+When a job enters merging, after grading and review, rotor builds its branch head in the job's
+own worktree (warm caches, its slot), and again at each new head while it merges; a restart
+never builds the same head twice. Building is the gate, trying it is not: under `pr` and
+`auto` the PR opens and auto-merge is enabled only once the preview at the current head has
+built, and under `local` the accept notice goes out only then. A failed build sends the job back
+to its worker with the output's tail, like a failing check, counted against `max_attempts`.
+Delivery doesn't gate: it is retried with backoff and escalates as `deliver-failed` like
+`[ship]`'s. With `when` set, a job whose diff against its base changes no matching file gets no
+preview and its PR doesn't wait. Previews share ship's build lane, one build at a time, ship first.
+
+The commands get ship's environment with `ROTOR_PREVIEW_SHA` in place of `ROTOR_SHIP_SHA` and
+`ROTOR_SHIP_PREV`, plus `ROTOR_JOB`, `ROTOR_BRANCH`, `ROTOR_WORKTREE` and `ROTOR_SLOT` (with
+slots). A build's `ROTOR_ARTIFACTS` is a fresh directory that becomes
+`state/artifacts/<repo>/preview/<job>/`, holding only the current head's build. When the job is
+reaped, done or failed, `teardown` runs with `ROTOR_JOB` set (a failure is noted in the reap,
+never retried) and the job's preview artifacts are deleted. `rotor doctor` checks that the
+three commands resolve.
+
 For everything else, see `rotor --help` and `rotor doctor`.

@@ -340,6 +340,7 @@ func TestDoctor(t *testing.T) {
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
 				"director command": doctor.Pass, "setup": doctor.Pass, "teardown": doctor.Pass,
 				"ship build": doctor.Pass, "ship deliver": doctor.Pass,
+				"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Pass,
 				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass,
 			},
 		},
@@ -363,6 +364,23 @@ func TestDoctor(t *testing.T) {
 			name:   "ship deliver program missing",
 			setup:  setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"make apk\"]\ndeliver = [\"tailscale file cp x phone:\"]", missing: []string{"tailscale"}},
 			want:   map[string]doctor.Level{"ship build": doctor.Pass, "ship deliver": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "preview commands resolve",
+			setup: setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]\ndeliver = [\"tailscale file cp x phone:\"]\nteardown = [\"adb uninstall x\"]", recipes: []string{"apk-preview"}},
+			want:  map[string]doctor.Level{"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Pass},
+		},
+		{
+			name:   "preview teardown program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]\nteardown = [\"adb uninstall x\"]", recipes: []string{"apk-preview"}, missing: []string{"adb"}},
+			want:   map[string]doctor.Level{"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "preview build recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]", recipes: []string{"lint"}},
+			want:   map[string]doctor.Level{"preview build": doctor.Fail, "preview teardown": doctor.Pass},
 			failed: true,
 		},
 		{
@@ -697,7 +715,7 @@ func TestCheckSetupTeardown(t *testing.T) {
 	for _, check := range []struct {
 		name string
 		fn   func(context.Context, string, []string, func(string) (string, error), doctor.RecipeLister) doctor.Result
-	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}, {"ship build", doctor.CheckShipBuild}, {"ship deliver", doctor.CheckShipDeliver}} {
+	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}, {"ship build", doctor.CheckShipBuild}, {"ship deliver", doctor.CheckShipDeliver}, {"preview build", doctor.CheckPreviewBuild}, {"preview deliver", doctor.CheckPreviewDeliver}, {"preview teardown", doctor.CheckPreviewTeardown}} {
 		for _, tc := range []struct {
 			cmds   []string
 			want   doctor.Level

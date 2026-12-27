@@ -82,6 +82,24 @@ func CheckShipDeliver(ctx context.Context, root string, deliver []string, lookPa
 	return checkOptional(ctx, "ship deliver", root, deliver, lookPath, recipes)
 }
 
+// CheckPreviewBuild is the "preview build" check: [preview] build's commands, as CheckSetup is
+// for setup; passing when previews are off.
+func CheckPreviewBuild(ctx context.Context, root string, build []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "preview build", root, build, lookPath, recipes)
+}
+
+// CheckPreviewDeliver is the "preview deliver" check: [preview] deliver's commands, as CheckSetup
+// is for setup; passing when there are none.
+func CheckPreviewDeliver(ctx context.Context, root string, deliver []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "preview deliver", root, deliver, lookPath, recipes)
+}
+
+// CheckPreviewTeardown is the "preview teardown" check: [preview] teardown's commands, as
+// CheckSetup is for setup; passing when there are none.
+func CheckPreviewTeardown(ctx context.Context, root string, teardown []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "preview teardown", root, teardown, lookPath, recipes)
+}
+
 // checkOptional checks the commands of the optional setting name, passing when there are none.
 func checkOptional(ctx context.Context, name, root string, cmds []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
 	if len(cmds) == 0 {
