@@ -23,7 +23,9 @@
 // teardown commands get. Finish, called by the reap of a done or failed job (dispatch.ReapWith,
 // after the job's terminals and previewers are closed, before its worktree goes), runs [preview]
 // teardown once (when a build ever ran), then deletes the job's artifacts and record; a failed
-// teardown is a note, never retried.
+// teardown is a note, never retried. RequestBuild and Redeliver are a person's requests (rotor
+// preview, rotor preview deliver, the board's V and U), refused unless the job is merging in a
+// repo with [preview] on (Requestable).
 //
 // Events are logged as "preview: ..." on the job's own key (Log).
 package preview

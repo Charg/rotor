@@ -187,4 +187,13 @@ reaped, done or failed, `teardown` runs with `ROTOR_JOB` set (a failure is noted
 never retried) and the job's preview artifacts are deleted. `rotor doctor` checks that the
 three commands resolve.
 
+| Command | What it does |
+|---|---|
+| `rotor preview <job>` | rebuild a merging job's preview at its head on the reconciler's next pass, even a head built or failed before |
+| `rotor preview deliver <job>` | deliver the job's current preview build again, replacing the pending delivery |
+
+On the board a merging job's card shows its preview (`preview building`, `preview ✓`,
+`preview failed`, `preview delivering (retry 14:05)`), and `V` and `U` rebuild and redeliver
+it.
+
 For everything else, see `rotor --help` and `rotor doctor`.

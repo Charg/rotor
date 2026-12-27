@@ -64,6 +64,12 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 	}
 
 	st, refs := m.cardState(f)
+	if b := m.previewBadge(f); b != "" {
+		if st != "" {
+			b = stDim.Render(" · ") + b
+		}
+		st += b
+	}
 	meta, x0 := m.cardMeta(f, ansi.StringWidth(st), w-2)
 	stateHits := slices.Clone(card)
 	for _, r := range refs {
