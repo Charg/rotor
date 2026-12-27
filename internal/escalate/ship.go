@@ -1,12 +1,8 @@
 package escalate
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/ship"
@@ -79,27 +75,12 @@ func (e Escalation) shipLine() string {
 // read is left out with an error, unread reporting its repo (every repo when the records can't be
 // listed).
 func shipEscalations(data string, now time.Time) (_ []Escalation, unread func(repo string) bool, errs []error) {
-	ents, err := os.ReadDir(ship.Dir(data))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, func(string) bool { return false }, nil
-	}
+	recs, bad, err := ship.LoadAll(data)
 	if err != nil {
 		return nil, func(string) bool { return true }, []error{fmt.Errorf("ship escalations: %w", err)}
 	}
-	recs := map[string]ship.Record{}
-	bad := map[string]bool{}
-	for _, ent := range ents {
-		repo, ok := strings.CutSuffix(ent.Name(), ".json")
-		if !ok || ent.IsDir() {
-			continue
-		}
-		r, err := ship.Load(data, repo)
-		if err != nil {
-			bad[repo] = true
-			errs = append(errs, fmt.Errorf("ship %s escalations: %w", repo, err))
-			continue
-		}
-		recs[repo] = r
+	for repo, err := range bad {
+		errs = append(errs, fmt.Errorf("ship %s escalations: %w", repo, err))
 	}
-	return DetectShips(recs, now), func(repo string) bool { return bad[repo] }, errs
+	return DetectShips(recs, now), func(repo string) bool { return bad[repo] != nil }, errs
 }

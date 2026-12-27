@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/home"
@@ -119,6 +120,31 @@ func Load(data, repo string) (Record, error) {
 		return r, fmt.Errorf("%s: %w", Path(data, repo), err)
 	}
 	return r, nil
+}
+
+// LoadAll reads every repo's record under data, by repo. A record that can't be read is in bad
+// with why, not in recs; err is a failure to list them at all. No records is no error.
+func LoadAll(data string) (recs map[string]Record, bad map[string]error, err error) {
+	ents, err := os.ReadDir(Dir(data))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	recs, bad = map[string]Record{}, map[string]error{}
+	for _, ent := range ents {
+		repo, ok := strings.CutSuffix(ent.Name(), ".json")
+		if !ok || ent.IsDir() {
+			continue
+		}
+		if r, err := Load(data, repo); err != nil {
+			bad[repo] = err
+		} else {
+			recs[repo] = r
+		}
+	}
+	return recs, bad, nil
 }
 
 // Update edits repo's record under the ticket lock and writes it only when its content changed.

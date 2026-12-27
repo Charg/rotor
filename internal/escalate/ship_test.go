@@ -1,6 +1,7 @@
 package escalate_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -132,5 +133,21 @@ func TestDetectShips(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "ship-failed api p1,deliver-failed api p0" {
 		t.Errorf("DetectShips = %q", got)
+	}
+}
+
+// A ship record that can't be read keeps its queued escalation rather than dropping it.
+func TestShipUnreadableKeepsQueued(t *testing.T) {
+	e := newEnv(t)
+	addr := e.mgmt(t, hc.StatusWorking)
+	shipRecord(t, e.root, func(r *ship.Record) { r.Attempt = &ship.Attempt{SHA: sha1, Outcome: ship.Failed} })
+	e.run(t)
+	if err := os.WriteFile(ship.Path(e.root, "app"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.status(t, addr, hc.StatusIdle)
+	res := e.relay.Run(t.Context())
+	if len(res) != 2 || res[0].Err == nil || res[1].State != escalate.Delivered {
+		t.Fatalf("results %+v", res)
 	}
 }
