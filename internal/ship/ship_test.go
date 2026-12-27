@@ -117,6 +117,9 @@ func (g *fakeGit) AddDetached(_ context.Context, _, path, sha string) error {
 	return nil
 }
 
+// IsAncestor: the fake's history is linear in the order of the commits' names.
+func (g *fakeGit) IsAncestor(_ context.Context, _, a, b string) (bool, error) { return a <= b, nil }
+
 func (g *fakeGit) CheckoutDetached(_ context.Context, path, sha string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -206,7 +209,7 @@ func TestBuild(t *testing.T) {
 	}
 	want := map[string]string{
 		"ROTOR_ROOT": e.s.Config.Root, "ROTOR_REPO": "app", "ROTOR_PROJECT": e.s.Config.Project,
-		"ROTOR_SHIP_SHA": "sha1", "ROTOR_SHIP_PREV": "", "ROTOR_ARTIFACTS": filepath.Join(e.s.Config.Data, "state", "artifacts", "app", "ship", "sha1"),
+		"ROTOR_SHIP_SHA": "sha1", "ROTOR_SHIP_PREV": "", "ROTOR_ARTIFACTS": filepath.Join(e.s.Config.Data, "state", "artifacts", "app", "ship", ".building-sha1"),
 	}
 	if !maps.Equal(r.env, want) {
 		t.Fatalf("env = %v, want %v", r.env, want)
@@ -432,5 +435,73 @@ func TestBackoff(t *testing.T) {
 		if got := ship.Backoff(n); got != want {
 			t.Errorf("Backoff(%d) = %s, want %s", n, got, want)
 		}
+	}
+}
+
+// A failed rebuild of a kept commit leaves its good build's artifacts and its delivery as they were.
+func TestFailedRebuildKeepsTheBuild(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	if _, err := e.s.Build(ctx, "sha1"); err != nil {
+		t.Fatal(err)
+	}
+	e.run.do = func(r run) error {
+		// It writes half a build before failing.
+		_ = os.WriteFile(filepath.Join(r.env[ship.EnvArtifacts], "half.apk"), nil, 0o644)
+		return errors.New("compile error")
+	}
+	a, err := e.s.Build(ctx, "sha1")
+	if err != nil || a.Outcome != ship.Failed {
+		t.Fatalf("rebuild = %+v, %v", a, err)
+	}
+	dir := ship.ArtifactsDir(e.s.Config, "sha1")
+	if b, err := os.ReadFile(filepath.Join(dir, "app.apk")); err != nil || string(b) != "sha1" {
+		t.Fatalf("kept artifacts after a failed rebuild: %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "half.apk")); err == nil {
+		t.Error("the failed rebuild's output leaked into the kept build")
+	}
+	if _, err := os.Stat(ship.StagingDir(e.s.Config, "sha1")); err == nil {
+		t.Error("the staging directory is left behind")
+	}
+	rec := e.record(t)
+	if _, ok := rec.Build("sha1"); !ok || rec.Delivery == nil || rec.Delivery.SHA != "sha1" {
+		t.Fatalf("record = %+v", rec)
+	}
+	e.run.do = nil
+	if _, err := e.s.Deliver(ctx, "sha1"); err != nil {
+		t.Fatalf("deliver the kept build: %v", err)
+	}
+}
+
+// A requested build of an older commit is kept and queued for delivery, but the head stays shipped,
+// so the next pass doesn't rebuild the head over it.
+func TestOlderBuildKeepsShipped(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	for _, sha := range []string{"sha1", "sha2"} {
+		if _, err := e.s.Build(ctx, sha); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ship.RequestBuild(e.s.Config.Data, "app", "sha1", e.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Build(ctx, "sha1"); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.record(t)
+	if rec.Shipped != "sha2" || rec.Delivery == nil || rec.Delivery.SHA != "sha1" || rec.Request != nil {
+		t.Fatalf("record = %+v / %+v", rec, rec.Delivery)
+	}
+	if d := ship.Next(rec, "sha2", nil, nil); d.Step != ship.Nothing {
+		t.Errorf("Next at the shipped head = %+v, want nothing", d)
+	}
+	// A newer commit moves it on.
+	if _, err := e.s.Build(ctx, "sha3"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.record(t); rec.Shipped != "sha3" {
+		t.Errorf("shipped = %s, want sha3", rec.Shipped)
 	}
 }

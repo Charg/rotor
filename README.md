@@ -133,9 +133,11 @@ file is recorded as shipped without a build.
 
 `build` and `deliver` are the project's own commands, each run through `sh -c` with
 `ROTOR_ROOT`, `ROTOR_REPO`, `ROTOR_PROJECT`, `ROTOR_SHIP_SHA`, `ROTOR_SHIP_PREV` (the
-commit last shipped, empty on the first) and `ROTOR_ARTIFACTS`: a fresh, empty directory under
-rotor's data directory (`state/artifacts/<repo>/ship/<sha>/`) that build fills and deliver reads.
-An empty directory after build is a failed build. rotor keeps the last `keep` builds.
+commit last shipped, empty on the first) and `ROTOR_ARTIFACTS`: for build a fresh, empty directory under rotor's data
+directory that becomes `state/artifacts/<repo>/ship/<sha>/` once the build passes (a failed
+rebuild leaves a kept build as it was), and for deliver that directory. An empty directory after
+build is a failed build. rotor keeps the last `keep` builds. `rotor ship --sha <older>` builds,
+keeps and delivers that commit without moving what counts as shipped.
 
 A failed build is told to mgmt (`rotor: ship-failed`) with its output's tail and isn't retried
 until the branch moves again or you run `rotor ship`. A failed delivery is retried with backoff

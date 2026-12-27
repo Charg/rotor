@@ -18,10 +18,14 @@
 //
 // Shipper.Build moves the repo's persistent ship worktree (config.ShipWorktree, made on the
 // first build with gitx's AddDetached and moved with CheckoutDetached, never through dispatch's
-// AddDetached: it holds no slot and runs no setup) to the commit, makes a fresh, empty
-// $ROTOR_ARTIFACTS (config.ShipArtifacts/<sha>), runs build with the environment Env names, fails
-// on an empty artifacts directory, keeps the newest config.Ship.Keep builds (deleting older ones'
-// directories) and queues their delivery, replacing any pending one. Shipper.Deliver runs deliver
+// AddDetached: it holds no slot and runs no setup) to the commit, runs build with the environment
+// Env names, its $ROTOR_ARTIFACTS a fresh, empty StagingDir renamed to ArtifactsDir
+// (config.ShipArtifacts/<sha>) only once the build passed, so a failed rebuild of a kept commit
+// leaves that build whole. It fails on an empty artifacts directory, keeps the newest
+// config.Ship.Keep builds (deleting older ones' directories) and queues their delivery, replacing
+// any pending one. Shipped moves only forward: to a build of a commit that descends from it
+// (Git.IsAncestor), so a requested build of an older commit is kept and delivered while the head
+// stays shipped. Shipper.Deliver runs deliver
 // over a kept build; a failure sets the next try with Backoff (1m doubling to a 15m cap). Both
 // run inside a ship terminal: rotor ship run --repo <repo> (--sha <sha> | --deliver <sha>).
 //
@@ -36,7 +40,7 @@
 // went without a result: the build fails; the delivery counts a failed try.
 //
 // A person asks for work through RequestBuild (rotor ship, the board's S: a Request that Next
-// builds next, even a commit that failed) and Redeliver (rotor ship deliver, the board's D: the
+// builds next, even a commit that failed) and Redeliver (rotor ship deliver, the board's L: the
 // pending delivery replaced by a kept build's, refused with ErrDelivering while a try runs). Both
 // only write the record; the reconciler starts the work.
 //

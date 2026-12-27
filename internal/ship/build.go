@@ -36,6 +36,7 @@ type Git interface {
 	AddDetached(ctx context.Context, dir, path, sha string) error
 	CheckoutDetached(ctx context.Context, path, sha string) error
 	PruneWorktrees(ctx context.Context, dir string) error
+	IsAncestor(ctx context.Context, dir, a, b string) (bool, error)
 }
 
 // Runner runs one command through sh -c in dir with env added, bounded by timeout, copying its
@@ -129,7 +130,7 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 	defer release()
 	var a Attempt
 	_, err = Update(s.data(), s.repo(), func(r *Record) error {
-		a = Attempt{SHA: sha, Prev: r.Shipped, Outcome: Building, Started: s.now()}
+		a = Attempt{SHA: sha, Prev: r.Shipped, Outcome: Building, Started: s.now(), Ran: true}
 		if r.Building() && r.Attempt.SHA == sha {
 			a.Started, a.Terminal = r.Attempt.Started, r.Attempt.Terminal
 		}
@@ -149,10 +150,19 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 	if tail != "" {
 		a.Outcome, a.Tail = Failed, tail
 		fmt.Fprintf(s.out(), "build failed: %s\n", tail)
-		_ = os.RemoveAll(ArtifactsDir(s.Config, sha))
 	} else {
 		a.Outcome = Built
 		fmt.Fprintf(s.out(), "built %s\n", short(sha))
+	}
+	// Shipped moves only forward: a requested build of an older commit is kept and delivered, but
+	// the branch's head stays shipped.
+	forward := a.Prev == "" || a.Prev == sha
+	if !forward && a.Outcome == Built {
+		ok, err := s.Git.IsAncestor(ctx, s.Config.Root, a.Prev, sha)
+		if err != nil {
+			fmt.Fprintf(s.out(), "can't tell whether %s follows %s, leaving it shipped: %v\n", short(sha), short(a.Prev), err)
+		}
+		forward = ok
 	}
 	var drop []string
 	_, err = Update(s.data(), s.repo(), func(r *Record) error {
@@ -160,7 +170,9 @@ func (s Shipper) Build(ctx context.Context, sha string) (Attempt, error) {
 		if a.Outcome != Built {
 			return nil
 		}
-		r.Shipped, r.ShippedAt = sha, end
+		if forward || r.Shipped == "" {
+			r.Shipped, r.ShippedAt = sha, end
+		}
 		r.Builds = slices.DeleteFunc(r.Builds, func(b Kept) bool { return b.SHA == sha })
 		r.Builds = append([]Kept{{SHA: sha, Prev: a.Prev, At: end}}, r.Builds...)
 		if keep := max(s.Config.Ship.Keep, 1); len(r.Builds) > keep {
@@ -190,27 +202,43 @@ func (s Shipper) build(ctx context.Context, a Attempt) string {
 	if err != nil {
 		return "worktree: " + err.Error()
 	}
-	dir := ArtifactsDir(s.Config, a.SHA)
-	if err := os.RemoveAll(dir); err != nil {
+	// The build fills a staging directory, moved over the commit's artifacts only once it passed,
+	// so a failed rebuild of a kept commit leaves its good build as it was.
+	dir, stage := ArtifactsDir(s.Config, a.SHA), StagingDir(s.Config, a.SHA)
+	defer func() { _ = os.RemoveAll(stage) }()
+	if err := os.RemoveAll(stage); err != nil {
 		return "artifacts: " + err.Error()
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(stage, 0o755); err != nil {
 		return "artifacts: " + err.Error()
 	}
 	env := Env(s.Config, a.SHA, a.Prev)
+	env[EnvArtifacts] = stage
 	for _, c := range s.Config.Ship.Build {
 		if err := s.run(ctx, path, env, c); err != nil {
 			return failure(c, err)
 		}
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(stage)
 	switch {
 	case err != nil:
 		return "artifacts: " + err.Error()
 	case len(entries) == 0:
-		return "the build left $" + EnvArtifacts + " empty: copy what it makes into " + dir
+		return "the build left $" + EnvArtifacts + " empty: copy what it makes into it"
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return "artifacts: " + err.Error()
+	}
+	if err := os.Rename(stage, dir); err != nil {
+		return "artifacts: " + err.Error()
 	}
 	return ""
+}
+
+// StagingDir is where a build of sha writes its artifacts ($ROTOR_ARTIFACTS while it builds),
+// renamed to ArtifactsDir once the build passed.
+func StagingDir(rc config.Config, sha string) string {
+	return filepath.Join(rc.ShipArtifacts(), ".building-"+sha)
 }
 
 // worktree makes the repo's ship worktree at sha, or moves it there, and returns its path.

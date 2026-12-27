@@ -36,6 +36,8 @@ type Attempt struct {
 	Tail string `json:"tail,omitempty"`
 	// Terminal is the core terminal running it, when the reconciler started it in one.
 	Terminal string `json:"terminal,omitempty"`
+	// Ran is set once the build itself started (Shipper.Build), not only its claim (Hook.Start).
+	Ran bool `json:"ran,omitempty"`
 }
 
 // Kept is a build whose artifacts rotor keeps.
