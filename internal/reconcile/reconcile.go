@@ -263,6 +263,9 @@ type Reconciler struct {
 	// Director starts, collects and measures goal directors' ticks; nil leaves ticks and measures
 	// out (goal holds and budget warnings are still planned).
 	Director Director
+	// Ship builds and delivers the default branch of each repo with [ship] on; nil leaves shipping
+	// out.
+	Ship ShipHook
 
 	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
 	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
@@ -284,6 +287,8 @@ type Reconciler struct {
 	goalBackoff map[string]failure
 	// parkedFail backs off a job whose parked feedback failed to send (deliverParked).
 	parkedFail map[ticket.ID]time.Time
+	// shipBackoff backs off a repo whose ship action failed, by repo name.
+	shipBackoff map[string]failure
 
 	// last is the last Record written (or read back at the first pass, when loaded is set).
 	last   *Record
@@ -367,7 +372,12 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	if s.CoreErr == nil {
 		r.directorFacts(ctx, &s, goals, store.Jobs, evs)
 	}
+	r.shipFacts(ctx, &s)
+	s.ShipBackoff = map[string]time.Time{}
 	r.mu.Lock()
+	for repo, f := range r.shipBackoff {
+		s.ShipBackoff[repo] = f.until
+	}
 	for id, f := range r.backoff {
 		s.Backoff[id] = f.until
 	}
@@ -711,6 +721,8 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		var err error
 		if a.Goal != "" {
 			err = r.executeGoal(ctx, a)
+		} else if a.Repo != "" {
+			err = r.executeShip(ctx, a)
 		} else {
 			err = r.execute(ctx, a)
 		}

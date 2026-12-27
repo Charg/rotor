@@ -27,21 +27,22 @@ type headPart struct {
 }
 
 // The header's parts by when they drop: the terminal count first, then the draft hint. The rest
-// go only on a line too narrow even for them, from the least important (the goals before the
-// inbox); the core goes last.
+// go only on a line too narrow even for them, from the least important (the ship states before
+// the goals, the goals before the inbox); the core goes last.
 const (
 	dropTerms = 10 - iota
 	dropDraftHint
 	dropProject
 	dropDrafts
+	dropShip
 	dropGoals
 	dropInbox
 	dropCore
 )
 
 // header renders the header in w cells, recording its badges' hits on row 0: the project when it
-// isn't rotor, the kanban's draft count and the open goals with their spend (goalsPart, a click
-// opens the Goals view) on the left; the core's state, the inbox badge and the
+// isn't rotor, the kanban's draft count, the open goals with their spend (goalsPart, a click
+// opens the Goals view) and each shipped repo's state (shipParts) on the left; the core's state, the inbox badge and the
 // terminal count on the right. It drops parts rather than cut one mid-word.
 func (m *Model) header(w int) string {
 	var left []headPart
@@ -56,6 +57,7 @@ func (m *Model) header(w int) string {
 	if s, ok := m.goalsPart(); ok {
 		left = append(left, headPart{text: s, drop: dropGoals, t: &target{kind: hitGoal}})
 	}
+	left = append(left, m.shipParts()...)
 	var right []headPart
 	switch m.core {
 	case coreConnecting:

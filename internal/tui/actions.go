@@ -68,6 +68,9 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	if key == "p" {
 		return m.togglePause(), true
 	}
+	if key == "S" || key == "L" {
+		return m.shipKey(key), true
+	}
 	if !isActionKey(key) {
 		return nil, false
 	}

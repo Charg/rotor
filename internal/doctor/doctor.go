@@ -274,6 +274,9 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, 
 	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
 	add(CheckSetup(ctx, root, cfg.Setup, d.LookPath, d.Recipes))
 	add(CheckTeardown(ctx, root, cfg.Teardown, d.LookPath, d.Recipes))
+	add(CheckShipBuild(ctx, root, cfg.Ship.Build, d.LookPath, d.Recipes))
+	add(CheckShipDeliver(ctx, root, cfg.Ship.Deliver, d.LookPath, d.Recipes))
+	add(d.shipDirs(ctx, cfg)...)
 	add(CheckSharedTouches(ctx, root, cfg.SharedTouches, GitFiles(d.Git)))
 	return rs
 }

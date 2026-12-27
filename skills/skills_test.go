@@ -49,6 +49,8 @@ func TestMgmtSkill(t *testing.T) {
 		"## `rotor: concern <id>`", "rotor concern ls",
 		"## `rotor: stalled <NNNNN>`", "stall_after", "gh pr view", "gh pr checks", "don't change state or touch the PR yourself", "rotor concern resolve",
 		"## `rotor: cancelled <NNNNN>`", "spent no worker attempt", "`checks cancelled:`",
+		"## `rotor: ship-failed <repo> <sha>`", "## `rotor: deliver-failed <repo> <sha>`", "rotor ship status --repo <repo>",
+		"Never rebuild, deliver or edit the ship record yourself", "Retries continue on their own.",
 		"## `rotor: needs-input <NNNNN>`", "Don't answer on your own", "rotor job answer",
 		"## Anything you notice", "rotor concern \"<title>\" --body-file", "rotor-planner", "planner tab",
 		"mgmt writes concerns, the planner writes jobs",
@@ -176,6 +178,23 @@ func TestPlannerSkillDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"create, file, add or write a ticket", "ticket", "issue", "bug"} {
+		if !strings.Contains(fm.Description, want) {
+			t.Errorf("description lacks %q: %s", want, fm.Description)
+		}
+	}
+}
+
+// The mgmt description, which decides when Claude loads the skill, names every escalation line.
+func TestMgmtSkillDescription(t *testing.T) {
+	parse(t, skills.Mgmt, skills.MgmtName)
+	var fm struct {
+		Description string `yaml:"description"`
+	}
+	if err := yaml.Unmarshal(bytes.SplitN(skills.Mgmt, []byte("---\n"), 3)[1], &fm); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"'rotor: failed'", "'rotor: job-done'", "'rotor: stalled'", "'rotor: cancelled'",
+		"'rotor: ship-failed'", "'rotor: deliver-failed'", "'rotor: needs-input'", "'rotor: concern'", "'rotor: limited'", "'rotor: goal-'"} {
 		if !strings.Contains(fm.Description, want) {
 			t.Errorf("description lacks %q: %s", want, fm.Description)
 		}

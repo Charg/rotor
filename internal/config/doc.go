@@ -29,6 +29,11 @@
 // goal director's ticks (quiet, gap; internal/director) and names their agent: read it only through
 // DirectorCommand, which falls back to the planner's command, then mgmt's.
 //
+// [ship] (Ship, ship.go) is per repo: build and deliver commands, when globs, timeout (default
+// DefaultShipTimeout) and keep (DefaultShipKeep); without build ship is off (Ship.Enabled), and
+// deliver without build is an error. ShipWorktree and ShipArtifacts are where internal/ship builds
+// and keeps a repo's builds.
+//
 // Personal choices (the board's theme) go in the user config file, User (user.go,
 // $XDG_CONFIG_HOME/rotor/config.toml), never in the project's checked-in rotor.toml.
 package config

@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/ship"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/touches"
 )
@@ -56,6 +57,14 @@ const (
 	// Collision logs, once per pair and head, that a merging job's diff now reaches the touches
 	// of an active job released past it (CollisionDetail). Its ID is the merging job's.
 	Collision Kind = "collision"
+	// Ship starts a build of Action.SHA of Action.Repo in a ship terminal (internal/ship); Deliver
+	// starts the delivery of its kept build. Neither starts an agent. ShipSkip records SHA as
+	// shipped without a build (when), and ShipLost ends a build or delivery whose process went
+	// without a result. Their ID is zero.
+	Ship     Kind = "ship"
+	Deliver  Kind = "deliver"
+	ShipSkip Kind = "ship-skip"
+	ShipLost Kind = "ship-lost"
 )
 
 // Action is one thing a pass will do to one job.
@@ -74,6 +83,9 @@ type Action struct {
 	// ID is zero; Director is the action as director.PlanGoal planned it.
 	Goal     string
 	Director *director.Action
+	// Repo and SHA are a ship action's (Ship, Deliver, ShipSkip, ShipLost), whose ID is zero.
+	Repo string
+	SHA  string
 }
 
 // mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
@@ -90,6 +102,13 @@ func (k Kind) mayStartAgent() bool {
 func (a Action) String() string {
 	if a.Goal != "" {
 		return a.Director.String()
+	}
+	if a.Repo != "" {
+		s := string(a.Kind) + " " + a.Repo + " " + ship.Short(a.SHA)
+		if a.Reason != "" {
+			s += " (" + a.Reason + ")"
+		}
+		return s
 	}
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Resume {
@@ -221,6 +240,12 @@ type State struct {
 	// Grading, Reviewing and Merging say whether the grade, review and merge hooks are installed;
 	// without one, Plan doesn't plan its actions.
 	Grading, Reviewing, Merging bool
+	// Ships are the facts of each repo with [ship] on (nil without the Ship hook); ShipLane says a
+	// build or delivery holds the project's lane, and ShipBackoff holds a repo whose last start
+	// failed until the given time.
+	Ships       []ship.Facts
+	ShipLane    bool
+	ShipBackoff map[string]time.Time
 }
 
 // Decision is what Plan decided: the actions to take now, the jobs it holds back, and the goals
@@ -290,6 +315,9 @@ func Decide(s State) Decision {
 	// 2b. Log when a merging job's diff reaches the touches of an active job released past it,
 	// once per pair and head. It changes no job, so neither pause nor backoff holds it.
 	d.Actions = append(d.Actions, s.collisions()...)
+	// 2c. Ship: builds and deliveries of the repos with [ship] on, one at a time (planShips). They
+	// start no agent, so neither pause nor the account hold holds them.
+	d.Actions = append(d.Actions, s.planShips()...)
 	// 3. Take the next grading step for submitted jobs unless every ticket's grader is busy or
 	// done with this round.
 	if s.Grading {

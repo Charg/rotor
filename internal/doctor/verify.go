@@ -70,6 +70,18 @@ func CheckTeardown(ctx context.Context, root string, teardown []string, lookPath
 	return checkOptional(ctx, "teardown", root, teardown, lookPath, recipes)
 }
 
+// CheckShipBuild is the "ship build" check: [ship] build's commands, as CheckSetup is for setup;
+// passing when ship is off.
+func CheckShipBuild(ctx context.Context, root string, build []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "ship build", root, build, lookPath, recipes)
+}
+
+// CheckShipDeliver is the "ship deliver" check: [ship] deliver's commands, as CheckSetup is for
+// setup; passing when there are none.
+func CheckShipDeliver(ctx context.Context, root string, deliver []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
+	return checkOptional(ctx, "ship deliver", root, deliver, lookPath, recipes)
+}
+
 // checkOptional checks the commands of the optional setting name, passing when there are none.
 func checkOptional(ctx context.Context, name, root string, cmds []string, lookPath func(string) (string, error), recipes RecipeLister) Result {
 	if len(cmds) == 0 {

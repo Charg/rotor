@@ -76,6 +76,20 @@ func (g Git) AddWorktree(ctx context.Context, dir, path, branch, base string) (c
 	return err == nil, err
 }
 
+// AddDetached checks out commit sha in a new detached worktree at path (git worktree add
+// --detach).
+func (g Git) AddDetached(ctx context.Context, dir, path, sha string) error {
+	_, err := g.Run(ctx, dir, "worktree", "add", "--quiet", "--detach", path, sha)
+	return err
+}
+
+// CheckoutDetached moves the worktree at path to commit sha, detached, discarding changes to
+// tracked files. Untracked and ignored files (build caches) stay.
+func (g Git) CheckoutDetached(ctx context.Context, path, sha string) error {
+	_, err := g.Run(ctx, path, "checkout", "--quiet", "--force", "--detach", sha)
+	return err
+}
+
 // Worktrees returns the absolute paths of the repository's worktrees, the main checkout first.
 func (g Git) Worktrees(ctx context.Context, dir string) ([]string, error) {
 	out, err := g.Run(ctx, dir, "worktree", "list", "--porcelain")
@@ -553,6 +567,11 @@ func (g Git) diffFiles(ctx context.Context, dir, base, branch string, extra ...s
 	if err != nil {
 		return nil, err
 	}
+	return rawFiles(out), nil
+}
+
+// rawFiles reads the paths of `git diff --raw -z` output, submodules left out.
+func rawFiles(out []byte) []string {
 	// -z --raw prints ":<old mode> <new mode> <old sha> <new sha> <status>\0<path>\0" per file.
 	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	var files []string
@@ -563,7 +582,18 @@ func (g Git) diffFiles(ctx context.Context, dir, base, branch string, extra ...s
 		}
 		files = append(files, fields[i+1])
 	}
-	return files, nil
+	return files
+}
+
+// ChangedBetween lists the files that differ between commits a and b (`git diff a b`: added,
+// changed or deleted, whatever their history), in git's order. Submodules are left out, and a
+// renamed file is listed under both names.
+func (g Git) ChangedBetween(ctx context.Context, dir, a, b string) ([]string, error) {
+	out, err := g.raw(ctx, dir, "diff", "--raw", "-z", "--no-renames", a, b, "--")
+	if err != nil {
+		return nil, err
+	}
+	return rawFiles(out), nil
 }
 
 // ReadFile returns the content of path at rev, byte for byte.

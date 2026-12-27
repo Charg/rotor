@@ -13,15 +13,18 @@
 //     the lock.
 //
 // Action keys (actions.go) run the same internal/action functions as the `rotor job` and `rotor
-// ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board.
+// ticket` commands; the ones that change a job or ticket are refused on a ReadOnly board. The ship
+// keys (ship.go: S rebuild, L redeliver, for every repo with [ship] on) run ship.RequestBuild and
+// ship.Redeliver, as `rotor ship` and `rotor ship deliver` do, and are refused there too.
 //
 // The board names a job's repo on its card and takes per-job limits (max_attempts,
 // max_review_rounds, reviewers) from the job's repo ((*Model).repoConfig).
 //
 // The board's global state (drafts, the inbox badge, the core, the reconciler, notices, rotor's
 // version) lives in the header and the status bar (header.go), never in the detail pane or between
-// it and the footer. The header has the project and drafts on the left and the core, the inbox
-// badge and the terminal count on the right; it drops its lower-priority parts (headPart.drop)
+// it and the footer. The header has the project, drafts, goals and each shipped repo's
+// state (shipParts, from Files.Ships) on the left and the core, the inbox badge and the terminal
+// count on the right; it drops its lower-priority parts (headPart.drop)
 // rather than cut a word. The version sits muted at the status bar's far right, dropped first when
 // room runs out. Render puts a blank line after the header block (header, banners, filter) on
 // boards of minGapHeight lines or more; it is part of top, so every view's y origin (len(top))

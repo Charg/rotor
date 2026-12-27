@@ -14,6 +14,11 @@
 // "rotor: goal-confirm <slug>" (a person accepts it) and "rotor: goal-measure-broken <slug>" (no
 // number twice at one head). Their Subject is the goal's slug, their delivery is logged on the
 // goal's event key (goal.EventKey), and one whose goal left that state before delivery is dropped.
+//
+// So do shipped repos (ship.go, DetectShips, from each repo's ship record): "rotor: ship-failed
+// <repo> <sha>" once per failed commit, and "rotor: deliver-failed <repo> <sha>" once a pending
+// delivery has failed for DeliverFailedAfter. Their delivery is logged on the repo's ship key
+// (ship.EventKey); one whose record moved on before delivery is dropped.
 package escalate
 
 import (
@@ -123,7 +128,8 @@ type Escalation struct {
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
 	// Subject is a job serial (00003) for failed, stalled and needs-input, a job directory
-	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern.
+	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern, "<repo> <short sha>" for
+	// ship-failed and deliver-failed.
 	Subject string `json:"subject"`
 	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
 	// kind, and the report's absolute path (<data>/jobs/<dir>/report.md). On a failed for a job
@@ -146,8 +152,14 @@ type Escalation struct {
 	Head   string `json:"head,omitempty"`
 	Checks string `json:"checks,omitempty"`
 	// Reason is set on a goal escalation (Subject the goal's slug): why it is held, the budget
-	// warning, or the broken measure's error.
+	// warning, or the broken measure's error; and on a ship escalation: the failed build's tail,
+	// or the delivery's last error.
 	Reason string `json:"reason,omitempty"`
+	// Repo is set on a ship escalation (Head its full sha); Since and Tries on a deliver-failed:
+	// its first failure and how many tries failed.
+	Repo  string    `json:"repo,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+	Tries int       `json:"tries,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
@@ -170,6 +182,9 @@ type Escalation struct {
 func (e Escalation) Line() string {
 	if isGoal(e.Event) {
 		return e.goalLine()
+	}
+	if isShip(e.Event) {
+		return e.shipLine()
 	}
 	see := "rotor job show " + e.Subject
 	switch e.Event {
