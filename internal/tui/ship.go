@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -127,28 +125,15 @@ func (m *Model) shipKey(key string) tea.Cmd {
 	return nil
 }
 
-// loadShips reads every ship record under data's state/ship, by repo.
+// loadShips reads every ship record under data, by repo (ship.LoadAll).
 func loadShips(data string) (map[string]ship.Record, error) {
-	ents, err := os.ReadDir(ship.Dir(data))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	recs, bad, err := ship.LoadAll(data)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]ship.Record{}
 	var errs []error
-	for _, ent := range ents {
-		repo, ok := strings.CutSuffix(ent.Name(), ".json")
-		if !ok || ent.IsDir() {
-			continue
-		}
-		r, err := ship.Load(data, repo)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		out[repo] = r
+	for _, err := range bad {
+		errs = append(errs, err)
 	}
-	return out, errors.Join(errs...)
+	return recs, errors.Join(errs...)
 }
