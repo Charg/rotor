@@ -70,6 +70,11 @@ func TestShipRequestsBuild(t *testing.T) {
 	if _, _, err := run(t, "-C", repo, "ship", "--sha", "nope"); err == nil || !strings.Contains(err.Error(), "no commit nope") {
 		t.Errorf("unknown sha: %v", err)
 	}
+	t.Setenv("ROTOR_ROLE", "mgmt")
+	if _, _, err := run(t, "-C", repo, "ship", "deliver"); err == nil || !strings.Contains(err.Error(), "only a person") {
+		t.Errorf("mgmt's rotor ship deliver: %v", err)
+	}
+	t.Setenv("ROTOR_ROLE", "")
 	t.Setenv("ROTOR_JOB", "00001")
 	if _, _, err := run(t, "-C", repo, "ship"); err == nil || !strings.Contains(err.Error(), "only a person") {
 		t.Errorf("a worker's rotor ship: %v", err)
@@ -164,5 +169,45 @@ func TestShipStatusEmpty(t *testing.T) {
 	out, _, err := run(t, "-C", repo, "ship", "status")
 	if err != nil || !strings.Contains(out, "shipped    nothing yet") || !strings.Contains(out, "delivery   none pending") || !strings.Contains(out, "kept       none") {
 		t.Fatalf("status: %q, %v", out, err)
+	}
+}
+
+// rotor ship run, what a ship terminal runs: a build, a failed build, a delivery, and its flags.
+func TestShipRun(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	toml := func(build string) {
+		testutil.WriteFile(t, repo, config.FileName, "[ship]\nbuild = ['"+build+"']\ndeliver = ['test -s \"$ROTOR_ARTIFACTS/app.apk\"']\n")
+	}
+	toml("echo apk > \"$ROTOR_ARTIFACTS/app.apk\"")
+	data, name := dataDir(t, repo), repoName(t, repo)
+	head := testutil.Git(t, repo, "rev-parse", "HEAD")
+	for _, args := range [][]string{{}, {"--sha", "HEAD", "--deliver", "HEAD"}} {
+		if _, _, err := run(t, append([]string{"-C", repo, "ship", "run"}, args...)...); err == nil || !strings.Contains(err.Error(), "give one of --sha and --deliver") {
+			t.Errorf("ship run %q: %v", args, err)
+		}
+	}
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--sha", "../../.."); err == nil || !strings.Contains(err.Error(), "no commit ../../..") {
+		t.Errorf("ship run with a path: %v", err)
+	}
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--sha", "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := ship.Load(data, name)
+	if rec.Shipped != head || rec.Attempt.Outcome != ship.Built || rec.Delivery == nil {
+		t.Fatalf("record after the build = %+v", rec)
+	}
+	if _, _, err := run(t, "-C", repo, "ship", "run", "--deliver", head[:10]); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := ship.Load(data, name); rec.Delivered != head || rec.Delivery != nil {
+		t.Fatalf("record after the delivery = %+v", rec)
+	}
+	toml("exit 3")
+	_, _, err := run(t, "-C", repo, "ship", "run", "--sha", head)
+	if err == nil || !strings.Contains(err.Error(), "build of "+ship.Short(head)+" failed") {
+		t.Fatalf("a failed build: %v", err)
+	}
+	if rec, _ := ship.Load(data, name); rec.Attempt.Outcome != ship.Failed || rec.Shipped != head {
+		t.Errorf("record after the failure = %+v", rec)
 	}
 }

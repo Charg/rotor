@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/ship"
 	"github.com/Charg/rotor/internal/ticket"
@@ -107,15 +109,18 @@ func newShipStatusCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// shipRequest is shipRepo for a command that asks for a build or delivery: a person's, refused
-// for a job's worker or a goal director.
+// shipRequest is shipRepo for a command that asks for a build or delivery: a person's
+// (action.PersonOnly), refused for mgmt, the planner, a job's worker and a goal director.
 func (a *app) shipRequest(cmd *cobra.Command, repo string) (config.Config, error) {
+	if err := action.PersonOnly(os.Getenv, "ask for a build or a delivery"); err != nil {
+		return config.Config{}, err
+	}
 	actor, err := caller()
 	if err != nil {
 		return config.Config{}, err
 	}
 	if actor != ticket.Human {
-		return config.Config{}, errors.New("only a person asks for a build or a delivery: tell the human")
+		return config.Config{}, errors.New("only a person may ask for a build or a delivery: ask the person to run it")
 	}
 	return a.shipRepo(cmd, repo)
 }
@@ -138,6 +143,17 @@ func newShipRunCmd(a *app) *cobra.Command {
 			rc, err := a.shipRepo(cmd, repo)
 			if err != nil {
 				return err
+			}
+			// A commit, never a path: the sha names the artifacts directory rotor empties.
+			for _, ref := range []*string{&sha, &deliver} {
+				if *ref == "" {
+					continue
+				}
+				full, err := a.git.Rev(cmd.Context(), rc.Root, *ref)
+				if err != nil || full == "" {
+					return fmt.Errorf("repo %s: no commit %s", rc.Repo, *ref)
+				}
+				*ref = full
 			}
 			s := ship.Shipper{Config: rc, Git: a.git, Out: a.stdout}
 			if deliver != "" {
