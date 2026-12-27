@@ -184,7 +184,11 @@ No code path dispatches, grades or reviews a single ticket.
 - Make and remove detached worktrees (review, landing, a goal's measure) only with
   `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers
   `AddReviewWorktree` / `RemoveReviewWorktree`): setup, teardown, rollback and slots come with
-  them. See `internal/dispatch`.
+  them. See `internal/dispatch`. The one exception is a repo's persistent ship worktree
+  (`config.ShipWorktree`), made and moved only by `internal/ship`.
+- A repo's ship record (`state/ship/<repo>.json`) and kept builds (`config.ShipArtifacts`) are
+  written only by `internal/ship` (`ship.Update`); builds and deliveries run one at a time across
+  the project, holding its lane (`ship.TryLane`). See `internal/ship`.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
