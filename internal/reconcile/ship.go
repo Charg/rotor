@@ -44,8 +44,8 @@ func (r *Reconciler) shipFacts(ctx context.Context, s *State) {
 
 // planShips plans the ship actions s calls for (step 2c): first a ShipLost for each build or
 // delivery whose process ended without a result (the lane free, no live ship terminal of its repo,
-// ship.StartingFor after it started); then the first untried delivery of a requested build that
-// isn't the shipped commit; then each repo's ship.Next (a skip, or a build while the lane is free);
+// ship.StartingFor after it started); then the first untried delivery of a pinned build
+// (Delivery.Requested); then each repo's ship.Next (a skip, or a build while the lane is free);
 // then, while the lane is still free, the first due delivery. At most one build or
 // delivery starts per pass, and none while one holds the lane or is starting.
 func (s State) planShips() []Action {
@@ -78,11 +78,11 @@ func (s State) planShips() []Action {
 		until, ok := s.ShipBackoff[repo]
 		return running[repo] || (ok && s.Now.Before(until))
 	}
-	// A requested build of a commit other than the shipped one (rotor ship --sha) is delivered
-	// before the branch builds again, which would replace its delivery before its first try.
+	// A pinned build's delivery (rotor ship --sha, Delivery.Requested) is tried before the branch
+	// builds again, which would replace it before its first try.
 	for _, f := range s.Ships {
 		d := f.Record.Delivery
-		if busy || f.Err != "" || held(f.Repo) || !ship.DeliveryDue(f.Record, s.Now) || d.Attempts > 0 || d.SHA == f.Record.Shipped {
+		if busy || f.Err != "" || held(f.Repo) || !ship.DeliveryDue(f.Record, s.Now) || !d.Requested || d.Attempts > 0 {
 			continue
 		}
 		acts = append(acts, Action{Kind: Deliver, Repo: f.Repo, SHA: d.SHA, Reason: "requested build"})

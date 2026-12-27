@@ -107,7 +107,7 @@
 // SHA set: ShipLost for a build or delivery that ended without a result (the lane free, no live
 // ship terminal of the repo, ship.StartingFor after it started), ShipSkip from ship.Next's skip,
 // and at most one Ship (ship.Next's build) or Deliver (ship.DeliveryDue) per pass, an untried
-// delivery of a requested build other than the shipped commit going before a branch build,
+// delivery of a pinned build (Delivery.Requested) going before a branch build,
 // none while one holds the lane or is starting. None starts an agent, so pause and the account
 // hold never hold them. executeShip starts builds and deliveries in a ship terminal through the
 // hook and returns: the pass never waits on one, and the record (written by internal/ship) carries
