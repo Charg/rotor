@@ -187,16 +187,19 @@ var jobRules = []ticket.Rule{
 	// A retry; the director retries only jobs it created. It never fails a job or waives review.
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor, ticket.Director}},
 	{From: ticket.Failed, To: ticket.Merging, Actors: []ticket.Actor{ticket.Human}},
+	// A failed job's recorded PR was merged outside rotor, by hand ((*merge.Watcher).WatchFailed).
+	{From: ticket.Failed, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
 	// A failed job replaced by others (rotor job supersede, action.SupersedeJob): final.
 	{From: ticket.Failed, To: ticket.Superseded, Actors: []ticket.Actor{ticket.Human, ticket.Director}},
 }
 
-// spikeRules is a spike's state machine: a feature's without review and merging, and with
-// grading → done.
+// spikeRules is a spike's state machine: a feature's without review and merging, nor failed → done
+// (it has no PR to be merged), and with grading → done.
 var spikeRules = func() []ticket.Rule {
 	var rules []ticket.Rule
 	for _, r := range jobRules {
-		if r.From == ticket.Merging || r.To == ticket.Merging || r.From == ticket.Review || r.To == ticket.Review {
+		if r.From == ticket.Merging || r.To == ticket.Merging || r.From == ticket.Review || r.To == ticket.Review ||
+			(r.From == ticket.Failed && r.To == ticket.Done) {
 			continue
 		}
 		rules = append(rules, r)

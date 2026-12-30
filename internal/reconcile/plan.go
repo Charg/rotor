@@ -38,6 +38,9 @@ const (
 	// WatchMerge takes a merging job's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
 	WatchMerge Kind = "watch-merge"
+	// WatchFailed checks whether a failed job's recorded PR was merged outside rotor, which moves
+	// the job to done. It starts no agent.
+	WatchFailed Kind = "watch-failed"
 	// Grade takes the next grading step on a grading job: start graders, or act on their
 	// verdicts.
 	Grade Kind = "grade"
@@ -236,6 +239,9 @@ type State struct {
 	// ReviewStarted are the jobs in review whose round has started every agent it needs so far
 	// (each reviewer, and the judge once they are all done), so a review step starts none.
 	ReviewStarted map[ticket.ID]bool
+	// FailedChecks is when each failed job with a PR is next due a check of it
+	// (merge.FailedCheckAt), zero for never checked; nil without the merge hook.
+	FailedChecks map[ticket.ID]time.Time
 	// Collided are the collisions the event log already has (Collided), by merging job, released
 	// job and head.
 	Collided map[string]bool
@@ -280,6 +286,9 @@ type Decision struct {
 	Actions []Action
 	Waiting []Wait
 	Goals   []Wait
+	// Wake is when the next failed-PR check not due yet comes due (WatchFailed, past its job's
+	// backoff), zero with none: Run wakes a pass for it.
+	Wake time.Time
 }
 
 // Plan returns the actions s calls for, in the order to take them.
@@ -335,6 +344,26 @@ func Decide(s State) Decision {
 		for _, f := range s.jobs() {
 			if f.Status == ticket.Merging {
 				act(ticket.JobID(f.Serial), WatchMerge, "")
+			}
+		}
+	}
+	// 2a. Check failed jobs' PRs for one merged outside rotor, each when its check is due. It starts
+	// no agent, so neither pause nor the account hold holds it.
+	if s.Merging {
+		for _, f := range s.jobs() {
+			id := ticket.JobID(f.Serial)
+			at, ok := s.FailedChecks[id]
+			if !ok || f.Status != ticket.Failed {
+				continue
+			}
+			if !s.Now.Before(at) && act(id, WatchFailed, "") {
+				continue
+			}
+			if until := s.Backoff[id]; until.After(at) {
+				at = until
+			}
+			if d.Wake.IsZero() || at.Before(d.Wake) {
+				d.Wake = at
 			}
 		}
 	}

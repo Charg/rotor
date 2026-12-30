@@ -9,7 +9,8 @@
 // draft, ready or done (ticket.Rules); the worker makes one commit per ticket with a `Rotor-Ticket:
 // <NNNNN>/<NN>` trailer. Event-log entries written before job 00055 named the PR stage review, so
 // match statuses on the raw string. A ticket file in review is a legacy ticket
-// (ticket.LegacyStatuses). State changes only through Transition, never by editing frontmatter.
+// (ticket.LegacyStatuses). A failed job whose recorded PR was merged outside rotor moves failed →
+// done, by rotor only ((*merge.Watcher).WatchFailed). State changes only through Transition, never by editing frontmatter.
 //
 // A job's kind chooses its playbook (PlaybookFor, (*Job).Playbook, Check), and code outside this
 // package never compares f.Kind; IsInbox finds the concern inbox.

@@ -57,9 +57,11 @@ type Reviewer interface {
 
 // MergeWatcher takes the next merge-policy step on a merging job (merge.Watcher):
 // opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
-// accepted. It returns a detail for the event log, or "" when nothing changed.
+// accepted. WatchFailed moves a failed job to done when its PR was merged outside rotor. Both return
+// a detail for the event log, or "" when nothing changed.
 type MergeWatcher interface {
 	WatchMerge(ctx context.Context, id ticket.ID) (string, error)
+	WatchFailed(ctx context.Context, id ticket.ID) (string, error)
 }
 
 // AnswerRelay hands over answers that waited because their worker was busy or gone.
@@ -235,6 +237,8 @@ type Pass struct {
 	Next    []Action
 	Waiting []Wait
 	Goals   []Wait
+	// Wake is when the next pass is due with nothing to prompt it (Decision.Wake), zero for none.
+	Wake time.Time
 	// RecordErr is a failure to write the decision to RecordPath.
 	RecordErr error
 }
@@ -345,6 +349,9 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
+	if s.Merging {
+		s.FailedChecks = failedChecks(data, store.Jobs)
+	}
 	goals, problems, err := goal.List(data)
 	if err != nil {
 		// Without the goals, shares and holds can't be told: better to wait than to start a held
@@ -386,6 +393,17 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// failedChecks is when each of jobs that has a failed-PR check is next due it (State.FailedChecks).
+func failedChecks(data string, jobs []*job.Job) map[ticket.ID]time.Time {
+	out := map[ticket.ID]time.Time{}
+	for _, f := range jobs {
+		if at, ok := merge.FailedCheckAt(data, f); ok {
+			out[ticket.JobID(f.Serial)] = at
+		}
+	}
+	return out
 }
 
 // goalSpend fills g's Spend with each sharing goal's live spend, read through the Reconciler's
@@ -744,7 +762,7 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		return p
 	}
 	d := Decide(s)
-	p.Next, p.Waiting, p.Goals = d.Actions, d.Waiting, d.Goals
+	p.Next, p.Waiting, p.Goals, p.Wake = d.Actions, d.Waiting, d.Goals, d.Wake
 	var rec Record
 	rec, p.RecordErr = r.record(p)
 	p.Waiting, p.Goals = rec.Waiting, rec.Goals
@@ -793,6 +811,10 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		}
 	case WatchMerge:
 		if detail, err = r.Merger.WatchMerge(ctx, a.ID); detail != "" {
+			detail = "merge: " + detail
+		}
+	case WatchFailed:
+		if detail, err = r.Merger.WatchFailed(ctx, a.ID); detail != "" {
 			detail = "merge: " + detail
 		}
 	case Collision:

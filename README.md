@@ -43,6 +43,7 @@ stateDiagram-v2
     merging --> failed
     failed --> ready : rotor job ready
     failed --> merging : rotor job waive (failed at review)
+    failed --> done : its PR was merged by hand
 
     note right of failed
         rotor job fail, or rotor gives up
