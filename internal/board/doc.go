@@ -23,4 +23,28 @@
 //     once.
 //
 // internal/tui's WatchFiles decides when to load again: a new directory read here is watched there.
+//
+// # Decisions
+//
+// State is the files, the project's config, its terminals, the clock and, on a board that hosts the
+// reconciler, its last pass. Its methods decide what a front end shows about a job: Section,
+// Callout, Held, Line (the one state a card shows), PR, Worker and Actions. They are pure and
+// return plain data: a new fact, rule or wording about a job goes here, with a case in its table test.
+//
+//   - An Action is a name, never a key; a Tone says how a text reads, never its colour. internal/tui
+//     has the one table from each to its key and hint (actionKeys) and its style (toneStyles).
+//   - A job is under Needs you exactly when Callout returns one, whatever its status: change what
+//     needs a person there, never in Section or a front end's list. The rest go by status.
+//   - Anything a job waits on a person for (a question, a failure, a PR to review or merge, a worker
+//     to reap, proposals to triage) is a case of Callout, whose actions are a subset of Actions in
+//     its order.
+//   - Line has one state, the first that applies, in the order of the Line kinds.
+//   - In review, Line is "reviewing <finished>/<total>" (a failed or skipped reviewer counts as
+//     finished; the total is the repo's reviewers), then "judging", with a wait for a worktree slot
+//     beside it; back in progress after a send-back it is "changes requested (round <n>/<max>)"
+//     (review.SentBack of max_review_rounds). A job failed at review (job.FailedFrom) is its own
+//     callout; a reviewer that failed in a round is never one.
+//   - Per-job limits and reviewers come from the job's repo (RepoConfig).
+//   - A hold is the reconciler's decision, from its pass or its record under state/, never written to
+//     the job; it is stale after StaleDecision without a pass.
 package board

@@ -181,7 +181,7 @@ func (m *Model) closeGoals() {
 // goalJobs are the jobs whose goal field names slug, by serial.
 func (m *Model) goalJobs(slug string) []*job.Job {
 	var out []*job.Job
-	for _, f := range m.cards() {
+	for _, f := range m.state().Jobs() {
 		if f.Goal == slug {
 			out = append(out, f)
 		}
@@ -211,7 +211,7 @@ func (m *Model) goalShare(slug string) (share, weight, total int, ok bool) {
 func (m *Model) goalRunning(slug string) int {
 	n := 0
 	for _, f := range m.goalJobs(slug) {
-		if active(f.Status) {
+		if board.Active(f.Status) {
 			n++
 		}
 	}

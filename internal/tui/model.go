@@ -1,9 +1,7 @@
 package tui
 
 import (
-	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +17,6 @@ import (
 	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -450,7 +447,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.inboxOpen:
 			m.closeInbox()
-		case len(m.openConcerns()) == 0:
+		case len(m.state().OpenConcerns()) == 0:
 			m.notice, m.noticeErr = "no open concerns", false
 		default:
 			m.openInbox()
@@ -499,6 +496,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// state is what the board knows now, for internal/board to decide from.
+func (m *Model) state() *board.State {
+	cfg := m.opts.Config
+	cfg.Data = m.opts.Data
+	return &board.State{Files: m.files, Config: cfg, Mirror: m.mirror, CoreUp: m.core == coreUp, Now: m.now, Pass: m.recon}
+}
+
 // column is one status column as currently shown: the jobs in that status.
 type column struct {
 	status    ticket.Status
@@ -528,18 +532,9 @@ func (c column) ids() []ticket.ID {
 // cardID is a job card's selection key: the job's ticket.JobID.
 func cardID(f *job.Job) ticket.ID { return ticket.JobID(f.Serial) }
 
-// cards returns every job card on the board, by serial. The concern inbox has no card of its
-// own: its open concerns are in the inbox view.
-func (m *Model) cards() []*job.Job {
-	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Jobs)),
-		func(f *job.Job) bool { return job.IsInbox(f) })
-	slices.SortFunc(out, func(a, b *job.Job) int { return cmp.Compare(a.Serial, b.Serial) })
-	return out
-}
-
 // columns returns the board's columns after the draft and done toggles and the filter.
 func (m *Model) columns() []column {
-	cards := m.cards()
+	cards := m.state().Jobs()
 	var out []column
 	for _, s := range ticket.Statuses {
 		if s == ticket.Draft && !m.showDrafts || s == ticket.Superseded {
@@ -579,46 +574,43 @@ func (s group) ids() []ticket.ID {
 	return out
 }
 
-// sections returns the attention list's sections in order, after the done toggle and the filter:
-// Needs you (every goal with a goalCallout, then every job with a jobCallout, whatever its
-// status), Running, Queued, Drafts and Done. Empty sections are left out, except Needs you while
+// sections returns the attention list's sections in order (board.Sections), after the done toggle and
+// the filter; Needs you starts with every goal with a goalCallout. Empty sections are left out, except Needs you while
 // the inbox has open concerns.
 func (m *Model) sections() []group {
-	needs := group{title: "Needs you", rail: &stRailWarn}
-	running := group{title: "Running", rail: &stRailInfo}
-	queued := group{title: "Queued", rail: &stRailMuted}
-	drafts := group{title: "Drafts", rail: &stRailMuted}
-	done := group{title: "Done", collapsed: !m.showDone, done: true, rail: &stRailMuted}
-	for _, f := range m.cards() {
-		if !m.matches(f) {
-			continue
-		}
-		if _, ok := m.jobCallout(f); ok {
-			needs.cards = append(needs.cards, f)
-			continue
-		}
-		switch f.Status {
-		case ticket.Ready:
-			queued.cards = append(queued.cards, f)
-		case ticket.Draft:
-			drafts.cards = append(drafts.cards, f)
-		case ticket.Done, ticket.Superseded:
-			done.cards = append(done.cards, f)
-		default:
-			running.cards = append(running.cards, f)
+	st := m.state()
+	by := map[board.Section][]*job.Job{}
+	for _, f := range st.Jobs() {
+		if m.matches(f) {
+			s := st.Section(f)
+			by[s] = append(by[s], f)
 		}
 	}
 	var out []group
-	needs.goals = m.goalCalloutGoals()
-	if len(needs.cards) > 0 || len(needs.goals) > 0 || len(m.openConcerns()) > 0 {
-		out = append(out, needs)
-	}
-	for _, s := range []group{running, queued, drafts, done} {
-		if len(s.cards) > 0 {
-			out = append(out, s)
+	for _, s := range board.Sections {
+		g := group{title: s.Title(), cards: by[s], rail: sectionRails[s]}
+		show := len(g.cards) > 0
+		switch s {
+		case board.NeedsYou:
+			g.goals = m.goalCalloutGoals()
+			show = show || len(g.goals) > 0 || len(st.OpenConcerns()) > 0
+		case board.Done:
+			g.collapsed, g.done = !m.showDone, true
+		}
+		if show {
+			out = append(out, g)
 		}
 	}
 	return out
+}
+
+// sectionRails are the sections' rails.
+var sectionRails = map[board.Section]*lipgloss.Style{
+	board.NeedsYou: &stRailWarn,
+	board.Running:  &stRailInfo,
+	board.Queued:   &stRailMuted,
+	board.Drafts:   &stRailMuted,
+	board.Done:     &stRailMuted,
 }
 
 // inbox returns the concern inbox, or nil.
@@ -660,7 +652,7 @@ func (m *Model) selectedConcern() *ticket.Ticket {
 
 // shownConcerns are the open concerns the inbox view lists: those that pass the filter.
 func (m *Model) shownConcerns() []*ticket.Ticket {
-	return slices.DeleteFunc(m.openConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
+	return slices.DeleteFunc(m.state().OpenConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
 }
 
 // openInbox shows the inbox view, remembering the board's selection for when it closes.
@@ -816,84 +808,9 @@ func (m *Model) selectedWorker() (hc.Terminal, bool) {
 		return m.tickTerminal(m.selectedGoal())
 	}
 	if f := m.selectedJob(); f != nil {
-		return m.jobWorker(f)
+		return m.state().Worker(f)
 	}
 	return hc.Terminal{}, false
-}
-
-// jobWorker finds f's worker terminal: one labelled with the job that isn't a grader, else
-// the terminal at f.Worker. Among several it prefers f.Worker, then a live one, then the newest.
-func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
-	id := f.ID()
-	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Job() == id && !term.Judges() && !term.Shapes()
-	}, f.Worker)
-}
-
-// jobShaper returns job f's live shaping session (rotor job shape, B), if it has one.
-func (m *Model) jobShaper(f *job.Job) (hc.Terminal, bool) {
-	id := f.ID()
-	var out hc.Terminal
-	found := false
-	for _, t := range m.mirror.Terminals {
-		if t.Shapes() && t.Job() == id && t.Live() && (!found || t.Address < out.Address) {
-			out, found = t, true
-		}
-	}
-	return out, found
-}
-
-// jobGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,
-// or the whole job): for each, one running or finished but not yet removed.
-func (m *Model) jobGraders(f *job.Job) []hc.Terminal {
-	var out []hc.Terminal
-	for _, subject := range grade.Subjects(f) {
-		id := subject.String()
-		if g, ok := m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelGrades) == id && isGrader(term) }, ""); ok {
-			out = append(out, g)
-		}
-	}
-	return out
-}
-
-func isGrader(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }
-
-// terminalFor picks among the terminals that match: the one at addr, then a live one, then the
-// newest. With none matching it falls back to the terminal at addr, if that isn't a grader.
-func (m *Model) terminalFor(match func(hc.Terminal) bool, addr string) (hc.Terminal, bool) {
-	var cands []hc.Terminal
-	for _, term := range m.mirror.Terminals {
-		if match(term) {
-			cands = append(cands, term)
-		}
-	}
-	if len(cands) == 0 && addr != "" {
-		if term, ok := m.mirror.Terminals[addr]; ok && !term.Judges() {
-			return term, true
-		}
-	}
-	if len(cands) == 0 {
-		return hc.Terminal{}, false
-	}
-	rank := func(term hc.Terminal) int {
-		r := 0
-		if addr != "" && term.Address == addr {
-			r += 2
-		}
-		if term.Live() {
-			r++
-		}
-		return r
-	}
-	return slices.MaxFunc(cands, func(a, b hc.Terminal) int {
-		if d := rank(a) - rank(b); d != 0 {
-			return d
-		}
-		if d := cmp.Compare(a.CreatedMS, b.CreatedMS); d != 0 {
-			return d
-		}
-		return strings.Compare(a.Address, b.Address)
-	}), true
 }
 
 // readSelected reads the selected worker's screen for the detail pane.

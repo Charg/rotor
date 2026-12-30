@@ -32,12 +32,6 @@ func (m *Model) previewRepo(f *job.Job) (config.Config, bool) {
 	return rc, rc.Preview.Enabled()
 }
 
-// previewOn reports whether f is a merging job of a repo with [preview] on.
-func (m *Model) previewOn(f *job.Job) bool {
-	_, on := m.previewRepo(f)
-	return on && f.Status == ticket.Merging
-}
-
 // previewText is a job's preview state on the board, styled; "" before anything happened.
 func previewText(r preview.Record) string {
 	a, d := r.Attempt, r.Delivery
@@ -61,7 +55,7 @@ func previewText(r preview.Record) string {
 // previewBadge is the badge a merging job's card shows after its state; "" for any other card,
 // and without [preview].
 func (m *Model) previewBadge(f *job.Job) string {
-	if !m.previewOn(f) {
+	if !m.state().PreviewOn(f) {
 		return ""
 	}
 	return previewText(m.files.Previews[ticket.JobID(f.Serial)])

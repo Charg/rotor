@@ -121,7 +121,7 @@ func TestGoldenPRStatus(t *testing.T) {
 		4: phaseStyles[hc.PhaseIdle].Render("x"), 5: stDim.Render("x"), 6: stErrText.Render("x"),
 	} {
 		prefix, _, _ := strings.Cut(st, "x")
-		if line := m.prLine(m.files.Jobs[serial]); !strings.HasPrefix(line, prefix) {
+		if line, _ := m.cardState(m.files.Jobs[serial]); !strings.Contains(line, prefix+"PR ") {
 			t.Errorf("%05d PR line %q isn't styled %q", serial, line, prefix)
 		}
 	}

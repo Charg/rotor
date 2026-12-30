@@ -252,8 +252,8 @@ func (m *Model) viewContent(f *job.Job, w, h, x0, y0 int) []string {
 func (m *Model) specLines(f *job.Job, w int) []string {
 	facts := m.jobFacts(f)
 	lines := slices.Clone(facts)
-	if r, ok := m.report(f); ok {
-		if c := m.conclusion(f); c != "" {
+	if r, ok := m.state().Report(f); ok {
+		if c := m.state().Conclusion(f); c != "" {
 			lines = append(lines, "", stBold.Render("conclusion")+" "+c)
 		}
 		lines = append(lines, "", stBold.Render("report")+" "+r.Path+stDim.Render(" · e opens it"))

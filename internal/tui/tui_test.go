@@ -803,12 +803,12 @@ func TestWorkerMapping(t *testing.T) {
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, ok := m.jobWorker(tc.f)
+			w, ok := m.state().Worker(tc.f)
 			if got := map[bool]string{true: w.Address}[ok]; got != tc.worker {
 				t.Errorf("worker = %q, want %q", got, tc.worker)
 			}
 			var graders []string
-			for _, g := range m.jobGraders(tc.f) {
+			for _, g := range m.state().Graders(tc.f) {
 				graders = append(graders, g.Address)
 			}
 			if !reflect.DeepEqual(graders, tc.graders) {

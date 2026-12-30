@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
@@ -135,7 +136,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		return m.answer.Focus()
 	case "f":
 		addr := f.Worker
-		if term, ok := m.jobWorker(f); ok {
+		if term, ok := m.state().Worker(f); ok {
 			addr = term.Address
 		}
 		return m.focus(id, addr)
@@ -166,7 +167,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return res.String(), nil
 		}))
 	case "W":
-		if !m.waivable(f) {
+		if !m.state().Waivable(f) {
 			m.fail(fmt.Errorf("waive: job %s is %s: only a job in review, or failed at review, can be waived", f.ID(), f.Status))
 			return nil
 		}
@@ -281,7 +282,7 @@ func (m *Model) shape(f *job.Job) tea.Cmd {
 		m.fail(fmt.Errorf("brainstorm: no core"))
 		return nil
 	}
-	cfg := m.repoConfig(f)
+	cfg := m.state().RepoConfig(f)
 	if cfg.Project == "" {
 		cfg.Project = m.opts.Project
 	}
@@ -469,44 +470,24 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// parkable reports whether the footer offers P for f: it is ready, or failed without ever having
-// been dispatched. ParkJob decides again, from the log on disk.
-func (m *Model) parkable(f *job.Job) bool {
-	return job.Check(f.Kind, f.Status, ticket.Draft, ticket.Human) == nil &&
-		(f.Status != ticket.Failed || !job.Dispatched(m.files.Events, f.Serial))
+// actionHints are the hints of the actions that apply to the selected card (board.State.Actions), for
+// the footer. A read-only board shows the mutating ones too, and refuses them, so the board looks the
+// same from either side of the lock.
+func (m *Model) actionHints() []string {
+	if f := m.selectedJob(); f != nil {
+		return m.hints(m.state().Actions(f))
+	}
+	return nil
 }
 
-// actionHints are the action keys that apply to the selected card, for the footer. A read-only
-// board shows the mutating ones too, and refuses them, so the board looks the same from either
-// side of the lock.
-func (m *Model) actionHints() []string {
+// hints are the footer hints of actions as, without D on a board that doesn't host the reconciler:
+// it has no dispatcher to reap with.
+func (m *Model) hints(as []board.Action) []string {
 	var out []string
-	add := func(ok bool, hint string) {
-		if ok {
-			out = append(out, hint)
+	for _, a := range as {
+		if a != board.ActionReap || m.recon != nil {
+			out = append(out, actionKeys[a].hint())
 		}
-	}
-	if f := m.selectedJob(); f != nil {
-		_, hasWorker := m.jobWorker(f)
-		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
-		add(m.parkable(f), "P park")
-		add(f.Status == ticket.NeedsInput, "a answer")
-		add(f.Status == ticket.InProgress, "T tell")
-		add(hasWorker || f.Worker != "", "f focus")
-		open := m.openProposals(f)
-		add(action.ShapeableWith(f, open) == nil, "B brainstorm")
-		add(len(open) > 0, "X close all")
-		add(true, "l log")
-		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
-		add(f.Status == ticket.Failed, "R retry")
-		add(m.waivable(f), "W waive")
-		add(f.Status == ticket.Merging, "m merge")
-		add(m.previewOn(f), "V rebuild preview")
-		add(m.previewOn(f), "U redeliver preview")
-		add(m.prURL(f) != "", "o open PR")
-		add(len(f.TrackerRefs()) > 0, "t tracker")
-		add(m.leftover(cardID(f)), "D reap")
-		add(m.hasReport(f), "e report")
 	}
 	return out
 }
@@ -555,10 +536,10 @@ func (m *Model) modalPane(w, maxH int) []string {
 	case modeCloseAll:
 		n := 0
 		if ft != nil {
-			n = len(m.openProposals(ft))
+			n = len(m.state().OpenProposals(ft))
 		}
 		title = "close every open proposal of " + title
-		body = append(body, stBold.Render("note"), stDim.Render("  closes all "+proposalsText(n)+" with this outcome, for none of them taken up"))
+		body = append(body, stBold.Render("note"), stDim.Render("  closes all "+board.ProposalsText(n)+" with this outcome, for none of them taken up"))
 		body = append(body, strings.Split(m.answer.View(), "\n")...)
 		if m.answerErr != "" {
 			body = append(body, stErrText.Render(m.answerErr))

@@ -457,7 +457,7 @@ func TestActionJobShape(t *testing.T) {
 	}
 	// The shaping session is no worker, and the expanded pane names it.
 	drain(t, b.Model, b.stream)
-	if _, ok := b.jobWorker(b.job(t)); ok {
+	if _, ok := b.state().Worker(b.job(t)); ok {
 		t.Error("the shaping session counts as the job's worker")
 	}
 	b.showDetail, b.expanded = true, true

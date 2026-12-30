@@ -279,7 +279,7 @@ func (m *Model) styleHint(h string) string {
 // count is how many cards are in status s.
 func (m *Model) count(s ticket.Status) int {
 	n := 0
-	for _, f := range m.cards() {
+	for _, f := range m.state().Jobs() {
 		if f.Status == s {
 			n++
 		}
@@ -555,11 +555,6 @@ func (m *Model) raisedBy(t *ticket.Ticket) string {
 	return s
 }
 
-// active reports whether a job in status s should have an agent running.
-func active(s ticket.Status) bool {
-	return s == ticket.InProgress || s == ticket.NeedsInput || s == ticket.Grading || s == ticket.Review
-}
-
 func phase(s hc.LiveState) string {
 	st, ok := phaseStyles[s.Phase]
 	if !ok {
@@ -589,7 +584,7 @@ func (m *Model) stacked(w, h, y0 int) []string {
 			blocks = append(blocks, block{lines: lines, sel: cardID(f) == m.sel, hits: hits})
 		}
 	}
-	if n := len(m.openConcerns()); n > 0 {
+	if n := len(m.state().OpenConcerns()); n > 0 {
 		blocks = append(blocks, block{lines: []string{stColHead.Render("INBOX") + stDim.Render(fmt.Sprintf(" %d  (i to open)", n))},
 			hits: line(target{kind: hitInbox})})
 	}
@@ -691,7 +686,7 @@ func (m *Model) sectionBlocks(s group, i, w int, line func(target) [][]hit) []bl
 		blocks = append(blocks, block{lines: append(lines, ""), sel: cardID(f) == m.sel, hits: hits})
 	}
 	if i == 0 && s.title == "Needs you" {
-		if n := len(m.openConcerns()); n > 0 {
+		if n := len(m.state().OpenConcerns()); n > 0 {
 			blocks = append(blocks, block{lines: []string{stBlocker.Render(fmt.Sprintf(" Inbox %d", n)) + stDim.Render("  (i to open)")},
 				hits: line(target{kind: hitInbox})})
 		}

@@ -46,7 +46,7 @@ func TestGoldenMultiRepoCards(t *testing.T) {
 	if !strings.Contains(facts, "try 2/5") || !strings.Contains(facts, "repo web") {
 		t.Errorf("web job's facts:\n%s", facts)
 	}
-	if got, want := len(m.reviewerNames(m.files.Jobs[3])), len(m.reviewerNames(m.files.Jobs[1]))-1; got != want {
+	if got, want := len(m.state().ReviewerNames(m.files.Jobs[3])), len(m.state().ReviewerNames(m.files.Jobs[1]))-1; got != want {
 		t.Errorf("web job has %d reviewers, want %d", got, want)
 	}
 }
