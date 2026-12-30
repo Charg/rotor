@@ -138,6 +138,11 @@
 // <url>"); open or closed, the job stays failed. The spacing is a FailedRecord under
 // state/failed-pr/, written before gh runs so a failing gh is spaced too. FailedCheckAt says, with
 // no network, when a job's next check is due. It never pushes, reruns or bounces anything.
+// The reaper deletes a done job's branch and worktree as merged, but a retry can leave work the
+// merged PR never had, so nothing moves to done before keepWork: commits the PR's head lacks stay on
+// a backup branch (dispatch.BackupBranch), named in the move's detail, and a worktree with
+// uncommitted changes keeps the job failed until a person commits or discards them. A detail or an
+// error is logged only when it changes (FailedRecord.Note).
 //
 // Tests exercise git against a real repository with a bare origin (merge_test.go); canned gh output
 // is fine. The gh fakes answer by the joined arguments, so a new gh call on an existing path needs
