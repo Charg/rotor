@@ -3,7 +3,8 @@
 // Commands open a project through app.open, which refuses an unmigrated main checkout
 // (home.CheckMigrated). Only `rotor migrate` and `rotor doctor` load the config unchecked
 // (app.load); doctor reports an unmigrated checkout and a data directory claimed by another
-// checkout, and claims nothing. `rotor init` runs checkHome itself before setup: setup may write
+// checkout, and claims nothing. `rotor board --json` checks as open does but claims nothing either
+// (app.printBoard): it writes no file. `rotor init` runs checkHome itself before setup: setup may write
 // rotor.toml, so it can't open the project first.
 //
 // This package is where inputs that would cross an import cycle are computed and passed in: it

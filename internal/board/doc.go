@@ -47,4 +47,13 @@
 //   - Per-job limits and reviewers come from the job's repo (RepoConfig).
 //   - A hold is the reconciler's decision, from its pass or its record under state/, never written to
 //     the job; it is stale after StaleDecision without a pass.
+//
+// # The JSON document
+//
+// rotor board --json (cmd/rotor/board.go) prints these decisions as one document, a contract with
+// front ends outside this repository. Its fields are described in the command's help; the names of
+// Section, Action, Tone and LineKind values are part of it. Its schema number goes up only when a
+// field or a value is removed, renamed or changes meaning; adding one doesn't change it, and
+// readers ignore what they don't know. A new decision here that a front end draws goes in the
+// document too. The command writes nothing and takes no lock: Load and State must stay read-only.
 package board

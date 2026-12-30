@@ -208,6 +208,10 @@ No code path dispatches, grades or reviews a single ticket.
 - What a front end shows about a job is decided in `internal/board` (loading its files included),
   which imports no terminal library; `internal/tui` only draws it and handles input. See
   `internal/board`.
+- `rotor board --json` prints those decisions for other front ends (the herdr mod): its document is a
+  contract with them. `schema` (`boardSchema`, `cmd/rotor/board.go`) goes up only when a field or value
+  is removed, renamed or changes meaning, never when one is added; the command writes nothing under
+  the data directory. See `internal/board`.
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.
