@@ -695,7 +695,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rotor.toml with the example reviewer: %v", err)
 	}
-	if rs := ex.Reviewers(); len(rs) != 6 || rs[5].Name != "docs" || rs[5].Blocking || len(rs[5].Checks) != 2 {
+	if rs := ex.Reviewers(); len(rs) != 6 || rs[5].Name != "docs" || rs[5].Blocking || len(rs[5].Checks) != 2 || !slices.Equal(rs[5].When, []string{"internal/auth/**"}) {
 		t.Errorf("example reviewers = %+v", rs)
 	}
 	if want.Setup != nil || want.Teardown != nil {

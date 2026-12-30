@@ -214,10 +214,12 @@ project = %q
 
 # A reviewer of your own, or one replacing a default of the same name (enabled = false drops
 # it). Give it a focus as a prompt file or a list of checks; an advisory reviewer
-# (blocking = false) never sends a job back.
+# (blocking = false) never sends a job back. With when (globs, as in touches) a reviewer runs only
+# when the job changes a file one of them matches.
 # [[reviewer]]
 #   name = "docs"
 #   checks = ["README and docs/ match the change", "New flags are documented"]
 #   blocking = false
 #   command = ["claude", "--model", "sonnet"]
+#   when = ["internal/auth/**"]
 `

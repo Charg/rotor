@@ -93,7 +93,7 @@
 //
 // Code review on the board (review.go) reads Files.Reviews (the last report, and the reviewers'
 // records while in review, loaded through internal/review). A job in review's card state is
-// "reviewing <finished>/<total>" (a failed reviewer counts as finished; the total is
+// "reviewing <finished>/<total>" (a failed or skipped reviewer counts as finished; the total is
 // cfg.Reviewers()), then "judging"; back in progress after a send-back it is "changes requested
 // (round <n>/<max>)" (review.SentBack of max_review_rounds). A job failed at review
 // (job.FailedFrom) is the jobCallout case with W waive, R retry and e report; a reviewer that

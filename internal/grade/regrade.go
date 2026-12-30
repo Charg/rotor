@@ -28,6 +28,10 @@ type Kept struct {
 	// Round is the grading round that gave the verdict.
 	Round   int     `json:"round"`
 	Verdict Verdict `json:"verdict"`
+	// Config is the fingerprint of what the ticket was graded under (Fingerprint): its grader's
+	// command and prompt template, and its title and body. "" in a file from before fingerprints,
+	// which counts as unchanged.
+	Config string `json:"config,omitempty"`
 }
 
 // KeptPath is <data>/state/graded/<NNNNN>-<NN>.json, ticket id's Kept.
@@ -78,20 +82,21 @@ func writeJSON(path string, v any) error {
 	return os.Rename(tmp, path)
 }
 
-// recordVerdict keeps subject id's verdict v, given at head in round: it is saved at its
+// recordVerdict keeps subject id's verdict v, given by the grader in rec: it is saved at its
 // RoundVerdictPath for good and, for a ticket, remembered for the next round: a satisfied verdict
-// is saved as its Kept, any other clears it.
-func recordVerdict(data string, id ticket.ID, round int, head string, v Verdict) error {
-	if err := writeJSON(RoundVerdictPath(data, id, round), v); err != nil {
-		return fmt.Errorf("save round %d's verdict: %w", round, err)
+// is saved as its Kept, with the head and the config the grader was launched under, any other
+// clears it.
+func recordVerdict(data string, id ticket.ID, rec Record, v Verdict) error {
+	if err := writeJSON(RoundVerdictPath(data, id, rec.Round), v); err != nil {
+		return fmt.Errorf("save round %d's verdict: %w", rec.Round, err)
 	}
 	if id.IsJob() {
 		return nil
 	}
-	if v.Verdict != Satisfied || head == "" {
+	if v.Verdict != Satisfied || rec.Head == "" {
 		return removeAt(KeptPath(data, id))
 	}
-	return saveKept(data, id, Kept{Head: head, Round: round, Verdict: v})
+	return saveKept(data, id, Kept{Head: rec.Head, Round: rec.Round, Verdict: v, Config: rec.Config})
 }
 
 // Regrade splits a resubmitted job's tickets into those to grade again and those that keep their

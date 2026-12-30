@@ -28,7 +28,7 @@ const (
 	ChangesRequested = "changes_requested"
 )
 
-// Reviewer statuses in a report.
+// Reviewer statuses in a report, beside Skipped.
 const (
 	Reported = "reported"
 	Failed   = "failed"
@@ -74,7 +74,7 @@ type Findings struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// ReviewerStatus is how a reviewer did in a round: it reported, or failed twice.
+// ReviewerStatus is how a reviewer did in a round: it reported, failed twice, or was skipped.
 type ReviewerStatus struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
@@ -82,14 +82,18 @@ type ReviewerStatus struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// Report is the judge's report on a round (ReportPath, RoundPath). rotor sets its SHA, Round
-// and Reviewers itself from its records; the judge writes the verdict and the findings.
+// Report is the judge's report on a round (ReportPath, RoundPath). rotor sets its SHA, Round,
+// Reviewers and Config itself from its records; the judge writes the verdict and the findings.
 type Report struct {
 	Verdict   string           `json:"verdict"`
 	SHA       string           `json:"sha"`
 	Round     int              `json:"round,omitempty"`
 	Reviewers []ReviewerStatus `json:"reviewers"`
 	Findings  []Finding        `json:"findings"`
+	// Config is the fingerprint of the config the round ran under: the judge's command and each
+	// reviewer it covered (currentConfig). An approval carries over only while it is unchanged. ""
+	// in a report from before fingerprints, which counts as unchanged.
+	Config string `json:"config,omitempty"`
 	// Kept, on a report rotor wrote with no agents, is the SHA of the approval it carried over.
 	Kept string `json:"kept,omitempty"`
 	// Problem, in a round file, marks a judge that failed: why its report was unusable twice.
