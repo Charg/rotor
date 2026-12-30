@@ -3,12 +3,17 @@ package reconcile_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/hc/hctest"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/testutil"
@@ -83,6 +88,79 @@ func TestFailedPRMergedUnblocks(t *testing.T) {
 	pass()
 	if n := gh.count(root, "pr view "+openPRURL); n != 2 {
 		t.Fatalf("the open PR was read %d times once due again, want 2", n)
+	}
+}
+
+// A retry's work the merged PR never had survives the job moving to done and being reaped:
+// uncommitted changes keep the job failed and its worktree in place, and once they are committed the
+// reap leaves every commit on the backup branch.
+func TestFailedPRMergedReapKeepsWork(t *testing.T) {
+	t.Setenv("GIT_AUTHOR_NAME", "rotor-test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "rotor@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "rotor-test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "rotor@example.invalid")
+	p := newProject(t, 1)
+	writeJob(t, p.root, 1, ticket.Ready)
+	writeTicket(t, p.root, 1, 1, ticket.Ready)
+	if got := done(p.board().Pass(t.Context())); !slices.Equal(got, []string{"dispatch 00001"}) {
+		t.Fatalf("dispatch: %q", got)
+	}
+	f, err := job.Find(p.root, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, branch := f.Worktree, f.Branch
+	commit := func(file string) string {
+		t.Helper()
+		testutil.WriteFile(t, wt, file, file)
+		testutil.Git(t, wt, "add", file)
+		testutil.Git(t, wt, "commit", "-q", "-m", file)
+		return testutil.Git(t, wt, "rev-parse", "HEAD")
+	}
+	head := commit("pr.txt")
+	commit("retry.txt")
+	testutil.WriteFile(t, wt, "wip.txt", "wip.txt")
+	if _, _, err := job.Transition(p.root, job.Request{Serial: 1, To: ticket.Failed, Actor: ticket.Rotor,
+		Edit: func(f *job.Job) error { f.SetPR(failedPR); return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Now()
+	r := p.board()
+	r.Now = func() time.Time { return clock }
+	r.Merger = &merge.Watcher{Config: p.cfg, Git: gitx.Git{}, Now: r.Now, GH: &prefixGH{calls: map[string][]string{},
+		replies: map[string]map[string]string{p.root: {"pr view " + failedPR: "{\"state\": \"MERGED\", \"headRefOid\": \"" + head + "\"}"}}}}
+
+	for range 2 {
+		if got := done(r.Pass(t.Context())); !slices.Equal(got, []string{"watch-failed 00001"}) {
+			t.Fatalf("with uncommitted changes: %q", got)
+		}
+		if s := status(t, p.root, 1); s != ticket.Failed {
+			t.Fatalf("status %s with uncommitted changes, want failed", s)
+		}
+		clock = clock.Add(merge.FailedCheckEvery)
+	}
+	said := slices.DeleteFunc(detailsOf(t, p.root), func(d string) bool { return !strings.Contains(d, "uncommitted changes") })
+	if len(said) != 1 {
+		t.Fatalf("events %q, want the hold logged once", said)
+	}
+
+	tip := commit("wip.txt")
+	for _, want := range []string{"watch-failed 00001", "reap 00001"} {
+		if got := done(r.Pass(t.Context())); !slices.Equal(got, []string{want}) {
+			t.Fatalf("did %q, want %s", got, want)
+		}
+	}
+	if s := status(t, p.root, 1); s != ticket.Done {
+		t.Fatalf("status %s, want done", s)
+	}
+	if _, err := os.Stat(wt); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("worktree not reaped: %v", err)
+	}
+	if got := testutil.Git(t, p.root, "branch", "--list", branch); got != "" {
+		t.Fatalf("branch not reaped: %s", got)
+	}
+	if got := testutil.Git(t, p.root, "rev-parse", "rotor/backup/00001"); got != tip {
+		t.Fatalf("backup at %s, want the branch's tip %s", got, tip)
 	}
 }
 

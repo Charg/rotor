@@ -60,3 +60,29 @@ func TestPlanWatchFailed(t *testing.T) {
 		t.Error("watch-failed counts as starting an agent")
 	}
 }
+
+// Run wakes for the earlier of a goal's wait ending and a failed-PR check coming due.
+func TestNextWake(t *testing.T) {
+	soon, later := now.Add(time.Minute), now.Add(time.Hour)
+	for _, tc := range []struct {
+		name             string
+		goal, wake, want time.Time
+	}{
+		{name: "neither"},
+		{name: "only a goal", goal: soon, want: soon},
+		{name: "only a check", wake: soon, want: soon},
+		{name: "goal earlier", goal: soon, wake: later, want: soon},
+		{name: "check earlier", goal: later, wake: soon, want: soon},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := Pass{Wake: tc.wake}
+			if !tc.goal.IsZero() {
+				p.Goals = []Wait{{Goal: "g", Until: tc.goal}}
+			}
+			at, ok := nextWake(p, now)
+			if ok != !tc.want.IsZero() || !at.Equal(tc.want) {
+				t.Errorf("nextWake = %v, %v; want %v", at, ok, tc.want)
+			}
+		})
+	}
+}

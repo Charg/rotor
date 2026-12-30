@@ -45,11 +45,7 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 		// resync: wake for it.
 		var wake <-chan time.Time
 		var timer *time.Timer
-		at, ok := nextGoalWake(p.Goals, r.now())
-		if !p.Wake.IsZero() && (!ok || p.Wake.Before(at)) {
-			at, ok = p.Wake, true
-		}
-		if ok {
+		if at, ok := nextWake(p, r.now()); ok {
 			timer = time.NewTimer(at.Sub(r.now()))
 			wake = timer.C
 		}
@@ -72,6 +68,16 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 			timer.Stop()
 		}
 	}
+}
+
+// nextWake is when Run wakes a pass after p with nothing to prompt it, at now: the earlier of its
+// goals' next wait to end (nextGoalWake) and its next failed-PR check (Pass.Wake).
+func nextWake(p Pass, now time.Time) (time.Time, bool) {
+	at, ok := nextGoalWake(p.Goals, now)
+	if !p.Wake.IsZero() && (!ok || p.Wake.Before(at)) {
+		return p.Wake, true
+	}
+	return at, ok
 }
 
 // watchCore triggers on every core event for the project's terminals but heartbeats. The stream
