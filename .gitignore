@@ -44,3 +44,5 @@ CLAUDE.local.md
 
 # Release binaries (just release)
 /dist/
+.claude/skills/rotor-mgmt/
+.claude/skills/rotor-planner/
