@@ -187,6 +187,9 @@ var jobRules = []ticket.Rule{
 	// A retry; the director retries only jobs it created. It never fails a job or waives review.
 	{From: ticket.Failed, To: ticket.Ready, Actors: []ticket.Actor{ticket.Human, ticket.Rotor, ticket.Director}},
 	{From: ticket.Failed, To: ticket.Merging, Actors: []ticket.Actor{ticket.Human}},
+	// A person (or the director, on its own jobs) parks a failed job rotor never dispatched
+	// (rotor job park, action.ParkJob).
+	{From: ticket.Failed, To: ticket.Draft, Actors: []ticket.Actor{ticket.Human, ticket.Director}},
 	// A failed job's recorded PR was merged outside rotor, by hand ((*merge.Watcher).WatchFailed).
 	{From: ticket.Failed, To: ticket.Done, Actors: []ticket.Actor{ticket.Rotor}},
 	// A failed job replaced by others (rotor job supersede, action.SupersedeJob): final.

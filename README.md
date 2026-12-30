@@ -42,6 +42,7 @@ stateDiagram-v2
     review --> failed
     merging --> failed
     failed --> ready : rotor job ready
+    failed --> draft : rotor job park (never dispatched)
     failed --> merging : rotor job waive (failed at review)
     failed --> done : its PR was merged by hand
 

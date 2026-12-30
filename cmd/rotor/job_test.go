@@ -226,7 +226,7 @@ func TestJobFail(t *testing.T) {
 
 func TestJobPark(t *testing.T) {
 	repo := jobProject(t)
-	if _, _, err := run(t, "-C", repo, "job", "park", "1"); err == nil || !strings.Contains(err.Error(), "only a ready job can be parked") {
+	if _, _, err := run(t, "-C", repo, "job", "park", "1"); err == nil || !strings.Contains(err.Error(), "only a ready or failed job can be parked") {
 		t.Fatalf("park of a draft: %v", err)
 	}
 	// A worker may not park a job, not even its own.
@@ -238,6 +238,12 @@ func TestJobPark(t *testing.T) {
 	out, _, err := run(t, "-C", repo, "job", "park", "2")
 	if err != nil || out != "00002: ready → draft\n" {
 		t.Fatalf("park = %q, %v", out, err)
+	}
+	// A failed job rotor never dispatched parks too.
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md", "---\nstatus: failed\n---\n# Next thing\n")
+	out, _, err = run(t, "-C", repo, "job", "park", "2")
+	if err != nil || out != "00002: failed → draft\n" {
+		t.Fatalf("park of a failed job = %q, %v", out, err)
 	}
 }
 

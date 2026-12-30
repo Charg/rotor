@@ -546,10 +546,11 @@ func newJobSupersedeCmd(a *app) *cobra.Command {
 func newJobParkCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   "park <NNNNN>",
-		Short: "Move a ready job rotor hasn't dispatched yet back to draft, with its ready tickets",
-		Long: "Park a ready job: it goes back to draft with its ready tickets, as if never readied, so\n" +
-			"rotor won't dispatch it. Readying it later is an ordinary ready, not a retry. A job that\n" +
-			"has been dispatched before is refused: fail it instead.",
+		Short: "Move a ready or failed job rotor never dispatched back to draft, with its ready tickets",
+		Long: "Park a ready job, or a failed one rotor never dispatched: it goes back to draft with its\n" +
+			"ready tickets, as if never readied, so rotor won't dispatch it. Readying it later is an\n" +
+			"ordinary ready, not a retry. A job that has been dispatched before is refused: fail a\n" +
+			"ready one instead, and retry a failed one (rotor job retry, or retry --fresh).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
