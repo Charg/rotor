@@ -15,11 +15,11 @@
 // ReadyJob checks the job's tracker refs (its tracker argument, job.CheckRefs) and merges_after.
 // Refs and OpenRefs list and open them (`rotor job refs [--open]`, board key t).
 //
-// ParkJob (`rotor job park <NNNNN>`, board key P) is the only way a ready job goes back to draft,
-// and only before its first dispatch (job.Dispatched); a person only. It moves the job ready →
-// draft with its ready tickets in one job.Transition (From: ready), so a parked job is exactly a
-// draft: readying it again is no retry and raises no escalation. A dispatched job is failed
-// instead.
+// ParkJob (`rotor job park <NNNNN>`, board key P) is the only way a ready or failed job goes
+// back to draft, and only before its first dispatch (job.Dispatched); for a person, or a director on
+// its own jobs. It moves the job to draft with its ready tickets in one job.Transition (From: the
+// status it read), so a parked job is exactly a draft: readying it again is no retry and raises no
+// escalation. A dispatched job is refused: a ready one is failed instead, a failed one retried.
 //
 // Any failed → ready move is a retry (`rotor job retry`, `rotor job ready`, board key R), which the
 // reconciler resumes (reconcile.Retries, dispatch.ResumeJob). RetryFresh (`rotor job retry
@@ -31,8 +31,8 @@
 // goal is $ROTOR_GOAL and whose created_by is set (OwnJob), and refuses failing any job. On its
 // goal's other jobs it may only point its own at them with RelateJob (`rotor job relate`, the
 // readying checks on a draft or never-dispatched ready job) and raise concerns. The job and ticket
-// rules list Director only on draft → ready, ready → draft, failed → ready and failed →
-// superseded; a waive stays Human-only.
+// rules list Director only on draft → ready, ready → draft, failed → draft, failed → ready and
+// failed → superseded; a waive stays Human-only.
 //
 // Only a person waives review: WaiveJob (`rotor job waive <NNNNN> --reason "<why>"`, board key W)
 // moves a job in review, or failed at review, to merging as the human actor, with the transition's

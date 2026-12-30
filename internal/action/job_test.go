@@ -371,6 +371,66 @@ func TestParkJob(t *testing.T) {
 	}
 }
 
+// TestParkJobFailed: a failed job rotor never dispatched parks like a ready one, and readying it
+// again is draft → ready, not a retry, even when it had been retried before.
+func TestParkJobFailed(t *testing.T) {
+	root := jobProject(t, "status: draft\n")
+	if _, err := ReadyJob(root, nil, "", ticket.Human, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FailJob(root, ticket.Human, 4, "held"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RetryJob(root, nil, "", ticket.Human, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FailJob(root, ticket.Human, 4, "held again"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(readEvents(t, root))
+	res, err := ParkJob(root, ticket.Human, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.String(); got != "00004: failed → draft (3 ready tickets parked)" {
+		t.Errorf("result = %q", got)
+	}
+	f, err := job.Find(root, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != ticket.Draft {
+		t.Errorf("job is %s, want draft", f.Status)
+	}
+	want := map[int]ticket.Status{1: ticket.Draft, 2: ticket.Draft, 3: ticket.Done, 4: ticket.Draft}
+	for _, tk := range f.Tickets {
+		if tk.Status != want[tk.ID.Number] {
+			t.Errorf("ticket %s is %s, want %s", tk.ID, tk.Status, want[tk.ID.Number])
+		}
+	}
+	var log []string
+	for _, e := range readEvents(t, root)[before:] {
+		log = append(log, e.Ticket+" "+e.From+"→"+e.To+" "+e.Actor+" "+e.Detail)
+	}
+	wantLog := []string{
+		"00004/01 ready→draft human parked with job 00004", "00004/02 ready→draft human parked with job 00004",
+		"00004/04 ready→draft human parked with job 00004", "00004 failed→draft human ",
+	}
+	if !slices.Equal(log, wantLog) {
+		t.Errorf("events:\n%s\nwant:\n%s", strings.Join(log, "\n"), strings.Join(wantLog, "\n"))
+	}
+	ready, err := ReadyJob(root, nil, "", ticket.Human, 4)
+	if err != nil {
+		t.Fatalf("readying a parked job: %v", err)
+	}
+	if ready.Event.From != "draft" || ready.Event.To != "ready" {
+		t.Errorf("readied %s → %s, want draft → ready", ready.Event.From, ready.Event.To)
+	}
+	if retries := reconcile.Retries(readEvents(t, root)); retries[ticket.JobID(4)] {
+		t.Error("a parked job readied again counts as a retry")
+	}
+}
+
 func TestParkJobRejects(t *testing.T) {
 	for _, tt := range []struct {
 		name, fm   string
@@ -378,9 +438,11 @@ func TestParkJobRejects(t *testing.T) {
 		actor      ticket.Actor
 		want       string
 	}{
-		{"draft", "status: draft\n", false, ticket.Human, "job 00004 is draft: only a ready job can be parked"},
-		{"in progress", "status: in-progress\n", false, ticket.Human, "job 00004 is in-progress: only a ready job can be parked"},
-		{"failed", "status: failed\n", false, ticket.Human, "job 00004 is failed: only a ready job can be parked"},
+		{"draft", "status: draft\n", false, ticket.Human, "job 00004 is draft: only a ready or failed job can be parked"},
+		{"in progress", "status: in-progress\n", false, ticket.Human, "job 00004 is in-progress: only a ready or failed job can be parked"},
+		{"done", "status: done\n", false, ticket.Human, "job 00004 is done: only a ready or failed job can be parked"},
+		{"failed, dispatched before", "status: failed\n", true, ticket.Human, "rotor job retry 00004"},
+		{"failed, worker", "status: failed\n", false, ticket.Worker, "failed → draft is for human or director, not worker"},
 		{"dispatched before", "status: ready\n", true, ticket.Human, "rotor job fail 00004"},
 		{"worker", "status: ready\n", false, ticket.Worker, "ready → draft is for human or director, not worker"},
 		{"inbox", "status: ready\nkind: inbox\n", false, ticket.Human, "is the concern inbox"},

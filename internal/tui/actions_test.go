@@ -568,7 +568,7 @@ func TestActionJobFailAndRetry(t *testing.T) {
 
 	b.reload(t)
 	b.pickJob(t, 1)
-	if hints := b.actionHints(); !slices.Equal(hints, []string{"f focus", "l log", "R retry"}) {
+	if hints := b.actionHints(); !slices.Equal(hints, []string{"P park", "f focus", "l log", "R retry"}) {
 		t.Errorf("failed hints %v", hints)
 	}
 	b.keys(t, "x")
@@ -628,13 +628,46 @@ func TestActionJobPark(t *testing.T) {
 	if b.mode != modeBoard {
 		t.Error("confirmation to park a draft")
 	}
-	b.wantNotice(t, "park: job 00001 is draft: only a ready job can be parked", true)
+	b.wantNotice(t, "park: job 00001 is draft: only a ready or failed job can be parked", true)
 
-	for _, status := range []string{"in-progress", "failed"} {
-		b, _ := jobBoard(t, Options{}, status)
-		if hints := b.actionHints(); slices.Contains(hints, "P park") {
-			t.Errorf("%s hints %v", status, hints)
-		}
+	b, _ = jobBoard(t, Options{}, "in-progress")
+	if hints := b.actionHints(); slices.Contains(hints, "P park") {
+		t.Errorf("in-progress hints %v", hints)
+	}
+}
+
+// P parks a failed job rotor never dispatched too, after a confirmation.
+func TestActionJobParkFailed(t *testing.T) {
+	b, _ := jobBoard(t, Options{}, "failed")
+	if hints := b.actionHints(); !slices.Contains(hints, "P park") {
+		t.Errorf("failed hints %v", hints)
+	}
+	b.keys(t, "P")
+	if b.mode != modeConfirm || !strings.Contains(b.screen(), "park job 00001 (back to draft)?") {
+		t.Fatalf("P: no confirmation:\n%s", b.screen())
+	}
+	b.keys(t, "y")
+	b.wantNotice(t, "00001: failed → draft (1 ready ticket parked)", false)
+	if f := b.job(t); f.Status != ticket.Draft || b.status(t, 2) != ticket.Draft {
+		t.Errorf("job is %s, its ready ticket %s, want draft", f.Status, b.status(t, 2))
+	}
+}
+
+// A failed job dispatched before has no P hint, and P shows ParkJob's refusal.
+func TestActionJobParkFailedDispatched(t *testing.T) {
+	b, _ := jobBoard(t, Options{}, "failed")
+	if err := events.Append(b.root, events.Event{Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"}); err != nil {
+		t.Fatal(err)
+	}
+	b.reload(t)
+	b.pickJob(t, 1)
+	if hints := b.actionHints(); slices.Contains(hints, "P park") {
+		t.Errorf("dispatched failed job's hints %v", hints)
+	}
+	b.keys(t, "P", "y")
+	b.wantNotice(t, "rotor job retry 00001", true)
+	if f := b.job(t); f.Status != ticket.Failed || b.status(t, 2) != ticket.Ready {
+		t.Errorf("refused park moved the job to %s", f.Status)
 	}
 }
 

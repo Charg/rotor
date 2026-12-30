@@ -91,8 +91,8 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 }
 
 // jobKey handles an action key on job f's card, calling the same internal/action function
-// as the `rotor job` command: r readies the job and its draft tickets, P parks a ready one back
-// to draft with its ready tickets, a answers its
+// as the `rotor job` command: r readies the job and its draft tickets, P parks a ready or
+// never-dispatched failed one back to draft with its ready tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
 // a failed job, W waives review for one in or failed at review (prompting for the reason), T tells
 // its worker a message (prompting for it), m accepts a merging job locally, o opens its PR in the browser, D reaps
@@ -112,8 +112,8 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return res.String(), nil
 		})
 	case "P":
-		if f.Status != ticket.Ready {
-			m.fail(fmt.Errorf("park: job %s is %s: only a ready job can be parked", f.ID(), f.Status))
+		if f.Status != ticket.Ready && f.Status != ticket.Failed {
+			m.fail(fmt.Errorf("park: job %s is %s: only a ready or failed job can be parked", f.ID(), f.Status))
 			return nil
 		}
 		m.ask(fmt.Sprintf("park job %s (back to draft)?", f.ID()), m.run("park", func(context.Context) (string, error) {
@@ -469,6 +469,13 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// parkable reports whether the footer offers P for f: it is ready, or failed without ever having
+// been dispatched. ParkJob decides again, from the log on disk.
+func (m *Model) parkable(f *job.Job) bool {
+	return job.Check(f.Kind, f.Status, ticket.Draft, ticket.Human) == nil &&
+		(f.Status != ticket.Failed || !job.Dispatched(m.files.Events, f.Serial))
+}
+
 // actionHints are the action keys that apply to the selected card, for the footer. A read-only
 // board shows the mutating ones too, and refuses them, so the board looks the same from either
 // side of the lock.
@@ -482,7 +489,7 @@ func (m *Model) actionHints() []string {
 	if f := m.selectedJob(); f != nil {
 		_, hasWorker := m.jobWorker(f)
 		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
-		add(f.Status == ticket.Ready && job.Check(f.Kind, f.Status, ticket.Draft, ticket.Human) == nil, "P park")
+		add(m.parkable(f), "P park")
 		add(f.Status == ticket.NeedsInput, "a answer")
 		add(f.Status == ticket.InProgress, "T tell")
 		add(hasWorker || f.Worker != "", "f focus")

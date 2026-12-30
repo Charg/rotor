@@ -10,7 +10,9 @@
 // <NNNNN>/<NN>` trailer. Event-log entries written before job 00055 named the PR stage review, so
 // match statuses on the raw string. A ticket file in review is a legacy ticket
 // (ticket.LegacyStatuses). A failed job whose recorded PR was merged outside rotor moves failed →
-// done, by rotor only ((*merge.Watcher).WatchFailed). State changes only through Transition, never by editing frontmatter.
+// done, by rotor only ((*merge.Watcher).WatchFailed). A ready or failed job never dispatched (Dispatched)
+// can be parked back to draft (action.ParkJob checks that; the rules alone don't). State changes only
+// through Transition, never by editing frontmatter.
 //
 // A job's kind chooses its playbook (PlaybookFor, (*Job).Playbook, Check), and code outside this
 // package never compares f.Kind; IsInbox finds the concern inbox.

@@ -37,7 +37,7 @@ The commands you use:
 | `rotor job ls [--json]` | every job and its status |
 | `rotor job show <NNNNN>` | one job: frontmatter, body and tickets |
 | `rotor job ready <NNNNN>` | draft → ready, with its draft tickets, so rotor dispatches it |
-| `rotor job park <NNNNN>` | ready → draft, with its ready tickets, for a job rotor hasn't dispatched yet |
+| `rotor job park <NNNNN>` | ready or failed → draft, with its ready tickets, for a job rotor never dispatched |
 | `rotor job shape <NNNNN>` | open (or focus) a draft job's own shaping session, for the human |
 | `rotor ticket ls [--json]` | every ticket and its status (`--json`: its touches too) |
 | `rotor ticket show <id>` | one ticket: frontmatter and body |
@@ -372,7 +372,8 @@ other only on such a file, suggest the human add it to `shared_touches`.
 - While a job is `draft`, edit its spec and ticket bodies freely.
 - Once it is `ready`, change only the bodies of jobs rotor hasn't dispatched yet, and tell the
   human what you changed. A ready job the human wants held before rotor dispatches it is parked:
-  run `rotor job park <NNNNN>` and it is a draft again; never fail it to hold it. Don't edit a job that is `in-progress` or later: its worker has
+  run `rotor job park <NNNNN>` and it is a draft again; never fail it to hold it.
+  A failed job rotor never dispatched is parked the same way. Don't edit a job that is `in-progress` or later: its worker has
   already read it. Raise a concern or write a follow-up job instead.
 - Never edit the frontmatter state fields (`status`, `attempts`, `worker`, `branch`, `worktree`,
   `pr`). To add a ticket to a ready job, write it with `status: draft`, then
@@ -428,6 +429,7 @@ the job and its draft tickets. Leave the job as a draft only when:
   settled.
 
 If the human then wants a ready, never-dispatched job held, park it with `rotor job park <NNNNN>`, never `rotor job fail`.
+Park also takes a failed job rotor never dispatched, such as one failed to hold it; one that was dispatched is retried instead.
 Ready it again later with `rotor job ready`: that is an ordinary ready, not a retry.
 
 After readying, tell the human where it will queue: the jobs it is blocked by
