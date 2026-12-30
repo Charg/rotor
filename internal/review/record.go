@@ -36,6 +36,9 @@ type Record struct {
 	Tab      string `json:"tab,omitempty"`
 	// Session is the agent's session id, when its command carries config.SessionPlaceholder.
 	Session string `json:"session,omitempty"`
+	// Config is the fingerprint of what the agent was launched under (reviewerConfig, judgeConfig):
+	// its part of the report's Config.
+	Config string `json:"config,omitempty"`
 	// Turn is the agent's turn when its prompt went in; it has answered once its turn is past it.
 	Turn     uint64 `json:"turn,omitempty"`
 	Worktree string `json:"worktree,omitempty"`

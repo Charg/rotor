@@ -104,10 +104,13 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	notKept := ""
 	if !started {
-		if note, kept, err := s.keep(ctx, f, round, sha); err != nil || kept {
+		note, kept, err := s.keep(ctx, f, round, sha, reviewers)
+		if err != nil || kept {
 			return note, err
 		}
+		notKept = note
 	}
 
 	var notes []string
@@ -122,6 +125,11 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 			return strings.Join(notes, "; "), err
 		}
 		pending = pending || !done
+	}
+	// Only beside something the step did: a step whose reviewers all wait for a slot decides the
+	// approval again, and must not log it each pass.
+	if notKept != "" && len(notes) > 0 {
+		notes = append([]string{notKept}, notes...)
 	}
 	if pending {
 		return strings.Join(notes, "; "), nil
@@ -188,6 +196,10 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		return "", false, err
 	}
 	start := func(rec Record) (string, error) {
+		var err error
+		if rec.Config, err = reviewerConfig(r); err != nil {
+			return "", err
+		}
 		return s.start(ctx, f, r.Name, "reviewer "+r.Name, r.Command, rec, func(facts Facts) (string, error) {
 			focus, err := Focus(r)
 			if err != nil {
@@ -260,6 +272,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 	blocking := map[string]bool{}
 	var statuses []ReviewerStatus
 	var judged []JudgeReviewer
+	var configs []string
 	for _, r := range reviewers {
 		rr, err := LoadRecord(data, f.Serial, r.Name)
 		if err != nil {
@@ -274,8 +287,16 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		}
 		statuses = append(statuses, st)
 		judged = append(judged, jr)
+		// A record from before fingerprints counts as launched under the current config.
+		if rr.Config == "" {
+			if rr.Config, err = reviewerConfig(r); err != nil {
+				return "", err
+			}
+		}
+		configs = append(configs, rr.Config)
 	}
 	start := func(rec Record) (string, error) {
+		rec.Config = judgeConfig(s.cfg().JudgeCommand())
 		return s.start(ctx, f, Judge, "judge", s.cfg().JudgeCommand(), rec, func(facts Facts) (string, error) {
 			return RenderJudge(JudgeData{Facts: facts, Reviewers: judged, Report: FindingsPath(data, f.Serial, Judge)})
 		})
@@ -302,13 +323,14 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 	if err := s.clear(ctx, f, Judge, rec); err != nil {
 		return "", err
 	}
+	config := combineConfig(or(rec.Config, judgeConfig(s.cfg().JudgeCommand())), configs)
 	if rerr != nil {
 		problem := Problem("report", rerr)
 		if rec.Retries == 0 {
 			note, err := start(Record{Round: round, SHA: sha, Retries: 1, Problem: problem})
 			return fmt.Sprintf("judge: %s; retrying with %s", problem, note), err
 		}
-		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Problem: problem}
+		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Config: config, Problem: problem}
 		if err := writeJSON(RoundPath(data, f.Serial, Judge, round), failed); err != nil {
 			return "", err
 		}
@@ -318,7 +340,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		}
 		return "", s.finish(ctx, f, ticket.Failed, "review: the judge gave no usable report twice: "+problem)
 	}
-	rep.SHA, rep.Round, rep.Reviewers = sha, round, statuses
+	rep.SHA, rep.Round, rep.Reviewers, rep.Config = sha, round, statuses, config
 	if err := writeJSON(RoundPath(data, f.Serial, Judge, round), rep); err != nil {
 		return "", fmt.Errorf("save round %d's report: %w", round, err)
 	}
@@ -602,7 +624,7 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 // record keeps the round, retries and problem with the wait and no State, so the next step starts
 // it again. The record is written, and a note returned, only when the wait is new.
 func (s *Stage) waitSlot(f *job.Job, name, what string, rec Record) (string, error) {
-	rec.SHA, rec.State = "", ""
+	rec.SHA, rec.State, rec.Config = "", "", ""
 	rec.Waiting = "no free slot in " + s.cfg().Slots.String()
 	old, err := LoadRecord(s.data(), f.Serial, name)
 	if err != nil {

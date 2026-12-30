@@ -32,7 +32,12 @@
 // first-parent line is a merge of commits already in the base with no hand-resolved file
 // (grade.WorkerChanges; no own commit, even an empty one). Rotor writes the round's report with
 // kept naming X and logs "approval kept from <X>" (Stage's keep). A changes_requested report never
-// carries over.
+// carries over. Nor does an approval given under another review config: Report.Config is a
+// grade.Fingerprint of the judge's command and of each reviewer the round covered (name, blocking,
+// focus text, command; currentConfig), each part taken when its agent was launched (Record.Config).
+// A different one is a full review, and the step's note says "approval not kept: review config
+// changed". A report from before fingerprints has none and counts as unchanged, so upgrading rotor
+// reviews nothing again; the kept report then carries the current one.
 //
 // When a review worktree can't get a slot (slot.ErrNone), Stage starts nothing for that agent and
 // keeps the wait on its record (Record.Waiting, no State, its round's retries, problem and the

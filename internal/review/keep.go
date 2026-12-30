@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
@@ -14,8 +15,9 @@ import (
 // report was approved at a commit X and every commit since on the branch's first-parent line is a
 // merge of the base with nothing resolved by hand (grade.WorkerChanges, as a regrade keeps a
 // ticket). It then writes the round's report (Report.Kept naming X, X's findings carried over)
-// and moves the job to merging, reporting true. Anything else is a full review.
-func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string) (string, bool, error) {
+// and moves the job to merging, reporting true. Anything else is a full review. An approval given
+// under another review config (Report.Config) is one too: the returned note then says so.
+func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string, reviewers []config.Reviewer) (string, bool, error) {
 	data := s.data()
 	last, ok, err := LoadReport(data, f.Serial)
 	if err != nil || !ok || last.Verdict != Approved || last.SHA == "" || last.Round >= round {
@@ -24,8 +26,16 @@ func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string) (st
 	if ok, err := s.onlyBaseMerges(ctx, last.SHA, sha); err != nil || !ok {
 		return "", false, err
 	}
+	current, err := currentConfig(s.cfg(), reviewers)
+	if err != nil {
+		return "", false, err
+	}
+	// A report from before fingerprints has none and matches, so upgrading rotor reviews nothing again.
+	if last.Config != "" && last.Config != current {
+		return "approval not kept: review config changed", false, nil
+	}
 	kept := last
-	kept.SHA, kept.Round, kept.Kept, kept.Problem = sha, round, last.SHA, ""
+	kept.SHA, kept.Round, kept.Kept, kept.Problem, kept.Config = sha, round, last.SHA, "", current
 	if err := writeJSON(RoundPath(data, f.Serial, Judge, round), kept); err != nil {
 		return "", false, err
 	}
