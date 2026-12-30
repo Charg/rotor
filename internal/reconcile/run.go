@@ -41,10 +41,15 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 	for {
 		p := r.Pass(ctx)
 		report(p)
-		// A goal's settling tick may start before the next resync: wake for it.
+		// A goal's settling tick may start, or a failed job's PR come due a check, before the next
+		// resync: wake for it.
 		var wake <-chan time.Time
 		var timer *time.Timer
-		if at, ok := nextGoalWake(p.Goals, r.now()); ok {
+		at, ok := nextGoalWake(p.Goals, r.now())
+		if !p.Wake.IsZero() && (!ok || p.Wake.Before(at)) {
+			at, ok = p.Wake, true
+		}
+		if ok {
 			timer = time.NewTimer(at.Sub(r.now()))
 			wake = timer.C
 		}

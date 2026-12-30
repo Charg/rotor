@@ -53,6 +53,14 @@
 // nothing else: no record, no backoff. It is logged once per pair and head: Observe reads the
 // logged ones back (Collided, State.Collided), so neither the next pass nor a restart repeats it.
 //
+// Failed jobs' PRs (step 2a, with the merge hook): a person may merge a failed job's PR by hand.
+// Observe reads when each failed job with a PR is next due a check (State.FailedChecks,
+// merge.FailedCheckAt, a record and no network), and the plan emits a WatchFailed action for each
+// one due; the executor runs merge.Watcher.WatchFailed, which moves the job to done when the PR is
+// merged, and later passes reap it and unblock its dependents. It starts no agent, so neither pause
+// nor the account hold holds it. Decision.Wake (Pass.Wake) is when the next check comes due, and
+// Run arms its timer to it.
+//
 // The plan holds a dispatch with no free slot as WaitSlots (internal/slot), and every
 // agent-starting action as WaitLimited while the account hold holds.
 //
