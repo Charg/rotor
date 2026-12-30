@@ -98,8 +98,8 @@ func TestPlaybookReviewed(t *testing.T) {
 	}
 }
 
-// TestCheckSpike: a spike follows the feature state machine without review, and goes from grading
-// to done for rotor.
+// TestCheckSpike: a spike follows the feature state machine without review or failed → done (it has
+// no PR), and goes from grading to done for rotor.
 func TestCheckSpike(t *testing.T) {
 	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
 	for _, from := range ticket.Statuses {
@@ -111,8 +111,8 @@ func TestCheckSpike(t *testing.T) {
 						want = want || a == actor
 					}
 				}
-				if from == ticket.Grading && to == ticket.Done && actor == ticket.Rotor {
-					want = true
+				if to == ticket.Done {
+					want = from == ticket.Grading && actor == ticket.Rotor
 				}
 				if got := job.Check("spike", from, to, actor) == nil; got != want {
 					t.Errorf("spike: %s → %s by %s: allowed=%v, want %v", from, to, actor, got, want)
@@ -195,6 +195,7 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.Merging, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor, ticket.Director},
 	{ticket.Failed, ticket.Merging}:        {ticket.Human},
+	{ticket.Failed, ticket.Done}:           {ticket.Rotor},
 	{ticket.Failed, ticket.Superseded}:     {ticket.Human, ticket.Director},
 }
 
@@ -221,6 +222,21 @@ func TestCheckByKind(t *testing.T) {
 	}
 	if job.Check("other", ticket.Draft, ticket.Ready, ticket.Human) == nil {
 		t.Error("unknown kind draft → ready allowed")
+	}
+}
+
+// Only rotor moves a failed job to done (its PR was merged outside rotor), and only a kind that
+// delivers a PR.
+func TestCheckFailedDone(t *testing.T) {
+	for kind, want := range map[string]bool{"": true, "feature": true, "bug": true, "chore": true, "spike": false, "inbox": false} {
+		if got := job.Check(kind, ticket.Failed, ticket.Done, ticket.Rotor) == nil; got != want {
+			t.Errorf("kind %q: rotor failed → done allowed=%v, want %v", kind, got, want)
+		}
+		for _, a := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Director} {
+			if job.Check(kind, ticket.Failed, ticket.Done, a) == nil {
+				t.Errorf("kind %q: %s failed → done allowed", kind, a)
+			}
+		}
 	}
 }
 
