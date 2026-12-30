@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -22,7 +21,7 @@ func spikeBoard(t *testing.T) *Model {
 	f := m.files
 	f.Jobs[9] = spec(t, 9, "why", "Why is the board slow?", "status: done\nkind: spike\n")
 	f.Since[ticket.JobID(9)] = now.Add(-2 * time.Hour)
-	f.Reports = map[int]Report{9: {Path: reportPath, Preview: []string{
+	f.Reports = map[int]board.Report{9: {Path: reportPath, Preview: []string{
 		"# Why is the board slow?", "", "## Q1: where does the time go?", "", "Reloading every file on each event: files.go:61.",
 	}}}
 	send(t, m, FilesMsg{Files: f})
@@ -89,39 +88,5 @@ func TestReportKeyRefusesMissingReport(t *testing.T) {
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 40}, key("e"))
 	if !m.noticeErr || !strings.Contains(m.notice, "report.md is missing") {
 		t.Errorf("notice %q", m.notice)
-	}
-}
-
-func TestReadReport(t *testing.T) {
-	dir := t.TempDir()
-	write := func(kind string) *job.Job {
-		t.Helper()
-		f, err := job.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: done\nkind: "+kind+"\n---\n# Why\n"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return f
-	}
-	spike := write("spike")
-	if _, ok := readReport(spike); ok {
-		t.Error("a report before report.md exists")
-	}
-	lines := strings.Repeat("line\n", ReportPreview+3)
-	if err := os.WriteFile(dir+"/report.md", []byte(lines), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r, ok := readReport(spike)
-	if !ok || r.Path != dir+"/report.md" || len(r.Preview) != ReportPreview {
-		t.Errorf("report = %+v, %v", r, ok)
-	}
-	if _, ok := readReport(write("chore")); ok {
-		t.Error("a chore has a report")
-	}
-	unfinished, err := job.Parse(9, "why", dir, dir+"/spec.md", []byte("---\nstatus: in-progress\nkind: spike\n---\n# Why\n"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := readReport(unfinished); ok {
-		t.Error("an unfinished spike has a report")
 	}
 }

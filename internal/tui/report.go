@@ -6,14 +6,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/job"
 )
 
-// report returns done job f's report (a spike's report.md), if it has one: LoadFiles keeps
+// report returns done job f's report (a spike's report.md), if it has one: board.Files keeps
 // only the reports action.ReportPath allows.
-func (m *Model) report(f *job.Job) (Report, bool) {
+func (m *Model) report(f *job.Job) (board.Report, bool) {
 	if _, err := action.ReportPath(f); err != nil {
-		return Report{}, false
+		return board.Report{}, false
 	}
 	r, ok := m.files.Reports[f.Serial]
 	return r, ok

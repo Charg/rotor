@@ -1,13 +1,8 @@
 package tui
 
 import (
-	"cmp"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -16,94 +11,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
-	"github.com/Charg/rotor/internal/cost"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/director"
-	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
-
-// GoalInfo is one goal as the board shows it (Files.Goals): its goal.md, its live spend, its
-// measure history and its director's records.
-type GoalInfo struct {
-	Goal *goal.Goal
-	// Spend is what the goal's jobs and ticks have spent, in dollars (cost.GoalSpend), and
-	// SpendErr why it couldn't be read. A draft goal has spent nothing and isn't read.
-	Spend    float64
-	SpendErr string
-	// Measures is its measure history, oldest first, err points included (goal.Measures).
-	Measures []goal.Point
-	// Tick is its director's latest tick record (director.TickPath), nil before its first tick.
-	Tick *director.TickRecord
-	// Ticks are its collected ticks' logs (director.TickLogPath), newest first.
-	Ticks []director.TickLog
-}
-
-// loadGoals reads every goal under data with what the board shows of it. A goal.md that doesn't
-// parse, or a record that doesn't, is an error beside the rest.
-func loadGoals(data string, jobs []*job.Job, evs []events.Event, cache *cost.SpendCache) ([]GoalInfo, []error) {
-	goals, problems, err := goal.List(data)
-	if err != nil {
-		return nil, []error{err}
-	}
-	var errs []error
-	for _, p := range problems {
-		errs = append(errs, p)
-	}
-	out := make([]GoalInfo, 0, len(goals))
-	for _, g := range goals {
-		gi := GoalInfo{Goal: g}
-		if g.Status != goal.Draft {
-			sp, err := cost.GoalSpend(evs, cost.Goal{Slug: g.Slug, Jobs: job.GoalSerials(jobs, g.Slug)}, cache)
-			if err != nil {
-				gi.SpendErr = err.Error()
-			} else {
-				gi.Spend = sp.Dollars()
-			}
-		}
-		if gi.Measures, err = goal.Measures(data, g.Slug); err != nil {
-			errs = append(errs, err)
-		}
-		switch rec, ok, err := director.ReadTick(data, g.Slug); {
-		case err != nil:
-			errs = append(errs, err)
-		case ok:
-			gi.Tick = &rec
-		}
-		if gi.Ticks, err = readTickLogs(data, g.Slug); err != nil {
-			errs = append(errs, err)
-		}
-		out = append(out, gi)
-	}
-	return out, errs
-}
-
-// readTickLogs reads goal slug's collected ticks (state/director/<slug>/ticks/), newest first.
-func readTickLogs(data, slug string) ([]director.TickLog, error) {
-	paths, err := filepath.Glob(filepath.Join(data, goal.StateDir, slug, "ticks", "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	var out []director.TickLog
-	var errs []error
-	for _, p := range paths {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		var t director.TickLog
-		if err := json.Unmarshal(b, &t); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", p, err))
-			continue
-		}
-		out = append(out, t)
-	}
-	slices.SortFunc(out, func(a, b director.TickLog) int { return cmp.Compare(b.N, a.N) })
-	return out, errors.Join(errs...)
-}
 
 // glyphGoal leads a goal's card and its detail pane's status line.
 const glyphGoal = "◎"
@@ -135,8 +49,8 @@ func goalStatusText(g *goal.Goal) string {
 }
 
 // goals are the goals the Goals view lists: those that pass the filter.
-func (m *Model) goals() []*GoalInfo {
-	var out []*GoalInfo
+func (m *Model) goals() []*board.GoalInfo {
+	var out []*board.GoalInfo
 	for i := range m.files.Goals {
 		if g := &m.files.Goals[i]; m.matchesGoal(g) {
 			out = append(out, g)
@@ -146,7 +60,7 @@ func (m *Model) goals() []*GoalInfo {
 }
 
 // matchesGoal reports whether a goal passes the filter, on its slug, title or status.
-func (m *Model) matchesGoal(g *GoalInfo) bool {
+func (m *Model) matchesGoal(g *board.GoalInfo) bool {
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
@@ -162,7 +76,7 @@ func (m *Model) matchesGoal(g *GoalInfo) bool {
 // goalGroup is one section of the Goals view's list.
 type goalGroup struct {
 	title string
-	goals []*GoalInfo
+	goals []*board.GoalInfo
 	rail  *lipgloss.Style
 }
 
@@ -203,7 +117,7 @@ func (m *Model) goalOrder() []string {
 }
 
 // selectedGoal is the goal under the Goals view's cursor, nil when the view is closed or empty.
-func (m *Model) selectedGoal() *GoalInfo {
+func (m *Model) selectedGoal() *board.GoalInfo {
 	if !m.goalsOpen {
 		return nil
 	}
@@ -305,7 +219,7 @@ func (m *Model) goalRunning(slug string) int {
 }
 
 // lastPoint is the goal's last usable measure point.
-func lastPoint(g *GoalInfo) (goal.Point, bool) {
+func lastPoint(g *board.GoalInfo) (goal.Point, bool) {
 	for _, p := range slices.Backward(g.Measures) {
 		if p.Err == "" {
 			return p, true
@@ -329,7 +243,7 @@ func (m *Model) goalWait(slug string) (reconcile.Wait, bool) {
 
 // tickState is where goal g's latest tick is: its record joined with its terminal
 // (TickRecord.Last), TickNone before its first.
-func (m *Model) tickState(g *GoalInfo) director.LastTick {
+func (m *Model) tickState(g *board.GoalInfo) director.LastTick {
 	if g.Tick == nil {
 		return director.LastTick{}
 	}
@@ -340,7 +254,7 @@ func (m *Model) tickState(g *GoalInfo) director.LastTick {
 // directorState is what goal g's director is doing, short, for its card: a running tick, one
 // ended and waiting to be read, a goal not ticking (draft, held, done?, closed), a tick held
 // back ("tick in 3m"), else idle.
-func (m *Model) directorState(g *GoalInfo) (string, lipgloss.Style) {
+func (m *Model) directorState(g *board.GoalInfo) (string, lipgloss.Style) {
 	switch last := m.tickState(g); last.State {
 	case director.TickRunning:
 		return fmt.Sprintf("tick %d running", last.N), stInfo
@@ -362,7 +276,7 @@ func (m *Model) directorState(g *GoalInfo) (string, lipgloss.Style) {
 // goalCallout is what goal g waits on a person for: a held goal (why, and what lifts it), one
 // the director proposed done (accept or reopen), or an active goal past its budget warning.
 // A goal is under Needs you exactly when it returns one; its keys are a subset of goalHints.
-func (m *Model) goalCallout(g *GoalInfo) (callout, bool) {
+func (m *Model) goalCallout(g *board.GoalInfo) (callout, bool) {
 	keys := func(want ...string) []string {
 		var out []string
 		for _, h := range m.goalHints(g) {
@@ -427,8 +341,8 @@ func (m *Model) goalEventDetail(slug, to string) string {
 
 // goalCalloutGoals are the goals with a goalCallout that pass the filter, which the attention
 // list puts at the top of Needs you.
-func (m *Model) goalCalloutGoals() []*GoalInfo {
-	var out []*GoalInfo
+func (m *Model) goalCalloutGoals() []*board.GoalInfo {
+	var out []*board.GoalInfo
 	for _, g := range m.goals() {
 		if _, ok := m.goalCallout(g); ok {
 			out = append(out, g)
@@ -443,7 +357,7 @@ func (m *Model) goalCalloutGoals() []*GoalInfo {
 //
 //	◎ docs-site  Move the docs to the new site (g g)
 //	◆ held: budget · spent $101.20 of $100: raise the budget, then resume
-func (m *Model) goalCalloutBlock(g *GoalInfo, w int) block {
+func (m *Model) goalCalloutBlock(g *board.GoalInfo, w int) block {
 	c, _ := m.goalCallout(g)
 	title := goalStyle(g.Goal.Status).Render(glyphGoal) + " " + stText.Render(g.Goal.Slug+"  "+g.Goal.Title()) + stDim.Render(" (g g)")
 	text := stWarn.Render(glyphInput + " " + strings.Join(strings.Fields(c.text), " "))
@@ -456,7 +370,7 @@ func (m *Model) goalCalloutBlock(g *GoalInfo, w int) block {
 //
 //	◎ port-to-go  Rewrite X from Python to Go
 //	▆▆▆▆▆░░░░░ 62/120 · $111/$350 · ●● 2/4 · idle
-func (m *Model) goalCard(g *GoalInfo, w int) []string {
+func (m *Model) goalCard(g *board.GoalInfo, w int) []string {
 	sel := g.Goal.Slug == m.goalSel
 	title := goalStyle(g.Goal.Status).Render(glyphGoal) + " " + stText.Render(g.Goal.Slug+"  "+g.Goal.Title())
 	state, st := m.directorState(g)
@@ -512,7 +426,7 @@ func meter(f float64, n int, full, empty string, st lipgloss.Style) string {
 
 // spendStyle colours a goal's spend: past its budget in the error colour, past its warning in the
 // warning colour, else muted.
-func spendStyle(g *GoalInfo) lipgloss.Style {
+func spendStyle(g *board.GoalInfo) lipgloss.Style {
 	b := g.Goal.Budget
 	switch {
 	case b.Total <= 0:
@@ -637,7 +551,7 @@ func (m *Model) goalPane(x0, w, h, y0 int) []string {
 // tickScreen is the running tick's screen (s) at the foot of the Goals view's pane, w cells wide
 // and at most h lines: a rule naming the tick, then the screen's last lines. It is nil when s is
 // off or goal g has no running tick.
-func (m *Model) tickScreen(g *GoalInfo, w, h int) []string {
+func (m *Model) tickScreen(g *board.GoalInfo, w, h int) []string {
 	if !m.showScreen || h < 2 || !m.tickRunning(g) {
 		return nil
 	}
@@ -661,7 +575,7 @@ func (m *Model) goalKey() string {
 // next tick waits), the callout, the measure (sparkline, point and bar), the spend against the
 // budget with its warn and hard marks, the workers, the goal's jobs by status, and its tick
 // timeline (ticks.go) with the selected tick expanded under it when tickOpen (tab).
-func (m *Model) goalDetailLines(g *GoalInfo, w int) ([]string, [][]hit) {
+func (m *Model) goalDetailLines(g *board.GoalInfo, w int) ([]string, [][]hit) {
 	var lines []string
 	var hits [][]hit
 	add := func(l string, h []hit) {
@@ -707,7 +621,7 @@ func (m *Model) goalDetailLines(g *GoalInfo, w int) ([]string, [][]hit) {
 
 // goalStatusLine is goal g's state on one line: its status (and hold), the director's current
 // phase (its last tick's), what the director is doing, and why its next tick waits.
-func (m *Model) goalStatusLine(g *GoalInfo) string {
+func (m *Model) goalStatusLine(g *board.GoalInfo) string {
 	gl := g.Goal
 	parts := []string{goalStyle(gl.Status).Render(glyphGoal + " " + goalStatusText(gl))}
 	if ph := goalPhase(g); ph != "" {
@@ -724,7 +638,7 @@ func (m *Model) goalStatusLine(g *GoalInfo) string {
 }
 
 // goalPhase is the director's current phase: the phase its newest collected tick reported.
-func goalPhase(g *GoalInfo) string {
+func goalPhase(g *board.GoalInfo) string {
 	for _, t := range g.Ticks {
 		if t.Phase != "" {
 			return firstLine(t.Phase)
@@ -778,7 +692,7 @@ func barWidth(w, text int) int { return min(detailBar, max(w-labelW-text-6, 0)) 
 
 // measureLine is the goal's measure: its sparkline, last point and, for a passing/total measure,
 // a bar and percentage.
-func (m *Model) measureLine(g *GoalInfo, w int) string {
+func (m *Model) measureLine(g *board.GoalInfo, w int) string {
 	p, ok := lastPoint(g)
 	if !ok {
 		return label("Measure") + stDim.Render("none yet ("+g.Goal.Measure.Command+")")
@@ -798,7 +712,7 @@ func (m *Model) measureLine(g *GoalInfo, w int) string {
 
 // spendLine is the goal's spend against its budget: "$111 of $350", a bar to the budget with the
 // warning mark │ at budget.warn and the hard mark │ at its end, and the percentage spent.
-func (m *Model) spendLine(g *GoalInfo, w int) string {
+func (m *Model) spendLine(g *board.GoalInfo, w int) string {
 	if g.SpendErr != "" {
 		return label("Spend") + stErrText.Render("unknown: "+firstLine(g.SpendErr))
 	}
@@ -838,7 +752,7 @@ func spendBar(f, warn float64, n int, st lipgloss.Style) string {
 
 // workersLine is the goal's workers against its share of max_workers: "2 of a share of 2 (weight
 // 2 of 4, 4 workers) · 1 on a borrowed slot"; "" for a goal that doesn't share.
-func (m *Model) workersLine(g *GoalInfo) string {
+func (m *Model) workersLine(g *board.GoalInfo) string {
 	share, weight, total, ok := m.goalShare(g.Goal.Slug)
 	if !ok {
 		return ""

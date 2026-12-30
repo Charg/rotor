@@ -300,7 +300,7 @@ func ticketsLine(f *job.Job) (string, []hit) {
 }
 
 // verdictText renders a verdict: "✓ satisfied 3/3", and its first unmet criterion.
-func verdictText(v Verdict) string {
+func verdictText(v grade.Verdict) string {
 	glyph, st := glyphFailed, stErrText
 	if v.Verdict == grade.Satisfied {
 		glyph, st = glyphDone, stOK

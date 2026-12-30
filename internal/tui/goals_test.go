@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/events"
@@ -17,7 +18,6 @@ import (
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -82,7 +82,7 @@ func goalBoard(t *testing.T) (*Model, *hctest.Fake) {
 	f.Events = []events.Event{
 		{TS: now.Add(-30 * time.Minute), Ticket: goal.EventKey("docs-site"), From: "active", To: "held", Actor: "rotor", Detail: "spent $101 of $100"},
 	}
-	f.Goals = []GoalInfo{
+	f.Goals = []board.GoalInfo{
 		{Goal: docs, Spend: 101.2, Measures: []goal.Point{{TS: now.Add(-time.Hour), Passing: 8, Total: 10}}},
 		{Goal: port, Spend: 111.4, Measures: pts, Ticks: ticks,
 			Tick: &director.TickRecord{N: 13, State: director.TickDone, Started: now.Add(-2 * time.Hour)}},
@@ -174,7 +174,7 @@ func TestGoldenGoalCallout(t *testing.T) {
 		"fine":    {"status: active\ndone_when: all done\nbudget: {total: 100, warn: 0.5}\n", 40, ""},
 		"paused":  {"status: held\nhold: paused\ndone_when: all done\nbudget: {total: 100}\n", 0, "held: paused"},
 	} {
-		g := &GoalInfo{Goal: parseGoal(t, "g", "G", tc.fm), Spend: tc.spend}
+		g := &board.GoalInfo{Goal: parseGoal(t, "g", "G", tc.fm), Spend: tc.spend}
 		m.files.Events = append(m.files.Events, events.Event{Ticket: goal.EventKey("g"), From: "active", To: "confirm", Detail: "all ported"})
 		c, ok := m.goalCallout(g)
 		if ok != (tc.want != "") || !strings.HasPrefix(c.text, tc.want) {
@@ -249,29 +249,5 @@ func TestGoalBars(t *testing.T) {
 	}
 	if got := ansi.Strip(spendBar(1.4, 0.8, 10, stDim)); got != "████████│█│" {
 		t.Errorf("spend bar over budget %q", got)
-	}
-}
-
-// LoadFiles reads each goal with its measure history, tick record and collected ticks, newest
-// first; a draft goal's spend isn't read.
-func TestLoadGoals(t *testing.T) {
-	data := t.TempDir()
-	testutil.WriteFile(t, data, "goals/port/goal.md", "---\nstatus: active\ndone_when: passing == total\nbudget: {total: 10}\n---\n# Port it\n")
-	testutil.WriteFile(t, data, "goals/later/goal.md", "---\nstatus: draft\ndone_when: x\nbudget: {total: 5}\n---\n# Later\n")
-	testutil.WriteFile(t, data, "state/director/port/measure.jsonl", "{\"ts\":\"2026-01-02T10:00:00Z\",\"passing\":3,\"total\":9}\n")
-	testutil.WriteFile(t, data, "state/director/port/tick.json", "{\"n\":2,\"triggers\":[],\"since\":\"2026-01-02T10:00:00Z\",\"started\":\"2026-01-02T10:00:00Z\",\"state\":\"done\"}\n")
-	testutil.WriteFile(t, data, "state/director/port/ticks/0001.json", "{\"n\":1,\"state\":\"done\",\"summary\":\"first\"}\n")
-	testutil.WriteFile(t, data, "state/director/port/ticks/0002.json", "{\"n\":2,\"state\":\"failed\",\"problem\":\"no result\"}\n")
-	f, err := LoadFiles(data)
-	if err != nil || f.Err != nil {
-		t.Fatal(err, f.Err)
-	}
-	if len(f.Goals) != 2 || f.Goals[0].Goal.Slug != "later" || f.Goals[1].Goal.Slug != "port" {
-		t.Fatalf("goals %+v", f.Goals)
-	}
-	p := f.Goals[1]
-	if len(p.Measures) != 1 || p.Measures[0].Passing != 3 || p.Tick == nil || p.Tick.N != 2 ||
-		len(p.Ticks) != 2 || p.Ticks[0].N != 2 || p.Ticks[1].Summary != "first" {
-		t.Errorf("port: %+v", p)
 	}
 }

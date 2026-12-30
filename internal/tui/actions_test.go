@@ -11,6 +11,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app/apptest"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
@@ -68,7 +69,7 @@ func newActionBoard(t *testing.T, opts Options) *actionBoard {
 // reload feeds the board its files, as the watcher would after a change.
 func (b *actionBoard) reload(t *testing.T) {
 	t.Helper()
-	f, err := LoadFiles(b.root)
+	f, err := board.Load(b.root)
 	if err != nil {
 		t.Fatal(err)
 	}

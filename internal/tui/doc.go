@@ -1,12 +1,13 @@
 // Package tui is rotor's board: a Bubble Tea view of a project's jobs, grouped by what a person has
 // to do with them (or, behind v, placed by status), with their tickets as a checklist and the live
-// state of their agents.
+// state of their agents. What it shows comes from internal/board, which reads the project's files
+// (board.Files); this package draws that and handles input, and reads no job, record or goal itself.
 //
 // The Model is pure state: everything it learns arrives as a message, so tests drive it with Update
 // and render View without a terminal. What feeds it lives outside, as Loops that Run starts next to
 // the program and that post messages with send:
 //
-//   - FilesMsg: the ticket files, event log and verdicts, reloaded whole (WatchFiles).
+//   - FilesMsg: the board's files (board.Files), reloaded whole after every change (WatchFiles).
 //   - CoreMsg: one event from the core subscription (WatchCore).
 //   - NoticeMsg: a one-line status for the status bar, from any loop.
 //   - ReconcileMsg: a reconcile pass, from the reconciler's Loop (Reconcile) when this board holds
@@ -50,8 +51,7 @@
 // like the inbox view: goal cards in the list column (Needs you, Goals, Closed), the selected
 // goal's detail pane beside or under them, its cursor goalSel (a slug) while m.sel holds no job,
 // and the board's selection kept in boardSel. What the board knows of a goal is Files.Goals
-// (GoalInfo: goal.md, live spend read through the file watcher's cost.SpendCache, the measure
-// history and the director's records under state/director/, which the watcher also watches). A
+// (board.GoalInfo; WatchFiles keeps the cost.SpendCache its live spend is read through). A
 // goal is under Needs you, in the Goals view and at the top of the attention list's Needs you
 // (as a card that opens the Goals view), exactly when goalCallout returns a callout: change what
 // needs a person there. The header's goals part ("2 goals · $212/$450") drops before the inbox.
@@ -91,8 +91,7 @@
 // OSC 52 (tea.SetClipboard) and Options.Clipboard, the local clipboard (SystemClipboard), which
 // tests replace with a fake. Every copy goes through copyText, which also sets the notice.
 //
-// Code review on the board (review.go) reads Files.Reviews (the last report, and the reviewers'
-// records while in review, loaded through internal/review). A job in review's card state is
+// Code review on the board (review.go) reads Files.Reviews. A job in review's card state is
 // "reviewing <finished>/<total>" (a failed or skipped reviewer counts as finished; the total is
 // cfg.Reviewers()), then "judging"; back in progress after a send-back it is "changes requested
 // (round <n>/<max>)" (review.SentBack of max_review_rounds). A job failed at review
@@ -105,8 +104,8 @@
 // ((*Model).slotWait); merges_after waits and auto-accept holds are mergeWaiting and autoStatus /
 // autoCallout.
 //
-// A done spike's proposals (proposals.go) come from Files.Proposals (proposal.LoadKept) and its
-// report's ## Conclusion from Report.Conclusion; the board never reads them in a render. A done
+// A done spike's proposals (proposals.go) come from Files.Proposals and its report's ## Conclusion
+// from Report.Conclusion. A done
 // spike with open proposals is the jobCallout case "<n> proposals to triage" with B brainstorm
 // (the triage session, action.ShapeableWith), X close all and e report; its card state is the
 // conclusion. X opens the close-all form (modeCloseAll) for one note that closes every open

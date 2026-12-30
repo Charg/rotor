@@ -1,4 +1,4 @@
-package tui
+package board
 
 import (
 	"encoding/json"
@@ -25,12 +25,6 @@ import (
 	"github.com/Charg/rotor/internal/ticket"
 )
 
-// VerdictDir is where graders write verdicts, relative to the main checkout.
-const VerdictDir = grade.VerdictDir
-
-// PRDir is where the merge watcher keeps its PR snapshots, relative to the main checkout.
-const PRDir = merge.PRDir
-
 // Verdict is a grader's verdict file (grade.VerdictPath): a ticket's, or a whole-unit grader's
 // under the job's ticket.JobID. The board shows whatever decodes, valid or not.
 type Verdict = grade.Verdict
@@ -38,9 +32,9 @@ type Verdict = grade.Verdict
 // Criterion is one acceptance criterion as the grader judged it.
 type Criterion = grade.Criterion
 
-// Files is everything the board reads from the main checkout: the tickets, the event log, the
-// verdicts, the escalation queue and the PR snapshots. It is rebuilt whole on every change, so the
-// board never holds half an update.
+// Files is everything the board reads from the project's data directory: the tickets, the event
+// log, the verdicts, the escalation queue, the PR snapshots and the rest below. It is rebuilt whole
+// on every change, so a front end never holds half an update.
 type Files struct {
 	Store *ticket.Store
 	// Jobs are the jobs the tickets belong to, by serial. A job whose spec failed to
@@ -74,8 +68,8 @@ type Files struct {
 	// Reviews are the jobs' code reviews (a report, or records while in review), by job serial:
 	// only those with one.
 	Reviews map[int]Review
-	// Goals are the project's goals (internal/goal), by slug, each with its live spend, measure
-	// history and director records (loadGoals).
+	// Goals are the project's goals (internal/goal), by slug, each with its live spend (not from
+	// Load), measure history and director records.
 	Goals []GoalInfo
 	// Ships are the repos' ship records (internal/ship), by repo: only those with one.
 	Ships map[string]ship.Record
@@ -86,13 +80,17 @@ type Files struct {
 	Err error
 }
 
-// LoadFiles reads the board's files under the main checkout root. Only a failure to list the
-// tickets is an error; a bad event log or verdict lands in Files.Err.
-func LoadFiles(data string) (Files, error) { return loadFiles(data, nil) }
+// Load reads the board's files under the project's data directory data, without the goals' spend:
+// it reads no transcript, so a one-shot command can call it. Only a failure to list the tickets is
+// an error; a bad event log or verdict lands in Files.Err.
+func Load(data string) (Files, error) { return load(data, nil) }
 
-// loadFiles is LoadFiles reading goal spend through cache (nil: a fresh one), which the file
-// watcher keeps between loads so a reload summarises only the transcripts that grew.
-func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
+// LoadWithSpend is Load with each goal's live spend, read through cache, which a long-running
+// front end keeps between loads so a reload summarises only the transcripts that grew.
+func LoadWithSpend(data string, cache *cost.SpendCache) (Files, error) { return load(data, cache) }
+
+// load reads the files, and the goals' spend unless cache is nil.
+func load(data string, cache *cost.SpendCache) (Files, error) {
 	jobs, err := job.Load(data)
 	if err != nil {
 		return Files{}, err
@@ -168,9 +166,6 @@ func loadFiles(data string, cache *cost.SpendCache) (Files, error) {
 	}
 	if f.Decision, err = reconcile.LoadRecord(data); err != nil {
 		errs = append(errs, err)
-	}
-	if cache == nil {
-		cache = cost.NewSpendCache(cost.ConfigDir(), data)
 	}
 	var gerrs []error
 	f.Goals, gerrs = loadGoals(data, jobs.Jobs, f.Events, cache)
@@ -255,4 +250,30 @@ func readVerdict(data string, id ticket.ID) (Verdict, error) {
 		return Verdict{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return v, nil
+}
+
+// loadShips reads every ship record under data, by repo (ship.LoadAll).
+func loadShips(data string) (map[string]ship.Record, error) {
+	recs, bad, err := ship.LoadAll(data)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, err := range bad {
+		errs = append(errs, err)
+	}
+	return recs, errors.Join(errs...)
+}
+
+// loadPreviews reads every job's preview record under data, by job (preview.LoadAll).
+func loadPreviews(data string) (map[ticket.ID]preview.Record, error) {
+	recs, bad, err := preview.LoadAll(data)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, err := range bad {
+		errs = append(errs, err)
+	}
+	return recs, errors.Join(errs...)
 }

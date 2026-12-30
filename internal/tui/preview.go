@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -99,17 +98,4 @@ func (m *Model) previewKey(key string, f *job.Job) tea.Cmd {
 		return "job " + f.ID() + ": delivery of the preview of " + shipSHA(sha) + " queued", nil
 	}))
 	return nil
-}
-
-// loadPreviews reads every job's preview record under data, by job (preview.LoadAll).
-func loadPreviews(data string) (map[ticket.ID]preview.Record, error) {
-	recs, bad, err := preview.LoadAll(data)
-	if err != nil {
-		return nil, err
-	}
-	var errs []error
-	for _, err := range bad {
-		errs = append(errs, err)
-	}
-	return recs, errors.Join(errs...)
 }

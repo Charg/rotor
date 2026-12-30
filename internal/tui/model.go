@@ -16,6 +16,7 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/grade"
@@ -28,7 +29,7 @@ import (
 // FilesMsg carries a fresh read of the board's files. Err is set when the tickets couldn't be
 // listed at all; the board then keeps what it had.
 type FilesMsg struct {
-	Files Files
+	Files board.Files
 	Err   error
 }
 
@@ -121,7 +122,7 @@ type Model struct {
 
 	width, height int
 
-	files    Files
+	files    board.Files
 	loaded   bool
 	filesErr error
 
@@ -566,7 +567,7 @@ type group struct {
 	// rail is the style of the rail along the section's rows, chosen by what the section means.
 	rail *lipgloss.Style
 	// goals are the goals with a goalCallout, at the top of Needs you (only there).
-	goals []*GoalInfo
+	goals []*board.GoalInfo
 }
 
 // ids are the selection keys of the section's cards, in order.

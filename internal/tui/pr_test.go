@@ -248,21 +248,3 @@ func TestClickPRLineOpensPR(t *testing.T) {
 		t.Errorf("selected %s, want 00002", m.sel)
 	}
 }
-
-func TestLoadFilesReadsPRSnapshots(t *testing.T) {
-	root := t.TempDir()
-	writeTicket(t, root, "jobs/f-00001/issues/01-a.md", "A", "ready")
-	if _, err := merge.SavePRSnapshot(root, ticket.JobID(1), merge.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
-		t.Fatal(err)
-	}
-	f, err := LoadFiles(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := f.PRs[1].URL; got != prURLFor(9) {
-		t.Fatalf("PRs = %+v", f.PRs)
-	}
-	if !relevant(root, root+"/state/pr/00001-00.json") {
-		t.Error("a PR snapshot change isn't relevant to the board")
-	}
-}
