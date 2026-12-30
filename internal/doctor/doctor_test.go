@@ -808,6 +808,10 @@ func TestCheckReview(t *testing.T) {
 	if r.Level != doctor.Fail || !strings.Contains(r.Detail, "codex not found on PATH") || !strings.Contains(r.Fix, "[[reviewer]]") {
 		t.Errorf("missing reviewer program = %+v", r)
 	}
+	custom.ReviewerConfigs = []config.ReviewerConfig{{Name: "security", When: []string{"internal/auth/**", "go.mod"}}}
+	if r = doctor.CheckReview(t.Context(), root, custom, found(), recipes); !strings.Contains(r.Detail, "security (blocking, when internal/auth/** go.mod), tests (blocking)") {
+		t.Errorf("detail %q lacks security's when globs", r.Detail)
+	}
 	custom.ReviewerConfigs = nil
 	custom.Review.Judge.Command = []string{"nix", "develop", "-c", "just", "judge"}
 	if r := doctor.CheckReview(t.Context(), root, custom, found(), recipes); r.Level != doctor.Fail || !strings.Contains(r.Detail, "no judge recipe") {

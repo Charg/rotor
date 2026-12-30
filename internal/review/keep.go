@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/grade"
@@ -16,7 +17,8 @@ import (
 // merge of the base with nothing resolved by hand (grade.WorkerChanges, as a regrade keeps a
 // ticket). It then writes the round's report (Report.Kept naming X, X's findings carried over)
 // and moves the job to merging, reporting true. Anything else is a full review. An approval given
-// under another review config (Report.Config) is one too: the returned note then says so.
+// under another review config (Report.Config) is one too, as is one whose reviewers aren't those that
+// apply to sha's diff (reviewers): the returned note then says so.
 func (s *Stage) keep(ctx context.Context, f *job.Job, round int, sha string, reviewers []config.Reviewer) (string, bool, error) {
 	data := s.data()
 	last, ok, err := LoadReport(data, f.Serial)
@@ -86,6 +88,41 @@ func (s *Stage) onlyBaseMerges(ctx context.Context, from, to string) (bool, erro
 		return false, err
 	}
 	return len(changed) == 0, nil
+}
+
+// changed returns the files of the job's diff against its base at sha, asked of git at most once
+// and only when called; nil when git can't tell, which every reviewer applies to
+// (config.Reviewer.Applies).
+func (s *Stage) changed(ctx context.Context, sha string) func() []string {
+	return sync.OnceValue(func() []string {
+		bases, err := s.baseRefs(ctx)
+		if err != nil {
+			return nil
+		}
+		for _, base := range bases {
+			if files, err := s.D.Git.DiffFiles(ctx, s.root(), base, sha); err == nil {
+				return append([]string{}, files...) // an empty diff is known, not nil
+			}
+		}
+		return nil
+	})
+}
+
+// applies reports whether reviewer r applies to the files changed gives, which is only asked for a
+// reviewer with when globs.
+func applies(r config.Reviewer, changed func() []string) bool {
+	return len(r.When) == 0 || r.Applies(changed())
+}
+
+// applying are the reviewers that apply to the files changed gives, in order.
+func applying(reviewers []config.Reviewer, changed func() []string) []config.Reviewer {
+	var out []config.Reviewer
+	for _, r := range reviewers {
+		if applies(r, changed) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // baseRefs are the refs the base can be found at: origin's copy, then the local branch.

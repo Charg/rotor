@@ -140,6 +140,55 @@ enabled = false
 	}
 }
 
+func TestReviewerWhen(t *testing.T) {
+	root := t.TempDir()
+	testutil.WriteFile(t, root, config.FileName, `
+[[reviewer]]
+name = "docs"
+checks = ["docs match"]
+when = ["docs/**", "README.md"]
+
+[[reviewer]]
+name = "security"
+when = ["internal/auth/**"]
+`)
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := cfg.Reviewers()
+	when := map[string][]string{}
+	for _, r := range rs {
+		when[r.Name] = r.When
+	}
+	if !slices.Equal(when["docs"], []string{"docs/**", "README.md"}) || !slices.Equal(when["security"], []string{"internal/auth/**"}) || when["tests"] != nil {
+		t.Errorf("when = %v", when)
+	}
+	if sec := rs[1]; sec.Name != "security" || !sec.Default || sec.Prompt != "" || sec.Checks != nil {
+		t.Errorf("security = %+v, want the default's focus kept", sec)
+	}
+}
+
+func TestReviewerApplies(t *testing.T) {
+	docs := []string{"docs/**", "README.md"}
+	for name, tc := range map[string]struct {
+		when, changed []string
+		want          bool
+	}{
+		"no when":             {nil, []string{"x.go"}, true},
+		"no when, empty diff": {nil, []string{}, true},
+		"unknown diff":        {docs, nil, true},
+		"empty diff":          {docs, []string{}, false},
+		"a match":             {docs, []string{"x.go", "docs/a/b.md"}, true},
+		"the second glob":     {docs, []string{"README.md"}, true},
+		"no match":            {docs, []string{"x.go", "internal/docs/a.md"}, false},
+	} {
+		if got := (config.Reviewer{When: tc.when}).Applies(tc.changed); got != tc.want {
+			t.Errorf("%s: Applies = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestReviewErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		"duplicate names": {
@@ -169,6 +218,10 @@ func TestReviewErrors(t *testing.T) {
 		"no name": {
 			body: "[[reviewer]]\nchecks = [\"a\"]\n",
 			want: "reviewer 1: must have a name",
+		},
+		"bad when glob": {
+			body: "[[reviewer]]\nname = \"security\"\nwhen = [\"internal/[\"]\n",
+			want: `reviewer "security": when "internal/["`,
 		},
 		"zero review rounds": {
 			body: "max_review_rounds = 0\n",

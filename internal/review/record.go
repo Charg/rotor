@@ -21,6 +21,9 @@ const (
 	Done = "done"
 	// Gave up: its output was unusable twice (Record.Problem): a failed reviewer, or a failed judge.
 	GaveUp = "failed"
+	// Skipped: the reviewer doesn't apply to the round's diff (config.Reviewer.Applies), so nothing
+	// was started for it. Also its status in the report (ReviewerStatus).
+	Skipped = "skipped"
 )
 
 // Record is what rotor remembers about one reviewer (or the judge) of a job's review round, so a

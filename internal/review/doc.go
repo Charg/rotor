@@ -9,12 +9,20 @@
 // neither.
 //
 // The step is Stage (the reconciler's Reviewer, action Review). A review round is the job's n-th
-// entry into review (RoundOf); every enabled reviewer starts at once, the judge only once each has
-// reported or failed, and each agent's progress is its record, state/reviewers/<NNNNN>-<name>.json
-// (RecordPath, -judge for the judge). Reviewers carry hc.RoleReviewer, the judge hc.RoleJudge, both
+// entry into review (RoundOf); every enabled reviewer that applies starts at once, the judge
+// only once each has reported, failed or been skipped, and each agent's progress is its record,
+// state/reviewers/<NNNNN>-<name>.json (RecordPath, -judge for the judge). Reviewers carry hc.RoleReviewer, the judge hc.RoleJudge, both
 // with hc.LabelJob and hc.LabelReviewer (the reviewer's name, or judge); their tabs are
 // r-<NNNNN>-<name> and j-<NNNNN>. Each works in its own review worktree (dispatch.ReviewWorktree)
 // and gets ROTOR_SLOT through dispatch.SlotEnv.
+//
+// A reviewer with when globs applies to a round only when the job's diff against its base at the
+// round's commit (base...sha, origin's copy of the base first) changes a file one of them matches
+// (config.Reviewer.Applies); one without always does, and every one does when git can't give the
+// diff. One that doesn't is skipped: its record is written once with State Skipped and no agent,
+// worktree or slot, the step's note names it, the judge's prompt leaves it out and the report lists
+// it as skipped. That is decided once per round. When every reviewer is skipped no judge runs: rotor
+// writes the approved report itself and logs "review: no reviewer applies".
 //
 // An agent writes to $ROTOR_FINDINGS (state/findings/, live, removed when the job leaves review);
 // rotor keeps each reviewer's findings and the judge's report per round in state/reviews/
@@ -34,9 +42,10 @@
 // kept naming X and logs "approval kept from <X>" (Stage's keep). A changes_requested report never
 // carries over. Nor does an approval given under another review config: Report.Config is a
 // grade.Fingerprint of the judge's command and of each reviewer the round covered (name, blocking,
-// focus text, command; currentConfig), each part taken when its agent was launched (Record.Config).
-// A different one is a full review, and the step's note says "approval not kept: review config
-// changed". A report from before fingerprints has none and counts as unchanged, so upgrading rotor
+// focus text, command; currentConfig), never a skipped one, each part
+// taken when its agent was launched (Record.Config). A different one is a full review, and the step's note says "approval not kept: review config
+// changed"; so is a head whose diff brings in a reviewer the approval skipped, or drops one it
+// covered. A report from before fingerprints has none and counts as unchanged, so upgrading rotor
 // reviews nothing again; the kept report then carries the current one.
 //
 // When a review worktree can't get a slot (slot.ErrNone), Stage starts nothing for that agent and

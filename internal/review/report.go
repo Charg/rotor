@@ -28,7 +28,7 @@ const (
 	ChangesRequested = "changes_requested"
 )
 
-// Reviewer statuses in a report.
+// Reviewer statuses in a report, beside Skipped.
 const (
 	Reported = "reported"
 	Failed   = "failed"
@@ -74,7 +74,7 @@ type Findings struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// ReviewerStatus is how a reviewer did in a round: it reported, or failed twice.
+// ReviewerStatus is how a reviewer did in a round: it reported, failed twice, or was skipped.
 type ReviewerStatus struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`

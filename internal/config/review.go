@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+
+	"github.com/Charg/rotor/internal/touches"
 )
 
 // Review is [review]: the code review stage a satisfied grade moves a reviewed kind's job to
@@ -43,6 +45,9 @@ type ReviewerConfig struct {
 	Enabled *bool `toml:"enabled"`
 	// Command is the reviewer's own command; empty means ReviewCommand.
 	Command []string `toml:"command"`
+	// When are touches globs: when set, the reviewer runs in a round only when the job's diff
+	// against its base changes a file one of them matches (Reviewer.Applies).
+	When []string `toml:"when"`
 }
 
 // Reviewer is one enabled reviewer, resolved (Reviewers).
@@ -59,6 +64,20 @@ type Reviewer struct {
 	Blocking bool
 	// Command is the reviewer's command, every fallback applied.
 	Command []string
+	// When are the touches globs of the files the reviewer runs for, none for every change. Whether
+	// it runs in a round is Applies.
+	When []string
+}
+
+// Applies reports whether r reviews a change of the files changed: always with no When, or when
+// changed is nil (the files aren't known), else when one of When matches one of them.
+func (r Reviewer) Applies(changed []string) bool {
+	if len(r.When) == 0 || changed == nil {
+		return true
+	}
+	return slices.ContainsFunc(changed, func(f string) bool {
+		return slices.ContainsFunc(r.When, func(g string) bool { return touches.Match(g, f) })
+	})
 }
 
 // JudgeName is the name reserved for the judge: no reviewer may take it.
@@ -131,6 +150,7 @@ func (c Config) Reviewers() []Reviewer {
 			if len(rc.Command) > 0 {
 				r.Command = rc.Command
 			}
+			r.When = rc.When
 		}
 		if len(r.Command) == 0 {
 			r.Command = c.ReviewCommand()
@@ -160,7 +180,8 @@ func (c Config) reviewerPrompt(p string) string {
 
 // validateReview checks the review settings: commands that name a program, and reviewers with a
 // valid, unique name other than the judge's, and exactly one of prompt (an existing file) or
-// checks. A reviewer named after a default may have neither: it keeps the default's focus.
+// checks, and valid when globs. A reviewer named after a default may have neither prompt nor
+// checks: it keeps the default's focus.
 func (c Config) validateReview() []error {
 	var errs []error
 	for _, a := range []struct {
@@ -204,6 +225,11 @@ func (c Config) validateReview() []error {
 		}
 		if len(r.Command) > 0 && r.Command[0] == "" {
 			errs = append(errs, fmt.Errorf("%s: command must name a program", name))
+		}
+		for _, g := range r.When {
+			if err := touches.Valid(g); err != nil {
+				errs = append(errs, fmt.Errorf("%s: when %q: %w", name, g, err))
+			}
 		}
 	}
 	return errs

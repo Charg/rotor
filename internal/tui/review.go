@@ -212,6 +212,8 @@ func (m *Model) reviewLines(f *job.Job) []string {
 				out = append(out, "  "+stInfo.Render(glyphWorking)+" "+name+stDim.Render(" running"))
 			case rec.State == review.GaveUp:
 				out = append(out, "  "+stErrText.Render(glyphFailed)+" "+name+stErrText.Render(" failed")+problem(rec.Problem))
+			case rec.State == review.Skipped:
+				out = append(out, "  "+skippedText(name))
 			default:
 				out = append(out, "  "+stOK.Render(glyphDone)+" "+name+stDim.Render(" reported"))
 			}
@@ -227,9 +229,12 @@ func (m *Model) reviewLines(f *job.Job) []string {
 			if i == 0 {
 				lead = head
 			}
-			if s.Status == review.Failed {
+			switch s.Status {
+			case review.Failed:
 				out = append(out, lead+stErrText.Render(glyphFailed)+" "+s.Name+stErrText.Render(" failed")+problem(s.Problem))
-			} else {
+			case review.Skipped:
+				out = append(out, lead+skippedText(s.Name))
+			default:
 				out = append(out, lead+stOK.Render(glyphDone)+" "+s.Name+stDim.Render(" reported"))
 			}
 		}
@@ -268,6 +273,11 @@ func (m *Model) reviewLines(f *job.Job) []string {
 		out = append(out, "  "+stDim.Render(fmt.Sprintf("%d rejected", n)))
 	}
 	return out
+}
+
+// skippedText is a reviewer that didn't apply to its round's diff (review.Skipped), muted.
+func skippedText(name string) string {
+	return stDim.Render(glyphIdle + " " + name + " skipped: no change matches when")
 }
 
 // findingText is one finding on a line: its id, reviewer, title and file:line.

@@ -11,7 +11,8 @@ import (
 
 // CheckReview is the code review check `rotor doctor` reports: off when [review] is disabled;
 // otherwise whether every enabled reviewer's command and the judge's will run (each argv checked
-// as a command, as CheckSetup checks setup's), listing the reviewers as blocking or advisory. Review
+// as a command, as CheckSetup checks setup's), listing the reviewers as blocking or advisory, with
+// their when globs. Review
 // on with every reviewer disabled warns: jobs go straight to merging.
 func CheckReview(ctx context.Context, root string, cfg config.Config, lookPath func(string) (string, error), recipes RecipeLister) Result {
 	const name = "review"
@@ -34,6 +35,9 @@ func CheckReview(ctx context.Context, root string, cfg config.Config, lookPath f
 		mode := "advisory"
 		if r.Blocking {
 			mode = "blocking"
+		}
+		if len(r.When) > 0 {
+			mode += ", when " + strings.Join(r.When, " ")
 		}
 		listed = append(listed, fmt.Sprintf("%s (%s)", r.Name, mode))
 	}

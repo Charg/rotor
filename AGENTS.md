@@ -211,7 +211,8 @@ No code path dispatches, grades or reviews a single ticket.
 - The board copies to the clipboard only through `(*Model).copyText` (OSC 52 plus the local
   `Options.Clipboard`, a fake in tests). See `internal/tui`.
 - Code review settings are read only through `cfg.Reviewers()`, `cfg.ReviewCommand()` and
-  `cfg.JudgeCommand()` (`internal/config/review.go`).
+  `cfg.JudgeCommand()` (`internal/config/review.go`); whether a reviewer runs in a round is
+  `Reviewer.Applies` over the round's diff. See `internal/review`.
 - Read Claude Code transcripts only through `internal/cost`; a new agent role's start note must
   match a `cost.Refs` pattern (a goal director's tick or fork, `cost.GoalRefs`). Past grading verdicts come from `state/rounds/`, never transcripts.
 - rotor never calls an issue tracker's API: a job's refs are references only (`internal/job`).

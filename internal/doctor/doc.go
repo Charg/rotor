@@ -20,7 +20,7 @@
 // and grader is a Warn, never a Fail; CheckJudgeIndependence is the same advice for the judge
 // (through the shared independence). CheckReview reports code review: off when disabled, else every
 // enabled reviewer's and the judge's command through checkCommands (the resolved cfg.Reviewers()
-// and cfg.JudgeCommand()), listing each reviewer as blocking or advisory.
+// and cfg.JudgeCommand()), listing each reviewer as blocking or advisory, with its when globs.
 //
 // The version checks ("rotor version", "gh version", "agent CLI <program>", and the version parts
 // of "core version" and "herdr app", versions.go) look each tool's latest release up only through

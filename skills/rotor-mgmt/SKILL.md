@@ -103,8 +103,8 @@ The report is the JSON file the line names, `state/reports/<NNNNN>.json` (every 
 kept under `state/reviews/`). Read its `verdict`, then its `findings` by `severity`:
 `blocking` ones (each with `evidence`, a `fix` and the `reviewer` that raised it) are what kept
 the job out of merging; `advisory` ones are optional; `pre-existing` ones were filed as
-concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported and
-who failed.
+concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported,
+who failed and who was skipped (the change touches none of its `when` paths).
 
 1. Read the blocking findings and the code they cite, on the job's branch.
 2. Write the handoff summary as for any failure (steps above).

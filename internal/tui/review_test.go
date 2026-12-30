@@ -86,6 +86,7 @@ func reviewBoard(t *testing.T) *actionBoard {
 	report(14, review.Report{Verdict: review.ChangesRequested, SHA: "bbb", Round: 3, Reviewers: []review.ReviewerStatus{
 		{Name: "correctness", Status: review.Reported}, {Name: "security", Status: review.Reported},
 		{Name: "tests", Status: review.Failed, Problem: "invalid findings: not JSON"},
+		{Name: "docs", Status: review.Skipped},
 	}, Findings: []review.Finding{
 		blocking,
 		{ID: "A1", Reviewer: "design", Severity: review.Advisory, Title: "Name the pager's state", File: "pager.go"},
@@ -163,6 +164,7 @@ func TestGoldenReviewExpanded(t *testing.T) {
 	golden(t, "review_expanded", out)
 	pane := strings.Join(paneLines(t, out, "─ 00014"), "\n")
 	for _, w := range []string{"Review   ✓ correctness reported", "✗ tests failed: invalid findings: not JSON",
+		"○ docs skipped: no change matches when",
 		"Report   changes requested · round 3 · 1 blocking, 1 advisory, 1 pre-", "         existing, 2 rejected; failed: tests", "state/reports/00014.json",
 		"Blocking", "B1 Off by one in the pager (correctness, pager.go:41)", "Advisory", "A1 Name the pager's state (design, pager.go)",
 		"Pre-existing", "P1 Token logged at debug (security)", "2 rejected"} {
@@ -195,6 +197,20 @@ func TestReviewExpandedInReview(t *testing.T) {
 	pane = strings.Join(paneLines(t, b.Render(), "─ 00012"), "\n")
 	if !strings.Contains(pane, "✓ performance reported") || !strings.Contains(pane, "● judge running") {
 		t.Errorf("judging pane:\n%s", pane)
+	}
+}
+
+// A skipped reviewer counts as finished on the card and has its own line in the expanded pane.
+func TestReviewSkippedReviewer(t *testing.T) {
+	b := reviewBoard(t)
+	b.files.Reviews[11].Records["design"] = review.Record{Round: 1, SHA: "abc", State: review.Skipped}
+	if got := ansi.Strip(b.reviewState(b.files.Jobs[11])); !strings.HasPrefix(got, "● reviewing 3/5") {
+		t.Errorf("card state = %q", got)
+	}
+	b.pickJob(t, 11)
+	send(t, b.Model, tea.WindowSizeMsg{Width: 140, Height: 44}, key("tab"))
+	if pane := strings.Join(paneLines(t, b.Render(), "─ 00011"), "\n"); !strings.Contains(pane, "○ design skipped: no change matches when") {
+		t.Errorf("pane:\n%s", pane)
 	}
 }
 
