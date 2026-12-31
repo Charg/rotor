@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lasting, loadBoard, noticesOf, placeOf, rowsOf, titleOf, toneColor } from "../rotor/model.js";
+import { headerOf, lasting, loadBoard, noticesOf, paneTitle, placeOf, rowsOf, titleOf, toneColor } from "../rotor/model.js";
 import { board, FOLDER, here, job, printed, refused } from "./board.js";
 
 const place = (folders = [FOLDER], machine = null) => ({ folders, machine });
@@ -172,6 +172,33 @@ test("the folder prop fixes the folder, and another machine's space has none", (
   spaces[0].machine = "vps";
   assert.deepEqual(placeOf({}, spaces, panes, null), { folders: [], machine: "vps", pin: "s1" });
   assert.deepEqual(placeOf({ folder: "/fixed" }, spaces, panes, null), { folders: ["/fixed"], machine: null, pin: "s1" });
+});
+
+test("the header: the reconciler's state, the first of those that hold", () => {
+  const down = { reconciler: { stale: true } }, paused = { paused: { by: "chris" } }, limited = { limited: { text: "usage limit" } };
+  for (const [more, text, tone] of [
+    [{}, "running", "good"], [down, "not running", "bad"], [{ reconciler: null }, "not running", "bad"], [paused, "paused", "warn"], [limited, "limited", "warn"],
+    [{ ...down, ...paused }, "not running", "bad"], [{ ...down, ...limited }, "not running", "bad"], [{ ...paused, ...limited }, "paused", "warn"],
+  ]) assert.deepEqual(headerOf(board({}, more)).state, { text, tone }, JSON.stringify(more));
+});
+
+test("the header: open concerns when there are any, the version, and the project unless the pane is called it", () => {
+  assert.deepEqual([undefined, 0, 1, 12].map((open_concerns) => headerOf(board({}, { open_concerns })).concerns), ["", "", "1 open concern", "12 open concerns"]);
+  assert.equal(headerOf(board()).version, "rotor 1.2.3");
+  assert.deepEqual([null, "rotor", "demo"].map((title) => headerOf(board(), title).project), ["demo", "demo", ""]);
+});
+
+test("the pane's title is its name or the mod's, when it is known which pane this is", () => {
+  const { spaces, panes } = here();
+  const title = (...mods) => paneTitle(spaces, [panes[0], ...mods.map((m) => ({ ...panes[1], title: "rotor", name: null, ...m }))], "s1");
+  assert.equal(title({}), "rotor");
+  assert.equal(title({ name: "demo" }), "demo");
+  assert.equal(title({}, { tab: "a" }), "rotor");
+  assert.equal(title({}, { tab: "a", name: "demo" }), null);
+  // One in another space is another copy.
+  assert.equal(title({}, { tab: "z", name: "demo" }), "rotor");
+  assert.equal(title(), null);
+  assert.equal(paneTitle(spaces, panes, null), null);
 });
 
 test("notices: none on a good board, and one for each thing wrong", () => {

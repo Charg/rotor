@@ -23,10 +23,19 @@ test("a loaded board draws its sections and jobs", async () => {
   })) });
   assert.match(mod.draw().text, /Loading/);
   const tree = await mod.idle();
-  assert.match(tree.text, /demo .*Needs you 1 00001 Title of 00001 x which one\? Running 1 00002 Title of 00002 working x ▸ Done 12\s*$/);
+  assert.match(tree.text, /^running demo  rotor 1\.2\.3 Needs you 1 00001 Title of 00001 x which one\? Running 1 00002 Title of 00002 working x ▸ Done 12\s*$/);
   const state = [...tree.find("rotor-job-00002").all()].find((el) => el.nodes[0] === "working");
   assert.equal(state.styles.text_color, "#working");
   assert.deepEqual(mod.app.commands[0], ["rotor", "-C", FOLDER, "board", "--json"]);
+});
+
+test("the header leaves out a project the pane is named after, and counts concerns", async () => {
+  const place = here();
+  Object.assign(place.panes[1], { title: "rotor", name: null });
+  const mod = await mount({ ...place, exec: () => printed(board({}, { open_concerns: 2, paused: { by: "chris" }, project: "rotor" })) });
+  assert.match((await mod.idle()).text, /^paused 2 open concerns  rotor 1\.2\.3 Paused by chris/);
+  mod.app.panes = [place.panes[0], { ...place.panes[1], name: "board" }];
+  assert.match(mod.draw().text, /^paused 2 open concerns rotor  rotor 1\.2\.3/);
 });
 
 test("an empty board draws one line and no headings", async () => {

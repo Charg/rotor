@@ -202,6 +202,31 @@ const clock = (ms) => {
   return `${two(at.getHours())}:${two(at.getMinutes())}`;
 };
 
+// paneTitle is what the app titles this copy of the mod, in space pin: its name, or the mod's. null when
+// it isn't known: a copy docked in the layout is in no space, and with several in a space the app doesn't
+// say which this one is.
+export function paneTitle(spaces, panes, pin) {
+  const tabs = spaces.find((s) => s.id === pin)?.tabs ?? [];
+  const titles = new Set(panes.filter((p) => p.mod === MOD && tabs.some((tab) => tab.id === p.tab)).map((p) => p.name || p.title));
+  return titles.size === 1 ? ([...titles][0] ?? null) : null;
+}
+
+// headerOf is the header's parts. state is the first that holds of not running, paused and limited:
+// noticesOf says what to do about each. project is "" when the pane's title says it already.
+export function headerOf(doc, title = null) {
+  const concerns = doc.open_concerns ?? 0;
+  let state = { text: "running", tone: "good" };
+  if (!doc.reconciler || doc.reconciler.stale) state = { text: "not running", tone: "bad" };
+  else if (doc.paused) state = { text: "paused", tone: "warn" };
+  else if (doc.limited) state = { text: "limited", tone: "warn" };
+  return {
+    state,
+    concerns: concerns ? `${concerns} open ${concerns === 1 ? "concern" : "concerns"}` : "",
+    project: doc.project === title ? "" : doc.project,
+    version: `rotor ${doc.version}`,
+  };
+}
+
 // noticesOf is what the person should know about the list as a whole, each a tone and a text. failure
 // is why the last reload failed, when the list shown is the one loaded before it, at at.
 export function noticesOf(doc, failure, at) {

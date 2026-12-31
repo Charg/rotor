@@ -11,11 +11,14 @@ export function scrolling(id, content) {
     .child(Scrollbar.vertical(id).absolute().inset_0());
 }
 
-export function header(t, doc) {
-  return h_flex().flex_none().h(42).px(14).gap(8).items_center().border_b(1).border_color(t.border)
-    .child(div().font_semibold().child(doc.project))
+// header draws the parts headerOf gives.
+export function header(t, { state, concerns, project, version }) {
+  return h_flex().flex_none().h(42).px(14).gap(10).items_center().border_b(1).border_color(t.border)
+    .child(div().flex_none().font_semibold().text_color(toneColor(t, state.tone)).child(state.text))
+    .when(Boolean(concerns), (el) => el.child(div().flex_none().text_color(t.muted).child(concerns)))
+    .when(Boolean(project), (el) => el.child(div().flex_initial().min_w(0).truncate().text_color(t.dim).child(project)))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(t.dim).child(`rotor ${doc.version}`));
+    .child(div().flex_none().text_size(11).text_color(t.dim).child(version));
 }
 
 export function heading(t, row) {

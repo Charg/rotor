@@ -4,8 +4,8 @@ import { View, div } from "gpui-kit";
 import { h_flex, ScrollHandle, Textarea, TextareaState, TextView, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, settings, spaces, theme, watchFolder, window } from "herdr";
 import {
-  actionOf, commandOf, detailOf, DONE, jobsOf, loadBoard, MORE, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, picksOf, placeOf,
-  prURL, rowsOf, showCommand, specOf, ticketTextOf, toneColor,
+  actionOf, commandOf, detailOf, DONE, headerOf, jobsOf, loadBoard, MORE, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, paneTitle,
+  picksOf, placeOf, prURL, rowsOf, showCommand, specOf, ticketTextOf, toneColor,
 } from "./model.js";
 import { button, fold, header, heading, message, note, notice, part, partTitle, pickable, scrolling } from "./ui.js";
 
@@ -445,7 +445,7 @@ export default class Rotor extends View {
     if (!this.board) return root.child(this.failure ? message(t, this.failure) : note(t, "Loading the board…"));
     const { doc, at } = this.board;
     return root
-      .child(header(t, doc))
+      .child(header(t, headerOf(doc, paneTitle(spaces(), panes(), this.pinned))))
       .children(noticesOf(doc, this.failure, at).map((n) => notice(t, n)))
       .child(h_flex().flex_1().min_h(0).w_full()
         .when(this.wide || !this.job, (el) => el.child(this.list(t)))
