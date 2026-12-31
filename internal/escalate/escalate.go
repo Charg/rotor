@@ -8,6 +8,20 @@
 // doesn't matter which code path failed a job. Each escalation has a key built from the event that
 // caused it; the queue file records every key ever queued and how it ended, so a board that
 // restarts neither repeats nor loses one.
+//
+// Goals escalate too (goal.go, DetectGoals, from goal.md, the event log and the measure history):
+// "rotor: goal-<hold> <slug> <reason>" for each hold but paused, "rotor: goal-budget-warn",
+// "rotor: goal-confirm <slug>" (a person accepts it) and "rotor: goal-measure-broken <slug>" (no
+// number twice at one head). Their Subject is the goal's slug, their delivery is logged on the
+// goal's event key (goal.EventKey), and one whose goal left that state before delivery is dropped.
+//
+// So do shipped repos (ship.go, DetectShips, from each repo's ship record): "rotor: ship-failed
+// <repo> <sha>" once per failed commit, and "rotor: deliver-failed <repo> <sha>" once a pending
+// delivery has failed for DeliverFailedAfter. Their delivery is logged on the repo's ship key
+// (ship.EventKey); one whose record moved on before delivery is dropped. A merging job's preview
+// delivery ([preview], preview.go, DetectPreviews) escalates the same way as "rotor:
+// deliver-failed <NNNNN> <sha> (preview of job <NNNNN>)", with Job set and Repo unset, logged on
+// the job's own key.
 package escalate
 
 import (
@@ -26,6 +40,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/review"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -116,7 +131,8 @@ type Escalation struct {
 	Key   string `json:"key"`
 	Event Event  `json:"event"`
 	// Subject is a job serial (00003) for failed, stalled and needs-input, a job directory
-	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern.
+	// (rotor-00001) for job-done, a ticket ID (00004/02) for concern, "<repo> <short sha>" for
+	// ship-failed and deliver-failed, "<NNNNN> <short sha>" for a preview's deliver-failed.
 	Subject string `json:"subject"`
 	// Kind and Report are set on a job-done for a kind that delivers a report (a spike): the
 	// kind, and the report's absolute path (<data>/jobs/<dir>/report.md). On a failed for a job
@@ -131,16 +147,31 @@ type Escalation struct {
 	RateLimitType string    `json:"rate_limit_type,omitempty"`
 	Lifts         time.Time `json:"lifts,omitzero"`
 	// Job and Agent are set on a limited poisoned escalation: the job whose agent's replacement
-	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain).
+	// couldn't carry on after the hold either, and that agent (limit.ParseBrickedAgain). Job
+	// alone is set on a preview's deliver-failed: the job whose preview it is.
 	Job   string `json:"job,omitempty"`
 	Agent string `json:"agent,omitempty"`
 	// Head and Checks are set on a cancelled escalation: the PR head and the labels of the
 	// checks that keep being cancelled there.
 	Head   string `json:"head,omitempty"`
 	Checks string `json:"checks,omitempty"`
+	// Reason is set on a goal escalation (Subject the goal's slug): why it is held, the budget
+	// warning, or the broken measure's error; and on a ship escalation: the failed build's tail,
+	// or the delivery's last error.
+	Reason string `json:"reason,omitempty"`
+	// Repo is set on a ship escalation (Head its full sha); Since and Tries on a deliver-failed:
+	// its first failure and how many tries failed.
+	Repo  string    `json:"repo,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+	Tries int       `json:"tries,omitempty"`
 	// Data is the project's data directory, set on a job-done: its line names the job's
 	// directory and the results under it.
 	Data string `json:"data,omitempty"`
+	// Conclusion and Proposals are set on a done spike's job-done: its report's ## Conclusion
+	// (job.Conclusion) and how many proposals it kept (internal/proposal). A spike done before
+	// proposals has no conclusion, and its line names only the report.
+	Conclusion string `json:"conclusion,omitempty"`
+	Proposals  int    `json:"proposals,omitempty"`
 	// rekeyed is set on a job-done for a job with frontmatter, whose key moved from its
 	// last ticket done to its own done: one already delivered for it under another key may cover
 	// this one (see Relay.Run). A derived job's key never moved, so it is never set there.
@@ -153,6 +184,15 @@ type Escalation struct {
 
 // Line is the message mgmt is sent.
 func (e Escalation) Line() string {
+	if isGoal(e.Event) {
+		return e.goalLine()
+	}
+	if e.isPreview() {
+		return e.previewLine()
+	}
+	if isShip(e.Event) {
+		return e.shipLine()
+	}
 	see := "rotor job show " + e.Subject
 	switch e.Event {
 	case Failed:
@@ -160,6 +200,10 @@ func (e Escalation) Line() string {
 			return fmt.Sprintf("rotor: %s %s at %s - see %s and %s", e.Event, e.Subject, e.Stage, e.Report, see)
 		}
 	case JobDone:
+		if e.Report != "" && e.Conclusion != "" {
+			return fmt.Sprintf("rotor: %s %s (%s, %s) - %s - see %s", e.Event, e.Subject, e.Kind,
+				proposalCount(e.Proposals), oneLine(e.Conclusion, conclusionMax), e.Report)
+		}
 		if e.Report != "" {
 			return fmt.Sprintf("rotor: %s %s (%s) - see %s", e.Event, e.Subject, e.Kind, e.Report)
 		}
@@ -177,6 +221,30 @@ func (e Escalation) Line() string {
 		return fmt.Sprintf("rotor: %s %s - required checks keep being cancelled on %s: %s - see %s", e.Event, e.Subject, head, e.Checks, see)
 	}
 	return fmt.Sprintf("rotor: %s %s - see %s", e.Event, e.Subject, see)
+}
+
+// conclusionMax is how many characters of a spike's conclusion its job-done line carries.
+const conclusionMax = 200
+
+// proposalCount is "no proposals", "1 proposal" or "<n> proposals".
+func proposalCount(n int) string {
+	switch n {
+	case 0:
+		return "no proposals"
+	case 1:
+		return "1 proposal"
+	}
+	return fmt.Sprintf("%d proposals", n)
+}
+
+// oneLine collapses s's whitespace to single spaces and cuts it to at most limit characters,
+// ending a cut one with "…".
+func oneLine(s string, limit int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > limit {
+		return strings.TrimSpace(string(r[:limit-1])) + "…"
+	}
+	return s
 }
 
 // limitedLine is a limited escalation's line.
@@ -197,6 +265,19 @@ func (e Escalation) limitedLine() string {
 		"the interrupted ones - see rotor limit", e.Event, what, e.Lifts.Local().Format("2006-01-02 15:04"))
 }
 
+// goalLine is a goal escalation's line: "rotor: goal-<event> <slug> <reason> - see ...".
+func (e Escalation) goalLine() string {
+	what := e.Subject
+	if r := strings.Join(strings.Fields(e.Reason), " "); r != "" {
+		what += " " + r
+	}
+	see := "see rotor goal status " + e.Subject
+	if e.Event == GoalConfirm {
+		see = "a person accepts it with rotor goal accept " + e.Subject + " - " + see
+	}
+	return fmt.Sprintf("rotor: %s %s - %s", e.Event, what, see)
+}
+
 func (e Escalation) String() string { return string(e.Event) + " " + e.Subject }
 
 // key builds an escalation's key. at is the time of the event-log transition that caused it, as
@@ -213,7 +294,8 @@ func key(ev Event, subject string, at time.Time) string {
 //     code review names the stage and the review report;
 //   - job-done, for each other job that is done, keyed by its last transition into done
 //     (the "<NNNNN> done" entry in the log), so one that is reopened and done again makes a new
-//     key. A kind that delivers a report (a spike) names its kind and report.md. A job whose tickets are all done but which is still in progress, grading or in
+//     key. A kind that delivers a report (a spike) names its kind and report.md, and,
+//     when the report has a ## Conclusion, its kept proposal count and the conclusion on one line. A job whose tickets are all done but which is still in progress, grading or in
 //     merging raises nothing. A job without frontmatter (status derived, done*) is done exactly
 //     when its tickets all parsed and are all done; it is keyed by the last of their transitions
 //     into done, so a ticket added later and done again makes a new key;
@@ -328,6 +410,12 @@ func Detect(store *job.Store, evs []events.Event) []Escalation {
 				e := Escalation{Key: key(JobDone, dir, at), Event: JobDone, Subject: dir, Data: store.Data, rekeyed: true, since: since[f.ID()]}
 				if p := f.Playbook(); p.Deliverable == job.DeliverReport {
 					e.Kind, e.Report = p.Kind, job.ReportPath(f)
+					if b, err := os.ReadFile(e.Report); err == nil {
+						e.Conclusion = job.Conclusion(b)
+					}
+					// The count is of the kept proposals that parse; the rest surface in triage.
+					ps, _ := proposal.LoadKept(f)
+					e.Proposals = len(ps)
 				}
 				out = append(out, found{e, at})
 			}

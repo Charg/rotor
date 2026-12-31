@@ -117,6 +117,11 @@ func (h *hook) WatchMerge(_ context.Context, id ticket.ID) (string, error) {
 	return h.detail, nil
 }
 
+func (h *hook) WatchFailed(_ context.Context, id ticket.ID) (string, error) {
+	h.calls = append(h.calls, id)
+	return h.detail, nil
+}
+
 type worktrees []string
 
 func (w worktrees) Worktrees(context.Context, string) ([]string, error) { return w, nil }

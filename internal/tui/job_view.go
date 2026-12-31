@@ -10,15 +10,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/merge"
-	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
-
-// phaseOrder is the order a job card counts its graders' phases in.
-var phaseOrder = []hc.Phase{hc.PhaseWorking, hc.PhaseBooting, hc.PhaseBlocked, hc.PhaseIdle, hc.PhaseError, hc.PhaseExited, hc.PhaseUnknown}
 
 // jobTitle is a job's title as the job view heads it: its serial and title, and its kind when it
 // has one.
@@ -64,6 +60,12 @@ func (m *Model) jobCardHits(f *job.Job, w int) ([]string, [][]hit) {
 	}
 
 	st, refs := m.cardState(f)
+	if b := m.previewBadge(f); b != "" {
+		if st != "" {
+			b = stDim.Render(" · ") + b
+		}
+		st += b
+	}
 	meta, x0 := m.cardMeta(f, ansi.StringWidth(st), w-2)
 	stateHits := slices.Clone(card)
 	for _, r := range refs {
@@ -95,9 +97,14 @@ func (m *Model) cardMeta(f *job.Job, stateW, room int) (string, int) {
 		try = fmt.Sprintf("try %d", f.Attempts)
 	}
 	repo, refs := m.jobRepo(f), cardRefs(f)
+	var gtag string
+	if f.Goal != "" && m.goalFilter == "" {
+		gtag = stDim.Render(glyphGoal + " " + f.Goal)
+	}
 	var meta string
 	for _, parts := range [][]string{
-		{repo, refs, dots, ago, try}, {repo, refs, dots, ago}, {repo, refs, count, ago}, {repo, refs, count}, {repo, refs}, {repo}, nil,
+		{repo, gtag, refs, dots, ago, try}, {repo, gtag, refs, dots, ago}, {repo, gtag, refs, count, ago}, {repo, gtag, refs, count},
+		{repo, gtag, refs}, {repo, gtag}, {repo}, nil,
 	} {
 		var keep []string
 		for _, p := range parts {
@@ -197,88 +204,82 @@ const (
 	glyphIdle    = "○"
 )
 
-// cardState is the one state a card shows, a glyph and a short phrase, with the hits on the
-// ids and PR in it (x relative to its start): failed, held, blocked by, needs input, the PR's
-// status, the graders', else the worker's.
+// lineGlyphs lead a state line by its kind: a PR's or auto-accept's comes from its tone
+// (toneGlyph), a worker's from its phase, and a superseded job and a conclusion have none.
+var lineGlyphs = map[board.LineKind]string{
+	board.LineFailed:       glyphFailed,
+	board.LineHeld:         glyphHeld,
+	board.LineBlocked:      glyphBlocked,
+	board.LineMergeWaiting: glyphBlocked,
+	board.LineNeedsInput:   glyphInput,
+	board.LineReviewing:    glyphWorking,
+	board.LineJudging:      glyphWorking,
+	board.LineSentBack:     glyphInput,
+	board.LineGrading:      glyphWorking,
+	board.LineNoWorker:     glyphFailed,
+}
+
+// cardState is the one state a card shows (board.State.Line), a glyph and a short phrase, with the
+// hits on the ids and PR in it (x relative to its start).
 func (m *Model) cardState(f *job.Job) (string, []hit) {
-	id := ticket.JobID(f.Serial)
-	refs := func(x0 int, ids []ticket.ID) []hit {
-		var out []hit
-		for _, r := range ids {
-			x1 := x0 + ansi.StringWidth(r.String())
-			out = append(out, hit{x0: x0, x1: x1, t: target{kind: hitRef, id: r}})
-			x0 = x1 + 1
+	l := m.state().Line(f)
+	text := m.stateText(f, l)
+	plain := ansi.Strip(text)
+	if l.Kind == board.LinePR {
+		return text, []hit{{x0: 0, x1: ansi.StringWidth(plain), t: target{kind: hitPR, id: cardID(f)}}}
+	}
+	var hits []hit
+	at := 0
+	for _, id := range l.Refs {
+		i := strings.Index(plain[at:], id.String())
+		if i < 0 {
+			break
 		}
-		return out
+		x0 := ansi.StringWidth(plain[:at+i])
+		at += i + len(id.String())
+		hits = append(hits, hit{x0: x0, x1: ansi.StringWidth(plain[:at]), t: target{kind: hitRef, id: id}})
 	}
-	if f.Status == ticket.Failed {
-		return stErrText.Render(glyphFailed + " failed"), nil
-	}
-	if f.Status == ticket.Superseded {
-		ids := make([]ticket.ID, len(f.SupersededBy))
-		for i, n := range f.SupersededBy {
-			ids[i] = ticket.JobID(n)
+	return text, hits
+}
+
+// stateText draws job f's state line l in its tone.
+func (m *Model) stateText(f *job.Job, l board.Line) string {
+	st, glyph := toneStyles[l.Tone], lineGlyphs[l.Kind]
+	switch l.Kind {
+	case board.LinePR:
+		glyph = toneGlyph(l.Tone)
+		if l.Stale {
+			return st.Render(glyph+" ") + stDim.Render(l.String())
 		}
-		prefix := "superseded by "
-		return stDim.Render(prefix + supersededText(f)), refs(ansi.StringWidth(prefix), ids)
-	}
-	if h := m.heldLine(f); h != "" {
-		var on []ticket.ID
-		if wt, _ := m.held(f); wt.Kind == reconcile.WaitOverlap {
-			on = wt.On
-		}
-		return h, refs(ansi.StringWidth(glyphHeld+" held: touches overlap "), on)
-	}
-	if b := m.jobBlockers(f); b != "" {
-		var ids []ticket.ID
-		for s := range strings.FieldsSeq(b) {
-			if n, err := job.ParseSerial(s); err == nil {
-				ids = append(ids, ticket.JobID(n))
-			}
-		}
-		prefix := glyphBlocked + " blocked by "
-		return stWarn.Render(prefix + b), refs(ansi.StringWidth(prefix), ids)
-	}
-	if w := m.mergeWaiting(f); len(w) > 0 {
-		ids := make([]string, len(w))
-		tids := make([]ticket.ID, len(w))
-		for i, n := range w {
-			ids[i], tids[i] = job.FormatSerial(n), ticket.JobID(n)
-		}
-		prefix := glyphBlocked + " waiting on "
-		return stInfo.Render(prefix + strings.Join(ids, " ")), refs(ansi.StringWidth(prefix), tids)
-	}
-	term, hasWorker := m.jobWorker(f)
-	if f.Status == ticket.NeedsInput || hasWorker && term.LiveState().Phase == hc.PhaseBlocked {
-		return stWarn.Render(glyphInput + " needs input"), nil
-	}
-	if a := m.autoLine(f); a != "" {
-		return a, nil
-	}
-	if p := m.prLine(f); p != "" {
-		text := stErrText.Render(glyphFailed+" ") + p
-		if s, ok := m.prSnapshot(f); ok && s.Bounced == "" {
-			tone := merge.Status(s).Tone
-			text = toneStyles[tone].Render(toneGlyph(tone)+" ") + p
-		}
-		return text, []hit{{x0: 0, x1: ansi.StringWidth(text), t: target{kind: hitPR, id: id}}}
-	}
-	if r := m.reviewState(f); r != "" {
-		return r, nil
-	}
-	if f.Status == ticket.Grading {
-		if gs := m.jobGraders(f); len(gs) > 0 {
-			return stInfo.Render(glyphWorking) + " graders " + phaseCounts(gs), nil
-		}
-	}
-	if hasWorker {
+		return st.Render(glyph+" ") + st.Render(l.Text)
+	case board.LineWorker:
+		term, _ := m.state().Worker(f)
 		ls := term.LiveState()
-		return phaseStyle(ls.Phase).Render(phaseGlyph(ls.Phase)) + " " + phase(ls), nil
+		return phaseStyle(ls.Phase).Render(phaseGlyph(ls.Phase)) + " " + phase(ls)
+	case board.LineGrading:
+		return st.Render(glyph) + " graders " + phaseCounts(m.state().Graders(f))
+	case board.LineAutoAccept:
+		glyph = toneGlyph(l.Tone)
 	}
-	if active(f.Status) && m.core == coreUp {
-		return stErrText.Render(glyphFailed + " no worker"), nil
+	if l.Stale {
+		return stDim.Render(glyph + " " + l.String())
 	}
-	return "", nil
+	var out string
+	switch {
+	case l.Kind == board.LineReviewing:
+		out = st.Render(glyph) + " " + l.Text
+	case glyph == "":
+		out = st.Render(l.Text)
+	default:
+		out = st.Render(glyph + " " + l.Text)
+	}
+	if l.Note != "" {
+		out += stDim.Render(" (" + l.Note + ")")
+	}
+	if l.Wait != "" {
+		out += stDim.Render(" · ") + stHeld.Render(glyphHeld+" "+l.Wait)
+	}
+	return out
 }
 
 // phaseGlyph is the glyph for an agent in phase p.
@@ -302,14 +303,18 @@ func phaseStyle(p hc.Phase) lipgloss.Style {
 	return stDim
 }
 
+// toneStyles colour what internal/board says by its tone (applyTheme): good as an idle agent, working
+// as a working one, waiting as held work, warn and bad as a warning and an error.
+var toneStyles map[board.Tone]lipgloss.Style
+
 // toneGlyph is the glyph for a PR status of tone t.
-func toneGlyph(t merge.Tone) string {
+func toneGlyph(t board.Tone) string {
 	switch t {
-	case merge.ToneGood:
+	case board.ToneGood:
 		return glyphDone
-	case merge.ToneWaiting:
+	case board.ToneWaiting:
 		return glyphInput
-	case merge.ToneBad:
+	case board.ToneBad:
 		return glyphFailed
 	}
 	return glyphWorking
@@ -326,26 +331,9 @@ func checkItem(t *ticket.Ticket) string {
 
 // phaseCounts summarises terminals by phase: "2 working 1 idle".
 func phaseCounts(terms []hc.Terminal) string {
-	n := map[hc.Phase]int{}
-	for _, t := range terms {
-		n[t.LiveState().Phase]++
-	}
 	var out []string
-	for _, p := range phaseOrder {
-		if n[p] > 0 {
-			out = append(out, phaseStyles[p].Render(fmt.Sprintf("%d %s", n[p], p)))
-		}
-	}
-	return strings.Join(out, " ")
-}
-
-// jobBlockers lists the jobs blocking f that aren't done.
-func (m *Model) jobBlockers(f *job.Job) string {
-	var out []string
-	for _, b := range f.BlockedBy {
-		if !job.Resolved(b, m.job) {
-			out = append(out, job.FormatSerial(b))
-		}
+	for _, c := range board.Phases(terms) {
+		out = append(out, phaseStyles[c.Phase].Render(c.String()))
 	}
 	return strings.Join(out, " ")
 }
@@ -355,21 +343,6 @@ func (m *Model) job(n int) *job.Job { return m.files.Jobs[n] }
 
 // supersededText lists the jobs that replace superseded job f: "00119, 00120".
 func supersededText(f *job.Job) string { return job.SerialsText(f.SupersededBy) }
-
-// mergeWaiting lists the jobs in a merging f's merges_after that aren't done (a missing one
-// counts), which hold it from merging (merge.WaitingOn); nil for a job not in merging.
-func (m *Model) mergeWaiting(f *job.Job) []int {
-	if f.Status != ticket.Merging {
-		return nil
-	}
-	var out []int
-	for _, n := range f.MergesAfter {
-		if !job.Resolved(n, m.job) {
-			out = append(out, n)
-		}
-	}
-	return out
-}
 
 // mergesAfterLines list f's merges_after, each job with its status and title: the expanded
 // pane's and the job view's.
@@ -413,7 +386,7 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	facts = []string{strings.Join(head, sep)}
 
 	worker := "worker: none"
-	if term, ok := m.jobWorker(f); ok {
+	if term, ok := m.state().Worker(f); ok {
 		worker = "worker " + term.Address
 		if term.Name != "" {
 			worker += " " + stDim.Render(term.Name)
@@ -422,7 +395,7 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	} else if f.Worker != "" {
 		worker = "worker " + f.Worker + sep + stDim.Render("not seen")
 	}
-	if gs := m.jobGraders(f); len(gs) > 0 {
+	if gs := m.state().Graders(f); len(gs) > 0 {
 		worker += sep + "graders " + phaseCounts(gs)
 	}
 	facts = append(facts, worker)
@@ -434,7 +407,7 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	if f.Branch != "" {
 		refs = append(refs, "branch "+f.Branch)
 	}
-	if _, ok := m.prSnapshot(f); f.PR != "" && !ok {
+	if _, ok := m.files.PRs[f.Serial]; f.PR != "" && !ok {
 		refs = append(refs, "pr "+f.PR)
 	}
 	for _, r := range f.TrackerRefs() {
@@ -443,7 +416,7 @@ func (m *Model) jobFacts(f *job.Job) (facts []string) {
 	if len(refs) > 0 {
 		facts = append(facts, strings.Join(refs, sep))
 	}
-	if len(f.BlockedBy) > 0 && m.jobBlockers(f) != "" {
+	if len(m.state().Blockers(f)) > 0 {
 		facts = append(facts, stBlocker.Render("blocked by"))
 		for _, b := range f.BlockedBy {
 			if job.Resolved(b, m.job) {

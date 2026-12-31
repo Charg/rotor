@@ -80,6 +80,9 @@ type Job struct {
 	// SupersededBy are the jobs that replace a superseded job (rotor job supersede): its
 	// dependents wait on them (Resolved).
 	SupersededBy []int
+	// Origin is the spike proposal (internal/proposal, "<NNNNN>/P<n>") the job came from, set only
+	// when the proposal is closed into it; "" for any other job.
+	Origin string
 
 	// Derived is true when the spec has no frontmatter, so Status comes from the tickets.
 	Derived bool
@@ -111,6 +114,7 @@ type fields struct {
 	Repo        string   `yaml:"repo"`
 	Goal        string   `yaml:"goal"`
 	CreatedBy   string   `yaml:"created_by"`
+	Origin      string   `yaml:"origin"`
 	// SupersededBy is superseded_by.
 	SupersededBy []string `yaml:"superseded_by"`
 }
@@ -197,7 +201,7 @@ func Parse(serial int, slug, dir, path string, data []byte, tickets []*ticket.Ti
 	f.Type, f.Breaking, f.SpecTouches, f.Repo = v.Type, v.Breaking, v.Touches, v.Repo
 	f.Worker, f.Branch, f.Worktree, f.PR = v.Worker, v.Branch, v.Worktree, v.PR
 	f.Refs, f.Closes = v.Refs, v.Closes
-	f.Goal, f.CreatedBy = v.Goal, v.CreatedBy
+	f.Goal, f.CreatedBy, f.Origin = v.Goal, v.CreatedBy, v.Origin
 	if v.Status == "" {
 		// Frontmatter without a status: derive it, as for a spec with none.
 		f.SetStatus(DeriveStatus(tickets))
@@ -311,6 +315,10 @@ func (f *Job) SetGoal(s string) { f.Goal = s; f.setString("goal", s) }
 
 // SetCreatedBy sets the created_by field.
 func (f *Job) SetCreatedBy(s string) { f.CreatedBy = s; f.setString("created_by", s) }
+
+// SetOrigin sets the origin field: the proposal the job came from. Only closing a proposal
+// into the job sets it (action.CloseProposal).
+func (f *Job) SetOrigin(s string) { f.Origin = s; f.setString("origin", s) }
 
 // SetType sets the type field.
 func (f *Job) SetType(s string) { f.Type = s; f.fm.SetPlain("type", s); f.dirty = true }

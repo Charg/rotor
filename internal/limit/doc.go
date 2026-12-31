@@ -17,7 +17,9 @@
 // {session} in its command) can't be checked. The reconciler checks every idle agent terminal at
 // the start of a pass (watchTurns, before Plan); grading and review apply Interrupted, the one rule
 // for an idle judging agent with no output, before counting it unusable, and leave a refused one as
-// it is (no verdict, round file or retry; its terminal stays open). While State.Holds(now), the
+// it is (no verdict, round file or retry; its terminal stays open). A goal director's tick with no
+// result goes through Interrupted too (director.Ticker.Collect): a refused one is left for
+// resumeAgents, and one whose session the hold bricked ticks again, no retry spent. While State.Holds(now), the
 // plan holds every agent-starting action as WaitLimited beside WaitPaused, a pass skips one a hold
 // raised mid-pass (heldSince), and grading and review start no agent themselves (Held). BackoffFor
 // gives a hold's backoff. `rotor resume` (action.Resume) lowers pause and hold (Clear) and resets

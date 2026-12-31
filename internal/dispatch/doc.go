@@ -59,7 +59,12 @@
 // (*Dispatcher).AddReviewWorktree (setup with HookEnv, ROTOR_WORKTREE the review worktree,
 // ROTOR_BRANCH the job's branch; a failed setup removes it on app.Rollback; it claims a slot and
 // fails with slot.ErrNone when none is free) and RemoveReviewWorktree (teardown first, never
-// keeping it, then the slot is freed). Find them among git's worktrees with ReviewWorktrees
+// keeping it, then the slot is freed). Both are wrappers over AddDetached and RemoveDetached
+// (detached.go), which make every detached worktree in a repo's config for an Owner: a job
+// (JobOwner) or a goal (GoalOwner). A goal's measure worktree is MeasureWorktree
+// (<worktree_root>/<project>-goal-<slug>-measure, which NamedGoal reads back and NamedSerial
+// never does), detached at DefaultHead (the remote default branch's head, fetched first); its hooks
+// see ROTOR_JOB and ROTOR_BRANCH empty, and its slot record names the goal (slot.Record.Goal). Find them among git's worktrees with ReviewWorktrees
 // (symlink-safe); they count in a job's leftovers (Leftovers.Reviews, always safe) and reap removes
 // them. The job's own worktree is never touched during review.
 //
@@ -76,7 +81,12 @@
 // hc.SendWhenReady (Typed), writes to the job's inbox for a busy one (Queued) and reports Gone;
 // queued counts as sent (feedback records are marked sent, answers cleared, the event's detail gets
 // QueuedDetail), so a busy worker is never an error or a retry. Park a gone worker's text under
-// state/ (answers/, feedback/) for the next worker's first prompt. Each pass the reconciler's
+// state/ (answers/, feedback/) for the next worker's first prompt. A send-back (grading, review,
+// merging) tells the worker through TellJob, which sends nothing while the job's goal is held
+// (goal.Holding) and reports Parked: the caller parks the text as the job's waiting feedback
+// (ticket.SaveFeedback, the event's detail gets ParkedDetail), and the reconciler's deliverParked
+// tells it to the live worker once the goal is active again (a dead one's replacement gets it in its
+// first prompt). Each pass the reconciler's
 // deliverMail (before Plan, none while the account hold holds) types one pointer for an idle worker
 // with pending mail (TellPending: delivered first, moved back to pending when busy, gone or failed)
 // and logs reconcile.MailDetail. The other typists are the first prompts (dispatch, graders,

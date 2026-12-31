@@ -87,6 +87,9 @@ type Doctor struct {
 	// Stale finds the project's stale worktrees for the stale worktrees check (CheckStale); nil
 	// skips the check.
 	Stale StaleFinder
+	// ModApp is the herdr app's folder, for the check of the mod installed there (mod.AppDir); nil
+	// skips the check.
+	ModApp func() (string, error)
 
 	// Releases looks up each tool's latest release for the version checks (a Cache over a
 	// Fetcher); nil checks no versions.
@@ -118,6 +121,12 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	add(d.appVersion(ctx, look, appRes, coreVer))
 	add(d.rotorVersion(look)...)
 	add(d.ghVersion(ctx, look)...)
+	if d.ModApp != nil {
+		// Without a home directory there is no app folder to look in.
+		if dir, err := d.ModApp(); err == nil {
+			add(CheckMod(dir))
+		}
+	}
 
 	root, err := d.Git.MainRoot(ctx, d.Dir)
 	if err != nil {
@@ -158,11 +167,12 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(CheckStale(stale, err))
 	}
 	add(CheckSlots(cfg, stale.OrphanSlots))
+	add(CheckGoalShares(cfg))
 
 	// The agent CLIs of every role of every repo, each distinct program once.
 	roles := agentRoles(cfg, true)
 	if p.Path != "" {
-		roles = []agentRole{{"mgmt", cfg.Mgmt.Command}, {"planner", cfg.Planner.Command}}
+		roles = []agentRole{{"mgmt", cfg.Mgmt.Command}, {"planner", cfg.Planner.Command}, {"director", cfg.DirectorCommand("")}}
 		for _, r := range p.Repos {
 			roles = append(roles, agentRoles(r.Config, false)...)
 		}
@@ -175,7 +185,7 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 		add(CheckSkills(ctx, cfg.Root, GitFiles(d.Git))...)
 		return rs
 	}
-	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command))
+	add(d.command("mgmt", cfg.Mgmt.Command), d.command("planner", cfg.Planner.Command), d.command("director", cfg.DirectorCommand("")))
 	add(<-agents...)
 	for i, r := range p.Repos {
 		repo := append([]Result{{Name: "main checkout", Level: Pass, Detail: r.Config.Root}, configResult(r.Config)}, d.repoChecks(ctx, r.Config, false, nil)...)
@@ -257,7 +267,7 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, 
 		roleAgents = append(roleAgents, []struct {
 			name string
 			config.Agent
-		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}}...)
+		}{{"mgmt", cfg.Mgmt}, {"planner", cfg.Planner}, {"director", config.Agent{Command: cfg.DirectorCommand("")}}}...)
 	}
 	for _, a := range roleAgents {
 		add(d.command(a.name, a.Command))
@@ -273,6 +283,12 @@ func (d *Doctor) repoChecks(ctx context.Context, cfg config.Config, roles bool, 
 	add(CheckVerify(ctx, root, cfg.Verify, d.LookPath, d.Recipes))
 	add(CheckSetup(ctx, root, cfg.Setup, d.LookPath, d.Recipes))
 	add(CheckTeardown(ctx, root, cfg.Teardown, d.LookPath, d.Recipes))
+	add(CheckShipBuild(ctx, root, cfg.Ship.Build, d.LookPath, d.Recipes))
+	add(CheckShipDeliver(ctx, root, cfg.Ship.Deliver, d.LookPath, d.Recipes))
+	add(d.shipDirs(ctx, cfg)...)
+	add(CheckPreviewBuild(ctx, root, cfg.Preview.Build, d.LookPath, d.Recipes))
+	add(CheckPreviewDeliver(ctx, root, cfg.Preview.Deliver, d.LookPath, d.Recipes))
+	add(CheckPreviewTeardown(ctx, root, cfg.Preview.Teardown, d.LookPath, d.Recipes))
 	add(CheckSharedTouches(ctx, root, cfg.SharedTouches, GitFiles(d.Git)))
 	return rs
 }

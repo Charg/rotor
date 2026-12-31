@@ -23,6 +23,9 @@ import (
 const (
 	EnvRoot   = "ROTOR_ROOT"
 	EnvResult = "ROTOR_RESULT"
+	// EnvProposals is the directory a spike's worker writes its proposals in (proposal.Dir), set
+	// only for a kind whose playbook delivers a report.
+	EnvProposals = "ROTOR_PROPOSALS"
 )
 
 // Setup and teardown environment (HookEnv), besides EnvRoot and EnvJob.
@@ -161,6 +164,9 @@ func HookEnv(root string, plan Plan) map[string]string {
 		EnvJob:      plan.ID.String(),
 		EnvWorktree: plan.Worktree,
 		EnvBranch:   plan.Branch,
+	}
+	if plan.ID.Job == 0 {
+		env[EnvJob] = "" // a goal's measure worktree: no job
 	}
 	if plan.Slot > 0 {
 		env[EnvSlot] = strconv.Itoa(plan.Slot)

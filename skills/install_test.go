@@ -22,7 +22,7 @@ func put(t *testing.T, root, rel, body string) {
 }
 
 func TestInstall(t *testing.T) {
-	mgmt, planner := skills.Path(skills.MgmtName), skills.Path(skills.PlannerName)
+	mgmt, planner, director := skills.Path(skills.MgmtName), skills.Path(skills.PlannerName), skills.Path(skills.DirectorName)
 	for name, c := range map[string]struct {
 		prep    func(t *testing.T, root string)
 		install []skills.State
@@ -32,24 +32,26 @@ func TestInstall(t *testing.T) {
 	}{
 		"missing": {
 			prep:    func(*testing.T, string) {},
-			install: []skills.State{skills.Written, skills.Written},
-			check:   []skills.State{skills.Missing, skills.Missing},
+			install: []skills.State{skills.Written, skills.Written, skills.Written},
+			check:   []skills.State{skills.Missing, skills.Missing, skills.Missing},
 		},
 		"current": {
 			prep: func(t *testing.T, root string) {
 				put(t, root, mgmt, string(skills.Mgmt))
 				put(t, root, planner, string(skills.Planner))
+				put(t, root, director, string(skills.Director))
 			},
-			install: []skills.State{skills.Current, skills.Current},
-			check:   []skills.State{skills.Current, skills.Current},
+			install: []skills.State{skills.Current, skills.Current, skills.Current},
+			check:   []skills.State{skills.Current, skills.Current, skills.Current},
 		},
 		"outdated": {
 			prep: func(t *testing.T, root string) {
 				put(t, root, mgmt, "rotor feature ls")
 				put(t, root, planner, string(skills.Planner))
+				put(t, root, director, string(skills.Director))
 			},
-			install: []skills.State{skills.Updated, skills.Current},
-			check:   []skills.State{skills.Outdated, skills.Current},
+			install: []skills.State{skills.Updated, skills.Current, skills.Current},
+			check:   []skills.State{skills.Outdated, skills.Current, skills.Current},
 		},
 		"linked skill": {
 			prep: func(t *testing.T, root string) {
@@ -59,8 +61,8 @@ func TestInstall(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			install: []skills.State{skills.Linked, skills.Written},
-			check:   []skills.State{skills.Linked, skills.Missing},
+			install: []skills.State{skills.Linked, skills.Written, skills.Written},
+			check:   []skills.State{skills.Linked, skills.Missing, skills.Missing},
 			keep:    map[string]string{"skills/rotor-mgmt/SKILL.md": "source"},
 		},
 		"linked skills directory": {
@@ -73,8 +75,8 @@ func TestInstall(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			install: []skills.State{skills.Linked, skills.Linked},
-			check:   []skills.State{skills.Linked, skills.Linked},
+			install: []skills.State{skills.Linked, skills.Linked, skills.Linked},
+			check:   []skills.State{skills.Linked, skills.Linked, skills.Linked},
 			keep:    map[string]string{"elsewhere/rotor-mgmt/SKILL.md": "old"},
 		},
 	} {

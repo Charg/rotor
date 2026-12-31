@@ -27,7 +27,12 @@
 // was satisfied (Kept, state/graded/<NNNNN>-<NN>.json, saved with the HEAD it was graded at) keeps
 // it when no commit since carries its trailer and no file the worker changed since (the branch's
 // own commits, and only hand-resolved files of its merges; WorkerChanges) matches its touches or
-// its own commits' files. When any ticket is kept, the round first runs the verify gate
+// its own commits' files. The verdict must also have been given under the current config: Kept.Config
+// is a Fingerprint, taken when the grader is launched, of the grader's command, the grader prompt
+// template in use (the embedded one or the [grader] prompt file, not the rendered prompt) and the
+// ticket's title and body. A different one regrades the ticket ("regrading <id>: config changed since
+// round <n>" in the step's note); a Kept from before fingerprints has none and counts as unchanged, so
+// upgrading rotor regrades nothing. When any ticket is kept, the round first runs the verify gate
 // (Grader.gate: the verify-only grader under the job's own grader record); a failure sends the job
 // back with no agent grader. A kept ticket has a done grader record for the round marked Kept, so
 // it counts as graded; the job itself is the first of Subjects for a per-ticket job (its gate, done

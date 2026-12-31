@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/gitx"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
@@ -55,9 +57,11 @@ type Reviewer interface {
 
 // MergeWatcher takes the next merge-policy step on a merging job (merge.Watcher):
 // opens its PR, moves it when the PR is merged or closed, or (merge_policy local) says it waits to be
-// accepted. It returns a detail for the event log, or "" when nothing changed.
+// accepted. WatchFailed moves a failed job to done when its PR was merged outside rotor. Both return
+// a detail for the event log, or "" when nothing changed.
 type MergeWatcher interface {
 	WatchMerge(ctx context.Context, id ticket.ID) (string, error)
+	WatchFailed(ctx context.Context, id ticket.ID) (string, error)
 }
 
 // AnswerRelay hands over answers that waited because their worker was busy or gone.
@@ -229,9 +233,12 @@ type Pass struct {
 	// Done are the actions the pass took.
 	Done []Outcome
 	// Next are the actions the state after the pass still calls for: what the next pass will do.
-	// Waiting are the jobs held back.
+	// Waiting are the jobs held back, Goals the goals whose tick is held back.
 	Next    []Action
 	Waiting []Wait
+	Goals   []Wait
+	// Wake is when the next pass is due with nothing to prompt it (Decision.Wake), zero for none.
+	Wake time.Time
 	// RecordErr is a failure to write the decision to RecordPath.
 	RecordErr error
 }
@@ -257,6 +264,12 @@ type Reconciler struct {
 	Answers AnswerRelay
 	// Escalations tells mgmt about failures and finished jobs; nil leaves that step out.
 	Escalations EscalationRelay
+	// Director starts, collects and measures goal directors' ticks; nil leaves ticks and measures
+	// out (goal holds and budget warnings are still planned).
+	Director Director
+	// Ship builds and delivers the default branch of each repo with [ship] on; nil leaves shipping
+	// out.
+	Ship ShipHook
 
 	// Progress, if set, hears of each action as it starts (running true) and once it has ended, so
 	// a board knows when quitting would cut one short. It is called from Pass's goroutine.
@@ -274,10 +287,19 @@ type Reconciler struct {
 
 	mu      sync.Mutex
 	backoff map[ticket.ID]failure
+	// goalBackoff backs off a goal whose tick, collection or measure failed, by slug.
+	goalBackoff map[string]failure
+	// parkedFail backs off a job whose parked feedback failed to send (deliverParked).
+	parkedFail map[ticket.ID]time.Time
+	// shipBackoff backs off a repo whose ship action failed, by repo name.
+	shipBackoff map[string]failure
 
 	// last is the last Record written (or read back at the first pass, when loaded is set).
 	last   *Record
 	loaded bool
+
+	// spend caches what goalSpend read of transcripts and digests between passes.
+	spend *cost.SpendCache
 }
 
 type failure struct {
@@ -322,10 +344,22 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	s := State{
 		Config: r.Config, Jobs: store.Jobs, Worktrees: wts, Reviews: reviews, Redispatches: Redispatches(evs), Retries: Retries(evs),
 		Now: r.now(), Grading: r.Grader != nil, Reviewing: r.Reviewer != nil, Merging: r.Merger != nil, Backoff: map[ticket.ID]time.Time{},
+		Directing: r.Director != nil, GoalBackoff: map[string]time.Time{},
 	}
 	s.Graded, s.GraderStarted = graded(data, store.Jobs, evs)
 	s.ReviewStarted = reviewStarted(r.Config, store.Jobs, evs)
 	s.Collided = Collided(evs)
+	if s.Merging {
+		s.FailedChecks = failedChecks(data, store.Jobs)
+	}
+	goals, problems, err := goal.List(data)
+	if err != nil {
+		// Without the goals, shares and holds can't be told: better to wait than to start a held
+		// goal's job.
+		return State{}, err
+	}
+	s.Goals = goalFacts(goals, problems, store.Jobs, r.Config.AdhocWeight)
+	r.goalSpend(&s.Goals, goals, store.Jobs, evs)
 	_, s.Paused, err = pause.Read(data)
 	if err != nil && !s.Paused {
 		return State{}, err
@@ -342,12 +376,62 @@ func (r *Reconciler) Observe(ctx context.Context) (State, error) {
 	}})
 	// After the terminals: a job with only an exited worker left still needs its branch checked.
 	s.Git = gitFacts(ctx, r.Git, r.Config, s)
+	if s.CoreErr == nil {
+		r.directorFacts(ctx, &s, goals, store.Jobs, evs)
+	}
+	r.shipFacts(ctx, &s)
+	s.ShipBackoff = map[string]time.Time{}
 	r.mu.Lock()
+	for repo, f := range r.shipBackoff {
+		s.ShipBackoff[repo] = f.until
+	}
 	for id, f := range r.backoff {
 		s.Backoff[id] = f.until
 	}
+	for slug, f := range r.goalBackoff {
+		s.GoalBackoff[slug] = f.until
+	}
 	r.mu.Unlock()
 	return s, nil
+}
+
+// failedChecks is when each of jobs that has a failed-PR check is next due it (State.FailedChecks).
+func failedChecks(data string, jobs []*job.Job) map[ticket.ID]time.Time {
+	out := map[ticket.ID]time.Time{}
+	for _, f := range jobs {
+		if at, ok := merge.FailedCheckAt(data, f); ok {
+			out[ticket.JobID(f.Serial)] = at
+		}
+	}
+	return out
+}
+
+// goalSpend fills g's Spend with each sharing goal's live spend, read through the Reconciler's
+// cache so a pass summarises only the transcripts that changed. A goal whose spend can't be read
+// gets a SpendErr instead: spend never stops a pass.
+func (r *Reconciler) goalSpend(g *GoalFacts, goals []*goal.Goal, jobs []*job.Job, evs []events.Event) {
+	if !g.On {
+		return
+	}
+	r.mu.Lock()
+	if r.spend == nil {
+		r.spend = cost.NewSpendCache(cost.ConfigDir(), r.data())
+		r.spend.Fresh, r.spend.Now = cost.SpendFresh, r.now
+	}
+	cache := r.spend
+	r.mu.Unlock()
+	g.Spend, g.SpendErr = map[string]cost.Spend{}, map[string]string{}
+	for _, gl := range goals {
+		if !gl.Status.Shared() {
+			continue
+		}
+		sp, err := cost.GoalSpend(evs, cost.Goal{Slug: gl.Slug, Jobs: job.GoalSerials(jobs, gl.Slug)}, cache)
+		if err != nil {
+			g.SpendErr[gl.Slug] = err.Error()
+			continue
+		}
+		g.Spend[gl.Slug] = sp
+	}
 }
 
 // slotFacts gathers SlotFacts for cfg's project: the jobs whose worktree holds a slot, and how
@@ -635,6 +719,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 	if err := r.deliverMail(ctx, s); err != nil {
 		p.Done = append(p.Done, Outcome{Kind: DeliverMail, Err: err})
 	}
+	// A resumed goal's worker gets the feedback a send-back parked while the goal was held.
+	if err := r.deliverParked(ctx, s); err != nil {
+		p.Done = append(p.Done, Outcome{Kind: DeliverParked, Err: err})
+	}
 	for _, a := range Plan(s) {
 		if ctx.Err() != nil {
 			break
@@ -648,7 +736,16 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		if r.Progress != nil {
 			r.Progress(a, true)
 		}
-		err := r.execute(ctx, a)
+		var err error
+		if a.Goal != "" {
+			err = r.executeGoal(ctx, a)
+		} else if a.Kind.previewKind() {
+			err = r.executePreview(ctx, a)
+		} else if a.Repo != "" {
+			err = r.executeShip(ctx, a)
+		} else {
+			err = r.execute(ctx, a)
+		}
 		if r.Progress != nil {
 			r.Progress(a, false)
 		}
@@ -665,10 +762,10 @@ func (r *Reconciler) Pass(ctx context.Context) Pass {
 		return p
 	}
 	d := Decide(s)
-	p.Next, p.Waiting = d.Actions, d.Waiting
+	p.Next, p.Waiting, p.Goals, p.Wake = d.Actions, d.Waiting, d.Goals, d.Wake
 	var rec Record
 	rec, p.RecordErr = r.record(p)
-	p.Waiting = rec.Waiting
+	p.Waiting, p.Goals = rec.Waiting, rec.Goals
 	return p
 }
 
@@ -714,6 +811,10 @@ func (r *Reconciler) execute(ctx context.Context, a Action) error {
 		}
 	case WatchMerge:
 		if detail, err = r.Merger.WatchMerge(ctx, a.ID); detail != "" {
+			detail = "merge: " + detail
+		}
+	case WatchFailed:
+		if detail, err = r.Merger.WatchFailed(ctx, a.ID); detail != "" {
 			detail = "merge: " + detail
 		}
 	case Collision:

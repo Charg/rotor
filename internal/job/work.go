@@ -37,6 +37,40 @@ func KeepReport(data string, f *Job) error {
 	return ticket.WriteAtomic(ReportPath(f), b)
 }
 
+// ConclusionHeading is the result section a spike's worker sums up its answer in, one or two
+// lines; rotor job submit refuses a spike without it.
+const ConclusionHeading = "Conclusion"
+
+// Conclusion returns the text of result's "## Conclusion" section (a spike's result or kept
+// report), trimmed, or "" when it has none. Fenced code is skipped.
+func Conclusion(result []byte) string { return sectionText(result, ConclusionHeading) }
+
+// sectionText returns the trimmed text of body's first "## heading" section, up to the next "## "
+// or "# " heading, skipping fenced code; "" when there is none.
+func sectionText(body []byte, heading string) string {
+	var lines []string
+	in, found, fenced := false, false, false
+	for line := range strings.SplitSeq(string(body), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+		}
+		if !fenced && (strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "# ")) {
+			if in {
+				break
+			}
+			if strings.HasPrefix(line, "## ") && strings.TrimSpace(strings.TrimPrefix(line, "## ")) == heading && !found {
+				in, found = true, true
+				continue
+			}
+		}
+		if in {
+			lines = append(lines, line)
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
 // PrototypesPath returns where a done spike's prototypes are kept: prototypes/ in its spec
 // directory, next to its ReportPath, in the main checkout.
 func PrototypesPath(f *Job) string { return filepath.Join(f.Dir, "prototypes") }

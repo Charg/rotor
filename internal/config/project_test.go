@@ -65,6 +65,7 @@ func twoRepos(t *testing.T) (projects, api, web string) {
 	testutil.WriteFile(t, web, config.FileName, "verify = [\"npm test\"]\n[mgmt]\ncommand = [\"x\"]\n# an empty table sets nothing\n[planner]\n")
 	testutil.WriteFile(t, filepath.Join(projects, "shop"), config.ProjectFileName, `
 max_workers = 4
+adhoc_weight = 2
 stall_after = "2h"
 
 [[repo]]
@@ -109,7 +110,7 @@ func TestLoadProjectTwoRepos(t *testing.T) {
 			t.Fatalf("ForRepo(api) local_squash, local_push = %v %v, %v", f.LocalSquash, f.LocalPush, err)
 		}
 		for _, c := range []config.Config{a, w} {
-			if c.Project != "shop" || c.MaxWorkers != 4 || c.StallAfter != 2*time.Hour || c.Data != p.Data || !c.MultiRepo() ||
+			if c.Project != "shop" || c.MaxWorkers != 4 || c.AdhocWeight != 2 || c.StallAfter != 2*time.Hour || c.Data != p.Data || !c.MultiRepo() ||
 				!slices.Equal(c.Mgmt.Command, []string{"claude"}) {
 				t.Fatalf("whole-project settings of %s: %+v", c.Repo, c)
 			}

@@ -33,6 +33,8 @@ type Record struct {
 	// Checked is the last pass that confirmed it (at most RecordHeartbeat old while one runs).
 	Checked time.Time `json:"checked"`
 	Waiting []Wait    `json:"waiting,omitempty"`
+	// Goals are the goals whose director tick is held back (Wait.Goal set).
+	Goals []Wait `json:"goals,omitempty"`
 	// Next are the actions the next pass will take, as Action.String.
 	Next []string `json:"next,omitempty"`
 }
@@ -81,6 +83,17 @@ func recordOf(p Pass, prev *Record) Record {
 			}
 		}
 		r.Waiting = append(r.Waiting, w)
+	}
+	for _, w := range p.Goals {
+		w.Since = p.At
+		if prev != nil {
+			for _, o := range prev.Goals {
+				if w.same(o) && !o.Since.IsZero() {
+					w.Since = o.Since
+				}
+			}
+		}
+		r.Goals = append(r.Goals, w)
 	}
 	for _, a := range p.Next {
 		r.Next = append(r.Next, a.String())
@@ -161,6 +174,7 @@ func (w *Wait) UnmarshalJSON(b []byte) error {
 		ID     string    `json:"id"`
 		Kind   WaitKind  `json:"kind"`
 		On     []string  `json:"on"`
+		Goal   string    `json:"goal"`
 		Paths  []string  `json:"paths"`
 		Until  time.Time `json:"until"`
 		Reason string    `json:"reason"`
@@ -175,7 +189,7 @@ func (w *Wait) UnmarshalJSON(b []byte) error {
 	if err != nil {
 		return err
 	}
-	*w = Wait{ID: id, Kind: raw.Kind, Paths: raw.Paths, Until: raw.Until, Reason: raw.Reason, Left: raw.Left, Unsafe: raw.Unsafe,
+	*w = Wait{ID: id, Kind: raw.Kind, Goal: raw.Goal, Paths: raw.Paths, Until: raw.Until, Reason: raw.Reason, Left: raw.Left, Unsafe: raw.Unsafe,
 		Since: raw.Since}
 	for _, s := range raw.On {
 		on, err := parseUnit(s)

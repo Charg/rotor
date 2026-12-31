@@ -79,7 +79,7 @@ func TestAutoAcceptCardStates(t *testing.T) {
 		3: stHeld.Render("x"), 6: stErrText.Render("x"), 7: stErrText.Render("x"), 4: phaseStyles[hc.PhaseWorking].Render("x"),
 	} {
 		prefix, _, _ := strings.Cut(style, "x")
-		if line := m.autoLine(m.files.Jobs[serial]); !strings.HasPrefix(line, prefix) {
+		if line, _ := m.cardState(m.files.Jobs[serial]); !strings.HasPrefix(line, prefix) {
 			t.Errorf("%05d auto line %q isn't styled %q", serial, line, prefix)
 		}
 	}

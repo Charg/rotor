@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -145,7 +146,7 @@ func TestInitTwiceChangesNothing(t *testing.T) {
 	if cfg, err := config.Load(e.root); err != nil || cfg.Path == "" || cfg.Project != "home" {
 		t.Fatalf("rotor.toml: %+v, %v", cfg, err)
 	}
-	if got := files[".gitignore"]; got != ".claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
+	if got := files[".gitignore"]; got != ".claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n.claude/skills/rotor-director/\n" {
 		t.Fatalf(".gitignore = %q", got)
 	}
 	if got := files[setup.SkillPath]; got != string(skills.Mgmt) {
@@ -448,7 +449,7 @@ func TestInitKeepsExistingFiles(t *testing.T) {
 	if files[config.FileName] != toml {
 		t.Errorf("rotor.toml rewritten: %q", files[config.FileName])
 	}
-	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n" {
+	if got := files[".gitignore"]; got != "bin\n/.rotor\n.claude/settings.local.json\n.claude/skills/rotor-mgmt/\n.claude/skills/rotor-planner/\n.claude/skills/rotor-director/\n" {
 		t.Errorf(".gitignore = %q", got)
 	}
 	// The config's project names the terminals.
@@ -590,16 +591,16 @@ func TestInitTrackedSkills(t *testing.T) {
 }
 
 func TestMissingIgnores(t *testing.T) {
-	const settings, mgmt, planner = ".claude/settings.local.json", ".claude/skills/rotor-mgmt/", ".claude/skills/rotor-planner/"
+	const settings, mgmt, planner, director = ".claude/settings.local.json", ".claude/skills/rotor-mgmt/", ".claude/skills/rotor-planner/", ".claude/skills/rotor-director/"
 	for _, tc := range []struct {
 		in   string
 		want []string
 	}{
-		{"", []string{settings, mgmt, planner}},
-		{settings + "\n" + mgmt + "\n" + planner + "\n", nil},
-		{"/.claude/settings.local.json\n.claude/skills/rotor-mgmt\n/.claude/skills/rotor-planner/", nil},
-		{"rotor\n# .claude/settings.local.json\n" + mgmt, []string{settings, planner}},
-		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{settings, mgmt, planner}},
+		{"", []string{settings, mgmt, planner, director}},
+		{settings + "\n" + mgmt + "\n" + planner + "\n" + director + "\n", nil},
+		{"/.claude/settings.local.json\n.claude/skills/rotor-mgmt\n/.claude/skills/rotor-planner/\n.claude/skills/rotor-director", nil},
+		{"rotor\n# .claude/settings.local.json\n" + mgmt, []string{settings, planner, director}},
+		{home.LegacyState + "/\n" + home.LegacyJobs + "/\n", []string{settings, mgmt, planner, director}},
 	} {
 		if got := setup.MissingIgnores([]byte(tc.in)); !slices.Equal(got, tc.want) {
 			t.Errorf("MissingIgnores(%q) = %v, want %v", tc.in, got, tc.want)
@@ -636,11 +637,48 @@ func TestDefaultConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("uncommented rotor.toml: %v", err)
 	}
-	if un.MaxWorkers != want.MaxWorkers || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
+	if un.MaxWorkers != want.MaxWorkers || un.AdhocWeight != want.AdhocWeight || un.MaxAttempts != want.MaxAttempts || un.MergePolicy != want.MergePolicy ||
 		un.WorktreeRoot != want.WorktreeRoot || !slices.Equal(un.Grader.Command, want.Grader.Command) ||
 		!slices.Equal(un.Planner.Command, want.Planner.Command) ||
 		!slices.Equal(un.Mgmt.Resume, want.Mgmt.Resume) || !slices.Equal(un.Planner.Resume, want.Planner.Resume) {
 		t.Errorf("uncommented rotor.toml = %+v, want the defaults", un)
+	}
+	if !reflect.DeepEqual(un.Ship, want.Ship) || un.Ship.Enabled() {
+		t.Errorf("uncommented ship = %+v, want the defaults %+v", un.Ship, want.Ship)
+	}
+	// The example [ship] block loads too, and turns ship on.
+	shipHead, shipTail, ok := strings.Cut(text, "[ship]\n")
+	shipBlock, shipRest, ok2 := strings.Cut(shipTail, "\n\n")
+	if !ok || !ok2 {
+		t.Fatalf("default rotor.toml has no [ship] block:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, shipHead+"[ship]\n"+strings.ReplaceAll(shipBlock, "#   ", "")+"\n\n"+shipRest)
+	sh, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with the example [ship]: %v", err)
+	}
+	if !sh.Ship.Enabled() || !slices.Equal(sh.Ship.Build, []string{"just apk"}) || len(sh.Ship.Deliver) != 1 || !slices.Equal(sh.Ship.When, []string{"app/**"}) {
+		t.Errorf("example ship = %+v", sh.Ship)
+	}
+	if !reflect.DeepEqual(un.Preview, want.Preview) || un.Preview.Enabled() {
+		t.Errorf("uncommented preview = %+v, want the defaults %+v", un.Preview, want.Preview)
+	}
+	// The example [preview] block loads too, and turns previews on.
+	pvHead, pvTail, ok := strings.Cut(text, "[preview]\n")
+	pvBlock, pvRest, ok2 := strings.Cut(pvTail, "\n\n")
+	if !ok || !ok2 {
+		t.Fatalf("default rotor.toml has no [preview] block:\n%s", text)
+	}
+	testutil.WriteFile(t, root, config.FileName, pvHead+"[preview]\n"+strings.ReplaceAll(pvBlock, "#   ", "")+"\n\n"+pvRest)
+	pv, err := config.Load(root)
+	if err != nil {
+		t.Fatalf("rotor.toml with the example [preview]: %v", err)
+	}
+	if p := pv.Preview; !p.Enabled() || !slices.Equal(p.Build, []string{"just apk-preview"}) || len(p.Deliver) != 1 || len(p.Teardown) != 1 || !slices.Equal(p.When, []string{"app/**"}) {
+		t.Errorf("example preview = %+v", p)
+	}
+	if !reflect.DeepEqual(un.Director, want.Director) {
+		t.Errorf("uncommented director = %+v, want the defaults %+v", un.Director, want.Director)
 	}
 	if !un.Review.Enabled || !un.Review.Isolate || un.MaxReviewRounds != 2 || len(un.Reviewers()) != 5 ||
 		!slices.Equal(un.ReviewCommand(), want.Grader.Command) || !slices.Equal(un.JudgeCommand(), want.Grader.Command) {
@@ -657,7 +695,7 @@ func TestDefaultConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rotor.toml with the example reviewer: %v", err)
 	}
-	if rs := ex.Reviewers(); len(rs) != 6 || rs[5].Name != "docs" || rs[5].Blocking || len(rs[5].Checks) != 2 {
+	if rs := ex.Reviewers(); len(rs) != 6 || rs[5].Name != "docs" || rs[5].Blocking || len(rs[5].Checks) != 2 || !slices.Equal(rs[5].When, []string{"internal/auth/**"}) {
 		t.Errorf("example reviewers = %+v", rs)
 	}
 	if want.Setup != nil || want.Teardown != nil {

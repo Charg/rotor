@@ -41,6 +41,12 @@ func heldBoard(t *testing.T, checked time.Time) *Model {
 	return m
 }
 
+// cardLineText is the state line of f's card, with its styles.
+func cardLineText(m *Model, f *job.Job) string {
+	line, _ := m.cardState(f)
+	return line
+}
+
 func TestGoldenHeld(t *testing.T) {
 	m := heldBoard(t, now.Add(-10*time.Second))
 	send(t, m, tea.WindowSizeMsg{Width: 140, Height: 24})
@@ -81,7 +87,7 @@ func TestGoldenHeld(t *testing.T) {
 
 func TestHeldStale(t *testing.T) {
 	m := heldBoard(t, now.Add(-3*time.Minute))
-	line := m.heldLine(m.files.Jobs[2])
+	line := cardLineText(m, m.files.Jobs[2])
 	if !strings.Contains(ansi.Strip(line), "⚠ held: touches overlap 00001 (stale)") {
 		t.Errorf("stale held line %q", ansi.Strip(line))
 	}
@@ -89,7 +95,7 @@ func TestHeldStale(t *testing.T) {
 		t.Errorf("stale held line not dim: %q", line)
 	}
 	fresh := heldBoard(t, now.Add(-10*time.Second))
-	if l := fresh.heldLine(fresh.files.Jobs[2]); l != stHeld.Render("⚠ held: touches overlap 00001") {
+	if l := cardLineText(fresh, fresh.files.Jobs[2]); l != stHeld.Render("⚠ held: touches overlap 00001") {
 		t.Errorf("fresh held line %q", l)
 	}
 }
@@ -100,10 +106,10 @@ func TestHeldFromLivePass(t *testing.T) {
 	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{{
 		ID: ticket.JobID(3), Kind: reconcile.WaitMaxWorkers, Reason: "max_workers (1) reached",
 	}}}})
-	if _, ok := m.held(m.files.Jobs[2]); ok {
+	if _, ok := m.state().Held(m.files.Jobs[2]); ok {
 		t.Error("00002 still held: the newer pass doesn't hold it")
 	}
-	if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != "⚠ held: max_workers (1) reached" {
+	if got := ansi.Strip(cardLineText(m, m.files.Jobs[3])); got != "⚠ held: max_workers (1) reached" {
 		t.Errorf("held line %q", got)
 	}
 }
@@ -114,8 +120,30 @@ func TestHeldSlots(t *testing.T) {
 	send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{{
 		ID: ticket.JobID(3), Kind: reconcile.WaitSlots, Reason: "no free slot in 1..4",
 	}}}})
-	if got := ansi.Strip(m.heldLine(m.files.Jobs[3])); got != "⚠ held: no free slot in 1..4" {
+	if got := ansi.Strip(cardLineText(m, m.files.Jobs[3])); got != "⚠ held: no free slot in 1..4" {
 		t.Errorf("held line %q", got)
+	}
+}
+
+// A goal's share and a held goal show their reasons on the card, a share of 0 saying the goal runs
+// only on borrowed slots.
+func TestHeldGoal(t *testing.T) {
+	for _, tc := range []struct {
+		w    reconcile.Wait
+		want string
+	}{
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitShare, Goal: "port", Reason: reconcile.ShareReason("port", 2, 4, 1)},
+			"⚠ held: goal port at its share (2 of 4 workers); 1 free slot owed to other goals"},
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitShare, Goal: "port", Reason: reconcile.ShareReason("port", 0, 2, 2)},
+			"⚠ held: goal port has no share of its own (0 of 2 workers): it runs only on borrowed slots; 2 free slots owed to other goals"},
+		{reconcile.Wait{ID: ticket.JobID(3), Kind: reconcile.WaitGoal, Goal: "port", Reason: "goal port held: budget"},
+			"⚠ held: goal port held: budget"},
+	} {
+		m := heldBoard(t, now.Add(-time.Hour))
+		send(t, m, ReconcileMsg{Pass: reconcile.Pass{At: now, Waiting: []reconcile.Wait{tc.w}}})
+		if got := ansi.Strip(cardLineText(m, m.files.Jobs[3])); got != tc.want {
+			t.Errorf("held line %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -132,7 +160,7 @@ func TestGoldenHeldLeftover(t *testing.T) {
 	}}
 	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 30})
 	m.sel = ticket.JobID(2)
-	if got := ansi.Strip(m.heldLine(m.files.Jobs[2])); got != "⚠ held: old worker t29j live: reap it (backed up), or fail and retry to resume" {
+	if got := ansi.Strip(cardLineText(m, m.files.Jobs[2])); got != "⚠ held: old worker t29j live: reap it (backed up), or fail and retry to resume" {
 		t.Errorf("held line %q", got)
 	}
 	out := m.Render()

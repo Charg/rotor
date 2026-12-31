@@ -26,6 +26,9 @@ type Record struct {
 	// Head is the commit of the job's branch a ticket's grader judges, saved with a satisfied
 	// verdict as the ticket's Kept.
 	Head string `json:"head,omitempty"`
+	// Config is the fingerprint of what a ticket's grader was launched under (ticketConfig), saved
+	// with a satisfied verdict in the ticket's Kept.
+	Config string `json:"config,omitempty"`
 	// Turn is the grader's turn when its prompt went in; it has answered once its turn is past it.
 	Turn uint64 `json:"turn"`
 	// Retries is how many more graders were started this round after an unusable verdict.

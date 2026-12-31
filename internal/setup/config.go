@@ -28,6 +28,11 @@ project = %q
 # Jobs worked at once.
 # max_workers = 3
 
+# The weight of ad-hoc jobs (those of no running goal) when goals share max_workers: each goal
+# gets weight/(sum of weights) of the workers and borrows idle ones. 0: ad-hoc jobs run only on
+# borrowed workers. Whole-project: in a project with a project.toml, set it there.
+# adhoc_weight = 1
+
 # Tries per job before it fails.
 # max_attempts = 3
 
@@ -147,6 +152,50 @@ project = %q
 #   busy = "docker compose -p myproj-$ROTOR_SLOT ps -q | grep -q ."
 [slots]
 
+# A goal director's ticks: triggers (a goal job finished, failed or was sent back) settle for
+# quiet before a tick starts, and ticks start at least gap apart. Stop triggers (budget, a
+# regression, failures) never wait. Each tick runs command, which defaults to [planner]'s and then
+# [mgmt]'s; a claude command gets --session-id {session} added, and goal.md's model its --model.
+# Whole-project: in a project with a project.toml, set it there.
+[director]
+# quiet = "2m"
+# gap = "5m"
+
+# Builds this repo's default branch at its newest commit after it moves (merges made outside rotor
+# count too) and delivers what the build made. build runs, each command through sh -c, in a
+# persistent ship worktree (<worktree_root>/ship) detached at that commit, and copies its outputs
+# into $ROTOR_ARTIFACTS (an empty directory fails the build); deliver then runs over them. Both get
+# ROTOR_ROOT, ROTOR_REPO, ROTOR_PROJECT, ROTOR_SHIP_SHA, ROTOR_SHIP_PREV (the last commit shipped)
+# and ROTOR_ARTIFACTS. A failed build goes to mgmt and isn't retried until the branch moves again
+# (or rotor ship); a failed delivery is retried with backoff. With when (touches globs), a move
+# that changes no matching file is recorded as shipped without a build. timeout bounds each
+# command; keep is how many builds' artifacts are kept. Unset, nothing ships.
+[ship]
+# For example:
+#   build = ["just apk"]
+#   deliver = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+#   when = ["app/**"]
+# timeout = "30m"
+# keep = 5
+
+# Builds a merging job's branch head in the job's own worktree before it lands, so you can try it
+# on a device first, delivers it and tears it down once the job is done or failed. build runs,
+# each command through sh -c, when a job enters merging (again at each new head) and copies its
+# outputs into $ROTOR_ARTIFACTS (an empty directory fails the build); the PR opens, auto-merge is
+# enabled or the local accept notice goes out only once it has built, and a failed build sends
+# the job back to its worker. deliver runs over the build like [ship]'s; teardown runs when the
+# job is reaped. All get [ship]'s environment with ROTOR_PREVIEW_SHA for ROTOR_SHIP_*, plus
+# ROTOR_JOB, ROTOR_BRANCH, ROTOR_WORKTREE and ROTOR_SLOT (with slots). With when (touches
+# globs), a job whose diff changes no matching file gets no preview. Previews share [ship]'s
+# build lane, ship first. Unset, there are no previews.
+[preview]
+# For example:
+#   build = ["just apk-preview"]
+#   deliver = ["tailscale file cp $ROTOR_ARTIFACTS/*.apk my-phone:"]
+#   teardown = ["adb uninstall com.example.app.j$ROTOR_JOB || true"]
+#   when = ["app/**"]
+# timeout = "30m"
+
 # Code review: after a job's grade is satisfied, reviewers (correctness, security, tests, design,
 # performance) read the whole change at once, each in a worktree of its own, and a judge weighs
 # their findings. Blocking findings send the job back to its worker; advisory ones go in the PR.
@@ -165,10 +214,12 @@ project = %q
 
 # A reviewer of your own, or one replacing a default of the same name (enabled = false drops
 # it). Give it a focus as a prompt file or a list of checks; an advisory reviewer
-# (blocking = false) never sends a job back.
+# (blocking = false) never sends a job back. With when (globs, as in touches) a reviewer runs only
+# when the job changes a file one of them matches.
 # [[reviewer]]
 #   name = "docs"
 #   checks = ["README and docs/ match the change", "New flags are documented"]
 #   blocking = false
 #   command = ["claude", "--model", "sonnet"]
+#   when = ["internal/auth/**"]
 `

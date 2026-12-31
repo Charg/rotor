@@ -20,7 +20,7 @@
 // and grader is a Warn, never a Fail; CheckJudgeIndependence is the same advice for the judge
 // (through the shared independence). CheckReview reports code review: off when disabled, else every
 // enabled reviewer's and the judge's command through checkCommands (the resolved cfg.Reviewers()
-// and cfg.JudgeCommand()), listing each reviewer as blocking or advisory.
+// and cfg.JudgeCommand()), listing each reviewer as blocking or advisory, with its when globs.
 //
 // The version checks ("rotor version", "gh version", "agent CLI <program>", and the version parts
 // of "core version" and "herdr app", versions.go) look each tool's latest release up only through
@@ -36,5 +36,9 @@
 //
 // CheckSlots reports slots once per project (internal/slot). CheckStale warns about what
 // reconcile.Stale finds, through the Doctor.Stale finder cmd/rotor wires (doctor can't import
-// reconcile). CheckSkills reports the installed skills for the primary repo only (skills.Check).
+// reconcile). CheckGoalShares reports how max_workers splits between running goals and ad-hoc
+// jobs (goal.Weights, goal.Shares, the same split the reconciler uses) and warns for a goal whose
+// share rounds to 0. CheckSkills reports the installed skills for the primary repo only (skills.Check).
+// CheckMod reports the herdr-app mod in the app's folder (mod.Check), once per computer and outside a
+// repository too: only an installed copy that differs warns.
 package doctor

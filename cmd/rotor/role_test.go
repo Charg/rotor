@@ -285,3 +285,25 @@ func TestRoleSessionWorkerNoSkills(t *testing.T) {
 		t.Errorf("a worker session installed skills: %v", err)
 	}
 }
+
+// A shaping session of a done spike is told to triage its proposals, starting with the focused one.
+func TestRoleSessionTriage(t *testing.T) {
+	repo, _ := project(t)
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/why-00063/spec.md", "---\nstatus: done\nkind: spike\n---\n# Why\n\n## Questions\n\n1. Why?\n")
+	t.Setenv(role.Env, "shaper")
+	t.Setenv(role.ShapingEnv, "00063")
+	t.Setenv(role.ShapingProposalEnv, "P2")
+	out, errOut, err := runStdin(t, hookInput("sh1", repo), "role", "session")
+	if err != nil || errOut != "" {
+		t.Fatalf("role session = %q, %q, %v; want success", out, errOut, err)
+	}
+	checkRoleContext(t, out, "shaper", "rotor-planner")
+	for _, w := range []string{"triage session for done spike 00063", "rotor proposal ls 00063", "Start with proposal 00063/P2."} {
+		if !strings.Contains(out, w) {
+			t.Errorf("triage context lacks %q: %s", w, out)
+		}
+	}
+	if r, err := role.LoadShaper(dataDir(t, repo), "00063"); err != nil || r.Session != "sh1" {
+		t.Errorf("shaper record = %+v, %v; want sh1", r, err)
+	}
+}

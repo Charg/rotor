@@ -39,11 +39,21 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 	tick := time.NewTicker(resync)
 	defer tick.Stop()
 	for {
-		report(r.Pass(ctx))
+		p := r.Pass(ctx)
+		report(p)
+		// A goal's settling tick may start, or a failed job's PR come due a check, before the next
+		// resync: wake for it.
+		var wake <-chan time.Time
+		var timer *time.Timer
+		if at, ok := nextWake(p, r.now()); ok {
+			timer = time.NewTimer(at.Sub(r.now()))
+			wake = timer.C
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-wake:
 		case <-kick:
 			if !sleep(ctx, debounce) {
 				return
@@ -54,7 +64,20 @@ func (r *Reconciler) Run(ctx context.Context, report func(Pass)) {
 			default:
 			}
 		}
+		if timer != nil {
+			timer.Stop()
+		}
 	}
+}
+
+// nextWake is when Run wakes a pass after p with nothing to prompt it, at now: the earlier of its
+// goals' next wait to end (nextGoalWake) and its next failed-PR check (Pass.Wake).
+func nextWake(p Pass, now time.Time) (time.Time, bool) {
+	at, ok := nextGoalWake(p.Goals, now)
+	if !p.Wake.IsZero() && (!ok || p.Wake.Before(at)) {
+		return p.Wake, true
+	}
+	return at, ok
 }
 
 // watchCore triggers on every core event for the project's terminals but heartbeats. The stream

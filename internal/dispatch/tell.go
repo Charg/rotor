@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/inbox"
+	"github.com/Charg/rotor/internal/job"
 )
 
 // Told is how Tell delivered a message.
@@ -21,6 +23,9 @@ const (
 	Queued Told = "queued"
 	// Gone: the agent's terminal finished or no longer exists; nothing was delivered.
 	Gone Told = "gone"
+	// Parked: the job's goal is held (TellJob), so nothing was sent: the caller parks the text as
+	// the job's waiting feedback (ticket.SaveFeedback), delivered once the goal is active again.
+	Parked Told = "parked"
 )
 
 // Delivered reports whether the message reached the agent, typed or in its inbox.
@@ -30,6 +35,27 @@ func (t Told) Delivered() bool { return t == Typed || t == Queued }
 // queued in worker's inbox.
 func QueuedDetail(worker, what string) string {
 	return "worker " + worker + " is working, " + what + " queued in its inbox"
+}
+
+// ParkedDetail is the event detail's note for what (feedback, findings) a send-back parked because
+// the job's goal is held.
+func ParkedDetail(goalSlug, what string) string {
+	return "goal " + goalSlug + " held, " + what + " parked until it resumes"
+}
+
+// TellJob tells job f's worker a send-back's text (Tell), unless f's goal is held: then it sends
+// nothing and reports Parked, and the caller parks the text (ticket.SaveFeedback). It reports Gone
+// when f has no worker or there is no core (nil) to reach it through.
+func TellJob(ctx context.Context, core hc.API, data string, f *job.Job, text string) (Told, error) {
+	if _, held, err := goal.Holding(data, f.Goal); err != nil {
+		return "", fmt.Errorf("read goal %s: %w", f.Goal, err)
+	} else if held {
+		return Parked, nil
+	}
+	if f.Worker == "" || core == nil {
+		return Gone, nil
+	}
+	return Tell(ctx, core, data, f.Serial, f.Worker, text)
 }
 
 // TellPending points job serial's worker at terminal to the messages waiting in the job's inbox,

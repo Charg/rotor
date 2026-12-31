@@ -17,6 +17,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -51,7 +52,27 @@ type JobPromptData struct {
 // RenderJobPrompt renders the job grader prompt: the template file at override (relative to
 // root) when set, else JobPrompt.
 func RenderJobPrompt(root, override string, data JobPromptData) (string, error) {
-	return dispatch.RenderTemplate("grader prompt", "feature-grader-prompt.md", JobPrompt, root, override, data)
+	name, text, err := jobPrompt(root, override)
+	if err != nil {
+		return "", err
+	}
+	return dispatch.RenderTemplate("grader prompt", name, text, "", "", data)
+}
+
+// jobPrompt is the job grader prompt template in use and its name: the file at override (relative
+// to root) when set, else JobPrompt.
+func jobPrompt(root, override string) (name, text string, err error) {
+	if override == "" {
+		return "feature-grader-prompt.md", JobPrompt, nil
+	}
+	if !filepath.IsAbs(override) {
+		override = filepath.Join(root, override)
+	}
+	b, err := os.ReadFile(override)
+	if err != nil {
+		return "", "", fmt.Errorf("grader prompt: %w", err)
+	}
+	return override, string(b), nil
 }
 
 // unitPrompts are the built-in prompts of whole-unit graders, by kind (job.GradeWholeUnit).
@@ -62,8 +83,9 @@ var unitPrompts = map[string]struct{ name, text string }{
 }
 
 // SpikePrompt is the built-in prompt of the grader judging a spike's report: every question
-// answered with evidence, the recommendation following from it, and the follow-ups raised as
-// concerns.
+// answered with evidence, the recommendation following from it, a ## Conclusion consistent with
+// them, and a proposal (internal/proposal) for every recommended follow-up, each grounded in the
+// report.
 //
 //go:embed spike-grader-prompt.md
 var SpikePrompt string
@@ -92,6 +114,9 @@ type UnitPromptData struct {
 	Problem string
 	// Repo is the job's repo, named only in a project of several repos ("" otherwise).
 	Repo string
+	// Proposals is the worker's proposals directory (proposal.Dir), set for a kind that delivers
+	// a report (a spike).
+	Proposals string
 }
 
 // UnitTicket is one ticket in a whole-unit grader's prompt.
@@ -228,7 +253,7 @@ func (g *Grader) gradeJob(ctx context.Context, serial int) (string, error) {
 // job's own grader record); with none kept the job's grader record is marked done with no
 // terminal and the round grades as before. A failing gate is acted on as a whole-unit
 // needs_revision (applyJob): the job goes back to in-progress, no ticket reopens, and no agent
-// grader starts.
+// grader starts. The note names the tickets regraded because their config changed (keep).
 func (g *Grader) gate(ctx context.Context, f *job.Job, round int) (bool, string, error) {
 	data := g.data()
 	fid := ticket.JobID(f.Serial)
@@ -242,14 +267,14 @@ func (g *Grader) gate(ctx context.Context, f *job.Job, round int) (bool, string,
 	note := ""
 	// A missing record reads as round 0, which a job with no submission in the event log is in.
 	if rec.Round != round || rec.Terminal == "" {
-		kept, err := g.keep(ctx, f, round)
+		kept, stale, err := g.keep(ctx, f, round)
 		if err != nil {
 			return false, "", err
 		}
 		if len(kept) == 0 {
-			return true, "", saveGraderRecord(data, fid, Record{Round: round, Done: true})
+			return true, stale, saveGraderRecord(data, fid, Record{Round: round, Done: true})
 		}
-		note = keptNote(kept) + ", verify gate first"
+		note = join(stale, keptNote(kept)+", verify gate first")
 	}
 	v, start, err := g.stepGrader(ctx, fid, round, false, func(rec Record) (string, error) {
 		return g.startVerifyGrader(ctx, f, rec)
@@ -266,49 +291,65 @@ func (g *Grader) gate(ctx context.Context, f *job.Job, round int) (bool, string,
 
 // keep decides which of job f's tickets keep their satisfied verdict in round (Regrade, from
 // round 2), recording each with a done grader record marked Kept. A ticket already recorded so
-// this round (a step that stopped short) stays kept.
-func (g *Grader) keep(ctx context.Context, f *job.Job, round int) ([]judged, error) {
+// this round (a step that stopped short) stays kept. A verdict given under another config
+// (Kept.Config, ticketConfig) is stale: its ticket is graded again whatever changed since, and
+// stale says so for the event log ("" when there is none).
+func (g *Grader) keep(ctx context.Context, f *job.Job, round int) (kept []judged, stale string, err error) {
 	if round < 2 {
-		return nil, nil
+		return nil, "", nil
 	}
 	root := g.root()
 	data := g.data()
 	graded := map[ticket.ID]string{}
 	saved := map[ticket.ID]Kept{}
+	decided := map[ticket.ID]bool{} // kept by an earlier step of this round
 	for _, t := range f.Tickets {
 		k, ok, err := LoadKept(data, t.ID)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		if ok {
-			graded[t.ID], saved[t.ID] = k.Head, k
+		if !ok {
+			continue
 		}
+		saved[t.ID] = k
+		_, already, err := g.keptThisRound(t.ID, round)
+		if err != nil {
+			return nil, "", err
+		}
+		if already {
+			decided[t.ID] = true
+			continue
+		}
+		config, err := g.ticketConfig(t)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", t.ID, err)
+		}
+		if !configMatches(k.Config, config) {
+			stale = join(stale, fmt.Sprintf("regrading %s: config changed since round %d", t.ID, k.Round))
+			continue
+		}
+		graded[t.ID] = k.Head
 	}
-	if len(graded) == 0 {
-		return nil, nil
+	if len(saved) == 0 {
+		return nil, "", nil
 	}
 	branch := or(f.Branch, dispatch.JobPlanFor(g.D.Config, f).Branch)
 	_, keep, err := Regrade(ctx, g.D.Git, root, branch, f.Tickets, graded)
 	if err != nil {
-		return nil, fmt.Errorf("decide which tickets to regrade: %w", err)
+		return nil, "", fmt.Errorf("decide which tickets to regrade: %w", err)
 	}
-	var kept []judged
 	for _, t := range f.Tickets {
-		_, already, err := g.keptThisRound(t.ID, round)
-		if err != nil {
-			return nil, err
-		}
-		if !already && !slices.Contains(keep, t.ID) {
-			continue
-		}
-		if !already {
+		if !decided[t.ID] {
+			if !slices.Contains(keep, t.ID) {
+				continue
+			}
 			if err := saveGraderRecord(data, t.ID, Record{Round: round, Done: true, Kept: true}); err != nil {
-				return nil, err
+				return nil, "", err
 			}
 		}
 		kept = append(kept, judged{id: t.ID, title: t.Title, verdict: saved[t.ID].Verdict, keptFrom: saved[t.ID].Round})
 	}
-	return kept, nil
+	return kept, stale, nil
 }
 
 // keptThisRound returns ticket id's Kept when its grader record marks it kept in round.
@@ -439,7 +480,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, agent 
 			return nil, fmt.Sprintf("%s: %s; retrying with grader %s%s", id, problem, addr, g.session(id)), nil
 		}
 		rec.Done, rec.Unusable = true, problem
-		if err := recordVerdict(data, id, round, rec.Head, *unusable(problem)); err != nil {
+		if err := recordVerdict(data, id, rec, *unusable(problem)); err != nil {
 			return nil, "", err
 		}
 		if err := saveGraderRecord(data, id, rec); err != nil {
@@ -447,7 +488,7 @@ func (g *Grader) stepGrader(ctx context.Context, id ticket.ID, round int, agent 
 		}
 		return unusable(problem), fmt.Sprintf("%s: grader gave no usable verdict twice: %s", id, problem), nil
 	}
-	if err := recordVerdict(data, id, round, rec.Head, v); err != nil {
+	if err := recordVerdict(data, id, rec, v); err != nil {
 		return nil, "", err
 	}
 	rec.Done = true
@@ -534,6 +575,9 @@ func (g *Grader) startJobGrader(ctx context.Context, f *job.Job, t *ticket.Ticke
 	if rec.Head, err = g.branchHead(ctx, f); err != nil {
 		return "", err
 	}
+	if rec.Config, err = g.ticketConfig(t); err != nil {
+		return "", err
+	}
 	prompt, err := RenderJobPrompt(root, g.D.Config.Grader.Prompt, JobPromptData{
 		ID: t.ID.String(), Title: t.Title, TicketPath: t.Path,
 		Job: f.ID(), JobTitle: f.Title(), SpecPath: f.Path,
@@ -588,6 +632,9 @@ func (g *Grader) startUnitGrader(ctx context.Context, f *job.Job, rec Record) (s
 	}
 	for _, t := range f.Tickets {
 		pd.Tickets = append(pd.Tickets, UnitTicket{ID: t.ID.String(), Title: t.Title, Path: t.Path})
+	}
+	if f.Playbook().Deliverable == job.DeliverReport {
+		pd.Proposals = proposal.Dir(data, f.Serial)
 	}
 	prompt, err := RenderUnitPrompt(f.Playbook().Kind, pd)
 	if err != nil {
@@ -678,6 +725,9 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 				if err := job.KeepReport(data, f); err != nil {
 					return err
 				}
+				if err := proposal.Keep(proposal.Dir(data, f.Serial), proposal.KeptDir(f)); err != nil {
+					return err
+				}
 				return g.keepPrototypes(ctx, f)
 			})
 		}
@@ -740,11 +790,17 @@ func (g *Grader) applyJob(ctx context.Context, f *job.Job, round int, verdicts [
 			}
 			text = UnitFeedback(n, limit, fid, grading, len(f.Tickets) == 0, items[0].Feedback)
 		}
-		told, err := g.sendFeedback(ctx, f.Serial, f.Worker, text)
+		told, err := g.sendFeedback(ctx, f, text)
 		if err != nil {
 			return err
 		}
 		switch told {
+		case dispatch.Parked:
+			// The goal is held: the worker hears of it once the goal is active again.
+			if err := ticket.SaveFeedback(data, fid, text); err != nil {
+				return err
+			}
+			detail += "; " + dispatch.ParkedDetail(f.Goal, "feedback")
 		case dispatch.Gone:
 			// The reconciler replaces the worker; its successor gets the feedback in its first prompt.
 			if err := ticket.SaveFeedback(data, fid, text); err != nil {

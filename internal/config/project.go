@@ -22,7 +22,7 @@ const ProjectFileName = "project.toml"
 // ProjectKeys are the whole-project settings: one value for the project, whatever repo a job is
 // in. In a project with a project.toml they come from it, and a repo's rotor.toml setting one is
 // ignored (Project.Ignored). Every other key of rotor.toml is per repo.
-var ProjectKeys = []string{"project", "max_workers", "stall_after", "usage_limit_backoff", "throttle_backoff", "mgmt", "planner", "tracker", "slots"}
+var ProjectKeys = []string{"project", "max_workers", "adhoc_weight", "stall_after", "usage_limit_backoff", "throttle_backoff", "mgmt", "planner", "tracker", "slots", "director"}
 
 // Project is a project: its data directory, its whole-project settings and its repositories, each
 // with its own resolved rotor.toml. Without a project.toml a project is the one repo it was
@@ -40,6 +40,7 @@ type Project struct {
 	// The whole-project settings (ProjectKeys besides project), also copied into every repo's
 	// Config.
 	MaxWorkers        int
+	AdhocWeight       int
 	StallAfter        time.Duration
 	UsageLimitBackoff time.Duration
 	ThrottleBackoff   time.Duration
@@ -47,6 +48,7 @@ type Project struct {
 	Planner           Agent
 	Tracker           Tracker
 	Slots             Slots
+	Director          Director
 
 	// Repos are the project's repositories in project.toml's order; the first is the primary.
 	Repos []Repo
@@ -149,6 +151,7 @@ func NewProject(whole Config, repos ...Repo) *Project {
 		Data:              whole.Data,
 		Path:              whole.Path,
 		MaxWorkers:        whole.MaxWorkers,
+		AdhocWeight:       whole.AdhocWeight,
 		StallAfter:        whole.StallAfter,
 		UsageLimitBackoff: whole.UsageLimitBackoff,
 		ThrottleBackoff:   whole.ThrottleBackoff,
@@ -156,12 +159,13 @@ func NewProject(whole Config, repos ...Repo) *Project {
 		Planner:           whole.Planner,
 		Tracker:           whole.Tracker,
 		Slots:             whole.Slots,
+		Director:          whole.Director,
 	}
 	for _, r := range repos {
 		c := r.Config
 		c.Project, c.MaxWorkers, c.StallAfter, c.Mgmt, c.Planner = p.Name, p.MaxWorkers, p.StallAfter, p.Mgmt, p.Planner
 		c.Tracker, c.UsageLimitBackoff, c.ThrottleBackoff = p.Tracker, p.UsageLimitBackoff, p.ThrottleBackoff
-		c.Slots = p.Slots
+		c.Slots, c.AdhocWeight, c.Director = p.Slots, p.AdhocWeight, p.Director
 		c.Data, c.Repo, c.project = p.Data, r.Name, p
 		p.Repos = append(p.Repos, Repo{Name: r.Name, Config: c})
 	}
@@ -174,6 +178,7 @@ func single(cfg Config) *Project {
 		Name:              cfg.Project,
 		Data:              cfg.Data,
 		MaxWorkers:        cfg.MaxWorkers,
+		AdhocWeight:       cfg.AdhocWeight,
 		StallAfter:        cfg.StallAfter,
 		UsageLimitBackoff: cfg.UsageLimitBackoff,
 		ThrottleBackoff:   cfg.ThrottleBackoff,
@@ -181,6 +186,7 @@ func single(cfg Config) *Project {
 		Planner:           cfg.Planner,
 		Tracker:           cfg.Tracker,
 		Slots:             cfg.Slots,
+		Director:          cfg.Director,
 	}
 	if cfg.Repo == "" {
 		cfg.Repo = projectName(filepath.Base(cfg.Root))
@@ -212,6 +218,7 @@ func ProjectPath(name string) (string, error) {
 // projectFile is project.toml as written.
 type projectFile struct {
 	MaxWorkers        int           `toml:"max_workers"`
+	AdhocWeight       int           `toml:"adhoc_weight"`
 	StallAfter        time.Duration `toml:"stall_after"`
 	UsageLimitBackoff time.Duration `toml:"usage_limit_backoff"`
 	ThrottleBackoff   time.Duration `toml:"throttle_backoff"`
@@ -219,6 +226,7 @@ type projectFile struct {
 	Planner           Agent         `toml:"planner"`
 	Tracker           Tracker       `toml:"tracker"`
 	Slots             Slots         `toml:"slots"`
+	Director          Director      `toml:"director"`
 	Repo              []repoEntry   `toml:"repo"`
 }
 
@@ -299,8 +307,8 @@ func findProject(dir string) (string, error) {
 // decodeProject reads a project.toml over the whole-project defaults.
 func decodeProject(path string) (projectFile, toml.MetaData, error) {
 	def := Default("")
-	f := projectFile{MaxWorkers: def.MaxWorkers, StallAfter: def.StallAfter, UsageLimitBackoff: def.UsageLimitBackoff,
-		ThrottleBackoff: def.ThrottleBackoff, Mgmt: def.Mgmt, Planner: def.Planner}
+	f := projectFile{MaxWorkers: def.MaxWorkers, AdhocWeight: def.AdhocWeight, StallAfter: def.StallAfter, UsageLimitBackoff: def.UsageLimitBackoff,
+		ThrottleBackoff: def.ThrottleBackoff, Mgmt: def.Mgmt, Planner: def.Planner, Director: def.Director}
 	md, err := toml.DecodeFile(path, &f)
 	if err != nil {
 		return projectFile{}, md, fileError(path, err)
@@ -333,9 +341,9 @@ func readProject(path string) (*Project, error) {
 	}
 	roleResume(md, &f.Mgmt, &f.Planner)
 	name := filepath.Base(filepath.Dir(path))
-	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, StallAfter: f.StallAfter,
+	whole := Config{Project: name, Path: path, MaxWorkers: f.MaxWorkers, AdhocWeight: f.AdhocWeight, StallAfter: f.StallAfter,
 		UsageLimitBackoff: f.UsageLimitBackoff, ThrottleBackoff: f.ThrottleBackoff, Mgmt: f.Mgmt, Planner: f.Planner, Tracker: f.Tracker,
-		Slots: f.Slots}
+		Slots: f.Slots, Director: f.Director}
 	var errs []error
 	if err := whole.validateProject(); err != nil {
 		errs = append(errs, err)

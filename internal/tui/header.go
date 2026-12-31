@@ -27,18 +27,22 @@ type headPart struct {
 }
 
 // The header's parts by when they drop: the terminal count first, then the draft hint. The rest
-// go only on a line too narrow even for them, from the least important; the core goes last.
+// go only on a line too narrow even for them, from the least important (the ship states before
+// the goals, the goals before the inbox); the core goes last.
 const (
-	dropTerms = 9 - iota
+	dropTerms = 10 - iota
 	dropDraftHint
 	dropProject
 	dropDrafts
+	dropShip
+	dropGoals
 	dropInbox
 	dropCore
 )
 
 // header renders the header in w cells, recording its badges' hits on row 0: the project when it
-// isn't rotor and the kanban's draft count on the left; the core's state, the inbox badge and the
+// isn't rotor, the kanban's draft count, the open goals with their spend (goalsPart, a click
+// opens the Goals view) and each shipped repo's state (shipParts) on the left; the core's state, the inbox badge and the
 // terminal count on the right. It drops parts rather than cut one mid-word.
 func (m *Model) header(w int) string {
 	var left []headPart
@@ -50,6 +54,10 @@ func (m *Model) header(w int) string {
 		left = append(left, headPart{text: stDim.Render(fmt.Sprintf("%d draft%s", n, plural(n))), drop: dropDrafts, t: b},
 			headPart{text: stDim.Render("(b)"), drop: dropDraftHint, t: b, tight: true})
 	}
+	if s, ok := m.goalsPart(); ok {
+		left = append(left, headPart{text: s, drop: dropGoals, t: &target{kind: hitGoal}})
+	}
+	left = append(left, m.shipParts()...)
 	var right []headPart
 	switch m.core {
 	case coreConnecting:
@@ -59,7 +67,7 @@ func (m *Model) header(w int) string {
 	case coreDown:
 		right = []headPart{{text: stErrText.Render("✗ core"), drop: dropCore}}
 	}
-	if n := len(m.openConcerns()); n > 0 {
+	if n := len(m.state().OpenConcerns()); n > 0 {
 		right = append(right, headPart{text: stBlocker.Render(fmt.Sprintf("✉ %d", n)), drop: dropInbox, dot: true, t: &target{kind: hitInbox}})
 	}
 	if m.core == coreUp {
@@ -132,21 +140,6 @@ func dropParts(parts []headPart, level int) []headPart {
 	for _, p := range parts {
 		if p.drop != level {
 			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// openConcerns are the concern inbox's open concerns, whatever the filter.
-func (m *Model) openConcerns() []*ticket.Ticket {
-	inbox := m.inbox()
-	if inbox == nil {
-		return nil
-	}
-	var out []*ticket.Ticket
-	for _, t := range inbox.Tickets {
-		if t.Status != ticket.Done {
-			out = append(out, t)
 		}
 	}
 	return out

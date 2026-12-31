@@ -35,6 +35,9 @@ const (
 	// StaleOrphan is a worktree under a repo's worktree_root named the way rotor names a job's
 	// worktree or review worktree (dispatch.NamedSerial) whose job doesn't exist in that repo.
 	StaleOrphan StaleKind = "orphan"
+	// StaleMeasure is a goal's measure worktree (dispatch.MeasureWorktree, named
+	// <project>-goal-<slug>-measure) while no measurer of that goal is live: its run ended or died.
+	StaleMeasure StaleKind = "measure"
 	// StaleMissing is a worktree git lists whose directory is gone.
 	StaleMissing StaleKind = "missing"
 	// StaleSlot is a slot record (internal/slot) whose worktree is gone and is no active job's
@@ -43,7 +46,7 @@ const (
 )
 
 // StaleKinds are the kinds in the order Stale lists them.
-var StaleKinds = []StaleKind{StaleJob, StaleReview, StaleOrphan, StaleMissing, StaleSlot}
+var StaleKinds = []StaleKind{StaleJob, StaleReview, StaleOrphan, StaleMeasure, StaleMissing, StaleSlot}
 
 // Noun is how a listing names n items of kind k: "job leftovers", "orphan worktree".
 func (k StaleKind) Noun(n int) string {
@@ -54,6 +57,8 @@ func (k StaleKind) Noun(n int) string {
 		return "stale review worktree" + plural(n, "s")
 	case StaleOrphan:
 		return "orphan worktree" + plural(n, "s")
+	case StaleMeasure:
+		return "stale measure worktree" + plural(n, "s")
 	case StaleSlot:
 		return "orphaned slot" + plural(n, "s")
 	default:
@@ -84,6 +89,8 @@ type StaleItem struct {
 	Reasons []string
 	// Slot is a StaleSlot item's slot; Path is the worktree its record names.
 	Slot int
+	// Goal is a StaleMeasure item's goal, or the goal a StaleSlot item's record names.
+	Goal string
 }
 
 // Unsafe says what of the item may hold work, so that it is removed only by force: a job's
@@ -111,6 +118,8 @@ func (i StaleItem) String() string {
 		if i.Branch != "" {
 			s += " (branch " + i.Branch + ")"
 		}
+	case StaleMeasure:
+		s = fmt.Sprintf("goal %s: %s", i.Goal, i.Path)
 	case StaleSlot:
 		s = fmt.Sprintf("slot %d: %s (gone)", i.Slot, i.Path)
 	default:
@@ -235,6 +244,12 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 
 	for _, r := range repos {
 		for _, p := range r.present {
+			if slug, ok := measureUnder(r.Config, p); ok {
+				if it, stale := measureItem(rep.NoTerminals, terms, repoName(cfg, r.Repo), p, slug); stale {
+					rep.Items = append(rep.Items, it)
+				}
+				continue
+			}
 			serial, _, ok := namedUnder(r.Config, p)
 			if !ok || unread[serial] || slices.ContainsFunc(jobs, func(f *job.Job) bool {
 				return f.Serial == serial && config.SamePath(repoConfig(cfg, f).Root, r.Config.Root)
@@ -245,7 +260,7 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 		}
 	}
 
-	slots, err := staleSlots(cfg, jobs)
+	slots, err := staleSlots(cfg, jobs, terms)
 	if err != nil {
 		return rep, err
 	}
@@ -259,8 +274,9 @@ func Stale(ctx context.Context, cfg config.Config, core Terminals, git StaleGit,
 }
 
 // staleSlots are the slot records of cfg's project whose worktree is gone (StaleSlot), except an
-// active job's own worktree or a review worktree of a job in review, which may be about to be made.
-func staleSlots(cfg config.Config, jobs []*job.Job) ([]StaleItem, error) {
+// active job's own worktree, a review worktree of a job in review or the measure worktree of a goal
+// whose measurer is live (terms), which may be about to be made.
+func staleSlots(cfg config.Config, jobs []*job.Job, terms []hc.Terminal) ([]StaleItem, error) {
 	recs, err := slot.List(cfg.Data)
 	if err != nil {
 		return nil, err
@@ -277,12 +293,15 @@ func staleSlots(cfg config.Config, jobs []*job.Job) ([]StaleItem, error) {
 		}) {
 			continue
 		}
+		if rec.Goal != "" && measuring(terms, rec.Goal) {
+			continue
+		}
 		serial, _ := strconv.Atoi(rec.Job)
 		repo := ""
 		if cfg.MultiRepo() {
 			repo = rec.Repo
 		}
-		out = append(out, StaleItem{Kind: StaleSlot, Serial: serial, Repo: repo, Path: rec.Worktree, Slot: rec.Slot})
+		out = append(out, StaleItem{Kind: StaleSlot, Serial: serial, Repo: repo, Path: rec.Worktree, Slot: rec.Slot, Goal: rec.Goal})
 	}
 	return out, nil
 }
@@ -350,6 +369,32 @@ func namedUnder(cfg config.Config, p string) (serial int, review, ok bool) {
 		return 0, false, false
 	}
 	return dispatch.NamedSerial(cfg, filepath.Base(p))
+}
+
+// measureUnder reads the goal slug from worktree p when it sits right under repo cfg's
+// worktree_root and is named the way rotor names a goal's measure worktree (dispatch.NamedGoal).
+func measureUnder(cfg config.Config, p string) (string, bool) {
+	if _, under := dispatch.UnderWorktreeDir(cfg, p); !under {
+		return "", false
+	}
+	return dispatch.NamedGoal(cfg, filepath.Base(p))
+}
+
+// measuring reports whether a live terminal of terms runs goal slug's measure.
+func measuring(terms []hc.Terminal, slug string) bool {
+	return slices.ContainsFunc(terms, func(t hc.Terminal) bool { return t.Measures(slug) })
+}
+
+// measureItem is the StaleMeasure item for goal slug's measure worktree p, and whether it is
+// stale: it isn't while a measurer of the goal is live. Without a core (noCore) it is listed as
+// unsafe, since its measure may be running.
+func measureItem(noCore bool, terms []hc.Terminal, repo, p, slug string) (StaleItem, bool) {
+	it := StaleItem{Kind: StaleMeasure, Repo: repo, Path: p, Goal: slug}
+	if noCore {
+		it.Reasons = []string{"no core to tell whether its measure is running"}
+		return it, true
+	}
+	return it, !measuring(terms, slug)
 }
 
 // activeWorktree reports whether p, a worktree of repo r whose directory is gone, is an active

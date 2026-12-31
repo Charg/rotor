@@ -192,7 +192,8 @@ func TestRenderSpikePrompt(t *testing.T) {
 	}
 	for _, want := range []string{
 		"`## Questions`", "Answer each question with evidence", "$ROTOR_RESULT", "a section per question",
-		"a recommendation", "follow-ups", `rotor concern "<title>"`, "--body-file",
+		"a recommendation", "follow-up you recommend", "$ROTOR_PROPOSALS", "P<n>-<slug>.md", "after: [P<n>]", "without tickets",
+		"Zero proposals is fine", "## Conclusion", "has a proposal", `rotor concern "<title>"`, "--body-file", "outside the spike's questions",
 		data.Prototypes + "/<repo path>", "kept", "not the branch, which is deleted",
 		"nothing from this branch is merged", "report.md", "rotor job submit",
 	} {
@@ -200,7 +201,8 @@ func TestRenderSpikePrompt(t *testing.T) {
 			t.Errorf("spike prompt lacks %q:\n%s", want, got)
 		}
 	}
-	for _, not := range []string{"PR", "Rotor-Ticket", "rotor ticket done", "<NN>", "discarded"} {
+	// " PR": $ROTOR_PROPOSALS has the letters too.
+	for _, not := range []string{" PR", "Rotor-Ticket", "rotor ticket done", "<NN>", "discarded", "raised as concerns", "was raised as a concern"} {
 		if strings.Contains(got, not) {
 			t.Errorf("spike prompt has %q:\n%s", not, got)
 		}

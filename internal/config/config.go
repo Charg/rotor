@@ -37,9 +37,12 @@ const (
 
 // Config is a project's rotor.toml with defaults applied.
 type Config struct {
-	Project     string `toml:"project"`
-	MaxWorkers  int    `toml:"max_workers"`
-	MaxAttempts int    `toml:"max_attempts"`
+	Project    string `toml:"project"`
+	MaxWorkers int    `toml:"max_workers"`
+	// AdhocWeight is the weight of ad-hoc jobs (those of no running goal) when goals share
+	// max_workers (goal.Shares); 0 gives them no share of their own, only borrowed slots.
+	AdhocWeight int `toml:"adhoc_weight"`
+	MaxAttempts int `toml:"max_attempts"`
 	// MaxPRRounds caps the times an open PR is sent back to its worker for a reason that isn't
 	// failing checks (a conflict, requested changes). They don't count against MaxAttempts.
 	MaxPRRounds int `toml:"max_pr_rounds"`
@@ -98,12 +101,21 @@ type Config struct {
 	// Slots is the whole-project [slots] section: the numbered slots rotor hands its worktrees
 	// (internal/slot). Zero hands out none.
 	Slots Slots `toml:"slots"`
+	// Director is the whole-project [director] section: a goal director's tick agent and pacing.
+	Director Director `toml:"director"`
 	// Review is the code review stage, [review]. Read it through the resolved view (Reviewers,
 	// ReviewCommand, JudgeCommand), never its fields' raw values.
 	Review Review `toml:"review"`
 	// ReviewerConfigs are the project's [[reviewer]] entries as written. Read reviewers through
 	// Reviewers.
 	ReviewerConfigs []ReviewerConfig `toml:"reviewer"`
+	// Ship is the repo's [ship] section: building and delivering the default branch's newest
+	// commit after it moves (internal/ship). Per repo; off without build commands.
+	Ship Ship `toml:"ship"`
+	// Preview is the repo's [preview] section: building a merging job's head in its worktree
+	// before it lands, delivering it and tearing it down (internal/ship). Per repo; off without
+	// build commands.
+	Preview Preview `toml:"preview"`
 
 	// Root is the main checkout the config belongs to: git, worktrees and the repo's own files.
 	Root string `toml:"-"`
@@ -155,6 +167,7 @@ func Default(root string) Config {
 	cfg := Config{
 		Project:           projectName(filepath.Base(root)),
 		MaxWorkers:        3,
+		AdhocWeight:       1,
 		MaxAttempts:       3,
 		MaxPRRounds:       3,
 		RespondToReviews:  true,
@@ -170,6 +183,9 @@ func Default(root string) Config {
 		Mgmt:              Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Planner:           Agent{Command: []string{"claude"}, Resume: slices.Clone(DefaultResume)},
 		Review:            Review{Enabled: true, Isolate: true},
+		Director:          Director{Quiet: DefaultDirectorQuiet, Gap: DefaultDirectorGap},
+		Ship:              Ship{Timeout: DefaultShipTimeout, Keep: DefaultShipKeep},
+		Preview:           Preview{Timeout: DefaultPreviewTimeout},
 		Root:              root,
 	}
 	cfg.Data, _ = home.Project(cfg.DataName())
@@ -318,6 +334,9 @@ func (c Config) validateProject() error {
 	if c.MaxWorkers < 1 {
 		errs = append(errs, fmt.Errorf("max_workers %d: must be at least 1", c.MaxWorkers))
 	}
+	if c.AdhocWeight < 0 {
+		errs = append(errs, fmt.Errorf("adhoc_weight %d: must not be negative", c.AdhocWeight))
+	}
 	if c.StallAfter <= 0 {
 		errs = append(errs, fmt.Errorf("stall_after %s: must be positive", c.StallAfter))
 	}
@@ -330,6 +349,7 @@ func (c Config) validateProject() error {
 	errs = append(errs, validateAgents(map[string]Agent{"mgmt": c.Mgmt, "planner": c.Planner}, "mgmt", "planner")...)
 	errs = append(errs, c.Tracker.validate()...)
 	errs = append(errs, c.Slots.validate()...)
+	errs = append(errs, c.Director.validate()...)
 	return errors.Join(errs...)
 }
 
@@ -359,6 +379,8 @@ func (c Config) validateRepo() error {
 		}
 	}
 	errs = append(errs, validateAgents(map[string]Agent{"worker": c.Worker, "grader": c.Grader}, "worker", "grader")...)
+	errs = append(errs, c.Ship.validate()...)
+	errs = append(errs, c.Preview.validate()...)
 	return errors.Join(errs...)
 }
 

@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Rotor board",
+      "command": "tab.new",
+      "args": { "name": "rotor", "mod": "rotor" },
+      "words": "jobs tickets agents"
+    }
+  ]
+}

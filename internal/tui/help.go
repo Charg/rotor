@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Charg/rotor/internal/board"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -27,8 +28,48 @@ type helpGroup struct {
 	hints []string
 }
 
-// jobHints are every action key a job card can have, in the order actionHints offers them.
-var jobHints = []string{"r ready", "P park", "a answer", "T tell", "f focus", "B brainstorm", "l log", "x fail", "R retry", "W waive", "m merge", "o open PR", "t tracker", "D reap", "e report"}
+// actionKey is a job action's key and what its hint calls it.
+type actionKey struct{ key, text string }
+
+func (k actionKey) hint() string { return k.key + " " + k.text }
+
+// actionKeys are the keys of the actions a job can have (board.Action): the one place an action gets
+// its key and hint.
+var actionKeys = map[board.Action]actionKey{
+	board.ActionReady:            {"r", "ready"},
+	board.ActionPark:             {"P", "park"},
+	board.ActionAnswer:           {"a", "answer"},
+	board.ActionTell:             {"T", "tell"},
+	board.ActionFocus:            {"f", "focus"},
+	board.ActionBrainstorm:       {"B", "brainstorm"},
+	board.ActionCloseAll:         {"X", "close all"},
+	board.ActionLog:              {"l", "log"},
+	board.ActionFail:             {"x", "fail"},
+	board.ActionRetry:            {"R", "retry"},
+	board.ActionWaive:            {"W", "waive"},
+	board.ActionMerge:            {"m", "merge"},
+	board.ActionRebuildPreview:   {"V", "rebuild preview"},
+	board.ActionRedeliverPreview: {"U", "redeliver preview"},
+	board.ActionOpenPR:           {"o", "open PR"},
+	board.ActionTracker:          {"t", "tracker"},
+	board.ActionReap:             {"D", "reap"},
+	board.ActionReport:           {"e", "report"},
+}
+
+// jobHints are every action's hint for the help overlay, in the order the footer offers them but with
+// the preview's last.
+var jobHints = func() []string {
+	var out, last []string
+	for _, a := range board.AllActions {
+		h := actionKeys[a].hint()
+		if a == board.ActionRebuildPreview || a == board.ActionRedeliverPreview {
+			last = append(last, h)
+			continue
+		}
+		out = append(out, h)
+	}
+	return append(out, last...)
+}()
 
 // helpGroups are the board's keys by what they act on: the selected job, moving around the
 // board, what it shows, and the app as a whole.
@@ -36,8 +77,9 @@ func (m *Model) helpGroups() []helpGroup {
 	return []helpGroup{
 		{"Job", jobHints},
 		{"Board", []string{"←→↑↓ move", "enter open", "/ filter", "esc clear filter", "i inbox"}},
+		{"Goal", goalHelp},
 		{"View", []string{"v kanban", "tab detail", "s screen", "b drafts", "d done", "y copy", "drag copy text", m.mouseHint()}},
-		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g m mgmt", "g p planner", "? keys", "q quit"})},
+		{"App", slices.Concat(m.boardHints(), []string{"g go to", "g g goals", "g m mgmt", "g p planner", "? keys", "q quit"})},
 	}
 }
 

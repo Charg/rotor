@@ -33,11 +33,12 @@ const EnvFindings = "ROTOR_FINDINGS"
 // A round is the job's n-th entry into review (RoundOf). Its first step resolves the commit under
 // review (the branch head, kept in every record of the round) and starts every enabled reviewer
 // (config.Reviewers) at once, each in a review worktree of its own (dispatch.AddReviewWorktree)
-// and a short-lived tab r-<NNNNN>-<name>, recorded at RecordPath. A later step collects each
-// reviewer that finished: its findings are kept at RoundPath, its tab closed and its worktree
-// removed; unusable findings get one more reviewer, then count as failed. Once every reviewer has
-// reported or failed, the judge starts the same way (tab j-<NNNNN>) and writes the report, kept at
-// ReportPath and RoundPath; a judge failing twice fails the job. The report decides: approved →
+// and a short-lived tab r-<NNNNN>-<name>, recorded at RecordPath; one whose when globs
+// match no file of the job's diff (config.Reviewer.Applies) is recorded as Skipped instead. A later
+// step collects each reviewer that finished: its findings are kept at RoundPath, its tab closed and
+// its worktree removed; unusable findings get one more reviewer, then count as failed. Once every
+// reviewer has reported, failed or been skipped, the judge starts the same way (tab j-<NNNNN>) and
+// writes the report, kept at ReportPath and RoundPath; a judge failing twice fails the job. The report decides: approved →
 // merging; changes_requested → back to in-progress with the findings sent to the worker (parked
 // when it is gone), or failed once max_review_rounds send-backs are used up.
 type Stage struct {
@@ -104,16 +105,20 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	changed := s.changed(ctx, sha)
+	notKept := ""
 	if !started {
-		if note, kept, err := s.keep(ctx, f, round, sha); err != nil || kept {
+		note, kept, err := s.keep(ctx, f, round, sha, applying(reviewers, changed))
+		if err != nil || kept {
 			return note, err
 		}
+		notKept = note
 	}
 
 	var notes []string
 	pending := false
 	for _, r := range reviewers {
-		note, done, err := s.stepReviewer(ctx, f, round, sha, r)
+		note, done, err := s.stepReviewer(ctx, f, round, sha, r, changed)
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -122,6 +127,11 @@ func (s *Stage) Review(ctx context.Context, id ticket.ID) (string, error) {
 			return strings.Join(notes, "; "), err
 		}
 		pending = pending || !done
+	}
+	// Only beside something the step did: a step whose reviewers all wait for a slot decides the
+	// approval again, and must not log it each pass.
+	if notKept != "" && len(notes) > 0 {
+		notes = append([]string{notKept}, notes...)
 	}
 	if pending {
 		return strings.Join(notes, "; "), nil
@@ -179,15 +189,20 @@ func (s *Stage) jobWorktree(f *job.Job) string {
 	return dispatch.JobPlanFor(s.cfg(), f).Worktree
 }
 
-// stepReviewer takes reviewer r's step in round: start it, wait for it, or collect its findings.
-// done reports that it has reported or failed.
-func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha string, r config.Reviewer) (note string, done bool, err error) {
+// stepReviewer takes reviewer r's step in round: start it, or skip it when it doesn't apply to the
+// files changed gives, wait for it, or collect its findings. done reports that it has reported,
+// failed or been skipped.
+func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha string, r config.Reviewer, changed func() []string) (note string, done bool, err error) {
 	data := s.data()
 	rec, err := LoadRecord(data, f.Serial, r.Name)
 	if err != nil {
 		return "", false, err
 	}
 	start := func(rec Record) (string, error) {
+		var err error
+		if rec.Config, err = reviewerConfig(r); err != nil {
+			return "", err
+		}
 		return s.start(ctx, f, r.Name, "reviewer "+r.Name, r.Command, rec, func(facts Facts) (string, error) {
 			focus, err := Focus(r)
 			if err != nil {
@@ -200,6 +215,11 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 		})
 	}
 	if rec.Round != round || rec.State == "" {
+		// A reviewer waiting for a slot this round was already found to apply.
+		if waiting := rec.Round == round && rec.Waiting != ""; !waiting && !applies(r, changed) {
+			return "reviewer " + r.Name + " skipped: no change matches when", true,
+				saveRecord(data, f.Serial, r.Name, Record{Round: round, SHA: sha, State: Skipped})
+		}
 		if held, err := s.held(); err != nil || held {
 			return "", false, err
 		}
@@ -253,19 +273,25 @@ func (s *Stage) stepReviewer(ctx context.Context, f *job.Job, round int, sha str
 	return note, true, saveRecord(data, f.Serial, r.Name, rec)
 }
 
-// stepJudge takes the judge's step in round, once every reviewer has reported or failed: start
-// it, wait for it, or collect its report and act on it.
+// stepJudge takes the judge's step in round, once every reviewer has reported, failed or been
+// skipped: start it, wait for it, or collect its report and act on it. With every reviewer skipped
+// there is nothing to judge: it approves the round itself (approveSkipped).
 func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string, reviewers []config.Reviewer, rec Record) (string, error) {
 	data := s.data()
 	blocking := map[string]bool{}
 	var statuses []ReviewerStatus
 	var judged []JudgeReviewer
+	var configs []string
 	for _, r := range reviewers {
 		rr, err := LoadRecord(data, f.Serial, r.Name)
 		if err != nil {
 			return "", err
 		}
 		blocking[r.Name] = r.Blocking
+		if rr.State == Skipped {
+			statuses = append(statuses, ReviewerStatus{Name: r.Name, Status: Skipped})
+			continue
+		}
 		st := ReviewerStatus{Name: r.Name, Status: Reported}
 		jr := JudgeReviewer{Name: r.Name, Blocking: r.Blocking, Findings: RoundPath(data, f.Serial, r.Name, round)}
 		if rr.State == GaveUp {
@@ -274,8 +300,19 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		}
 		statuses = append(statuses, st)
 		judged = append(judged, jr)
+		// A record from before fingerprints counts as launched under the current config.
+		if rr.Config == "" {
+			if rr.Config, err = reviewerConfig(r); err != nil {
+				return "", err
+			}
+		}
+		configs = append(configs, rr.Config)
+	}
+	if notStarted := rec.Round != round || rec.State == ""; notStarted && len(judged) == 0 {
+		return "", s.approveSkipped(ctx, f, round, sha, statuses)
 	}
 	start := func(rec Record) (string, error) {
+		rec.Config = judgeConfig(s.cfg().JudgeCommand())
 		return s.start(ctx, f, Judge, "judge", s.cfg().JudgeCommand(), rec, func(facts Facts) (string, error) {
 			return RenderJudge(JudgeData{Facts: facts, Reviewers: judged, Report: FindingsPath(data, f.Serial, Judge)})
 		})
@@ -302,13 +339,14 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 	if err := s.clear(ctx, f, Judge, rec); err != nil {
 		return "", err
 	}
+	config := combineConfig(or(rec.Config, judgeConfig(s.cfg().JudgeCommand())), configs)
 	if rerr != nil {
 		problem := Problem("report", rerr)
 		if rec.Retries == 0 {
 			note, err := start(Record{Round: round, SHA: sha, Retries: 1, Problem: problem})
 			return fmt.Sprintf("judge: %s; retrying with %s", problem, note), err
 		}
-		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Problem: problem}
+		failed := Report{SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Config: config, Problem: problem}
 		if err := writeJSON(RoundPath(data, f.Serial, Judge, round), failed); err != nil {
 			return "", err
 		}
@@ -318,7 +356,7 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		}
 		return "", s.finish(ctx, f, ticket.Failed, "review: the judge gave no usable report twice: "+problem)
 	}
-	rep.SHA, rep.Round, rep.Reviewers = sha, round, statuses
+	rep.SHA, rep.Round, rep.Reviewers, rep.Config = sha, round, statuses, config
 	if err := writeJSON(RoundPath(data, f.Serial, Judge, round), rep); err != nil {
 		return "", fmt.Errorf("save round %d's report: %w", round, err)
 	}
@@ -334,6 +372,22 @@ func (s *Stage) stepJudge(ctx context.Context, f *job.Job, round int, sha string
 		return "", err
 	}
 	return "", s.act(ctx, f, round, evs, rec)
+}
+
+// approveSkipped approves round, reviewing sha, with no judge: every reviewer was skipped
+// (statuses). It writes the round's report itself and moves job f to merging.
+func (s *Stage) approveSkipped(ctx context.Context, f *job.Job, round int, sha string, statuses []ReviewerStatus) error {
+	config, err := currentConfig(s.cfg(), nil)
+	if err != nil {
+		return err
+	}
+	rep := Report{Verdict: Approved, SHA: sha, Round: round, Reviewers: statuses, Findings: []Finding{}, Config: config}
+	for _, path := range []string{RoundPath(s.data(), f.Serial, Judge, round), ReportPath(s.data(), f.Serial)} {
+		if err := writeJSON(path, rep); err != nil {
+			return fmt.Errorf("save round %d's report: %w", round, err)
+		}
+	}
+	return s.finish(ctx, f, ticket.Merging, "review: no reviewer applies")
 }
 
 // act moves job f on its round's report: approved → merging; changes_requested → in-progress with
@@ -365,11 +419,17 @@ func (s *Stage) act(ctx context.Context, f *job.Job, round int, evs []events.Eve
 	detail := fmt.Sprintf("changes requested, review round %d (%d/%d sent back): %s", round, n+1, limit, strings.Join(ids, "; "))
 	if !rec.Sent {
 		text := Feedback(n+1, limit, path, rep)
-		told, err := s.sendFeedback(ctx, f.Serial, f.Worker, text)
+		told, err := s.sendFeedback(ctx, f, text)
 		if err != nil {
 			return err
 		}
 		switch told {
+		case dispatch.Parked:
+			// The goal is held: the worker hears of it once the goal is active again.
+			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
+				return err
+			}
+			detail += "; " + dispatch.ParkedDetail(f.Goal, "findings")
 		case dispatch.Gone:
 			// The reconciler replaces the worker; its successor gets the findings in its first prompt.
 			if err := ticket.SaveFeedback(data, ticket.JobID(f.Serial), text); err != nil {
@@ -447,16 +507,13 @@ func Feedback(n, limit int, path string, rep Report) string {
 	return b.String()
 }
 
-// sendFeedback tells job serial's worker text (dispatch.Tell): typed when it is idle, queued in
+// sendFeedback tells job f's worker text (dispatch.TellJob): typed when it is idle, queued in
 // its inbox when it is busy. It reports dispatch.Gone when the worker is gone (finished or
-// removed) or there is none.
-func (s *Stage) sendFeedback(ctx context.Context, serial int, worker, text string) (dispatch.Told, error) {
-	if worker == "" {
-		return dispatch.Gone, nil
-	}
-	told, err := dispatch.Tell(ctx, s.D.Core, s.data(), serial, worker, text)
+// removed) or there is none, and dispatch.Parked, sending nothing, while f's goal is held.
+func (s *Stage) sendFeedback(ctx context.Context, f *job.Job, text string) (dispatch.Told, error) {
+	told, err := dispatch.TellJob(ctx, s.D.Core, s.data(), f, text)
 	if err != nil {
-		return "", fmt.Errorf("send the findings to worker %s: %w", worker, err)
+		return "", fmt.Errorf("send the findings to worker %s: %w", f.Worker, err)
 	}
 	return told, nil
 }
@@ -599,7 +656,7 @@ func (s *Stage) start(ctx context.Context, f *job.Job, name, what string, argv [
 // record keeps the round, retries and problem with the wait and no State, so the next step starts
 // it again. The record is written, and a note returned, only when the wait is new.
 func (s *Stage) waitSlot(f *job.Job, name, what string, rec Record) (string, error) {
-	rec.SHA, rec.State = "", ""
+	rec.SHA, rec.State, rec.Config = "", "", ""
 	rec.Waiting = "no free slot in " + s.cfg().Slots.String()
 	old, err := LoadRecord(s.data(), f.Serial, name)
 	if err != nil {

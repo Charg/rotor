@@ -12,8 +12,8 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 )
 
-// The g prefix jumps to the project's own terminals: g m focuses mgmt, g p the planner. It keeps
-// single letters free for card actions. A pending g is cancelled by esc, by any other key, or
+// The g prefix jumps to the project's own terminals: g m focuses mgmt, g p the planner; g g opens
+// the Goals view (and closes it). It keeps single letters free for card actions. A pending g is cancelled by esc, by any other key, or
 // after GoTimeout.
 
 // GoTimeout is how long a pressed g waits for its second key.
@@ -23,7 +23,7 @@ const GoTimeout = 2 * time.Second
 var goRoles = map[string]string{"m": hc.RoleMgmt, "p": hc.RolePlanner}
 
 // goHints are the footer's hints while g is pending.
-var goHints = []string{"g m mgmt", "g p planner", "esc cancel"}
+var goHints = []string{"g g goals", "g m mgmt", "g p planner", "esc cancel"}
 
 // goTimeoutMsg ends the g press numbered seq, unless a later one replaced it.
 type goTimeoutMsg struct{ seq int }
@@ -43,6 +43,15 @@ func (m *Model) goKey(key string) (cmd tea.Cmd, ok bool) {
 	m.goPending = false
 	if role, ok := goRoles[key]; ok {
 		return m.focusRole(role), true
+	}
+	if key == "g" {
+		// g g: the Goals view, or back to the board from it.
+		if m.goalsOpen {
+			m.closeGoals()
+		} else {
+			m.openGoals("")
+		}
+		return m.readSelected(), true
 	}
 	// esc or any other key just cancels.
 	return nil, true

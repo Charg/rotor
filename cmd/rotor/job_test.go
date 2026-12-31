@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -225,7 +226,7 @@ func TestJobFail(t *testing.T) {
 
 func TestJobPark(t *testing.T) {
 	repo := jobProject(t)
-	if _, _, err := run(t, "-C", repo, "job", "park", "1"); err == nil || !strings.Contains(err.Error(), "only a ready job can be parked") {
+	if _, _, err := run(t, "-C", repo, "job", "park", "1"); err == nil || !strings.Contains(err.Error(), "only a ready or failed job can be parked") {
 		t.Fatalf("park of a draft: %v", err)
 	}
 	// A worker may not park a job, not even its own.
@@ -237,6 +238,12 @@ func TestJobPark(t *testing.T) {
 	out, _, err := run(t, "-C", repo, "job", "park", "2")
 	if err != nil || out != "00002: ready → draft\n" {
 		t.Fatalf("park = %q, %v", out, err)
+	}
+	// A failed job rotor never dispatched parks too.
+	testutil.WriteFile(t, dataDir(t, repo), "jobs/next-00002/spec.md", "---\nstatus: failed\n---\n# Next thing\n")
+	out, _, err = run(t, "-C", repo, "job", "park", "2")
+	if err != nil || out != "00002: failed → draft\n" {
+		t.Fatalf("park of a failed job = %q, %v", out, err)
 	}
 }
 
@@ -445,5 +452,49 @@ func TestJobWaiveRefusesAgents(t *testing.T) {
 				t.Errorf("events = %+v", evs)
 			}
 		})
+	}
+}
+
+// Submitting a spike checks its result's ## Conclusion and its proposals before grading.
+func TestJobSubmitSpikeChecksProposals(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	data := dataDir(t, repo)
+	testutil.WriteFile(t, data, "jobs/ask-00001/spec.md",
+		"---\nstatus: in-progress\nkind: spike\nbranch: \"ask\"\n---\n# Ask\n\n## Questions\n\n1. Can we?\n")
+	t.Setenv(envJob, "00001")
+	testutil.WriteFile(t, data, "state/results/00001.md", "# Report\n\n## Answers\n\nYes.\n")
+	if _, _, err := run(t, "-C", repo, "job", "submit"); err == nil || !strings.Contains(err.Error(), `has no "## Conclusion" section`) {
+		t.Errorf("submit without a conclusion: err = %v", err)
+	}
+	testutil.WriteFile(t, data, "state/results/00001.md", "# Report\n\n## Conclusion\n\nYes, in two steps.\n")
+	testutil.WriteFile(t, data, "state/proposals/00001/P1-first.md", "---\ntitle: First\n---\n")
+	testutil.WriteFile(t, data, "state/proposals/00001/P2-second.md", "---\ntitle: Second\nkind: bug\nafter: [P3]\n---\n")
+	_, _, err := run(t, "-C", repo, "job", "submit")
+	if err == nil || !strings.Contains(err.Error(), "proposal P2-second.md: after names P3, which is not a proposal of this spike") {
+		t.Errorf("submit with a dangling after: err = %v", err)
+	}
+	if strings.Contains(fmt.Sprint(err), "Conclusion") {
+		t.Errorf("conclusion reported missing: %v", err)
+	}
+	testutil.WriteFile(t, data, "state/proposals/00001/P2-second.md", "---\ntitle: Second\nkind: bug\nafter: [P1]\n---\n")
+	out, _, err := run(t, "-C", repo, "job", "submit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != "00001: in-progress → grading" {
+		t.Errorf("out = %q", out)
+	}
+}
+
+// A spike with a conclusion and no proposals at all submits.
+func TestJobSubmitSpikeNoProposals(t *testing.T) {
+	repo := testutil.GitRepo(t)
+	data := dataDir(t, repo)
+	testutil.WriteFile(t, data, "jobs/ask-00001/spec.md",
+		"---\nstatus: in-progress\nkind: spike\nbranch: \"ask\"\n---\n# Ask\n\n## Questions\n\n1. Can we?\n")
+	t.Setenv(envJob, "00001")
+	testutil.WriteFile(t, data, "state/results/00001.md", "## Conclusion\n\nNo: nothing to do.\n")
+	if _, _, err := run(t, "-C", repo, "job", "submit"); err != nil {
+		t.Fatal(err)
 	}
 }

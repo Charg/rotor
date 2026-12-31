@@ -203,6 +203,12 @@ var defaultExec = map[string]string{
 
 func run(t *testing.T, s setup) []doctor.Result {
 	t.Helper()
+	return runPrepared(t, s, nil)
+}
+
+// runPrepared is run, calling prepare (when set) with the repo's loaded config before doctor runs.
+func runPrepared(t *testing.T, s setup, prepare func(config.Config)) []doctor.Result {
+	t.Helper()
 	repo := testutil.GitRepo(t)
 	if s.remote {
 		testutil.Git(t, repo, "remote", "add", "origin", "https://example.invalid/o/r.git")
@@ -213,6 +219,13 @@ func run(t *testing.T, s setup) []doctor.Result {
 		testutil.WriteFile(t, repo, "rotor.toml", s.toml)
 	}
 	cfg := config.Default(repo) // an invalid rotor.toml is doctor's to report; the data directory is the default project's
+	if prepare != nil {
+		loaded, err := config.Load(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepare(loaded)
+	}
 	if s.appJSON != "" {
 		testutil.WriteFile(t, cfg.Data, "state/app.json", s.appJSON)
 	}
@@ -325,7 +338,9 @@ func TestDoctor(t *testing.T) {
 				"default branch": doctor.Pass, "gh": doctor.Pass, "merge policy": doctor.Pass,
 				"worker command": doctor.Pass, "grader command": doctor.Pass, "mgmt command": doctor.Pass,
 				"planner command": doctor.Pass, "planner terminal": doctor.Pass, "verify": doctor.Pass,
-				"setup": doctor.Pass, "teardown": doctor.Pass,
+				"director command": doctor.Pass, "setup": doctor.Pass, "teardown": doctor.Pass,
+				"ship build": doctor.Pass, "ship deliver": doctor.Pass,
+				"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Pass,
 				"rotor version": doctor.Pass, "gh version": doctor.Pass, "agent CLI claude": doctor.Pass,
 			},
 		},
@@ -333,6 +348,40 @@ func TestDoctor(t *testing.T) {
 			name:  "setup and teardown recipes exist",
 			setup: setup{remote: true, gh: ghOK, toml: "setup = [\"just worktree-setup\"]\nteardown = [\"just worktree-teardown\"]", recipes: []string{"worktree-setup", "worktree-teardown"}},
 			want:  map[string]doctor.Level{"setup": doctor.Pass, "teardown": doctor.Pass},
+		},
+		{
+			name:  "ship commands resolve",
+			setup: setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"just apk\"]\ndeliver = [\"tailscale file cp x phone:\"]", recipes: []string{"apk"}},
+			want:  map[string]doctor.Level{"ship build": doctor.Pass, "ship deliver": doctor.Pass, "ship worktree": doctor.Pass, "ship artifacts": doctor.Pass},
+		},
+		{
+			name:   "ship build recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"just apk\"]", recipes: []string{"lint"}},
+			want:   map[string]doctor.Level{"ship build": doctor.Fail, "ship deliver": doctor.Pass},
+			failed: true,
+		},
+		{
+			name:   "ship deliver program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[ship]\nbuild = [\"make apk\"]\ndeliver = [\"tailscale file cp x phone:\"]", missing: []string{"tailscale"}},
+			want:   map[string]doctor.Level{"ship build": doctor.Pass, "ship deliver": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:  "preview commands resolve",
+			setup: setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]\ndeliver = [\"tailscale file cp x phone:\"]\nteardown = [\"adb uninstall x\"]", recipes: []string{"apk-preview"}},
+			want:  map[string]doctor.Level{"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Pass},
+		},
+		{
+			name:   "preview teardown program missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]\nteardown = [\"adb uninstall x\"]", recipes: []string{"apk-preview"}, missing: []string{"adb"}},
+			want:   map[string]doctor.Level{"preview build": doctor.Pass, "preview deliver": doctor.Pass, "preview teardown": doctor.Fail},
+			failed: true,
+		},
+		{
+			name:   "preview build recipe missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[preview]\nbuild = [\"just apk-preview\"]", recipes: []string{"lint"}},
+			want:   map[string]doctor.Level{"preview build": doctor.Fail, "preview teardown": doctor.Pass},
+			failed: true,
 		},
 		{
 			name:   "setup recipe missing",
@@ -532,6 +581,12 @@ func TestDoctor(t *testing.T) {
 			failed: true,
 		},
 		{
+			name:   "director command missing",
+			setup:  setup{remote: true, gh: ghOK, toml: "[director]\ncommand = [\"codex\"]", missing: []string{"codex"}},
+			want:   map[string]doctor.Level{"planner command": doctor.Pass, "director command": doctor.Fail},
+			failed: true,
+		},
+		{
 			name:   "invalid rotor.toml",
 			setup:  setup{toml: `merge_policy = "sometimes"`},
 			want:   map[string]doctor.Level{"config": doctor.Fail, "rotor version": doctor.Pass, "core version": doctor.Pass},
@@ -660,7 +715,7 @@ func TestCheckSetupTeardown(t *testing.T) {
 	for _, check := range []struct {
 		name string
 		fn   func(context.Context, string, []string, func(string) (string, error), doctor.RecipeLister) doctor.Result
-	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}} {
+	}{{"setup", doctor.CheckSetup}, {"teardown", doctor.CheckTeardown}, {"ship build", doctor.CheckShipBuild}, {"ship deliver", doctor.CheckShipDeliver}, {"preview build", doctor.CheckPreviewBuild}, {"preview deliver", doctor.CheckPreviewDeliver}, {"preview teardown", doctor.CheckPreviewTeardown}} {
 		for _, tc := range []struct {
 			cmds   []string
 			want   doctor.Level
@@ -752,6 +807,10 @@ func TestCheckReview(t *testing.T) {
 	r = doctor.CheckReview(t.Context(), root, custom, found("codex"), recipes)
 	if r.Level != doctor.Fail || !strings.Contains(r.Detail, "codex not found on PATH") || !strings.Contains(r.Fix, "[[reviewer]]") {
 		t.Errorf("missing reviewer program = %+v", r)
+	}
+	custom.ReviewerConfigs = []config.ReviewerConfig{{Name: "security", When: []string{"internal/auth/**", "go.mod"}}}
+	if r = doctor.CheckReview(t.Context(), root, custom, found(), recipes); !strings.Contains(r.Detail, "security (blocking, when internal/auth/** go.mod), tests (blocking)") {
+		t.Errorf("detail %q lacks security's when globs", r.Detail)
 	}
 	custom.ReviewerConfigs = nil
 	custom.Review.Judge.Command = []string{"nix", "develop", "-c", "just", "judge"}

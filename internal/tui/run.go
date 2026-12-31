@@ -14,11 +14,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/Charg/rotor/internal/board"
+	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/escalate"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/goal"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/pause"
 	"github.com/Charg/rotor/internal/reconcile"
 )
@@ -79,8 +84,11 @@ func WatchFiles(data string) Loop {
 			}
 			watchDirs(w, data)
 		}
+		// Goal spend is read through one cache for the board's life, as the reconciler does.
+		cache := cost.NewSpendCache(cost.ConfigDir(), data)
+		cache.Fresh = cost.SpendFresh
 		load := func() {
-			f, err := LoadFiles(data)
+			f, err := board.LoadWithSpend(data, cache)
 			send(FilesMsg{Files: f, Err: err})
 		}
 		load()
@@ -129,9 +137,9 @@ func watchDirs(w *fsnotify.Watcher, data string) {
 		filepath.Join(data, home.Jobs),
 		filepath.Join(data, home.Goals),
 		filepath.Join(data, home.State),
-		filepath.Join(data, VerdictDir),
+		filepath.Join(data, grade.VerdictDir),
 		filepath.Join(data, reconcile.RecordDir),
-		filepath.Join(data, PRDir),
+		filepath.Join(data, merge.PRDir),
 	}
 	jobs, _ := filepath.Glob(filepath.Join(data, home.Jobs, "*"))
 	for _, f := range jobs {
@@ -139,6 +147,12 @@ func watchDirs(w *fsnotify.Watcher, data string) {
 	}
 	goals, _ := filepath.Glob(filepath.Join(data, home.Goals, "*"))
 	dirs = append(dirs, goals...)
+	// The directors' records: each goal's tick record, measure history and collected ticks.
+	dirs = append(dirs, filepath.Join(data, goal.StateDir))
+	directors, _ := filepath.Glob(filepath.Join(data, goal.StateDir, "*"))
+	for _, d := range directors {
+		dirs = append(dirs, d, filepath.Join(d, "ticks"))
+	}
 	for _, d := range dirs {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
 			_ = w.Add(d)
@@ -158,8 +172,8 @@ func relevant(data, name string) bool {
 		return true
 	case home.State:
 		return len(parts) == 1 || rel == filepath.FromSlash(events.File) || rel == filepath.FromSlash(escalate.File) ||
-			rel == filepath.FromSlash(pause.File) || rel == filepath.FromSlash(limit.File) || parts[1] == path.Base(VerdictDir) ||
-			parts[1] == path.Base(reconcile.RecordDir) || parts[1] == path.Base(PRDir)
+			rel == filepath.FromSlash(pause.File) || rel == filepath.FromSlash(limit.File) || parts[1] == path.Base(grade.VerdictDir) ||
+			parts[1] == path.Base(reconcile.RecordDir) || parts[1] == path.Base(merge.PRDir) || parts[1] == path.Base(goal.StateDir)
 	}
 	return false
 }

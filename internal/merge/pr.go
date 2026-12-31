@@ -92,6 +92,10 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		if len(t.waiting) > 0 {
 			return wait, nil
 		}
+		// The accept notice, and an auto-accept, wait for the preview at the head ([preview]).
+		if ready, _, err := w.previewGate(ctx, t); !ready || err != nil {
+			return wait, err
+		}
 		if w.Config.AutoAccept() {
 			detail, err := w.autoLand(ctx, t, target)
 			return joinDetails(wait, detail), err
@@ -99,6 +103,10 @@ func (w *Watcher) WatchMerge(ctx context.Context, id ticket.ID) (string, error) 
 		note, err := w.notifyLocal(t, target)
 		return joinDetails(wait, note), err
 	case t.PR == "":
+		// The PR, and with it auto-merge, waits for the preview at the head ([preview]).
+		if ready, _, err := w.previewGate(ctx, t); !ready || err != nil {
+			return wait, err
+		}
 		url, err := w.open(ctx, t, target)
 		if err != nil {
 			return "", err
@@ -176,7 +184,7 @@ func (w *Watcher) notifyLocal(t subject, target Target) (string, error) {
 	return msg, nil
 }
 
-// pr is one entry of `gh pr list --json url,state,headRefOid`, or what poll reads with
+// pr is one entry of `gh pr list --json url,state,headRefOid`, or what viewPR reads with
 // `gh pr view --json prViewFields`, which adds its base, mergeability, review decision and
 // auto-merge.
 type pr struct {
@@ -191,7 +199,7 @@ type pr struct {
 	AutoMergeRequest json.RawMessage `json:"autoMergeRequest"`
 }
 
-// prViewFields are what poll reads with `gh pr view --json`.
+// prViewFields are what viewPR reads with `gh pr view --json`.
 const prViewFields = "state,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest"
 
 // open pushes t's branch, finds or opens its PR, enables auto-merge for auto and records the PR in
@@ -295,13 +303,9 @@ func squashSubject(title, url string) string {
 // records what it read in the PR's snapshot (PRSnapshot): before moving the job when the PR
 // is merged or closed, after watching it while it is open, and marked bounced by a bounce.
 func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, error) {
-	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", t.PR, "--json", prViewFields)
+	p, err := w.viewPR(ctx, t.PR)
 	if err != nil {
-		return "", fmt.Errorf("check PR %s: %w", t.PR, err)
-	}
-	var p pr
-	if err := json.Unmarshal(out, &p); err != nil {
-		return "", fmt.Errorf("gh pr view: %w", err)
+		return "", err
 	}
 	snap, err := w.snapshot(t, p)
 	if err != nil {
@@ -329,6 +333,19 @@ func (w *Watcher) poll(ctx context.Context, t subject, target Target) (string, e
 		return detail, w.saveSnapshot(t)
 	}
 	return "", fmt.Errorf("PR %s: unknown state %q", t.PR, p.State)
+}
+
+// viewPR reads the PR at url (prViewFields).
+func (w *Watcher) viewPR(ctx context.Context, url string) (pr, error) {
+	var p pr
+	out, err := w.GH.Run(ctx, w.Config.Root, "pr", "view", url, "--json", prViewFields)
+	if err != nil {
+		return p, fmt.Errorf("check PR %s: %w", url, err)
+	}
+	if err := json.Unmarshal(out, &p); err != nil {
+		return p, fmt.Errorf("gh pr view: %w", err)
+	}
+	return p, nil
 }
 
 // snapshot starts t's PR snapshot from what gh pr view reported. The checks are only read while the

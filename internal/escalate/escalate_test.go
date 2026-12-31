@@ -433,6 +433,44 @@ func TestJobDoneLine(t *testing.T) {
 	}
 }
 
+// A done spike with a conclusion names its proposal count and conclusion; one done before
+// proposals (no conclusion) keeps the line above.
+func TestJobDoneLineProposals(t *testing.T) {
+	spike := "---\nstatus: done\nkind: spike\n---\n\n# Why\n\n## Questions\n\n1. Why?\n"
+	for _, tc := range []struct {
+		name, report string
+		proposals    []string
+		want         string
+	}{
+		{"two proposals", "# Report\n\n## Conclusion\n\nYes, in two\n  steps.\n\n## Notes\n", []string{"P1-a.md", "P2-b.md"},
+			"rotor: job-done why-00002 (spike, 2 proposals) - Yes, in two steps. - see "},
+		{"one proposal", "## Conclusion\n\nOnce.\n", []string{"P1-a.md"},
+			"rotor: job-done why-00002 (spike, 1 proposal) - Once. - see "},
+		{"none", "## Conclusion\n\nNothing follows: it already works.\n", nil,
+			"rotor: job-done why-00002 (spike, no proposals) - Nothing follows: it already works. - see "},
+		{"old spike", "# Report\n\n## Answers\n\nYes.\n", []string{"P1-a.md"},
+			"rotor: job-done why-00002 (spike) - see "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			testutil.WriteFile(t, root, "jobs/why-00002/spec.md", spike)
+			testutil.WriteFile(t, root, "jobs/why-00002/report.md", tc.report)
+			for _, p := range tc.proposals {
+				testutil.WriteFile(t, root, "jobs/why-00002/proposals/"+p, "---\ntitle: X\nstatus: open\n---\n")
+			}
+			logTransition(t, root, "00002", ticket.Grading, ticket.Done, t0)
+			s, evs := load(t, root)
+			d := escalate.Detect(s, evs)
+			if len(d) != 1 {
+				t.Fatalf("detected %+v", d)
+			}
+			if want := tc.want + root + "/jobs/why-00002/report.md"; d[0].Line() != want {
+				t.Errorf("line = %q, want %q", d[0].Line(), want)
+			}
+		})
+	}
+}
+
 // A job with no frontmatter is done exactly when its tickets are, so it is still keyed by the
 // last of them.
 func TestJobDoneDerived(t *testing.T) {

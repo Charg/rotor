@@ -12,6 +12,7 @@ import (
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -111,19 +112,29 @@ func newJobFocusCmd(a *app) *cobra.Command {
 }
 
 func newJobShapeCmd(a *app) *cobra.Command {
-	return &cobra.Command{
-		Use:   "shape <NNNNN>",
-		Short: "Open a draft job's own shaping session (the planner's agent, told which job it shapes), or focus it",
+	var focus string
+	cmd := &cobra.Command{
+		Use:   "shape <NNNNN> [--proposal P<n>]",
+		Short: "Open a draft job's own shaping session, or a done spike's to triage its proposals (the planner's agent), or focus it",
 		Long: "Open a draft job's shaping session: the planner's agent in a tab of its own (s-<NNNNN>) in the\n" +
 			"job's repo's main checkout, told by its session start which job it shapes and to use the\n" +
 			"rotor-planner skill. A live one is focused; otherwise its recorded session is resumed with the\n" +
 			"planner's resume command when the transcript still exists, else the planner's command starts\n" +
-			"fresh. Only a draft job is shaped. With no app, it prints how to attach.",
+			"fresh. With no app, it prints how to attach.\n\n" +
+			"A done spike with open proposals gets the same session to triage them with the human (rotor\n" +
+			"proposal): --proposal P<n> names an open one for it to start with. Only a draft job, or such a\n" +
+			"spike, is shaped.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			serial, err := job.ParseSerial(args[0])
 			if err != nil {
 				return err
+			}
+			n := 0
+			if focus != "" {
+				if n, err = proposal.ParseRef(focus); err != nil {
+					return fmt.Errorf("--proposal: %w", err)
+				}
 			}
 			cfg, err := a.open(cmd.Context())
 			if err != nil {
@@ -132,6 +143,17 @@ func newJobShapeCmd(a *app) *cobra.Command {
 			f, err := job.Find(cfg.Data, serial)
 			if err != nil {
 				return err
+			}
+			if err := action.Shapeable(f); err != nil {
+				return err
+			}
+			if n != 0 {
+				if !action.Triage(f) {
+					return fmt.Errorf("--proposal: job %s is %s, not a done spike in triage", f.ID(), f.Status)
+				}
+				if proposal.Find(action.OpenProposals(f), n) == nil {
+					return fmt.Errorf("--proposal: spike %s has no open proposal %s", f.ID(), proposal.Ref(n))
+				}
 			}
 			repo, err := cfg.ForRepo(f.Repo)
 			if err != nil {
@@ -142,7 +164,7 @@ func newJobShapeCmd(a *app) *cobra.Command {
 				return err
 			}
 			res, err := action.ShapeJob(cmd.Context(), action.Shape{
-				Config: repo, App: newApp(), Core: core, Data: cfg.Data, Transcript: cost.Find,
+				Config: repo, App: newApp(), Core: core, Data: cfg.Data, Transcript: cost.Find, Proposal: n,
 			}, serial)
 			if err != nil {
 				return err
@@ -151,4 +173,6 @@ func newJobShapeCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&focus, "proposal", "", "a done spike's open proposal (P<n>) for its triage session to start with")
+	return cmd
 }

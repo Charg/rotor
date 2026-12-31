@@ -149,6 +149,16 @@ func TestDirectorMovesOwnJob(t *testing.T) {
 	if _, err := FailJob(root, ticket.Director, 4, "no"); err == nil {
 		t.Error("the rules let a director fail a job")
 	}
+	// A failed job never dispatched parks too.
+	if _, err := ReadyJob(root, nil, "", ticket.Director, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FailJob(root, ticket.Human, 4, "held"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParkJob(root, ticket.Director, 4); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSupersedeJob(t *testing.T) {

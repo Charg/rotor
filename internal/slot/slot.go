@@ -35,8 +35,10 @@ type Record struct {
 	Repo string `json:"repo"`
 	// Worktree is the worktree that holds the slot.
 	Worktree string `json:"worktree"`
-	// Job is the serial of the job the worktree is for.
+	// Job is the serial of the job the worktree is for; "" for a goal's.
 	Job string `json:"job"`
+	// Goal is the slug of the goal the worktree is for (its measure worktree); "" for a job's.
+	Goal string `json:"goal,omitempty"`
 }
 
 // BusyFunc reports whether slot n is in use on this machine by anything rotor's records don't

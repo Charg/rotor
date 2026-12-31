@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/cost"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/job"
@@ -29,12 +30,16 @@ const FailReason = "failed from the board"
 type mode int
 
 const (
-	modeBoard   mode = iota
-	modeAnswer       // the answer form
-	modeWaive        // the waive form: the reason for waiving review
-	modeTell         // the tell form: a message for the job's worker
-	modeConfirm      // a y/n confirmation of a destructive action
-	modeLog          // the selected ticket's event log
+	modeBoard      mode = iota
+	modeAnswer          // the answer form
+	modeWaive           // the waive form: the reason for waiving review
+	modeTell            // the tell form: a message for the job's worker
+	modeCloseAll        // the close-all form: the note closing a done spike's open proposals
+	modeConfirm         // a y/n confirmation of a destructive action
+	modeLog             // the selected ticket's event log
+	modeGoalNote        // a steering note for the selected goal (goal_keys.go)
+	modeGoalReopen      // the reopen form: what a goal proposed done still misses
+	modeGoalBudget      // the goal budget form
 )
 
 // confirmation is a destructive action waiting for y.
@@ -64,6 +69,9 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 	if key == "p" {
 		return m.togglePause(), true
 	}
+	if key == "S" || key == "L" {
+		return m.shipKey(key), true
+	}
 	if !isActionKey(key) {
 		return nil, false
 	}
@@ -84,15 +92,18 @@ func (m *Model) actionKey(key string) (cmd tea.Cmd, ok bool) {
 }
 
 // jobKey handles an action key on job f's card, calling the same internal/action function
-// as the `rotor job` command: r readies the job and its draft tickets, P parks a ready one back
-// to draft with its ready tickets, a answers its
+// as the `rotor job` command: r readies the job and its draft tickets, P parks a ready or
+// never-dispatched failed one back to draft with its ready tickets, a answers its
 // worker's question, f focuses its worker, l shows its log and its tickets', x fails it, R retries
 // a failed job, W waives review for one in or failed at review (prompting for the reason), T tells
 // its worker a message (prompting for it), m accepts a merging job locally, o opens its PR in the browser, D reaps
-// what its workers left behind and e opens a done spike's report or the review report.
+// what its workers left behind, e opens a done spike's report or the review report, and V and U
+// rebuild and redeliver a merging job's preview (preview.go).
 func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 	data, serial, id := m.opts.Data, f.Serial, ticket.JobID(f.Serial)
 	switch key {
+	case "V", "U":
+		return m.previewKey(key, f)
 	case "r":
 		return m.run("ready", func(context.Context) (string, error) {
 			res, err := action.ReadyJob(data, m.opts.Config.ProjectOf().Names(), m.opts.Config.Tracker.Key, ticket.Human, serial)
@@ -102,8 +113,8 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return res.String(), nil
 		})
 	case "P":
-		if f.Status != ticket.Ready {
-			m.fail(fmt.Errorf("park: job %s is %s: only a ready job can be parked", f.ID(), f.Status))
+		if f.Status != ticket.Ready && f.Status != ticket.Failed {
+			m.fail(fmt.Errorf("park: job %s is %s: only a ready or failed job can be parked", f.ID(), f.Status))
 			return nil
 		}
 		m.ask(fmt.Sprintf("park job %s (back to draft)?", f.ID()), m.run("park", func(context.Context) (string, error) {
@@ -125,12 +136,14 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 		return m.answer.Focus()
 	case "f":
 		addr := f.Worker
-		if term, ok := m.jobWorker(f); ok {
+		if term, ok := m.state().Worker(f); ok {
 			addr = term.Address
 		}
 		return m.focus(id, addr)
 	case "B":
 		return m.shape(f)
+	case "X":
+		return m.closeAll(f)
 	case "l":
 		m.mode, m.target, m.logOff = modeLog, id, 0
 	case "x":
@@ -154,7 +167,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 			return res.String(), nil
 		}))
 	case "W":
-		if !m.waivable(f) {
+		if !m.state().Waivable(f) {
 			m.fail(fmt.Errorf("waive: job %s is %s: only a job in review, or failed at review, can be waived", f.ID(), f.Status))
 			return nil
 		}
@@ -190,7 +203,7 @@ func (m *Model) jobKey(key string, f *job.Job) tea.Cmd {
 // isActionKey reports whether key is one of the action keys on a card.
 func isActionKey(key string) bool {
 	switch key {
-	case "r", "P", "a", "T", "f", "B", "l", "x", "R", "W", "m", "o", "t", "D", "e":
+	case "r", "P", "a", "T", "f", "B", "X", "l", "x", "R", "W", "m", "o", "t", "D", "e", "V", "U":
 		return true
 	}
 	return false
@@ -269,7 +282,7 @@ func (m *Model) shape(f *job.Job) tea.Cmd {
 		m.fail(fmt.Errorf("brainstorm: no core"))
 		return nil
 	}
-	cfg := m.repoConfig(f)
+	cfg := m.state().RepoConfig(f)
 	if cfg.Project == "" {
 		cfg.Project = m.opts.Project
 	}
@@ -324,6 +337,9 @@ func (m *Model) attach(addr, what string) tea.Cmd {
 // modalKey handles a key while a form is open.
 func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if isGoalForm(m.mode) {
+		return m.goalFormKey(msg)
+	}
 	switch m.mode {
 	case modeConfirm:
 		run := m.confirm.run
@@ -367,6 +383,27 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 				return res.String(), nil
 			})
+		default:
+			m.answerErr = ""
+			var cmd tea.Cmd
+			m.answer, cmd = m.answer.Update(msg)
+			return m, cmd
+		}
+	case modeCloseAll:
+		switch key {
+		case "esc":
+			m.mode = modeBoard
+			m.answer.Blur()
+			m.notice, m.noticeErr = "close all cancelled", false
+		case "ctrl+s":
+			note := strings.TrimSpace(m.answer.Value())
+			if note == "" {
+				m.answerErr = "give a note: type one, or esc to cancel"
+				return m, nil
+			}
+			m.mode = modeBoard
+			m.answer.Blur()
+			return m, m.closeAllRun(m.target.Job, note)
 		default:
 			m.answerErr = ""
 			var cmd tea.Cmd
@@ -433,33 +470,24 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// actionHints are the action keys that apply to the selected card, for the footer. A read-only
-// board shows the mutating ones too, and refuses them, so the board looks the same from either
-// side of the lock.
+// actionHints are the hints of the actions that apply to the selected card (board.State.Actions), for
+// the footer. A read-only board shows the mutating ones too, and refuses them, so the board looks the
+// same from either side of the lock.
 func (m *Model) actionHints() []string {
-	var out []string
-	add := func(ok bool, hint string) {
-		if ok {
-			out = append(out, hint)
-		}
-	}
 	if f := m.selectedJob(); f != nil {
-		_, hasWorker := m.jobWorker(f)
-		add(f.Status == ticket.Draft && job.Check(f.Kind, f.Status, ticket.Ready, ticket.Human) == nil, "r ready")
-		add(f.Status == ticket.Ready && job.Check(f.Kind, f.Status, ticket.Draft, ticket.Human) == nil, "P park")
-		add(f.Status == ticket.NeedsInput, "a answer")
-		add(f.Status == ticket.InProgress, "T tell")
-		add(hasWorker || f.Worker != "", "f focus")
-		add(action.Shapeable(f) == nil, "B brainstorm")
-		add(true, "l log")
-		add(job.Check(f.Kind, f.Status, ticket.Failed, ticket.Human) == nil, "x fail")
-		add(f.Status == ticket.Failed, "R retry")
-		add(m.waivable(f), "W waive")
-		add(f.Status == ticket.Merging, "m merge")
-		add(m.prURL(f) != "", "o open PR")
-		add(len(f.TrackerRefs()) > 0, "t tracker")
-		add(m.leftover(cardID(f)), "D reap")
-		add(m.hasReport(f), "e report")
+		return m.hints(m.state().Actions(f))
+	}
+	return nil
+}
+
+// hints are the footer hints of actions as, without D on a board that doesn't host the reconciler:
+// it has no dispatcher to reap with.
+func (m *Model) hints(as []board.Action) []string {
+	var out []string
+	for _, a := range as {
+		if a != board.ActionReap || m.recon != nil {
+			out = append(out, actionKeys[a].hint())
+		}
 	}
 	return out
 }
@@ -467,7 +495,7 @@ func (m *Model) actionHints() []string {
 // modalPane renders the open form (answer or log) in place of the detail pane: as tall as it needs,
 // in at most max lines. It returns nil on the board.
 func (m *Model) modalPane(w, maxH int) []string {
-	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeLog) || maxH < 2 {
+	if (m.mode != modeAnswer && m.mode != modeWaive && m.mode != modeTell && m.mode != modeCloseAll && m.mode != modeLog && !isGoalForm(m.mode)) || maxH < 2 {
 		return nil
 	}
 	title := m.target.String()
@@ -477,6 +505,12 @@ func (m *Model) modalPane(w, maxH int) []string {
 	}
 	var body []string
 	switch m.mode {
+	case modeGoalNote, modeGoalReopen, modeGoalBudget:
+		title, body = m.goalFormPane()
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
 	case modeAnswer:
 		title = "answer " + title
 		q := ""
@@ -495,6 +529,17 @@ func (m *Model) modalPane(w, maxH int) []string {
 	case modeWaive:
 		title = "waive review of " + title
 		body = append(body, stBold.Render("reason"), stDim.Render("  the job moves to merging; the reason goes in the event log, and the PR body lists the waived findings"))
+		body = append(body, strings.Split(m.answer.View(), "\n")...)
+		if m.answerErr != "" {
+			body = append(body, stErrText.Render(m.answerErr))
+		}
+	case modeCloseAll:
+		n := 0
+		if ft != nil {
+			n = len(m.state().OpenProposals(ft))
+		}
+		title = "close every open proposal of " + title
+		body = append(body, stBold.Render("note"), stDim.Render("  closes all "+board.ProposalsText(n)+" with this outcome, for none of them taken up"))
 		body = append(body, strings.Split(m.answer.View(), "\n")...)
 		if m.answerErr != "" {
 			body = append(body, stErrText.Render(m.answerErr))
@@ -575,8 +620,12 @@ func (m *Model) modalKeys() string {
 		return "ctrl+s send · enter new line · esc cancel"
 	case modeWaive:
 		return "ctrl+s waive · enter new line · esc cancel"
-	case modeTell:
+	case modeCloseAll:
+		return "ctrl+s close all · enter new line · esc cancel"
+	case modeTell, modeGoalNote, modeGoalReopen:
 		return "ctrl+s send · enter new line · esc cancel"
+	case modeGoalBudget:
+		return "ctrl+s set · esc cancel"
 	case modeLog:
 		return "jk scroll · esc close"
 	case modeConfirm:

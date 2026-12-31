@@ -81,6 +81,14 @@ type subject struct {
 	cfg config.Config
 }
 
+// goal is the job's goal, "" for an ad-hoc job.
+func (t subject) goal() string {
+	if t.Job == nil {
+		return ""
+	}
+	return t.Job.Goal
+}
+
 // releasedNote names the active jobs of t's repo whose declared touches overlap t's (job.Overlap,
 // its shared_touches left out): only a diff_holds release lets one start while t merges. It is ""
 // when there are none, or when the jobs can't be read.

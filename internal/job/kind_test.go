@@ -98,8 +98,8 @@ func TestPlaybookReviewed(t *testing.T) {
 	}
 }
 
-// TestCheckSpike: a spike follows the feature state machine without review, and goes from grading
-// to done for rotor.
+// TestCheckSpike: a spike follows the feature state machine without review or failed → done (it has
+// no PR), and goes from grading to done for rotor.
 func TestCheckSpike(t *testing.T) {
 	actors := []ticket.Actor{ticket.Human, ticket.Worker, ticket.Rotor}
 	for _, from := range ticket.Statuses {
@@ -111,8 +111,8 @@ func TestCheckSpike(t *testing.T) {
 						want = want || a == actor
 					}
 				}
-				if from == ticket.Grading && to == ticket.Done && actor == ticket.Rotor {
-					want = true
+				if to == ticket.Done {
+					want = from == ticket.Grading && actor == ticket.Rotor
 				}
 				if got := job.Check("spike", from, to, actor) == nil; got != want {
 					t.Errorf("spike: %s → %s by %s: allowed=%v, want %v", from, to, actor, got, want)
@@ -194,7 +194,9 @@ var featureMoves = map[[2]ticket.Status][]ticket.Actor{
 	{ticket.Grading, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Merging, ticket.Failed}:        {ticket.Human, ticket.Rotor},
 	{ticket.Failed, ticket.Ready}:          {ticket.Human, ticket.Rotor, ticket.Director},
+	{ticket.Failed, ticket.Draft}:          {ticket.Human, ticket.Director},
 	{ticket.Failed, ticket.Merging}:        {ticket.Human},
+	{ticket.Failed, ticket.Done}:           {ticket.Rotor},
 	{ticket.Failed, ticket.Superseded}:     {ticket.Human, ticket.Director},
 }
 
@@ -224,20 +226,40 @@ func TestCheckByKind(t *testing.T) {
 	}
 }
 
-// Only a person parks a ready job back to draft, whatever its kind; the inbox never moves.
-func TestCheckPark(t *testing.T) {
-	for _, kind := range []string{"", "feature", "bug", "chore", "spike"} {
-		if err := job.Check(kind, ticket.Ready, ticket.Draft, ticket.Human); err != nil {
-			t.Errorf("kind %q: human ready → draft: %v", kind, err)
+// Only rotor moves a failed job to done (its PR was merged outside rotor), and only a kind that
+// delivers a PR.
+func TestCheckFailedDone(t *testing.T) {
+	for kind, want := range map[string]bool{"": true, "feature": true, "bug": true, "chore": true, "spike": false, "inbox": false} {
+		if got := job.Check(kind, ticket.Failed, ticket.Done, ticket.Rotor) == nil; got != want {
+			t.Errorf("kind %q: rotor failed → done allowed=%v, want %v", kind, got, want)
 		}
-		for _, a := range []ticket.Actor{ticket.Worker, ticket.Rotor} {
-			if job.Check(kind, ticket.Ready, ticket.Draft, a) == nil {
-				t.Errorf("kind %q: %s ready → draft allowed", kind, a)
+		for _, a := range []ticket.Actor{ticket.Human, ticket.Worker, ticket.Director} {
+			if job.Check(kind, ticket.Failed, ticket.Done, a) == nil {
+				t.Errorf("kind %q: %s failed → done allowed", kind, a)
 			}
 		}
 	}
-	if err := job.Check("inbox", ticket.Ready, ticket.Draft, ticket.Human); !errors.Is(err, job.ErrNeverMoves) {
-		t.Errorf("inbox ready → draft: %v", err)
+}
+
+// Only a person or a director parks a ready or failed job back to draft, whatever its kind; the
+// inbox never moves.
+func TestCheckPark(t *testing.T) {
+	for _, from := range []ticket.Status{ticket.Ready, ticket.Failed} {
+		for _, kind := range []string{"", "feature", "bug", "chore", "spike"} {
+			for _, a := range []ticket.Actor{ticket.Human, ticket.Director} {
+				if err := job.Check(kind, from, ticket.Draft, a); err != nil {
+					t.Errorf("kind %q: %s %s → draft: %v", kind, a, from, err)
+				}
+			}
+			for _, a := range []ticket.Actor{ticket.Worker, ticket.Rotor} {
+				if job.Check(kind, from, ticket.Draft, a) == nil {
+					t.Errorf("kind %q: %s %s → draft allowed", kind, a, from)
+				}
+			}
+		}
+		if err := job.Check("inbox", from, ticket.Draft, ticket.Human); !errors.Is(err, job.ErrNeverMoves) {
+			t.Errorf("inbox %s → draft: %v", from, err)
+		}
 	}
 }
 

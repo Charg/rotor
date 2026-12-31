@@ -1,9 +1,7 @@
 package tui
 
 import (
-	"cmp"
 	"context"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -16,9 +14,9 @@ import (
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/app"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/dispatch"
-	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/reconcile"
@@ -28,7 +26,7 @@ import (
 // FilesMsg carries a fresh read of the board's files. Err is set when the tickets couldn't be
 // listed at all; the board then keeps what it had.
 type FilesMsg struct {
-	Files Files
+	Files board.Files
 	Err   error
 }
 
@@ -88,6 +86,11 @@ type Options struct {
 	Attach func(addr string) tea.Cmd
 	// Edit, if set, replaces running $EDITOR on a file, such as a spike's report (tests).
 	Edit func(path string) tea.Cmd
+	// Page, if set, replaces running $PAGER on text, such as a tick's transcript (tests).
+	Page func(title, text string) tea.Cmd
+	// Transcript finds a Claude Code session's transcript (cost.Find when nil): a tick's for l
+	// and c in the Goals view.
+	Transcript func(id string) (string, error)
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Theme colours the board; the zero Theme means the default (catppuccin). An automatic theme
@@ -116,7 +119,7 @@ type Model struct {
 
 	width, height int
 
-	files    Files
+	files    board.Files
 	loaded   bool
 	filesErr error
 
@@ -144,6 +147,19 @@ type Model struct {
 	// to return to.
 	inboxOpen bool
 	boardSel  ticket.ID
+
+	// goalsOpen shows the Goals view (g g, goals.go) in place of the board, its cursor on goal
+	// goalSel (a slug) and its timeline on tick tickSel (0: the newest). It keeps the board's
+	// selection in boardSel, as the inbox view does.
+	goalsOpen bool
+	goalSel   string
+	tickSel   int
+	// tickOpen expands the timeline's selected tick (tab in the Goals view, ticks.go).
+	tickOpen bool
+	// goalTarget is the goal a goal form (note, reopen, budget) is for.
+	goalTarget string
+	// goalFilter limits the job list to one goal's jobs (J in the Goals view); esc clears it.
+	goalFilter string
 
 	// helpOpen shows the help overlay, which lists every board key, in place of the board.
 	helpOpen bool
@@ -260,6 +276,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.readSelected()
 	case CoreMsg:
 		return m, m.applyCore(msg.Event)
+	case pagedMsg:
+		return m, m.page(msg)
 	case screenMsg:
 		delete(m.reading, msg.addr)
 		m.screens[msg.addr] = screen{text: msg.text, err: msg.err}
@@ -317,7 +335,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleKey(msg)
 	default:
-		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell {
+		if m.mode == modeAnswer || m.mode == modeWaive || m.mode == modeTell || m.mode == modeCloseAll || isGoalForm(m.mode) {
 			var cmd tea.Cmd
 			m.answer, cmd = m.answer.Update(msg)
 			return m, cmd
@@ -391,6 +409,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	} else if cmd, ok := m.goKey(key); ok {
 		return m, cmd
 	}
+	if m.goalsOpen {
+		if cmd, ok := m.goalsKey(key); ok {
+			return m, cmd
+		}
+	}
 	if cmd, ok := m.actionKey(key); ok {
 		return m, cmd
 	}
@@ -415,13 +438,16 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.closeInbox()
 			break
 		}
+		if m.filter.Value() == "" {
+			m.goalFilter = ""
+		}
 		m.filter.SetValue("")
 		m.fixSelection()
 	case "i":
 		switch {
 		case m.inboxOpen:
 			m.closeInbox()
-		case len(m.openConcerns()) == 0:
+		case len(m.state().OpenConcerns()) == 0:
 			m.notice, m.noticeErr = "no open concerns", false
 		default:
 			m.openInbox()
@@ -470,6 +496,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// state is what the board knows now, for internal/board to decide from.
+func (m *Model) state() *board.State {
+	cfg := m.opts.Config
+	cfg.Data = m.opts.Data
+	return &board.State{Files: m.files, Config: cfg, Mirror: m.mirror, CoreUp: m.core == coreUp, Now: m.now, Pass: m.recon}
+}
+
 // column is one status column as currently shown: the jobs in that status.
 type column struct {
 	status    ticket.Status
@@ -499,18 +532,9 @@ func (c column) ids() []ticket.ID {
 // cardID is a job card's selection key: the job's ticket.JobID.
 func cardID(f *job.Job) ticket.ID { return ticket.JobID(f.Serial) }
 
-// cards returns every job card on the board, by serial. The concern inbox has no card of its
-// own: its open concerns are in the inbox view.
-func (m *Model) cards() []*job.Job {
-	out := slices.DeleteFunc(slices.Collect(maps.Values(m.files.Jobs)),
-		func(f *job.Job) bool { return job.IsInbox(f) })
-	slices.SortFunc(out, func(a, b *job.Job) int { return cmp.Compare(a.Serial, b.Serial) })
-	return out
-}
-
 // columns returns the board's columns after the draft and done toggles and the filter.
 func (m *Model) columns() []column {
-	cards := m.cards()
+	cards := m.state().Jobs()
 	var out []column
 	for _, s := range ticket.Statuses {
 		if s == ticket.Draft && !m.showDrafts || s == ticket.Superseded {
@@ -537,6 +561,8 @@ type group struct {
 	done bool
 	// rail is the style of the rail along the section's rows, chosen by what the section means.
 	rail *lipgloss.Style
+	// goals are the goals with a goalCallout, at the top of Needs you (only there).
+	goals []*board.GoalInfo
 }
 
 // ids are the selection keys of the section's cards, in order.
@@ -548,44 +574,43 @@ func (s group) ids() []ticket.ID {
 	return out
 }
 
-// sections returns the attention list's sections in order, after the done toggle and the filter:
-// Needs you (every job with a jobCallout, whatever its status), Running, Queued, Drafts and Done.
-// Empty sections are left out, except Needs you while the inbox has open concerns.
+// sections returns the attention list's sections in order (board.Sections), after the done toggle and
+// the filter; Needs you starts with every goal with a goalCallout. Empty sections are left out, except Needs you while
+// the inbox has open concerns.
 func (m *Model) sections() []group {
-	needs := group{title: "Needs you", rail: &stRailWarn}
-	running := group{title: "Running", rail: &stRailInfo}
-	queued := group{title: "Queued", rail: &stRailMuted}
-	drafts := group{title: "Drafts", rail: &stRailMuted}
-	done := group{title: "Done", collapsed: !m.showDone, done: true, rail: &stRailMuted}
-	for _, f := range m.cards() {
-		if !m.matches(f) {
-			continue
-		}
-		if _, ok := m.jobCallout(f); ok {
-			needs.cards = append(needs.cards, f)
-			continue
-		}
-		switch f.Status {
-		case ticket.Ready:
-			queued.cards = append(queued.cards, f)
-		case ticket.Draft:
-			drafts.cards = append(drafts.cards, f)
-		case ticket.Done, ticket.Superseded:
-			done.cards = append(done.cards, f)
-		default:
-			running.cards = append(running.cards, f)
+	st := m.state()
+	by := map[board.Section][]*job.Job{}
+	for _, f := range st.Jobs() {
+		if m.matches(f) {
+			s := st.Section(f)
+			by[s] = append(by[s], f)
 		}
 	}
 	var out []group
-	if len(needs.cards) > 0 || len(m.openConcerns()) > 0 {
-		out = append(out, needs)
-	}
-	for _, s := range []group{running, queued, drafts, done} {
-		if len(s.cards) > 0 {
-			out = append(out, s)
+	for _, s := range board.Sections {
+		g := group{title: s.Title(), cards: by[s], rail: sectionRails[s]}
+		show := len(g.cards) > 0
+		switch s {
+		case board.NeedsYou:
+			g.goals = m.goalCalloutGoals()
+			show = show || len(g.goals) > 0 || len(st.OpenConcerns()) > 0
+		case board.Done:
+			g.collapsed, g.done = !m.showDone, true
+		}
+		if show {
+			out = append(out, g)
 		}
 	}
 	return out
+}
+
+// sectionRails are the sections' rails.
+var sectionRails = map[board.Section]*lipgloss.Style{
+	board.NeedsYou: &stRailWarn,
+	board.Running:  &stRailInfo,
+	board.Queued:   &stRailMuted,
+	board.Drafts:   &stRailMuted,
+	board.Done:     &stRailMuted,
 }
 
 // inbox returns the concern inbox, or nil.
@@ -627,7 +652,7 @@ func (m *Model) selectedConcern() *ticket.Ticket {
 
 // shownConcerns are the open concerns the inbox view lists: those that pass the filter.
 func (m *Model) shownConcerns() []*ticket.Ticket {
-	return slices.DeleteFunc(m.openConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
+	return slices.DeleteFunc(m.state().OpenConcerns(), func(t *ticket.Ticket) bool { return !m.matchesConcern(t) })
 }
 
 // openInbox shows the inbox view, remembering the board's selection for when it closes.
@@ -650,6 +675,9 @@ func (m *Model) closeInbox() {
 // matches reports whether a job passes the filter, on its id, title, slug or status or any of
 // its tickets' titles.
 func (m *Model) matches(f *job.Job) bool {
+	if m.goalFilter != "" && f.Goal != m.goalFilter {
+		return false
+	}
 	q := strings.ToLower(strings.TrimSpace(m.filter.Value()))
 	if q == "" {
 		return true
@@ -669,6 +697,10 @@ func (m *Model) matches(f *job.Job) bool {
 // selectable returns the cards the cursor can visit, column by column (on the attention list,
 // section by section): in the inbox view, its concerns as one column.
 func (m *Model) selectable() [][]ticket.ID {
+	if m.goalsOpen {
+		// The Goals view's cursor is goalSel: no job is selected there.
+		return nil
+	}
 	if m.inboxOpen {
 		var ids []ticket.ID
 		for _, t := range m.shownConcerns() {
@@ -707,8 +739,12 @@ func (m *Model) position(cols [][]ticket.ID) (int, int) {
 	return -1, -1
 }
 
-// fixSelection keeps the cursor on a visible card, falling back to the first one.
+// fixSelection keeps the cursor on a visible card, falling back to the first one; in the Goals
+// view, on a listed goal (fixGoalSel).
 func (m *Model) fixSelection() {
+	if m.goalsOpen {
+		m.fixGoalSel()
+	}
 	cols := m.selectable()
 	if ci, _ := m.position(cols); ci >= 0 {
 		return
@@ -768,85 +804,13 @@ func (m *Model) selectedJob() *job.Job {
 
 // selectedWorker returns the worker terminal of the selected card.
 func (m *Model) selectedWorker() (hc.Terminal, bool) {
+	if m.goalsOpen {
+		return m.tickTerminal(m.selectedGoal())
+	}
 	if f := m.selectedJob(); f != nil {
-		return m.jobWorker(f)
+		return m.state().Worker(f)
 	}
 	return hc.Terminal{}, false
-}
-
-// jobWorker finds f's worker terminal: one labelled with the job that isn't a grader, else
-// the terminal at f.Worker. Among several it prefers f.Worker, then a live one, then the newest.
-func (m *Model) jobWorker(f *job.Job) (hc.Terminal, bool) {
-	id := f.ID()
-	return m.terminalFor(func(term hc.Terminal) bool {
-		return term.Job() == id && !term.Judges() && !term.Shapes()
-	}, f.Worker)
-}
-
-// jobShaper returns job f's live shaping session (rotor job shape, B), if it has one.
-func (m *Model) jobShaper(f *job.Job) (hc.Terminal, bool) {
-	id := f.ID()
-	var out hc.Terminal
-	found := false
-	for _, t := range m.mirror.Terminals {
-		if t.Shapes() && t.Job() == id && t.Live() && (!found || t.Address < out.Address) {
-			out, found = t, true
-		}
-	}
-	return out, found
-}
-
-// jobGraders returns the graders of f, one per thing they judge (grade.Subjects: each ticket,
-// or the whole job): for each, one running or finished but not yet removed.
-func (m *Model) jobGraders(f *job.Job) []hc.Terminal {
-	var out []hc.Terminal
-	for _, subject := range grade.Subjects(f) {
-		id := subject.String()
-		if g, ok := m.terminalFor(func(term hc.Terminal) bool { return term.Label(hc.LabelGrades) == id && isGrader(term) }, ""); ok {
-			out = append(out, g)
-		}
-	}
-	return out
-}
-
-func isGrader(term hc.Terminal) bool { return term.Label(hc.LabelRole) == hc.RoleGrader }
-
-// terminalFor picks among the terminals that match: the one at addr, then a live one, then the
-// newest. With none matching it falls back to the terminal at addr, if that isn't a grader.
-func (m *Model) terminalFor(match func(hc.Terminal) bool, addr string) (hc.Terminal, bool) {
-	var cands []hc.Terminal
-	for _, term := range m.mirror.Terminals {
-		if match(term) {
-			cands = append(cands, term)
-		}
-	}
-	if len(cands) == 0 && addr != "" {
-		if term, ok := m.mirror.Terminals[addr]; ok && !term.Judges() {
-			return term, true
-		}
-	}
-	if len(cands) == 0 {
-		return hc.Terminal{}, false
-	}
-	rank := func(term hc.Terminal) int {
-		r := 0
-		if addr != "" && term.Address == addr {
-			r += 2
-		}
-		if term.Live() {
-			r++
-		}
-		return r
-	}
-	return slices.MaxFunc(cands, func(a, b hc.Terminal) int {
-		if d := rank(a) - rank(b); d != 0 {
-			return d
-		}
-		if d := cmp.Compare(a.CreatedMS, b.CreatedMS); d != 0 {
-			return d
-		}
-		return strings.Compare(a.Address, b.Address)
-	}), true
 }
 
 // readSelected reads the selected worker's screen for the detail pane.

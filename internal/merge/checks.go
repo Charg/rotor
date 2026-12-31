@@ -15,6 +15,7 @@ import (
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/home"
+	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -316,6 +317,11 @@ func (w *Watcher) deliverBounce(ctx context.Context, t subject, text string) (st
 		return "", err
 	}
 	switch told {
+	case dispatch.Parked:
+		if err := ticket.SaveFeedback(w.data(), t.ID, text); err != nil {
+			return "", err
+		}
+		return "; " + dispatch.ParkedDetail(t.goal(), "feedback"), nil
 	case dispatch.Gone:
 		if err := ticket.SaveFeedback(w.data(), t.ID, text); err != nil {
 			return "", err
@@ -346,14 +352,11 @@ func (w *Watcher) checksFeedback(ctx context.Context, url string, failed []prChe
 	return b.String()
 }
 
-// send tells t's worker text (dispatch.Tell): typed when it is idle, queued in its inbox when it
+// send tells t's worker text (dispatch.TellJob): typed when it is idle, queued in its inbox when it
 // is busy. It reports dispatch.Gone when the worker is gone, or when there is no core to reach it
-// through.
+// through, and dispatch.Parked, sending nothing, while the job's goal is held.
 func (w *Watcher) send(ctx context.Context, t subject, text string) (dispatch.Told, error) {
-	if t.Worker == "" || w.Core == nil {
-		return dispatch.Gone, nil
-	}
-	told, err := dispatch.Tell(ctx, w.Core, w.data(), t.ID.Job, t.Worker, text)
+	told, err := dispatch.TellJob(ctx, w.Core, w.data(), &job.Job{Serial: t.ID.Job, Worker: t.Worker, Goal: t.goal()}, text)
 	if err != nil {
 		return "", fmt.Errorf("send PR feedback to worker %s: %w", t.Worker, err)
 	}

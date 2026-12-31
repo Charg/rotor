@@ -33,6 +33,7 @@ var Ignored = []string{
 	filepath.ToSlash(SettingsPath),
 	skills.Dir(skills.MgmtName) + "/",
 	skills.Dir(skills.PlannerName) + "/",
+	skills.Dir(skills.DirectorName) + "/",
 }
 
 // Init sets up one project. Core and App are required; an App that reports app.ErrUnavailable

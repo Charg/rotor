@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/ship"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -75,8 +78,23 @@ func (r *Relay) Run(ctx context.Context) []Result {
 	for _, rec := range recs {
 		known[rec.Key] = true
 	}
+	found := Detect(store, evs)
+	// A goal whose files can't be read gives an error result, never stops the job escalations,
+	// and keeps its queued escalations (unread) rather than dropping them as no longer applying.
+	gs, unread, gerrs := goalEscalations(r.Data, evs)
+	found = append(found, gs...)
+	// Likewise a ship record that can't be read.
+	ss, shipUnread, serrs := shipEscalations(r.Data, r.now())
+	found = append(found, ss...)
+	// And a job's preview record.
+	ps, previewUnread, perrs := previewEscalations(r.Data, r.now())
+	found = append(found, ps...)
+	var out []Result
+	for _, err := range slices.Concat(gerrs, serrs, perrs) {
+		out = append(out, Result{Err: err})
+	}
 	current := map[string]bool{}
-	for _, e := range Detect(store, evs) {
+	for _, e := range found {
 		current[e.Key] = true
 		if known[e.Key] || deliveredSince(recs, e) {
 			continue
@@ -88,10 +106,10 @@ func (r *Relay) Run(ctx context.Context) []Result {
 		recs = append(recs, rec)
 	}
 
-	var out []Result
 	var pending []Pending
 	for _, p := range PendingOf(recs) {
-		if current[p.Key] {
+		if current[p.Key] || (isGoal(p.Event) && unread(p.Subject)) || (p.isPreview() && previewUnread(p.Job)) ||
+			(isShip(p.Event) && !p.isPreview() && shipUnread(p.Repo)) {
 			pending = append(pending, p)
 			continue
 		}
@@ -130,6 +148,12 @@ func (r *Relay) end(res Result) error {
 		Detail: fmt.Sprintf("escalation %s %s: %s", res.Event, res.State, res.Detail)}
 	if res.Event == Failed || res.Event == Concern {
 		ev.Ticket = res.Subject
+	} else if isGoal(res.Event) {
+		ev.Ticket = goal.EventKey(res.Subject)
+	} else if res.isPreview() {
+		ev.Ticket = res.Job
+	} else if isShip(res.Event) {
+		ev.Ticket = ship.EventKey(res.Repo)
 	} else {
 		ev.Detail = fmt.Sprintf("escalation %s %s %s: %s", res.Event, res.Subject, res.State, res.Detail)
 	}
@@ -178,4 +202,28 @@ func deliveredSince(recs []Record, e Escalation) bool {
 func keyTime(k string) (time.Time, bool) {
 	at, err := time.Parse(time.RFC3339Nano, k[strings.LastIndexByte(k, ' ')+1:])
 	return at, err == nil
+}
+
+// goalEscalations is DetectGoals over the data directory's goals. A goal whose measure history
+// can't be read is left out with an error, unread reporting it (every goal when the goals can't be
+// listed at all).
+func goalEscalations(data string, evs []events.Event) (_ []Escalation, unread func(slug string) bool, errs []error) {
+	goals, _, err := goal.List(data)
+	if err != nil {
+		return nil, func(string) bool { return true }, []error{fmt.Errorf("goal escalations: %w", err)}
+	}
+	bad := map[string]bool{}
+	measures := map[string][]goal.Point{}
+	var ok []*goal.Goal
+	for _, g := range goals {
+		ps, err := goal.Measures(data, g.Slug)
+		if err != nil {
+			bad[g.Slug] = true
+			errs = append(errs, fmt.Errorf("goal %s escalations: %w", g.Slug, err))
+			continue
+		}
+		measures[g.Slug] = ps
+		ok = append(ok, g)
+	}
+	return DetectGoals(ok, evs, measures), func(slug string) bool { return bad[slug] }, errs
 }

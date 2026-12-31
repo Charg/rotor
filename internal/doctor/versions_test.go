@@ -185,7 +185,7 @@ func TestDoctorVersionsAgentOnce(t *testing.T) {
 		t.Errorf("agent CLI claude = %+v", r)
 	}
 	r = result(t, rs, "agent CLI codex")
-	if r.Level != doctor.Pass || r.Detail != "0.98.0, used by planner; not compared" {
+	if r.Level != doctor.Pass || r.Detail != "0.98.0, used by planner, director; not compared" {
 		t.Errorf("agent CLI codex = %+v", r)
 	}
 }
@@ -195,7 +195,7 @@ func TestDoctorVersionsAgentInDevShell(t *testing.T) {
 	rs := run(t, setup{toml: "[review]\nenabled = false\n[planner]\ncommand = [\"nix\", \"develop\", \"-c\", \"codex\"]",
 		missing: []string{"codex"},
 		exec:    map[string]string{"nix develop -c codex --version": "codex-cli 0.98.0"}})
-	if r := result(t, rs, "agent CLI codex"); r.Detail != "0.98.0, used by planner; not compared" {
+	if r := result(t, rs, "agent CLI codex"); r.Detail != "0.98.0, used by planner, director; not compared" {
 		t.Errorf("agent CLI codex = %+v", r)
 	}
 }

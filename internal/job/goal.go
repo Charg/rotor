@@ -21,3 +21,15 @@ func CheckGoal(data string, f *Job) error {
 	}
 	return nil
 }
+
+// GoalSerials are the serials of jobs whose goal field names goal slug, in jobs' order: what counts
+// toward the goal (its spend, cost.Goal).
+func GoalSerials(jobs []*Job, slug string) []int {
+	var out []int
+	for _, f := range jobs {
+		if f.Goal == slug {
+			out = append(out, f.Serial)
+		}
+	}
+	return out
+}

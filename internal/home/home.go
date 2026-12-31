@@ -22,7 +22,8 @@ const (
 // CheckoutFile, in a project's data directory, names the main checkout the directory belongs to.
 const CheckoutFile = "checkout"
 
-// JobsEnv names the project's jobs directory (<data>/jobs) in the mgmt and planner terminals, so
+// JobsEnv names the project's jobs directory (<data>/jobs) in the mgmt, planner and goal director
+// terminals, so
 // their skills find the tracker without knowing the data directory's layout.
 const JobsEnv = "ROTOR_JOBS"
 

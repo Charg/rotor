@@ -1,6 +1,6 @@
 ---
 name: rotor-mgmt
-description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: needs-input', 'rotor: concern' or 'rotor: limited' arrives in this terminal, or when the human asks you to look after rotor jobs."
+description: "Handle rotor escalations as the project's mgmt agent. Use when a line starting with 'rotor: failed', 'rotor: job-done', 'rotor: stalled', 'rotor: cancelled', 'rotor: ship-failed', 'rotor: deliver-failed', 'rotor: needs-input', 'rotor: concern', 'rotor: limited' or 'rotor: goal-' arrives in this terminal, or when the human asks you to look after rotor jobs."
 ---
 
 # rotor mgmt
@@ -18,7 +18,7 @@ You have no loop. Handle the message, report to the human, and stop.
 rotor installs and updates this skill, so local edits are overwritten: put project-specific rules in the project's `AGENTS.md`.
 
 You handle escalations: a job that failed, is done, stalled in merging or waits on a worker's
-question, and a concern raised into the inbox. Job discussions with the human happen in the planner tab (skill
+question, a concern raised into the inbox, and a shipped repo's failed build or delivery. Job discussions with the human happen in the planner tab (skill
 `rotor-planner`): it shapes, writes and readies jobs. The boundary:
 **mgmt writes concerns, the planner writes jobs.** If the human starts a job discussion
 here, suggest moving it to the planner tab.
@@ -42,7 +42,7 @@ The commands you use:
 | `rotor job tell <NNNNN> "<message>"` | steer a running job's worker: typed when it is idle, else queued in its inbox for its next tool call |
 | `rotor job ready <NNNNN>` | draft or failed → ready, with its draft tickets, so rotor dispatches it |
 | `rotor job fail <NNNNN>` | mark a job failed |
-| `rotor job park <NNNNN>` | ready → draft for a job rotor hasn't dispatched yet: hold it without failing it |
+| `rotor job park <NNNNN>` | ready or failed → draft for a job rotor never dispatched: hold it without failing it, or take back one failed to hold it |
 | `rotor job waive <NNNNN> --reason "<why>"` | person only: move a job in or failed at code review to merging; never run it, suggest it |
 | `rotor job merge <NNNNN>` | accept a merging job: merge (or squash and push, per config) its branch (merge_policy local) |
 | `rotor ticket ls [--json]` | every ticket and its status (`draft`, `ready` or `done`) |
@@ -103,8 +103,8 @@ The report is the JSON file the line names, `state/reports/<NNNNN>.json` (every 
 kept under `state/reviews/`). Read its `verdict`, then its `findings` by `severity`:
 `blocking` ones (each with `evidence`, a `fix` and the `reviewer` that raised it) are what kept
 the job out of merging; `advisory` ones are optional; `pre-existing` ones were filed as
-concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported and
-who failed.
+concerns; `rejected` ones the judge threw out (`reason`). `reviewers` lists who reported,
+who failed and who was skipped (the change touches none of its `when` paths).
 
 1. Read the blocking findings and the code they cite, on the job's branch.
 2. Write the handoff summary as for any failure (steps above).
@@ -162,13 +162,15 @@ What you add is what one worker can't see: gotchas that several workers had to d
 6. Follow-ups the results point at (a bug, a gap, unfinished work) go through `rotor concern`, as
    in **Anything you notice**, not into a new job.
 
-A spike's line is `rotor: job-done <job> (spike) - see $ROTOR_JOBS/<job>/report.md`, with the
-path spelled out. A spike answers questions with a report instead of a PR, so there is nothing
-merged to learn from in the usual way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in
-`$EDITOR`). Tell the human the report is ready, with its path and a two- or three-line gist of
-its recommendation, and that its follow-ups are in the concern inbox for the planner (they arrive
-as `rotor: concern` lines of their own; handle those as usual). Steps 2 to 5 still apply to
-anything the spike's worker learned about working in this repository: a spike's worker doesn't
+A spike's line is `rotor: job-done <job> (spike, <n> proposals) - <conclusion> - see $ROTOR_JOBS/<job>/report.md`,
+with the path spelled out (`no proposals` and `1 proposal` for zero and one; a spike with no
+`## Conclusion` has the older `rotor: job-done <job> (spike) - see ...`). A spike answers
+questions with a report instead of a PR, so there is nothing merged to learn from in the usual
+way. `rotor job report <NNNNN>` prints the report's path (`--open` opens it in `$EDITOR`). Tell
+the human the report is ready, with its path and its conclusion, and that its proposals wait for
+triage: `B` on the board, or the planner (`rotor proposal ls`). You never draft, close or reopen a
+proposal: rotor refuses mgmt, and triage is the human's with the planner. Steps 2 to 5 still apply
+to anything the spike's worker learned about working in this repository: a spike's worker doesn't
 touch `AGENTS.md`, so a gotcha it hit reaches it only this way.
 
 ## `rotor: concern <id>`
@@ -227,6 +229,36 @@ still runs. You hear about each PR head once.
 Same rule as everywhere else: don't change state or touch the PR yourself. No reruns, comments,
 merges or pushes.
 
+## `rotor: ship-failed <repo> <sha>`
+
+The repo has `[ship]` on, and rotor's build of its default branch at `<sha>` failed. The line
+carries the tail of the build's output. rotor doesn't retry a failed commit on its own: the next
+merge builds again, or a person runs `rotor ship`. You hear about each commit once.
+
+1. `rotor ship status --repo <repo>` for the attempt, and the full tail if the line cut it.
+2. Work out whether the default branch is broken (a merge that compiles alone but not together),
+   the build command or its tools are (an expired key, a missing SDK), or it was a flake.
+3. Tell the human in two or three lines what broke and propose the fix: a rebuild with
+   `rotor ship` for a flake, or, with their agreement, a concern for a fix job
+   (`rotor concern "<title>" --body-file <file>` with the tail and your reading).
+
+Never rebuild, deliver or edit the ship record yourself: `rotor ship` and `rotor ship deliver` are
+the human's.
+
+## `rotor: deliver-failed <repo> <sha>`
+
+A kept build's delivery has failed for about an hour. rotor keeps retrying it (backing off to every
+15 minutes) until it succeeds or a newer build replaces it; nothing is lost. You hear about each
+pending delivery once.
+
+1. `rotor ship status --repo <repo>` for the tries and the last error.
+2. Tell the human what the error points at (a phone offline or not plugged in, a store's
+   credentials, a full disk) and what they need to do. Retries continue on their own.
+
+A merging job's preview delivery comes as `rotor: deliver-failed <NNNNN> <sha> (preview of job
+<NNNNN>)`: the same steps, with `rotor job show <NNNNN>` for the job. It stops when the job
+lands or fails and its preview is torn down.
+
 ## `rotor: needs-input <NNNNN>`
 
 The job's worker asked a question with `rotor job ask` and waits, idle, for a decision only a
@@ -278,6 +310,41 @@ left it idle in its terminal. The job's state hasn't changed.
 2. Tell the human which agent of which job is stuck and suggest a next step: `rotor job retry
    <NNNNN>` to restart the job's worker on its branch, or waiting for the account to recover. Don't
    run it yourself.
+
+## `rotor: goal-<event> <slug>`
+
+A goal is an objective a director works toward in short ticks: it writes and readies jobs, and
+rotor stops it when something needs a person. These lines are about goal `<slug>`:
+
+| Line | What happened |
+|---|---|
+| `rotor: goal-budget <slug> <reason>` | held: its spend reached budget.total |
+| `rotor: goal-regressed <slug> <reason>` | held: the measure went down after a merge |
+| `rotor: goal-stalled <slug> <reason>` | held: no better measure in too many jobs or dollars |
+| `rotor: goal-failures <slug> <reason>` | held: too many of its jobs failed in a row |
+| `rotor: goal-job-cap <slug> <reason>` | held: it created max_jobs jobs |
+| `rotor: goal-tick-failed <slug> <reason>` | held: a director tick gave an unusable result twice |
+| `rotor: goal-checkpoint <slug> <reason>` | held: the director reached a checkpoint for the person to judge |
+| `rotor: goal-budget-warn <slug> <reason>` | its spend crossed budget.warn; it keeps going |
+| `rotor: goal-confirm <slug>` | the director says done_when holds: a person accepts it |
+| `rotor: goal-measure-broken <slug> <reason>` | its measure gave no number twice at one head |
+
+A held goal starts no tick and no new job; its running jobs finish.
+
+1. `rotor goal status <slug>` (and `--json`): goal.md's fields, its jobs by status, spend and the
+   last measure. The goal's files are in `$ROTOR_JOBS/../goals/<slug>/`: notes.md has the
+   director's phase and rules, `$ROTOR_JOBS/../state/director/<slug>/ticks/` its ticks' records.
+2. Tell the human in a few lines what stopped the goal and what they can do: `rotor goal resume
+   <slug>`, `rotor goal budget <slug> <dollars>`, `rotor goal accept <slug>`, or `rotor goal
+   abandon <slug>`. Those are the person's: **mgmt never raises a budget or accepts a goal.**
+3. You may add a steering note the human asks for (`rotor goal note <slug> "<text>"`, the
+   director's next tick acknowledges it), pause an active goal (`rotor goal pause <slug> --reason
+   "<why>"`), and raise concerns about what you find.
+
+When a person abandons a goal, rotor fails its ready jobs that had already run, each with the
+detail `goal abandoned`, and you get a `rotor: failed <NNNNN>` line for each. Check the last
+event with `rotor job log <NNNNN>`: when it is `goal abandoned`, write no handoff and suggest
+no retry. Fold those jobs into one short note to the human naming the goal and the jobs.
 
 ## Anything you notice
 

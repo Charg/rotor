@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
@@ -54,6 +55,10 @@ func newRoleSessionCmd(a *app) *cobra.Command {
 			}
 			out := role.HookOutput(os.Getenv(role.Env), shapingJob(),
 				os.Getenv(role.ShapingRepoEnv), os.Getenv(role.ShapingCheckoutEnv))
+			if os.Getenv(role.Env) == role.Shaper && triaging(cmd, a) {
+				out = role.TriageHookOutput(shapingJob(), os.Getenv(role.ShapingProposalEnv),
+					os.Getenv(role.ShapingRepoEnv), os.Getenv(role.ShapingCheckoutEnv))
+			}
 			if os.Getenv(role.Env) == role.Shaper && shapingGoal() != "" {
 				out = role.GoalHookOutput(shapingGoal())
 			}
@@ -75,6 +80,22 @@ func shapingJob() string {
 		return ""
 	}
 	return job.FormatSerial(n)
+}
+
+// triaging reports whether the shaping session's job (shapingJob) is a done spike, whose session
+// triages its proposals (action.Triage) rather than shapes a draft. A job that can't be read is
+// shaped, the draft wording.
+func triaging(cmd *cobra.Command, a *app) bool {
+	n, err := job.ParseSerial(shapingJob())
+	if err != nil {
+		return false
+	}
+	data, err := a.data(cmd.Context())
+	if err != nil {
+		return false
+	}
+	f, err := job.Find(data, n)
+	return err == nil && action.Triage(f)
 }
 
 // shapingGoal is the goal a goal's shaping session shapes, $ROTOR_SHAPING_GOAL, or "" when it isn't

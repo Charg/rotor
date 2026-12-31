@@ -17,10 +17,11 @@ fmt:
     git ls-files -z -- '*.nix' | xargs -0 --no-run-if-empty nixfmt
     golangci-lint fmt ./...
 
-# Run the Go tests, and the hack/ script tests.
+# Run the Go tests, the hack/ script tests and the herdr-app mod's tests.
 test:
     go test ./...
     hack/vendor-hash-apply-test.sh
+    hack/mod-test.sh
 
 # Install the prek git hooks from .pre-commit-config.yaml (once per clone).
 install-hooks:

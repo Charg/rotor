@@ -12,7 +12,6 @@ import (
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/lock"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/ticket"
 )
 
 // reapMsg carries what job f left behind, for the user to confirm reaping it.
@@ -66,18 +65,4 @@ func (m *Model) confirmReap(msg reapMsg) {
 		}
 		return text, err
 	}))
-}
-
-// leftover reports whether the reconciler's last pass held job id back over something an
-// earlier worker left behind, which D reaps.
-func (m *Model) leftover(id ticket.ID) bool {
-	if m.recon == nil {
-		return false
-	}
-	for _, w := range m.recon.Waiting {
-		if w.ID == id && w.Kind == reconcile.WaitLeftover {
-			return true
-		}
-	}
-	return false
 }

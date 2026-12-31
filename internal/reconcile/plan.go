@@ -10,12 +10,14 @@ import (
 
 	"github.com/Charg/rotor/internal/app"
 	"github.com/Charg/rotor/internal/config"
+	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/dispatch"
 	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/limit"
+	"github.com/Charg/rotor/internal/ship"
 	"github.com/Charg/rotor/internal/ticket"
 	"github.com/Charg/rotor/internal/touches"
 )
@@ -36,6 +38,9 @@ const (
 	// WatchMerge takes a merging job's next merge-policy step: open or poll its PR, or say it
 	// waits for a local merge.
 	WatchMerge Kind = "watch-merge"
+	// WatchFailed checks whether a failed job's recorded PR was merged outside rotor, which moves
+	// the job to done. It starts no agent.
+	WatchFailed Kind = "watch-failed"
 	// Grade takes the next grading step on a grading job: start graders, or act on their
 	// verdicts.
 	Grade Kind = "grade"
@@ -55,7 +60,33 @@ const (
 	// Collision logs, once per pair and head, that a merging job's diff now reaches the touches
 	// of an active job released past it (CollisionDetail). Its ID is the merging job's.
 	Collision Kind = "collision"
+	// Ship starts a build of Action.SHA of Action.Repo in a ship terminal (internal/ship); Deliver
+	// starts the delivery of its kept build. Neither starts an agent. ShipSkip records SHA as
+	// shipped without a build (when), and ShipLost ends a build or delivery whose process went
+	// without a result. Their ID is zero.
+	Ship     Kind = "ship"
+	Deliver  Kind = "deliver"
+	ShipSkip Kind = "ship-skip"
+	ShipLost Kind = "ship-lost"
+	// Preview starts a build of a merging job's preview at Action.SHA, its branch head, in a
+	// previewer terminal (internal/ship); PreviewDeliver starts the delivery of its built preview.
+	// Neither starts an agent. PreviewSkip records the head as needing no preview ([preview] when),
+	// and PreviewLost ends a preview build or delivery whose process went without a result. Their
+	// ID is the job's.
+	Preview        Kind = "preview"
+	PreviewDeliver Kind = "preview-deliver"
+	PreviewSkip    Kind = "preview-skip"
+	PreviewLost    Kind = "preview-lost"
 )
+
+// previewKind reports whether k is a preview action's.
+func (k Kind) previewKind() bool {
+	switch k {
+	case Preview, PreviewDeliver, PreviewSkip, PreviewLost:
+		return true
+	}
+	return false
+}
 
 // Action is one thing a pass will do to one job.
 type Action struct {
@@ -69,6 +100,14 @@ type Action struct {
 	Resume bool
 	// Replaces is the terminal of the bricked worker a Replace replaces (limit.Replaced).
 	Replaces string
+	// Goal is set on a goal director's action (Tick, CollectTick, Measure, GoalHold, GoalWarn), whose
+	// ID is zero; Director is the action as director.PlanGoal planned it.
+	Goal     string
+	Director *director.Action
+	// Repo and SHA are a ship action's (Ship, Deliver, ShipSkip, ShipLost), whose ID is zero. SHA is
+	// also a preview action's (Preview, PreviewDeliver, PreviewSkip, PreviewLost).
+	Repo string
+	SHA  string
 }
 
 // mayStartAgent reports whether an action of kind k can start an agent, which a pause or the
@@ -76,16 +115,29 @@ type Action struct {
 // A grading step starts graders only when a ticket has had none this round; Decide tells.
 func (k Kind) mayStartAgent() bool {
 	switch k {
-	case Dispatch, Redispatch, Replace, Grade, Review:
+	case Dispatch, Redispatch, Replace, Grade, Review, Tick:
 		return true
 	}
 	return false
 }
 
 func (a Action) String() string {
+	if a.Goal != "" {
+		return a.Director.String()
+	}
+	if a.Repo != "" {
+		s := string(a.Kind) + " " + a.Repo + " " + ship.Short(a.SHA)
+		if a.Reason != "" {
+			s += " (" + a.Reason + ")"
+		}
+		return s
+	}
 	s := string(a.Kind) + " " + a.ID.String()
 	if a.Resume {
 		s += " resume"
+	}
+	if a.SHA != "" {
+		s += " " + ship.Short(a.SHA)
 	}
 	if a.Reason != "" {
 		s += " (" + a.Reason + ")"
@@ -114,6 +166,13 @@ const (
 	WaitLimited WaitKind = "limited"
 	// WaitSlots: the project has [slots] and none is free for the job's worktree (SlotFacts).
 	WaitSlots WaitKind = "slots"
+	// WaitShare: the job's goal (Wait.Goal, "" for ad-hoc jobs) already runs its share of
+	// max_workers (goal.Shares) and no idle slot is free to borrow without taking one another goal
+	// is owed (ShareReason).
+	WaitShare WaitKind = "share"
+	// WaitGoal: the job's goal (Wait.Goal) is held: its ready job doesn't start and its in-progress
+	// job's dead worker isn't replaced until the goal is active again. The reason names the hold.
+	WaitGoal WaitKind = "goal"
 )
 
 // Wait is a job the reconciler would act on but holds back, and why.
@@ -122,6 +181,8 @@ type Wait struct {
 	Kind WaitKind  `json:"kind"`
 	// On are the active jobs it overlaps (WaitOverlap only).
 	On []ticket.ID `json:"on,omitempty"`
+	// Goal is the job's goal (WaitShare, WaitGoal; "" for ad-hoc jobs).
+	Goal string `json:"goal,omitempty"`
 	// Paths are the touches globs of ID that overlap them (WaitOverlap only).
 	Paths []string `json:"paths,omitempty"`
 	// Until is when it retries (WaitBackoff), or when the account hold lifts (WaitLimited; zero
@@ -143,7 +204,7 @@ func (w Wait) String() string { return w.ID.String() + " " + w.Reason }
 
 // same reports whether w and o are the same hold: the same job, kind and blockers.
 func (w Wait) same(o Wait) bool {
-	return w.ID == o.ID && w.Kind == o.Kind && slices.Equal(w.On, o.On)
+	return w.ID == o.ID && w.Kind == o.Kind && w.Goal == o.Goal && slices.Equal(w.On, o.On)
 }
 
 // State is everything Plan looks at.
@@ -178,6 +239,9 @@ type State struct {
 	// ReviewStarted are the jobs in review whose round has started every agent it needs so far
 	// (each reviewer, and the judge once they are all done), so a review step starts none.
 	ReviewStarted map[ticket.ID]bool
+	// FailedChecks is when each failed job with a PR is next due a check of it
+	// (merge.FailedCheckAt), zero for never checked; nil without the merge hook.
+	FailedChecks map[ticket.ID]time.Time
 	// Collided are the collisions the event log already has (Collided), by merging job, released
 	// job and head.
 	Collided map[string]bool
@@ -187,18 +251,44 @@ type State struct {
 	Limit limit.State
 	// Slots is what the project's [slots] have free for dispatches (zero without [slots]).
 	Slots SlotFacts
+	// Goals is what the project's goals say about dispatching: each job's goal, the goals' weights
+	// and the held goals.
+	Goals GoalFacts
 	// Backoff holds jobs whose last action failed until the given time.
 	Backoff map[ticket.ID]time.Time
-	Now     time.Time
+	// Directors are the goal director facts of each goal a pass may act on (directorFacts), and
+	// DirectorErr why a goal's couldn't be read. Directing says the Director hook is installed:
+	// without it, Decide plans only goal holds and budget warnings. GoalBackoff holds a goal whose
+	// last tick, collection or measure failed until the given time.
+	Directors   []director.Facts
+	DirectorErr map[string]string
+	Directing   bool
+	GoalBackoff map[string]time.Time
+	Now         time.Time
 	// Grading, Reviewing and Merging say whether the grade, review and merge hooks are installed;
 	// without one, Plan doesn't plan its actions.
 	Grading, Reviewing, Merging bool
+	// Ships are the facts of each repo with [ship] on (nil without the Ship hook); ShipLane says a
+	// build or delivery holds the project's lane, and ShipBackoff holds a repo whose last start
+	// failed until the given time.
+	Ships       []ship.Facts
+	ShipLane    bool
+	ShipBackoff map[string]time.Time
+	// Previews are the preview facts of each merging job of a repo with [preview] on, and of each
+	// job whose preview build or delivery is under way (nil without the Ship hook). ShipBackoff
+	// holds a job whose last preview start failed under previewBackoffKey.
+	Previews []ship.PreviewFacts
 }
 
-// Decision is what Plan decided: the actions to take now, and the jobs it holds back.
+// Decision is what Plan decided: the actions to take now, the jobs it holds back, and the goals
+// whose tick it holds back (Wait.Goal set, ID zero).
 type Decision struct {
 	Actions []Action
 	Waiting []Wait
+	Goals   []Wait
+	// Wake is when the next failed-PR check not due yet comes due (WatchFailed, past its job's
+	// backoff), zero with none: Run wakes a pass for it.
+	Wake time.Time
 }
 
 // Plan returns the actions s calls for, in the order to take them.
@@ -257,9 +347,35 @@ func Decide(s State) Decision {
 			}
 		}
 	}
+	// 2a. Check failed jobs' PRs for one merged outside rotor, each when its check is due. It starts
+	// no agent, so neither pause nor the account hold holds it.
+	if s.Merging {
+		for _, f := range s.jobs() {
+			id := ticket.JobID(f.Serial)
+			at, ok := s.FailedChecks[id]
+			if !ok || f.Status != ticket.Failed {
+				continue
+			}
+			if !s.Now.Before(at) && act(id, WatchFailed, "") {
+				continue
+			}
+			if until := s.Backoff[id]; until.After(at) {
+				at = until
+			}
+			if d.Wake.IsZero() || at.Before(d.Wake) {
+				d.Wake = at
+			}
+		}
+	}
 	// 2b. Log when a merging job's diff reaches the touches of an active job released past it,
 	// once per pair and head. It changes no job, so neither pause nor backoff holds it.
 	d.Actions = append(d.Actions, s.collisions()...)
+	// 2c. Ship: builds and deliveries of the repos with [ship] on, one at a time (planShips). They
+	// start no agent, so neither pause nor the account hold holds them.
+	// Previews of merging jobs share the lane, after ship (planPreviews).
+	ships, busy := s.planShips()
+	d.Actions = append(d.Actions, ships...)
+	d.Actions = append(d.Actions, s.planPreviews(busy)...)
 	// 3. Take the next grading step for submitted jobs unless every ticket's grader is busy or
 	// done with this round.
 	if s.Grading {
@@ -289,37 +405,59 @@ func Decide(s State) Decision {
 			act(id, Review, "")
 		}
 	}
+	// 3c. Goal directors: collect ended ticks, then for each active goal its stop triggers, a
+	// measure after a merge, and a tick once its triggers settled (director.PlanGoal). A hold planned
+	// here keeps the goal's ready jobs back from the next pass on.
+	s.planGoals(&d, limited)
 	// 4. Replace dead workers once, then fail the job.
 	for _, u := range s.units() {
 		if u.status != ticket.InProgress {
 			continue
 		}
 		dead := s.deadWorker(u)
+		// A held goal's job starts no worker: its replacement waits until the goal is active again.
+		slug, why, goalHeld := s.Goals.held(u.id)
 		if dead == "" {
 			// 4a. A worker whose session a usage limit bricked is replaced, not counted.
-			if b, ok := s.brickedWorker(u); ok && act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")") {
+			b, ok := s.brickedWorker(u)
+			switch {
+			case !ok:
+			case goalHeld:
+				d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, "worker "+b.Terminal+" bricked by the usage limit"))
+			case act(u.id, Replace, "bricked by the usage limit: worker "+b.Terminal+" (session "+b.Session+")"):
 				d.Actions[len(d.Actions)-1].Replaces = b.Terminal
 			}
 			continue
 		}
-		if n := s.Redispatches[u.id]; n < MaxRedispatches {
+		if n := s.Redispatches[u.id]; n < MaxRedispatches && goalHeld {
+			d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, dead))
+		} else if n < MaxRedispatches {
 			act(u.id, Redispatch, dead)
 		} else {
 			act(u.id, Fail, fmt.Sprintf("%s after %d redispatch%s", dead, n, plural(n, "es")))
 		}
 	}
 	// 5. Dispatch ready jobs, oldest first, up to max_workers, never two that touch the same
-	// paths. A merging job in a repo with diff_holds holds by its branch's real diff.
+	// paths. A merging job in a repo with diff_holds holds by its branch's real diff. With goals,
+	// a held goal's jobs wait and each goal keeps to its share of max_workers (share.go).
 	active := s.active()
 	freeSlots := s.Slots.Free
+	var shares *sharer
+	if s.Goals.On {
+		shares = newSharer(s.Goals, s.Config.MaxWorkers, active, s.demand(active))
+	}
 	for _, u := range s.candidates() {
+		if slug, why, held := s.Goals.held(u.id); held {
+			d.Waiting = append(d.Waiting, heldWait(u.id, slug, why, ""))
+			continue
+		}
 		// A retried job resumes on its branch: its own leftovers (terminals, worktree, review
 		// worktrees, commits) are what it carries on with. With its branch gone it starts over,
 		// so its leftovers count as anyone's.
 		retry := s.Retries[u.id]
 		// What can't hold work is reaped, and the job dispatched on a later pass; the rest
 		// waits for a person.
-		if left := s.leftovers(u); left.Blocks() && (!retry || left.Branch == "") {
+		if left, blocks := s.leftoversHold(u); blocks {
 			if unsafe := left.Unsafe(); len(unsafe) > 0 {
 				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitLeftover, Reason: left.HoldReason(),
 					Left: left.Items(), Unsafe: unsafe})
@@ -343,6 +481,13 @@ func Decide(s State) Decision {
 				Reason: fmt.Sprintf("max_workers (%d) reached", s.Config.MaxWorkers)})
 			continue
 		}
+		goalSlug := s.Goals.of(u.id)
+		if shares != nil {
+			if ok, why := shares.admit(goalSlug); !ok {
+				d.Waiting = append(d.Waiting, Wait{ID: u.id, Kind: WaitShare, Goal: goalSlug, Reason: why})
+				continue
+			}
+		}
 		needSlot := s.Slots.On && !s.Slots.Held[u.id]
 		// A job that will be reviewed leaves a slot free beside its own: job worktrees keep theirs
 		// until reap, so jobs holding every slot would leave review waiting for one for good.
@@ -363,6 +508,9 @@ func Decide(s State) Decision {
 		if len(d.Actions) > n {
 			d.Actions[n].Resume = retry
 			active = append(active, u)
+			if shares != nil {
+				shares.took(goalSlug)
+			}
 			if needSlot {
 				freeSlots--
 			}
@@ -784,6 +932,14 @@ func terminalRole(term hc.Terminal) string {
 		return role
 	}
 	return hc.RoleWorker
+}
+
+// leftoversHold returns what of ready unit u is still around, and whether it holds u's dispatch: it
+// blocks (Leftovers.Blocks), unless u is a retry whose branch is still there, which resumes on its
+// own leftovers. The dispatch loop and the share demand both ask it.
+func (s State) leftoversHold(u unit) (Leftovers, bool) {
+	left := s.leftovers(u)
+	return left, left.Blocks() && (!s.Retries[u.id] || left.Branch == "")
 }
 
 // leftovers returns what of u is still around.

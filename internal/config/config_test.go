@@ -19,7 +19,7 @@ func TestLoadMissingUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 || cfg.StallAfter != 6*time.Hour ||
+	if cfg.Project != "my-project" || cfg.MaxWorkers != 3 || cfg.AdhocWeight != 1 || cfg.MaxAttempts != 3 || cfg.MaxPRRounds != 3 || cfg.StallAfter != 6*time.Hour ||
 		cfg.MergePolicy != config.MergePR || !slices.Equal(cfg.Worker.Command, []string{"claude"}) || !slices.Equal(cfg.Grader.Command, []string{"claude"}) ||
 		!slices.Equal(cfg.Mgmt.Command, []string{"claude"}) || !slices.Equal(cfg.Planner.Command, []string{"claude"}) {
 		t.Fatalf("unexpected defaults: %+v", cfg)
@@ -248,6 +248,10 @@ func TestLoadErrors(t *testing.T) {
 		"zero workers": {
 			body: "max_workers = 0\n",
 			want: "max_workers 0",
+		},
+		"negative adhoc_weight": {
+			body: "adhoc_weight = -1\n",
+			want: "adhoc_weight -1",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

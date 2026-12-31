@@ -14,7 +14,6 @@ import (
 	"github.com/Charg/rotor/internal/gitx"
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/ticket"
-	"github.com/Charg/rotor/internal/tui"
 )
 
 func main() {
@@ -79,14 +78,18 @@ func (a *app) open(ctx context.Context) (config.Config, error) {
 // checkHome refuses a main checkout that still holds the tracker or rotor's state (run rotor
 // migrate) and claims the data directory for it, failing when another checkout has it. A project
 // with a project.toml is identified by the repos it lists, so its data directory is never claimed.
-func checkHome(cfg config.Config) error {
+func checkHome(cfg config.Config) error { return checkHomeWith(cfg, home.Claim) }
+
+// checkHomeWith is checkHome with how the data directory's owner is checked: home.Claim, or
+// home.Check for a command that writes nothing.
+func checkHomeWith(cfg config.Config, claim func(dir, checkout string) error) error {
 	if err := home.CheckMigrated(cfg.Root); err != nil {
 		return err
 	}
 	if cfg.ProjectOf().Path != "" {
 		return nil
 	}
-	return home.Claim(cfg.Data, cfg.Root)
+	return claim(cfg.Data, cfg.Root)
 }
 
 // dirs returns the main checkout and the project's data directory.
@@ -130,20 +133,16 @@ func newRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// goal director's tick runs it, and with neither otherwise.
 		PersistentPreRunE: func(*cobra.Command, []string) error { return setEventSource() },
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := a.open(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return tui.Board(cmd.Context(), cfg, Version(), cachedLatest())
+			return a.openBoard(cmd.Context())
 		},
 	}
 	cmd.SetVersionTemplate("rotor {{.Version}}\n")
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.PersistentFlags().StringVarP(&a.dir, "dir", "C", ".", "run as if started in this directory")
-	cmd.AddCommand(newTicketCmd(a), newJobCmd(a), newGoalCmd(a), newConcernCmd(a), newDebugCmd(a), newRoleCmd(a), newInboxCmd(a))
-	cmd.AddCommand(newInitCmd(a), newDoctorCmd(a), newStatsCmd(a), newMigrateCmd(a))
-	cmd.AddCommand(newDispatchCmd(a), newReapCmd(a), newGradeCmd(a), newPauseCmd(a), newResumeCmd(a), newLimitCmd(a))
+	cmd.AddCommand(newBoardCmd(a), newTicketCmd(a), newJobCmd(a), newGoalCmd(a), newConcernCmd(a), newProposalCmd(a), newDebugCmd(a), newRoleCmd(a), newInboxCmd(a))
+	cmd.AddCommand(newInitCmd(a), newDoctorCmd(a), newStatsCmd(a), newMigrateCmd(a), newModCmd(a))
+	cmd.AddCommand(newDispatchCmd(a), newReapCmd(a), newGradeCmd(a), newPauseCmd(a), newResumeCmd(a), newLimitCmd(a), newShipCmd(a), newPreviewCmd(a))
 	return cmd
 }
 

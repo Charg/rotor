@@ -104,6 +104,16 @@ No code path dispatches, grades or reviews a single ticket.
 - Job and ticket state change only through `internal/job` and `internal/ticket` transitions; never
   edit frontmatter ad hoc. Jobs are the unit of work: `reconcile`, `merge`, `grade`, `action` and
   the answer/feedback files take `ticket.JobID(serial)` and reject ticket IDs (`id.IsJob()`).
+- A spike returns its recommended follow-ups as proposals, not concerns: its worker writes
+  `P<n>-<slug>.md` files in `$ROTOR_PROPOSALS` (`proposal.Dir`, `state/proposals/<NNNNN>/`), checked by
+  `proposal.Check` on submit, and the move to done keeps them in the spike's `proposals/`
+  (`proposal.KeptDir`). Their IDs are `<NNNNN>/P<n>`; only `internal/proposal` changes a kept
+  proposal's `status`, `outcome` and `jobs`. See `internal/proposal`.
+- `rotor proposal ls|close|reopen|draft` (`action.ListProposals`, `CloseProposal`, `ReopenProposal`,
+  `DraftProposal`, shared with the board) triage a done spike's proposals; only a person or the planner
+  runs the changing ones (`action.ProposalTriager`: refused for mgmt, a director, `$ROTOR_JOB`,
+  `$ROTOR_GRADING`). A job's `origin` (the proposal it came from) is set only by closing a proposal
+  into it (`CloseProposal`, which `draft` calls). See `internal/action`.
 - Goals (what a goal director works toward) live in the data directory's `goals/<slug>/`
   (`home.Goals`), never as a job. goal.md's state (`status`, `hold`) changes only through
   `goal.Transition` (other edits `goal.Update`), each logging one event keyed `goal.EventKey(slug)`;
@@ -130,7 +140,8 @@ No code path dispatches, grades or reviews a single ticket.
 - Messages to a live agent go through `dispatch.Tell` (typed when idle, queued in the job's inbox
   when busy, gone reported; a busy worker is never an error or retry). Only `Tell` and the first
   prompt type into terminals, besides the inbox pointer, the resume note and the escalation relay,
-  all through `hc.SendWhenReady`. See `internal/dispatch`.
+  all through `hc.SendWhenReady`. A send-back tells the worker through `dispatch.TellJob`, which
+  parks the text (`dispatch.Parked`) while the job's goal is held. See `internal/dispatch`.
 - No code path starts an agent while the account hold holds: the plan holds it as `WaitLimited`,
   and a step that starts one itself checks `limit.Held`. An idle agent's turn is read for a refusal
   only through `limit.Check`; a refused judging agent is left as it is. See `internal/limit`.
@@ -140,6 +151,10 @@ No code path dispatches, grades or reviews a single ticket.
   (`job.CheckNotSuperseded`). See `internal/job`.
 - A ready job never starts while an active job's touches overlap its own, except a `diff_holds`
   release past a merging job. See `internal/reconcile`.
+- A held goal's jobs never start a worker (ready jobs and dead workers wait as `WaitGoal`, send-backs
+  park their feedback through `dispatch.TellJob`); shares never stop a running job: goals split
+  `max_workers` by weight (`goal.Shares`, `adhoc_weight`) only at dispatch (`WaitShare`), and a
+  borrowed slot comes back when its job leaves the active statuses. See `internal/reconcile`.
 - Talk to herdr-core only through `internal/hc` (never the `hc` CLI, which starts a core) and to
   the desktop app through `internal/app`, treating `app.ErrUnavailable` as headless. Open and close
   agent tabs only with `app.OpenTerminalTab` / `app.CloseTerminalTab`.
@@ -148,24 +163,75 @@ No code path dispatches, grades or reviews a single ticket.
 - Terminal labels and roles are the `internal/hc/labels.go` constants, never inline strings. Find
   terminals by label (`Terminal.Job()`, `hc.ListJob`), tell a judging agent by `Terminal.Judges()`
   and a shaping session by `Terminal.Shapes()`. See `internal/hc`.
+- `rotor job shape` (board `B`) opens one planner session per job through `action.ShapeJob`: a
+  draft's shaping session, or a done spike's triage session when it has open proposals
+  (`action.Shapeable` decides, `action.Triage` tells them apart; `--proposal P<n>` sets
+  `ROTOR_SHAPING_PROPOSAL`). Its session start comes from `role.Context` or `role.TriageContext`,
+  chosen in `cmd/rotor` from the job's status. See `internal/action`.
 - A worker or grader command's `{session}` is expanded only by `dispatch.ExpandSession`; code that
   needs an agent's session reads its record or the event log.
+- A goal's measure runs only in its measurer terminal (`director.Measurer.Start`, `rotor goal
+  measure`), never inline in a reconciler pass; its history is appended only by
+  `director.Measurer.Run` (`goal.AppendMeasure`), and a run without a number is an `err` point,
+  never progress or a regression. See `internal/director`.
+- A goal director's tick starts only from `director.PlanGoal`'s decision in a reconciler pass
+  (`planGoals` adds it to `Decision.Actions` with `Goal` set; `director.Ticker` runs it): its records are `state/director/<slug>/`
+  (`tick.json` the current tick, `ticks/` one per collected tick, `results/` the agents' results),
+  written only by `internal/director`. Its command is read only through `cfg.DirectorCommand`. A
+  tick reaches a checkpoint with its result's `checkpoint` field, never a command of its own, and
+  the person's goal commands stay `action.PersonOnly`. See `internal/director`.
 - Every `gh api` call passes `--hostname` (`doctor.RepoHost`, or a PR URL's host).
+- Make and remove detached worktrees (review, landing, a goal's measure) only with
+  `(*dispatch.Dispatcher).AddDetached` / `RemoveDetached` (or the review wrappers
+  `AddReviewWorktree` / `RemoveReviewWorktree`): setup, teardown, rollback and slots come with
+  them. See `internal/dispatch`. The one exception is a repo's persistent ship worktree
+  (`config.ShipWorktree`), made and moved only by `internal/ship`.
+- A repo's ship record (`state/ship/<repo>.json`) and kept builds (`config.ShipArtifacts`) are
+  written only by `internal/ship` (`ship.Update`); builds and deliveries run one at a time across
+  the project, holding its lane (`ship.TryLane`). A person's build or redelivery is a request in
+  the record (`ship.RequestBuild`, `ship.Redeliver`), shared by `rotor ship` and the board's `S`/`L`;
+  the reconciler starts the work. See `internal/ship`.
+- A merging job's preview ([preview]) has a record (`state/preview/<NNNNN>.json`) and artifacts
+  (`config.PreviewArtifacts`) written only by `internal/ship` and its leaf `internal/ship/preview`,
+  which `internal/dispatch` and `internal/merge` may import (`internal/ship` they can't). Previews
+  build through ship's lane, ship first; the merge watcher waits on `preview.Record.Gate` before
+  opening a PR, enabling auto-merge or the local accept notice. Previewer terminals are
+  `hc.RolePreviewer` with `hc.LabelPreview`, never `hc.LabelJob`. A person's rebuild or redelivery
+  is a request in the record (`preview.RequestBuild`, `preview.Redeliver`), shared by `rotor preview`
+  and the board's `V`/`U`. See `internal/ship`.
 - Compare paths symlink-safely: checkouts with `config.SamePath`, worktrees against
   `git worktree list` with `dispatch.HasWorktree`, never `slices.Contains`.
 - A board key and its `rotor job` command call the same `internal/action` function. Add job
   commands to `rotor job` and write `rotor job` in prompts, messages and docs. `rotor goal`
   commands likewise go through `internal/action` (`action/goal*.go`); starting, resuming,
   accepting, reopening or abandoning a goal and changing its budget are a person's (`action.PersonOnly`).
+- What a front end shows about a job is decided in `internal/board` (loading its files included),
+  which imports no terminal library; `internal/tui` only draws it and handles input. See
+  `internal/board`.
+- `rotor board --json` prints those decisions for other front ends (the herdr mod): its document is a
+  contract with them. `schema` (`boardSchema`, `cmd/rotor/board.go`) goes up only when a field or value
+  is removed, renamed or changes meaning, never when one is added; the command writes nothing under
+  the data directory. See `internal/board`.
+- The herdr-app mod (`mod/rotor/`, JavaScript) is a front end on that document and holds no job rules:
+  sections, callouts, states and actions come from it, never from a status the mod compares. What needs
+  no window goes in `model.js`, the view in `main.js`; raising `boardSchema` raises `SCHEMA` there with
+  it. Its tests (`mod/test/`, `node --test` through `hack/mod-test.sh`, part of `just test`) run it on
+  `mod/test/host.js`, a stand-in as strict as the app: teach that a new app call only from the app's
+  own `herdr.d.ts` and `gpui-kit.d.ts`. The app isn't in CI: also run `herdr-app check` on a copy of
+  the folder (it writes type files into the folder it checks). Package `mod` embeds it, and only
+  `rotor mod install` writes it to the app's folder and only `rotor mod uninstall` removes it, never
+  init or a session start; a test that reaches the app's folder sets `HERDR_APP_HOME`. See `mod`'s
+  package doc.
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.
 - The board copies to the clipboard only through `(*Model).copyText` (OSC 52 plus the local
   `Options.Clipboard`, a fake in tests). See `internal/tui`.
 - Code review settings are read only through `cfg.Reviewers()`, `cfg.ReviewCommand()` and
-  `cfg.JudgeCommand()` (`internal/config/review.go`).
+  `cfg.JudgeCommand()` (`internal/config/review.go`); whether a reviewer runs in a round is
+  `Reviewer.Applies` over the round's diff. See `internal/review`.
 - Read Claude Code transcripts only through `internal/cost`; a new agent role's start note must
-  match a `cost.Refs` pattern. Past grading verdicts come from `state/rounds/`, never transcripts.
+  match a `cost.Refs` pattern (a goal director's tick or fork, `cost.GoalRefs`). Past grading verdicts come from `state/rounds/`, never transcripts.
 - rotor never calls an issue tracker's API: a job's refs are references only (`internal/job`).
 - Import cycles: `reconcile` imports `grade`, `dispatch` and (through it) `doctor`; `review`
   imports `dispatch`. Compute an input where both are importable (`cmd/rotor`, `reconcile.Live`)
@@ -204,9 +270,9 @@ No code path dispatches, grades or reviews a single ticket.
   `t.TempDir()`.
 - Tests that pin wording and lists. A change to that wording or list updates the test with it
   (never drops the expectation), and a planner's ticket names the ones it touches:
-  - `TestPlannerSkill` / `TestMgmtSkill` (`skills/skills_test.go`): phrases of the embedded
-    `SKILL.md` bodies; keep a pinned phrase on one line. The frontmatter has
-    `TestPlannerSkillDescription`.
+  - `TestPlannerSkill` / `TestMgmtSkill` / `TestDirectorSkill` (`skills/skills_test.go`): phrases of the embedded
+    `SKILL.md` bodies; keep a pinned phrase on one line. The frontmatters have
+    `TestPlannerSkillDescription` and `TestMgmtSkillDescription`.
   - `TestTicketCommands` (`cmd/rotor/ticket_transition_test.go`): the subcommands of
     `rotor ticket` and `rotor job`.
   - `TestDefaultConfigLoads` (`internal/setup`): commented `# key = value` lines of the generated

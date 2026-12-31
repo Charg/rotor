@@ -29,6 +29,28 @@ type unexpectedDir struct{ dir string }
 
 func (e *unexpectedDir) Error() string { return "gh run in an unexpected directory " + e.dir }
 
+// TestWatchFailedInJobRepo: a failed job in the second repo has its PR read, and its branch's
+// commits kept, in that repo.
+func TestWatchFailedInJobRepo(t *testing.T) {
+	api, web, primary := twoRepoProject(t, config.MergePR, config.MergeLocal)
+	writeJob(t, web.Data, ticket.Failed, "repo: web", prLine)
+	webGH := &fakeGH{replies: map[string]ghReply{viewState: prAt("MERGED", testutil.Git(t, web.Root, "rev-parse", "main"))}}
+	apiGH := &fakeGH{}
+	w := &merge.Watcher{Config: primary, Git: gitx.Git{}, GH: repoGH{api.Root: apiGH, web.Root: webGH}}
+	if _, err := w.WatchFailed(t.Context(), id1); err != nil {
+		t.Fatal(err)
+	}
+	if s := status(t, web.Data).Status; s != ticket.Done {
+		t.Fatalf("status %s, want done", s)
+	}
+	if len(webGH.calls) != 1 || len(apiGH.calls) != 0 {
+		t.Fatalf("gh calls in web %v, in api %v; want one in web", webGH.calls, apiGH.calls)
+	}
+	if !branchExists(t, web.Root, "rotor/backup/00001") || branchExists(t, api.Root, "rotor/backup/00001") {
+		t.Fatal("the branch wasn't backed up in web alone")
+	}
+}
+
 // twoRepoProject is project "proj" of repo api (the primary, its own merge policy, no remote)
 // and repo web (the job's, under policy webPolicy), with job 00001 in web in merging.
 func twoRepoProject(t *testing.T, apiPolicy, webPolicy string) (api, web config.Config, primary config.Config) {

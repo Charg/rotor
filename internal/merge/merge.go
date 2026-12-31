@@ -325,6 +325,11 @@ func (w *Watcher) prBounce(ctx context.Context, t subject, target Target, reason
 			return err
 		}
 		switch told {
+		case dispatch.Parked:
+			if err := ticket.SaveFeedback(data, t.ID, msg); err != nil {
+				return err
+			}
+			detail += "; " + dispatch.ParkedDetail(t.goal(), "feedback")
 		case dispatch.Gone:
 			if err := ticket.SaveFeedback(data, t.ID, msg); err != nil {
 				return err

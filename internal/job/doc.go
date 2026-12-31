@@ -9,7 +9,10 @@
 // draft, ready or done (ticket.Rules); the worker makes one commit per ticket with a `Rotor-Ticket:
 // <NNNNN>/<NN>` trailer. Event-log entries written before job 00055 named the PR stage review, so
 // match statuses on the raw string. A ticket file in review is a legacy ticket
-// (ticket.LegacyStatuses). State changes only through Transition, never by editing frontmatter.
+// (ticket.LegacyStatuses). A failed job whose recorded PR was merged outside rotor moves failed →
+// done, by rotor only ((*merge.Watcher).WatchFailed). A ready or failed job never dispatched (Dispatched)
+// can be parked back to draft (action.ParkJob checks that; the rules alone don't). State changes only
+// through Transition, never by editing frontmatter.
 //
 // A job's kind chooses its playbook (PlaybookFor, (*Job).Playbook, Check), and code outside this
 // package never compares f.Kind; IsInbox finds the concern inbox.
@@ -20,8 +23,9 @@
 //   - chore: may also have no tickets and is graded by `rotor grade verify` alone, with no grader
 //     agent.
 //   - spike: a question to answer, not a change to make. Its spec needs a "## Questions" section
-//     and it has no tickets; its worker writes a report (the result file) and raises follow-ups as
-//     concerns, and its commits are prototypes that never merge. A grader judges the report as a
+//     and it has no tickets; its worker writes a report (the result file, with a "## Conclusion":
+//     Conclusion) and returns its recommended follow-ups as proposals (internal/proposal), and its
+//     commits are prototypes that never merge. By-catch is still a concern. A grader judges the report as a
 //     whole, and a satisfied spike goes straight to done with no merging stage and no PR: rotor
 //     keeps the result as report.md in its directory (KeepReport) and the files its branch changed,
 //     at the branch tip, under prototypes/<repo path> beside it (PrototypesPath, KeepPrototypes),
@@ -47,6 +51,9 @@
 // with CheckRefs(f, cfg.Tracker.Key) (through action.ReadyJob's tracker), and a ref becomes a URL
 // only through RefURL(ref, cfg.Tracker.URL). Tracker keys go in the branch name
 // (dispatch.JobPlanFor) and the PR body (merge.TrackerSection), never the PR title.
+//
+// A job drafted from a spike's proposal, or one a proposal was closed into, names it in its origin
+// field ("<NNNNN>/P<n>", SetOrigin); only closing the proposal sets it.
 //
 // Jobs are created only by New (`rotor job new`): it picks the next serial under the ticket lock
 // and writes a draft skeleton (Skeleton), so two creators never share a serial.

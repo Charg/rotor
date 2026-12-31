@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,8 +49,8 @@ func TestGoldenSupersededCards(t *testing.T) {
 			t.Errorf("cards lack %q:\n%s", w, plain)
 		}
 	}
-	if got := b.jobBlockers(b.files.Jobs[33]); got != "00030 00035" {
-		t.Errorf("blockers = %q, want 00030 while 00031 isn't done, and 00035", got)
+	if got := b.state().Blockers(b.files.Jobs[33]); !slices.Equal(got, []int{30, 35}) {
+		t.Errorf("blockers = %v, want 00030 while 00031 isn't done, and 00035", got)
 	}
 	b.showDone = true
 	var inDone bool
@@ -73,8 +74,8 @@ func TestGoldenSupersededCards(t *testing.T) {
 		t.Errorf("superseded job in section %q, want Done", g)
 	}
 	b.files.Jobs[31].Status = ticket.Done
-	if got := b.jobBlockers(b.files.Jobs[33]); got != "00035" {
-		t.Errorf("blockers = %q once the replacements are done, want 00035", got)
+	if got := b.state().Blockers(b.files.Jobs[33]); !slices.Equal(got, []int{35}) {
+		t.Errorf("blockers = %v once the replacements are done, want 00035", got)
 	}
 }
 
@@ -98,8 +99,8 @@ func TestSupersededDetail(t *testing.T) {
 	want := "00030 superseded by 00031, 00032"
 	check := func(when string, held bool) {
 		t.Helper()
-		if got := len(b.mergeWaiting(late)) == 1; got != held {
-			t.Errorf("%s: mergeWaiting = %v", when, b.mergeWaiting(late))
+		if got := len(b.state().MergeWaiting(late)) == 1; got != held {
+			t.Errorf("%s: mergeWaiting = %v", when, b.state().MergeWaiting(late))
 		}
 		for name, lines := range map[string][]string{
 			"blockerLines": b.blockerLines(after),

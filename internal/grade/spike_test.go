@@ -8,6 +8,7 @@ import (
 
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
+	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
@@ -51,12 +52,17 @@ func TestSpikeGrade(t *testing.T) {
 			t.Fatalf("grader got %q", prompt)
 		}
 		for _, want := range []string{
-			"spike 00002: Feature two", p.job(t).Path, "Questions", "concrete evidence", "rotor concern ls --all",
-			grade.VerdictPath(p.data, fid), job.ResultPath(p.data, fserial),
+			"spike 00002: Feature two", p.job(t).Path, "Questions", "concrete evidence",
+			grade.VerdictPath(p.data, fid), job.ResultPath(p.data, fserial), proposal.Dir(p.data, fserial),
+			"## Conclusion", "Every follow-up the report recommends has a proposal",
+			"every proposal is grounded in the report's evidence", "Zero proposals is fine when the conclusion says why",
 		} {
 			if !strings.Contains(prompt[0], want) {
 				t.Errorf("prompt lacks %q:\n%s", want, prompt[0])
 			}
+		}
+		if strings.Contains(prompt[0], "rotor concern ls") {
+			t.Errorf("prompt still checks concerns:\n%s", prompt[0])
 		}
 		p.unitAnswer(t, satisfied)
 		p.step(t)
@@ -70,6 +76,33 @@ func TestSpikeGrade(t *testing.T) {
 		got, err := os.ReadFile(report)
 		if err != nil || string(got) != string(result) {
 			t.Errorf("report.md = %q, %v; want the result %q", got, err, result)
+		}
+		if _, err := os.Stat(proposal.KeptDir(p.job(t))); !os.IsNotExist(err) {
+			t.Errorf("proposals/ kept with no proposals: %v", err)
+		}
+	})
+
+	t.Run("satisfied with proposals", func(t *testing.T) {
+		p := newSpikeProject(t, 3)
+		testutil.WriteFile(t, p.data, "state/proposals/00002/P1-first.md", "---\nkind: feature\ntitle: First\n---\n\nDo it.\n")
+		testutil.WriteFile(t, p.data, "state/proposals/00002/P2-second.md", "---\nkind: bug\ntitle: Second\nafter: [P1]\n---\n")
+		p.step(t)
+		p.unitAnswer(t, satisfied)
+		p.step(t)
+		if got := p.statuses(t); got != "done" {
+			t.Fatalf("statuses = %s, want done", got)
+		}
+		ps, err := proposal.LoadKept(p.job(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ps) != 2 || ps[0].ID.String() != "00002/P1" || ps[1].After[0] != 1 {
+			t.Fatalf("kept %+v", ps)
+		}
+		for _, pr := range ps {
+			if pr.Status != proposal.Open {
+				t.Errorf("%s is %q, want open", pr.ID, pr.Status)
+			}
 		}
 	})
 

@@ -15,11 +15,11 @@
 // ReadyJob checks the job's tracker refs (its tracker argument, job.CheckRefs) and merges_after.
 // Refs and OpenRefs list and open them (`rotor job refs [--open]`, board key t).
 //
-// ParkJob (`rotor job park <NNNNN>`, board key P) is the only way a ready job goes back to draft,
-// and only before its first dispatch (job.Dispatched); a person only. It moves the job ready →
-// draft with its ready tickets in one job.Transition (From: ready), so a parked job is exactly a
-// draft: readying it again is no retry and raises no escalation. A dispatched job is failed
-// instead.
+// ParkJob (`rotor job park <NNNNN>`, board key P) is the only way a ready or failed job goes
+// back to draft, and only before its first dispatch (job.Dispatched); for a person, or a director on
+// its own jobs. It moves the job to draft with its ready tickets in one job.Transition (From: the
+// status it read), so a parked job is exactly a draft: readying it again is no retry and raises no
+// escalation. A dispatched job is refused: a ready one is failed instead, a failed one retried.
 //
 // Any failed → ready move is a retry (`rotor job retry`, `rotor job ready`, board key R), which the
 // reconciler resumes (reconcile.Retries, dispatch.ResumeJob). RetryFresh (`rotor job retry
@@ -31,8 +31,8 @@
 // goal is $ROTOR_GOAL and whose created_by is set (OwnJob), and refuses failing any job. On its
 // goal's other jobs it may only point its own at them with RelateJob (`rotor job relate`, the
 // readying checks on a draft or never-dispatched ready job) and raise concerns. The job and ticket
-// rules list Director only on draft → ready, ready → draft, failed → ready and failed →
-// superseded; a waive stays Human-only.
+// rules list Director only on draft → ready, ready → draft, failed → draft, failed → ready and
+// failed → superseded; a waive stays Human-only.
 //
 // Only a person waives review: WaiveJob (`rotor job waive <NNNNN> --reason "<why>"`, board key W)
 // moves a job in review, or failed at review, to merging as the human actor, with the transition's
@@ -62,17 +62,30 @@
 // take over the planner's record). A shaper is neither Terminal.Judges() nor the job's worker: code
 // that finds a job's worker or leftovers among its terminals skips Terminal.Shapes(). rotor never
 // closes a live shaper's tab: the human does. Whether a job can be shaped is Shapeable, for the
-// command and the board alike.
+// command and the board alike. A done spike with open proposals (Triage, OpenProposals) gets the
+// same session, tab, labels, record and env to triage them with the human; Shape.Proposal (`rotor job
+// shape --proposal P<n>`, one of its open proposals) adds ROTOR_SHAPING_PROPOSAL (role.ShapingProposalEnv),
+// and its session start (role.TriageContext) says it triages rather than shapes.
+//
+// A done spike's proposals (internal/proposal) are triaged through ListProposals, CloseProposal,
+// ReopenProposal and DraftProposal (`rotor proposal`, and the board's X, which closes every open one
+// with one note). Only a person or the planner runs the ones that change a proposal
+// (ProposalTriager): never mgmt, a goal director, a job's worker or a judging agent. Closing a
+// proposal into jobs sets each one's origin (job.SetOrigin), the only code that does; DraftProposal
+// writes a draft job (job.New with the proposal's kind, slug, title, touches, repo and body, its
+// after as blocked_by where the proposal it comes after went into exactly one job) and closes the
+// proposal into it. Each change logs an event keyed by the proposal's ID.
 //
 // Goals (goal*.go) are worked the same way: each `rotor goal` command calls one function here
 // (NewGoal, StartGoal, PauseGoal, ResumeGoal, SetGoalBudget, NoteGoal, GoalStatusOf, ShapeGoal,
-// DoneGoal, AcceptGoal, ReopenGoal, AbandonGoal), which moves the goal only through goal.Transition
+// DoneGoal, AcceptGoal, ReopenGoal, AbandonGoal, MeasureGoal and RunGoalMeasure, the latter two
+// through internal/director's Measurer), which moves the goal only through goal.Transition
 // or goal.Update. The caller guards who may run it: PersonOnly for start, resume, budget, accept,
 // reopen and abandon, PersonOrMgmt for pause, NotMgmt for new; done is the director's, which the
 // rules enforce. AbandonGoal parks the goal's never-dispatched ready jobs (ParkJob) and fails those
 // dispatched before (FailJob, AbandonDetail); its draft, running and merging jobs are left alone. GoalStatus
-// is the read model (`rotor goal status --json`) the director and the board share; GoalSpend is 0
-// until live spend exists. ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
+// is the read model (`rotor goal status --json`) the director and the board share; GoalSpend is the goal's
+// live spend (cost.GoalSpend over its jobs, job.GoalSerials, and its ticks). ShapeGoal is ShapeJob for a draft goal: tab s-goal-<slug>, labelled
 // hc.LabelGoal (never hc.LabelJob), env ROTOR_SHAPING_GOAL (role.ShapingGoalEnv), its session
 // recorded under role.GoalShaper(slug).
 package action

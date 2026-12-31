@@ -121,7 +121,7 @@ func TestGoldenPRStatus(t *testing.T) {
 		4: phaseStyles[hc.PhaseIdle].Render("x"), 5: stDim.Render("x"), 6: stErrText.Render("x"),
 	} {
 		prefix, _, _ := strings.Cut(st, "x")
-		if line := m.prLine(m.files.Jobs[serial]); !strings.HasPrefix(line, prefix) {
+		if line, _ := m.cardState(m.files.Jobs[serial]); !strings.Contains(line, prefix+"PR ") {
 			t.Errorf("%05d PR line %q isn't styled %q", serial, line, prefix)
 		}
 	}
@@ -246,23 +246,5 @@ func TestClickPRLineOpensPR(t *testing.T) {
 	}
 	if m.sel != ticket.JobID(2) {
 		t.Errorf("selected %s, want 00002", m.sel)
-	}
-}
-
-func TestLoadFilesReadsPRSnapshots(t *testing.T) {
-	root := t.TempDir()
-	writeTicket(t, root, "jobs/f-00001/issues/01-a.md", "A", "ready")
-	if _, err := merge.SavePRSnapshot(root, ticket.JobID(1), merge.PRSnapshot{URL: prURLFor(9), State: "OPEN"}, now); err != nil {
-		t.Fatal(err)
-	}
-	f, err := LoadFiles(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := f.PRs[1].URL; got != prURLFor(9) {
-		t.Fatalf("PRs = %+v", f.PRs)
-	}
-	if !relevant(root, root+"/state/pr/00001-00.json") {
-		t.Error("a PR snapshot change isn't relevant to the board")
 	}
 }
