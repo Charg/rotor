@@ -20,14 +20,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/config"
 	"github.com/Charg/rotor/internal/events"
+	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/merge"
 	"github.com/Charg/rotor/internal/reconcile"
-	"github.com/Charg/rotor/internal/testutil"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -59,8 +60,8 @@ func spec(t *testing.T, f int, slug, title, fm string, tickets ...*ticket.Ticket
 	return ft
 }
 
-func files(ts ...*ticket.Ticket) Files {
-	f := Files{Store: &ticket.Store{Data: "/repo", Tickets: ts}, Verdicts: map[ticket.ID]Verdict{}, Since: map[ticket.ID]time.Time{}}
+func files(ts ...*ticket.Ticket) board.Files {
+	f := board.Files{Store: &ticket.Store{Data: "/repo", Tickets: ts}, Verdicts: map[ticket.ID]grade.Verdict{}, Since: map[ticket.ID]time.Time{}}
 	for i, t := range ts {
 		f.Since[t.ID] = now.Add(-time.Duration(i+1) * 7 * time.Minute)
 	}
@@ -286,8 +287,8 @@ func mixed(t *testing.T) (*Model, *hctest.Fake) {
 		f.Jobs[ft.Serial] = ft
 		f.Since[ticket.JobID(ft.Serial)] = now.Add(-time.Duration(i+1) * 11 * time.Minute)
 	}
-	f.Verdicts[ticket.ID{Job: 4, Number: 1}] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Text: "it works", Met: true}}}
-	f.Verdicts[ticket.ID{Job: 4, Number: 2}] = Verdict{Verdict: "needs_revision", Criteria: []Criterion{{Text: "it works", Met: true}, {Text: "graders run in parallel", Met: false}}}
+	f.Verdicts[ticket.ID{Job: 4, Number: 1}] = grade.Verdict{Verdict: "satisfied", Criteria: []grade.Criterion{{Text: "it works", Met: true}}}
+	f.Verdicts[ticket.ID{Job: 4, Number: 2}] = grade.Verdict{Verdict: "needs_revision", Criteria: []grade.Criterion{{Text: "it works", Met: true}, {Text: "graders run in parallel", Met: false}}}
 	f.Events = []events.Event{
 		{TS: now.Add(-50 * time.Minute), Ticket: "00001", From: "ready", To: "in-progress", Actor: "rotor"},
 		{TS: now.Add(-40 * time.Minute), Ticket: "00001/01", From: "ready", To: "done", Actor: "worker"},
@@ -521,7 +522,7 @@ func detailBoard(t *testing.T) *Model {
 		"status: needs-input\nkind: chore\nattempts: 1\nbranch: rotor/00030-macos-ci\ntouches: [\".github/**\"]\npr: \""+prURLFor(67)+"\"\n")}
 	f.Jobs[30].Body = append(f.Jobs[30].Body, "\n## Question\n\n"+question+"\n"...)
 	f.Since[ticket.JobID(30)] = now.Add(-4 * time.Hour)
-	f.Verdicts[ticket.JobID(30)] = Verdict{Verdict: "satisfied", Criteria: []Criterion{{Met: true}, {Met: true}, {Met: true}}}
+	f.Verdicts[ticket.JobID(30)] = grade.Verdict{Verdict: "satisfied", Criteria: []grade.Criterion{{Met: true}, {Met: true}, {Met: true}}}
 	f.PRs = map[int]merge.PRSnapshot{30: {URL: prURLFor(67), State: merge.StateOpen, Mergeable: "MERGEABLE", MergeState: "BLOCKED",
 		Base: "main", Head: "1aa532dfeedface", AutoMerge: true, CheckedAt: now.Add(-7 * time.Second), ChangedAt: now.Add(-time.Hour),
 		Checks: merge.PRChecks{Passed: 5, Failed: 1, FailedNames: []string{"ci"}}}}
@@ -802,12 +803,12 @@ func TestWorkerMapping(t *testing.T) {
 		{"none", spec(t, 5, "e", "E", "status: ready\nworker: t99\n"), "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, ok := m.jobWorker(tc.f)
+			w, ok := m.state().Worker(tc.f)
 			if got := map[bool]string{true: w.Address}[ok]; got != tc.worker {
 				t.Errorf("worker = %q, want %q", got, tc.worker)
 			}
 			var graders []string
-			for _, g := range m.jobGraders(tc.f) {
+			for _, g := range m.state().Graders(tc.f) {
 				graders = append(graders, g.Address)
 			}
 			if !reflect.DeepEqual(graders, tc.graders) {
@@ -969,7 +970,7 @@ func TestWatchFiles(t *testing.T) {
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 
-	next := func(what string, ok func(Files) bool) {
+	next := func(what string, ok func(board.Files) bool) {
 		t.Helper()
 		deadline := time.After(time.Second)
 		for {
@@ -984,8 +985,8 @@ func TestWatchFiles(t *testing.T) {
 			}
 		}
 	}
-	title := func(id ticket.ID, want string) func(Files) bool {
-		return func(f Files) bool { tt := f.Store.Get(id); return tt != nil && tt.Title == want }
+	title := func(id ticket.ID, want string) func(board.Files) bool {
+		return func(f board.Files) bool { tt := f.Store.Get(id); return tt != nil && tt.Title == want }
 	}
 	next("initial load", title(ticket.ID{Job: 1, Number: 1}, "One"))
 
@@ -998,62 +999,17 @@ func TestWatchFiles(t *testing.T) {
 	if err := events.Append(root, events.Event{Ticket: "00001/01", From: "ready", To: "done", Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	next("event log", func(f Files) bool { return len(f.Events) == 1 })
+	next("event log", func(f board.Files) bool { return len(f.Events) == 1 })
 
 	// rotor pause from another process: the board sees the flag.
 	if _, err := action.Pause(root, "chris", now); err != nil {
 		t.Fatal(err)
 	}
-	next("pause", func(f Files) bool { return f.Paused != nil && f.Paused.By == "chris" })
+	next("pause", func(f board.Files) bool { return f.Paused != nil && f.Paused.By == "chris" })
 	if _, err := action.Resume(root, "chris", now); err != nil {
 		t.Fatal(err)
 	}
-	next("resume", func(f Files) bool { return f.Paused == nil })
-}
-
-func TestLoadFilesSince(t *testing.T) {
-	root := t.TempDir()
-	writeTicket(t, root, "jobs/rotor-00001/issues/01-one.md", "One", "done")
-	writeTicket(t, root, "jobs/rotor-00001/issues/02-two.md", "Two", "ready")
-	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", "---\nstatus: in-progress\n---\n# Feat\n")
-	testutil.WriteFile(t, root, "jobs/other-00003/spec.md", "---\nstatus: ready\n---\n# Other\n")
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, e := range []events.Event{
-		{TS: at, Ticket: "00002", From: "ready", To: "in-progress"},
-		{TS: at.Add(time.Hour), Ticket: "00003", From: "draft", To: "in-progress"},
-		{TS: at, Ticket: "00001/01", From: "ready", To: "done"},
-		{TS: at.Add(time.Hour), Ticket: "00001/01", From: "done", To: "ready"},
-		{TS: at.Add(2 * time.Hour), Ticket: "00001/01", From: "ready", To: "done"},
-	} {
-		if err := events.Append(root, e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.MkdirAll(filepath.Join(root, VerdictDir), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, VerdictDir, "00001-01.json"), []byte(`{"verdict":"needs_revision","criteria":[{"text":"x","met":false}]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	f, err := LoadFiles(root)
-	if err != nil || f.Err != nil {
-		t.Fatalf("LoadFiles: %v / %v", err, f.Err)
-	}
-	if got := f.Since[ticket.ID{Job: 1, Number: 1}]; !got.Equal(at.Add(2 * time.Hour)) {
-		t.Errorf("since(01) = %v, want the last transition into done", got)
-	}
-	if got := f.Since[ticket.ID{Job: 1, Number: 2}]; got.IsZero() {
-		t.Error("since(02): want the file's mtime")
-	}
-	if got := f.Since[ticket.JobID(2)]; !got.Equal(at) {
-		t.Errorf("since(00002) = %v, want its transition into in-progress", got)
-	}
-	if got := f.Since[ticket.JobID(3)]; got.IsZero() || got.Equal(at.Add(time.Hour)) {
-		t.Errorf("since(00003) = %v, want the spec's mtime: the event is not into its status", got)
-	}
-	if v := f.Verdicts[ticket.ID{Job: 1, Number: 1}]; v.Verdict != "needs_revision" || len(v.Criteria) != 1 {
-		t.Errorf("verdict = %+v", v)
-	}
+	next("resume", func(f board.Files) bool { return f.Paused == nil })
 }
 
 func TestRelevant(t *testing.T) {
@@ -1064,6 +1020,7 @@ func TestRelevant(t *testing.T) {
 		"/r/state/events.jsonl":           true,
 		"/r/state/escalations.jsonl":      true,
 		"/r/state/verdicts/00001-01.json": true,
+		"/r/state/pr/00001-00.json":       true,
 		"/r/state/paused":                 true,
 		"/r/state/reconcile/last.json":    true,
 		"/r/state/lock":                   false,

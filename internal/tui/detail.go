@@ -2,17 +2,14 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/grade"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/merge"
-	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
 )
 
@@ -76,8 +73,8 @@ func (m *Model) statusLine(f *job.Job) string {
 	}
 	if pr := m.prStatus(f); pr != "" {
 		parts = append(parts, pr)
-	} else if st, ok := m.autoStatus(f); ok {
-		parts = append(parts, stDim.Render("auto-accept ")+toneStyles[st.Tone].Render(toneGlyph(st.Tone)+" "+st.Text()))
+	} else if l, ok := m.state().AutoAccept(f); ok {
+		parts = append(parts, stDim.Render("auto-accept ")+m.stateText(f, l))
 	}
 	return strings.Join(parts, "   ")
 }
@@ -104,15 +101,15 @@ func statusGlyph(s ticket.Status) (string, lipgloss.Style) {
 // workerText is the status line's agents: the worker and its phase, and the graders by phase.
 func (m *Model) workerText(f *job.Job) string {
 	var parts []string
-	if term, ok := m.jobWorker(f); ok {
+	if term, ok := m.state().Worker(f); ok {
 		ls := term.LiveState()
 		parts = append(parts, stDim.Render("worker ")+term.Address+" "+phaseStyle(ls.Phase).Render(phaseGlyph(ls.Phase))+" "+phase(ls))
 	} else if f.Worker != "" {
 		parts = append(parts, stDim.Render("worker ")+f.Worker+stDim.Render(" not seen"))
-	} else if active(f.Status) && f.Status != ticket.Grading && f.Status != ticket.Review && m.core == coreUp {
+	} else if board.Active(f.Status) && f.Status != ticket.Grading && f.Status != ticket.Review && m.core == coreUp {
 		parts = append(parts, stErrText.Render(glyphFailed+" no worker"))
 	}
-	if gs := m.jobGraders(f); len(gs) > 0 {
+	if gs := m.state().Graders(f); len(gs) > 0 {
 		parts = append(parts, stDim.Render("graders ")+phaseCounts(gs))
 	}
 	return strings.Join(parts, stDim.Render(" · "))
@@ -121,23 +118,18 @@ func (m *Model) workerText(f *job.Job) string {
 // prStatus is the status line's PR: its number, status and merge mode. A PR the watcher hasn't
 // read yet is only its recorded reference.
 func (m *Model) prStatus(f *job.Job) string {
-	s, ok := m.prSnapshot(f)
-	if !ok {
-		if f.PR != "" {
-			return stDim.Render("PR ") + f.PR
-		}
+	pr, ok := m.state().PR(f)
+	switch {
+	case !ok:
 		return ""
+	case pr.Text == "":
+		return stDim.Render("PR ") + pr.URL
 	}
-	st := merge.Status(s)
-	style, text := toneStyles[st.Tone], toneGlyph(st.Tone)+" "+st.Text()
-	if s.Bounced != "" {
-		style, text = stErrText, glyphFailed+" bounced: "+s.Bounced
-	}
-	out := prName(s) + " " + style.Render(text)
-	if s.AutoMerge && !strings.HasSuffix(st.Label, merge.AutoMergeOn) {
+	out := pr.Name + " " + toneStyles[pr.Tone].Render(toneGlyph(pr.Tone)+" "+pr.Text)
+	if pr.AutoMerge {
 		out += stDim.Render(" · auto-merge")
 	}
-	if m.stale(s) {
+	if pr.Stale {
 		out += stDim.Render(" (stale)")
 	}
 	return out
@@ -151,81 +143,17 @@ type callout struct {
 	keys  []string
 }
 
-// jobCallout is what f waits on a person for: an open question, why it failed (at review: waive or
-// retry; a reviewer that failed in a round is no callout), a failed job it merges after, its PR's bounce,
-// a PR waiting for review or a merge, an auto-accept held on an unapproved tip or a refused push,
-// a leftover worker to reap, or a done spike's open proposals to triage.
+// jobCallout is what f waits on a person for (board.State.Callout), with the keys that act on it.
 func (m *Model) jobCallout(f *job.Job) (callout, bool) {
-	keys := func(want ...string) []string {
-		var out []string
-		for _, h := range m.actionHints() {
-			for _, k := range want {
-				if h == k {
-					out = append(out, h)
-				}
-			}
-		}
-		return out
+	bc, ok := m.state().Callout(f)
+	if !ok {
+		return callout{}, false
 	}
-	if q, on := f.Question(); q != "" {
-		c := callout{text: q, keys: keys("a answer", "o open PR", "f focus")}
-		if on != nil {
-			c.where = "asked on " + on.ID.String()
-		}
-		return c, true
+	c := callout{text: bc.Text, keys: m.hints(bc.Actions)}
+	if bc.On != (ticket.ID{}) {
+		c.where = "asked on " + bc.On.String()
 	}
-	if m.failedAtReview(f) {
-		return callout{text: m.reviewFailure(f), keys: keys("W waive", "R retry", "e report")}, true
-	}
-	if f.Status == ticket.Failed {
-		text := "failed"
-		evs := action.Log(m.files.Events, ticket.JobID(f.Serial))
-		for _, e := range slices.Backward(evs) {
-			if e.To == string(ticket.Failed) {
-				if e.Detail != "" {
-					text = "failed: " + e.Detail
-				}
-				break
-			}
-		}
-		return callout{text: text, keys: keys("R retry", "l log")}, true
-	}
-	if w, ok := m.held(f); ok && w.Kind == reconcile.WaitLeftover {
-		return callout{text: heldText(w), keys: keys("D reap", "l log")}, true
-	}
-	waiting := m.mergeWaiting(f)
-	for _, n := range waiting {
-		if d := m.files.Jobs[n]; d != nil && d.Status == ticket.Failed {
-			return callout{text: fmt.Sprintf("merges after %s %s, which failed: retry it, or drop it from this job's merges_after",
-				d.ID(), d.Title()), keys: keys("o open PR", "l log")}, true
-		}
-	}
-	if text, ok := m.autoCallout(f); ok {
-		return callout{text: text, keys: keys("m merge", "l log")}, true
-	}
-	if open := m.openProposals(f); len(open) > 0 {
-		text := proposalsText(len(open)) + " to triage"
-		if c := m.conclusion(f); c != "" {
-			text += ": " + c
-		}
-		return callout{text: text, keys: keys("B brainstorm", "X close all", "e report")}, true
-	}
-	s, ok := m.prSnapshot(f)
-	switch {
-	case !ok:
-	case len(waiting) > 0:
-		// Held until the jobs it merges after are done: nothing to merge yet.
-	case s.Bounced != "" && f.Status == ticket.InProgress:
-		return callout{text: prName(s) + " bounced: " + s.Bounced, keys: keys("f focus", "o open PR")}, true
-	case f.Status == ticket.Merging && s.State == merge.StateOpen:
-		switch st := merge.Status(s); {
-		case st.Tone == merge.ToneWaiting:
-			return callout{text: prName(s) + " is " + st.Text(), keys: keys("o open PR", "m merge")}, true
-		case st.Tone == merge.ToneGood && !s.AutoMerge:
-			return callout{text: prName(s) + " is all green and waits for a merge", keys: keys("m merge", "o open PR")}, true
-		}
-	}
-	return callout{}, false
+	return c, true
 }
 
 // calloutLines renders c w cells wide: its text on the surface behind an accent bar, wrapped
@@ -300,7 +228,7 @@ func ticketsLine(f *job.Job) (string, []hit) {
 }
 
 // verdictText renders a verdict: "✓ satisfied 3/3", and its first unmet criterion.
-func verdictText(v Verdict) string {
+func verdictText(v grade.Verdict) string {
 	glyph, st := glyphFailed, stErrText
 	if v.Verdict == grade.Satisfied {
 		glyph, st = glyphDone, stOK
@@ -412,7 +340,7 @@ func (m *Model) detailLines(f *job.Job, w int) ([]string, [][]hit) {
 		for _, r := range f.TrackerRefs() {
 			add(label(strings.ToUpper(r.Field[:1])+r.Field[1:])+r.Ref, nil)
 		}
-		if t, ok := m.jobShaper(f); ok {
+		if t, ok := m.state().Shaper(f); ok {
 			add(label("Shaping")+t.Address+stDim.Render(" · live, B shows it"), nil)
 		}
 		if len(f.MergesAfter) > 0 {

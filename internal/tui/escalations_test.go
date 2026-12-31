@@ -63,20 +63,6 @@ func TestGoldenEscalations(t *testing.T) {
 	}
 }
 
-func TestLoadFilesEscalations(t *testing.T) {
-	root := t.TempDir()
-	if err := escalate.Append(root, escalate.Record{Key: "k", Event: escalate.Failed, Subject: "00001", State: escalate.Queued}); err != nil {
-		t.Fatal(err)
-	}
-	f, err := LoadFiles(root)
-	if err != nil || f.Err != nil {
-		t.Fatal(err, f.Err)
-	}
-	if len(f.Escalations) != 1 || f.Escalations[0].Subject != "00001" {
-		t.Errorf("escalations %+v", f.Escalations)
-	}
-}
-
 // The board's reconciler escalates through the real relay: a failed job reaches an idle mgmt
 // once, and the pass reports it.
 func TestReconcilerEscalates(t *testing.T) {
@@ -107,25 +93,5 @@ func TestReconcilerEscalates(t *testing.T) {
 	}
 	if sent := fake.Sent(mgmt.Address); len(sent) != 1 {
 		t.Errorf("sent %q", sent)
-	}
-}
-
-// A bug's whole-unit verdict loads under the job's own ID; a feature's never does.
-func TestLoadFilesUnitVerdict(t *testing.T) {
-	root := t.TempDir()
-	testutil.WriteFile(t, root, "jobs/crash-00001/spec.md", "---\nstatus: grading\nkind: bug\n---\n# Crash\n")
-	testutil.WriteFile(t, root, "jobs/feat-00002/spec.md", "---\nstatus: grading\n---\n# Feat\n")
-	v := `{"verdict":"needs_revision","criteria":[{"text":"fails without the fix","met":false}],"feedback":"no"}`
-	testutil.WriteFile(t, root, "state/verdicts/00001.json", v)
-	testutil.WriteFile(t, root, "state/verdicts/00002.json", v)
-	f, err := LoadFiles(root)
-	if err != nil || f.Err != nil {
-		t.Fatal(err, f.Err)
-	}
-	if got, ok := f.Verdicts[ticket.JobID(1)]; !ok || got.Verdict != "needs_revision" {
-		t.Errorf("bug verdict = %+v, %v", got, ok)
-	}
-	if _, ok := f.Verdicts[ticket.JobID(2)]; ok {
-		t.Error("a per-ticket feature got a whole-unit verdict")
 	}
 }

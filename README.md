@@ -198,4 +198,16 @@ On the board a merging job's card shows its preview (`preview building`, `previe
 `preview failed`, `preview delivering (retry 14:05)`), and `V` and `U` rebuild and redeliver
 it.
 
+## Other front ends
+
+| Command | What it does |
+|---|---|
+| `rotor board` | open the board, as `rotor` alone does |
+| `rotor board --json` | print what the board shows (sections, callouts, states, actions) as one JSON document; `--all` lists the done jobs too |
+
+The document is a snapshot: run the command again when the project's files change. It takes no lock
+and writes nothing, so it works beside a running board, and without herdr-core. Its `schema`
+number goes up only when a field is removed or changes meaning. `rotor board --help` describes the
+fields.
+
 For everything else, see `rotor --help` and `rotor doctor`.

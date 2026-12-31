@@ -67,7 +67,7 @@ func (m *Model) header(w int) string {
 	case coreDown:
 		right = []headPart{{text: stErrText.Render("✗ core"), drop: dropCore}}
 	}
-	if n := len(m.openConcerns()); n > 0 {
+	if n := len(m.state().OpenConcerns()); n > 0 {
 		right = append(right, headPart{text: stBlocker.Render(fmt.Sprintf("✉ %d", n)), drop: dropInbox, dot: true, t: &target{kind: hitInbox}})
 	}
 	if m.core == coreUp {
@@ -140,21 +140,6 @@ func dropParts(parts []headPart, level int) []headPart {
 	for _, p := range parts {
 		if p.drop != level {
 			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// openConcerns are the concern inbox's open concerns, whatever the filter.
-func (m *Model) openConcerns() []*ticket.Ticket {
-	inbox := m.inbox()
-	if inbox == nil {
-		return nil
-	}
-	var out []*ticket.Ticket
-	for _, t := range inbox.Tickets {
-		if t.Status != ticket.Done {
-			out = append(out, t)
 		}
 	}
 	return out

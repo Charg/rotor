@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -123,17 +122,4 @@ func (m *Model) shipKey(key string) tea.Cmd {
 		return "delivery of " + strings.Join(done, ", ") + " queued", nil
 	}))
 	return nil
-}
-
-// loadShips reads every ship record under data, by repo (ship.LoadAll).
-func loadShips(data string) (map[string]ship.Record, error) {
-	recs, bad, err := ship.LoadAll(data)
-	if err != nil {
-		return nil, err
-	}
-	var errs []error
-	for _, err := range bad {
-		errs = append(errs, err)
-	}
-	return recs, errors.Join(errs...)
 }

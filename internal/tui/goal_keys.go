@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/goal"
 	"github.com/Charg/rotor/internal/hc"
@@ -28,7 +29,7 @@ import (
 // goalHints are the action keys that apply to goal g in the Goals view, for the footer: its
 // moves by status, the selected tick's transcript and fork when it has a session, a running
 // tick's screen, and its jobs.
-func (m *Model) goalHints(g *GoalInfo) []string {
+func (m *Model) goalHints(g *board.GoalInfo) []string {
 	if g == nil {
 		return nil
 	}
@@ -62,12 +63,12 @@ func tickSession(t tickEntry) string {
 }
 
 // tickRunning reports whether goal g's tick is running now.
-func (m *Model) tickRunning(g *GoalInfo) bool {
+func (m *Model) tickRunning(g *board.GoalInfo) bool {
 	return g != nil && m.tickState(g).State == director.TickRunning
 }
 
 // tickTerminal is goal g's running tick's terminal, whose screen s shows.
-func (m *Model) tickTerminal(g *GoalInfo) (hc.Terminal, bool) {
+func (m *Model) tickTerminal(g *board.GoalInfo) (hc.Terminal, bool) {
 	if !m.tickRunning(g) {
 		return hc.Terminal{}, false
 	}

@@ -11,8 +11,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/hc"
-	"github.com/Charg/rotor/internal/merge"
 )
 
 // Theme is the board's palette: colours by meaning, not by field. Every board style takes its
@@ -240,11 +240,13 @@ func applyTheme(t Theme) {
 		hc.PhaseExited:  fg(base, t.Err),
 		hc.PhaseUnknown: fg(base, t.Err),
 	}
-	toneStyles = map[merge.Tone]lipgloss.Style{
-		merge.ToneGood:    phaseStyles[hc.PhaseIdle],
-		merge.ToneWorking: phaseStyles[hc.PhaseWorking],
-		merge.ToneWaiting: stHeld,
-		merge.ToneBad:     stErrText,
+	toneStyles = map[board.Tone]lipgloss.Style{
+		board.ToneGood:    phaseStyles[hc.PhaseIdle],
+		board.ToneWorking: phaseStyles[hc.PhaseWorking],
+		board.ToneWaiting: stHeld,
+		board.ToneWarn:    stWarn,
+		board.ToneBad:     stErrText,
+		board.ToneMuted:   stDim,
 	}
 }
 

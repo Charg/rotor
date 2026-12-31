@@ -6,82 +6,24 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/Charg/rotor/internal/action"
 	"github.com/Charg/rotor/internal/job"
-	"github.com/Charg/rotor/internal/merge"
-	"github.com/Charg/rotor/internal/ticket"
 )
 
 // PR status on the board: the merge watcher's snapshot of each job's PR (merge.PRSnapshot),
-// rendered as its one derived status (merge.Status), coloured by tone. The board never asks
-// GitHub itself.
-
-// toneStyles colour a PR status by tone (applyTheme): good as an idle agent, working as a working
-// one, waiting on a person as held work, bad as an error.
-var toneStyles map[merge.Tone]lipgloss.Style
-
-// prSnapshot is f's PR snapshot, if the watcher wrote one.
-func (m *Model) prSnapshot(f *job.Job) (merge.PRSnapshot, bool) {
-	s, ok := m.files.PRs[f.Serial]
-	return s, ok
-}
-
-// prURL is f's PR: the one recorded on it, else its snapshot's (see action.PRURL).
-func (m *Model) prURL(f *job.Job) string {
-	s, ok := m.prSnapshot(f)
-	return action.PRURL(f, s, ok)
-}
-
-// stale reports whether s describes an open PR the watcher has stopped reading.
-func (m *Model) stale(s merge.PRSnapshot) bool {
-	return s.State == merge.StateOpen && s.Bounced == "" && s.Stale(m.now)
-}
-
-// prName is "PR #33", or "PR" when the URL has no number.
-func prName(s merge.PRSnapshot) string {
-	if n := s.Number(); n != "" {
-		return "PR #" + n
-	}
-	return "PR"
-}
-
-// prLine is the card's PR line: "PR #33 · tests failed: test" on a merging card, "PR bounced: has
-// conflicts" on an in-progress card its PR sent back, else "". A stale one is dim and says so.
-func (m *Model) prLine(f *job.Job) string {
-	s, ok := m.prSnapshot(f)
-	if !ok {
-		return ""
-	}
-	switch {
-	case f.Status == ticket.InProgress && s.Bounced != "":
-		return stErrText.Render("PR bounced: " + s.Bounced)
-	case f.Status == ticket.Merging && s.Bounced == "" && (f.PR == "" || f.PR == s.URL):
-		st := merge.Status(s)
-		text := prName(s) + " · " + st.Text()
-		if m.stale(s) {
-			return stDim.Render(text + " (stale)")
-		}
-		return toneStyles[st.Tone].Render(text)
-	}
-	return ""
-}
+// as board.State.PR reads it, coloured by tone. The board never asks GitHub itself.
 
 // prInfo is the detail pane's and job view's pr section: the URL, the status and detail, the
 // checks, the review decision, base and head, and how fresh it is.
 func (m *Model) prInfo(f *job.Job) []string {
-	s, ok := m.prSnapshot(f)
+	s, ok := m.files.PRs[f.Serial]
 	if !ok {
 		return nil
 	}
+	pr, _ := m.state().PR(f)
 	sep := stDim.Render(" · ")
-	st := merge.Status(s)
-	status := toneStyles[st.Tone].Render(st.Text())
-	if s.Bounced != "" {
-		status = stErrText.Render("bounced: " + s.Bounced)
-	}
-	out := []string{stBold.Render("pr") + " " + s.URL, "  " + status}
+	out := []string{stBold.Render("pr") + " " + s.URL, "  " + toneStyles[pr.Tone].Render(pr.Text)}
 	c := s.Checks
 	failed := fmt.Sprintf("%d failed", c.Failed)
 	if len(c.FailedNames) > 0 {
@@ -109,7 +51,7 @@ func (m *Model) prInfo(f *job.Job) []string {
 	if !s.ChangedAt.IsZero() {
 		when += sep + "unchanged for " + age(m.now.Sub(s.ChangedAt))
 	}
-	if m.stale(s) {
+	if pr.Stale {
 		when += " (stale)"
 	}
 	return append(out, "  "+stDim.Render(when))
@@ -151,7 +93,7 @@ func (m *Model) openRefs(f *job.Job) tea.Cmd {
 
 // openPR opens f's PR in the browser with the board's Opener, or says it has none.
 func (m *Model) openPR(f *job.Job) tea.Cmd {
-	url, o := m.prURL(f), m.opts.Opener
+	url, o := m.state().PRURL(f), m.opts.Opener
 	if url == "" {
 		m.fail(fmt.Errorf("open: job %s has no PR", f.ID()))
 		return nil

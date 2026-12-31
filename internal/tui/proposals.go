@@ -3,41 +3,15 @@ package tui
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/job"
 	"github.com/Charg/rotor/internal/proposal"
 	"github.com/Charg/rotor/internal/ticket"
 )
-
-// openProposals are done spike f's open proposals, as the board last loaded them (Files.Proposals);
-// none for any other job.
-func (m *Model) openProposals(f *job.Job) []*proposal.Proposal {
-	if !action.Triage(f) {
-		return nil
-	}
-	return proposal.OpenOf(m.files.Proposals[f.Serial])
-}
-
-// proposalsText is "1 proposal" or "<n> proposals".
-func proposalsText(n int) string {
-	if n == 1 {
-		return "1 proposal"
-	}
-	return fmt.Sprintf("%d proposals", n)
-}
-
-// conclusion is done spike f's report's ## Conclusion on one line, "" when it has none.
-func (m *Model) conclusion(f *job.Job) string {
-	r, ok := m.report(f)
-	if !ok {
-		return ""
-	}
-	return strings.Join(strings.Fields(r.Conclusion), " ")
-}
 
 // proposalLines lists done spike f's kept proposals for the expanded pane: each one's ID, status,
 // kind and title, and a closed one's outcome.
@@ -65,7 +39,7 @@ func (m *Model) proposalLines(f *job.Job) []string {
 // closeAll opens the close-all form (X) for done spike f: one note closes every open proposal,
 // for "none of them".
 func (m *Model) closeAll(f *job.Job) tea.Cmd {
-	open := m.openProposals(f)
+	open := m.state().OpenProposals(f)
 	if len(open) == 0 {
 		m.fail(fmt.Errorf("close all: job %s has no open proposals", f.ID()))
 		return nil
@@ -95,6 +69,6 @@ func (m *Model) closeAllRun(serial int, note string) tea.Cmd {
 				return "", err
 			}
 		}
-		return fmt.Sprintf("%s: closed %s: %s", f.ID(), proposalsText(len(open)), note), nil
+		return fmt.Sprintf("%s: closed %s: %s", f.ID(), board.ProposalsText(len(open)), note), nil
 	})
 }

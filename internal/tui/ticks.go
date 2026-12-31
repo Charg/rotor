@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Charg/rotor/internal/action"
+	"github.com/Charg/rotor/internal/board"
 	"github.com/Charg/rotor/internal/director"
 	"github.com/Charg/rotor/internal/goal"
 )
@@ -28,7 +29,7 @@ type tickEntry struct {
 
 // timeline is goal g's ticks, newest first: its latest record while it isn't collected (no log
 // of its number yet), then its collected ticks.
-func timeline(g *GoalInfo) []tickEntry {
+func timeline(g *board.GoalInfo) []tickEntry {
 	var out []tickEntry
 	if r := g.Tick; r != nil && !slices.ContainsFunc(g.Ticks, func(t director.TickLog) bool { return t.N == r.N }) {
 		out = append(out, tickEntry{n: r.N, rec: r})
@@ -40,7 +41,7 @@ func timeline(g *GoalInfo) []tickEntry {
 }
 
 // selectedTick is the timeline's selected tick of goal g: tickSel's, else the newest.
-func (m *Model) selectedTick(g *GoalInfo) (tickEntry, bool) {
+func (m *Model) selectedTick(g *board.GoalInfo) (tickEntry, bool) {
 	if g == nil {
 		return tickEntry{}, false
 	}
@@ -85,7 +86,7 @@ func triggersText(ts []director.Trigger) string {
 
 // tickLines are goal g's timeline, w cells wide, with each line's hit (a click selects the tick):
 // "Ticks", then a line per tick, newest first, the selected one marked when tickOpen.
-func (m *Model) tickLines(g *GoalInfo, w int) ([]string, [][]hit) {
+func (m *Model) tickLines(g *board.GoalInfo, w int) ([]string, [][]hit) {
 	ts := timeline(g)
 	if len(ts) == 0 {
 		return []string{label("Ticks") + stDim.Render("none yet")}, [][]hit{nil}
@@ -130,7 +131,7 @@ func tickOutcome(t director.TickLog) string {
 }
 
 // recordState is where goal g's uncollected tick is: running, or ended and waiting to be read.
-func (m *Model) recordState(g *GoalInfo) string {
+func (m *Model) recordState(g *board.GoalInfo) string {
 	switch m.tickState(g).State {
 	case director.TickRunning:
 		return stInfo.Render(glyphWorking + " running")
@@ -144,7 +145,7 @@ func (m *Model) recordState(g *GoalInfo) string {
 // its measure before → after, its cost, session and time, its summary, the actions it reported
 // with their reasons, the commands the log has that it didn't report (flagged), the steering notes
 // it acknowledged, and why it failed.
-func (m *Model) tickDetail(g *GoalInfo, t tickEntry, w int) []string {
+func (m *Model) tickDetail(g *board.GoalInfo, t tickEntry, w int) []string {
 	title := fmt.Sprintf("─ tick %d ", t.n)
 	if t.rec != nil && t.rec.Retry || t.log != nil && t.log.Retry {
 		title += "(retry) "
