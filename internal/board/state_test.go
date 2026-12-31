@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -170,6 +171,18 @@ func TestCallout(t *testing.T) {
 			s.Files.PRs = map[int]merge.PRSnapshot{1: green(true)}
 			return s.add(t, 1, "status: merging", "")
 		}, "", ticket.ID{}, nil},
+		{"merged PR of a job still merging gets no merge callout", func(t *testing.T, s *State) *job.Job {
+			snap := green(false)
+			snap.State = merge.StateMerged
+			s.Files.PRs = map[int]merge.PRSnapshot{1: snap}
+			return s.add(t, 1, "status: merging", "")
+		}, "", ticket.ID{}, nil},
+		{"closed PR of a merging job gets no review callout", func(t *testing.T, s *State) *job.Job {
+			snap := waitingReview()
+			snap.State = merge.StateClosed
+			s.Files.PRs = map[int]merge.PRSnapshot{1: snap}
+			return s.add(t, 1, "status: merging", "")
+		}, "", ticket.ID{}, nil},
 		{"a held job", func(t *testing.T, s *State) *job.Job {
 			s.hold(0, reconcile.Wait{ID: ticket.JobID(1), Kind: reconcile.WaitOverlap, On: []ticket.ID{ticket.JobID(3)}})
 			return s.add(t, 1, "status: ready", "")
@@ -276,6 +289,92 @@ func TestHeld(t *testing.T) {
 	}
 }
 
+// The board's own pass, newer than the record, says what holds a job; the record says since when, as
+// long as the waits are the same. A pass that failed says nothing.
+func TestHeldByOwnPass(t *testing.T) {
+	wait := func(serial int, kind reconcile.WaitKind, reason string) reconcile.Wait {
+		return reconcile.Wait{ID: ticket.JobID(serial), Kind: kind, Reason: reason}
+	}
+	held := wait(1, reconcile.WaitGoal, "goal port held: budget")
+	recorded, passed := now.Add(-time.Minute), now.Add(-time.Second)
+	for _, tc := range []struct {
+		name  string
+		pass  reconcile.Pass
+		since time.Time
+		text  string
+	}{
+		{"a failed pass is ignored", reconcile.Pass{Err: errors.New("core: down")}, recorded, held.Reason},
+		{"the same waits keep the record's since", reconcile.Pass{Waiting: []reconcile.Wait{held}}, recorded, held.Reason},
+		{"another reason starts a new since", reconcile.Pass{Waiting: []reconcile.Wait{wait(1, held.Kind, "goal port held: person")}},
+			passed, "goal port held: person"},
+		{"another kind starts a new since", reconcile.Pass{Waiting: []reconcile.Wait{wait(1, reconcile.WaitShare, held.Reason)}},
+			passed, held.Reason},
+		{"one more wait starts a new since", reconcile.Pass{Waiting: []reconcile.Wait{held, wait(2, held.Kind, held.Reason)}},
+			passed, held.Reason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newState()
+			f := s.add(t, 1, "status: ready", "")
+			s.hold(time.Minute, held)
+			tc.pass.At = passed
+			s.Pass = &tc.pass
+			h, ok := s.Held(f)
+			if !ok || h.Text != tc.text || !h.Since.Equal(tc.since) {
+				t.Errorf("Held = %q since %s, %v; want %q since %s", h.Text, h.Since, ok, tc.text, tc.since)
+			}
+		})
+	}
+}
+
+// Of two terminals equal in every other way, the newer one is the job's worker, whatever their addresses.
+func TestWorkerIsNewestOfEquals(t *testing.T) {
+	for _, newest := range []string{"t1", "t2"} {
+		s := newState()
+		f := s.add(t, 1, "status: in-progress", "")
+		for _, addr := range []string{"t1", "t2"} {
+			s.worker(1, addr)
+			term := s.Mirror.Terminals[addr]
+			term.State, term.CreatedMS = hc.StateLive, 1000
+			if addr == newest {
+				term.CreatedMS = 2000
+			}
+			s.Mirror.Terminals[addr] = term
+		}
+		if w, ok := s.Worker(f); !ok || w.Address != newest {
+			t.Errorf("worker = %q, %v; want the newer %s", w.Address, ok, newest)
+		}
+	}
+}
+
+// A review's second round starts with the first one's records still there: they count for nothing.
+func TestEarlierRoundRecordsIgnored(t *testing.T) {
+	s := newState()
+	f := s.add(t, 1, "status: review", "")
+	s.moved(1, "grading", "review", "")
+	s.moved(1, "review", "in-progress", "")
+	s.moved(1, "grading", "review", "")
+	names := s.ReviewerNames(f)
+	if len(names) < 2 {
+		t.Fatalf("%d reviewers", len(names))
+	}
+	s.Files.Reviews = map[int]Review{1: {Records: map[string]review.Record{
+		names[0]:     {Round: 1, State: "ok"},
+		names[1]:     {Round: 1, Waiting: "no free slot"},
+		review.Judge: {Round: 1, State: review.Running},
+	}}}
+	for _, name := range []string{names[0], review.Judge} {
+		if rec, ok := s.RoundRecord(f, name); ok {
+			t.Errorf("round 2 has %s's record of round %d", name, rec.Round)
+		}
+	}
+	if w := s.SlotWait(f, names[1]); w != "" {
+		t.Errorf("round 2 waits as round 1 did: %q", w)
+	}
+	if l, want := s.Line(f), fmt.Sprintf("reviewing 0/%d", len(names)); l.String() != want {
+		t.Errorf("Line = %q, want %q", l, want)
+	}
+}
+
 func TestLine(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -308,6 +407,10 @@ func TestLine(t *testing.T) {
 			s.Files.PRs = map[int]merge.PRSnapshot{1: green(false)}
 			return s.add(t, 1, "status: merging", "")
 		}, LinePR, "PR #7 · all green", ToneGood},
+		{"another PR than the snapshot's gets no PR line", func(t *testing.T, s *State) *job.Job {
+			s.Files.PRs = map[int]merge.PRSnapshot{1: green(false)}
+			return s.add(t, 1, "status: merging\npr: https://github.com/o/r/pull/8", "")
+		}, "", "", ""},
 		{"bounced PR", func(t *testing.T, s *State) *job.Job {
 			s.Files.PRs = map[int]merge.PRSnapshot{1: {URL: prURL, Bounced: "has conflicts"}}
 			return s.add(t, 1, "status: in-progress", "")
