@@ -154,3 +154,82 @@ export function noticesOf(doc, failure, at) {
   for (const problem of doc.problems ?? []) out.push({ tone: "bad", text: problem });
   return out;
 }
+
+// ACTIONS are the document's actions this mod has a button for; it leaves out any other. args are the
+// rotor job arguments: after "--" a text is never read as a flag. text asks for one first, and confirm
+// asks before a command after which rotor starts an agent. open-pr has no command: it opens the PR.
+const ACTIONS = {
+  focus: { label: "Show worker", args: (id) => ["focus", id] },
+  answer: { label: "Answer", text: "Your answer. The worker gets it and goes on.", args: (id, text) => ["answer", id, "--", text] },
+  tell: { label: "Tell", text: "A message to the worker, also while it works.", args: (id, text) => ["tell", id, "--", text] },
+  ready: { label: "Ready", confirm: "Make this job ready? rotor then starts an agent on it.", args: (id) => ["ready", id] },
+  retry: { label: "Retry", confirm: "Retry this job? rotor then starts an agent on it again.", args: (id) => ["retry", id] },
+  "open-pr": { label: "Open PR" },
+};
+
+// actionOf is what is known of an action, undefined for one this mod has no button for.
+export const actionOf = (name) => (Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined);
+
+// commandOf is the arguments rotor runs an action with, on a job of the project in folder.
+export const commandOf = (name, folder, id, text) => ["-C", folder, "job", ...ACTIONS[name].args(id, text)];
+
+// jobsOf are the jobs the document lists, in its order.
+export const jobsOf = (doc) => doc.sections.flatMap((section) => section.jobs);
+
+// needsYou are the jobs waiting on a person.
+export const needsYou = (doc) => doc.sections.find((section) => section.id === "needs-you")?.jobs ?? [];
+
+// noticeOf is the notification that job waits on a person. Clicking it runs its action: show takes this
+// copy to the job when it is on screen. A command only reaches a copy on screen, so elsewhere the click
+// opens a tab on the job.
+export function noticeOf(job, { project, folder, space, onScreen }) {
+  return {
+    title: `${job.id} needs you`,
+    body: `${titleOf(job)}: ${firstLine(job.callout?.text)}`,
+    level: "warning",
+    action: onScreen
+      ? { name: `${MOD}.${showCommand(project, job.id)}` }
+      : { name: "tab.new", args: { name: `rotor ${job.id}`, mod: MOD, ...(space ? { space } : {}), props: { folder, job: job.id } } },
+  };
+}
+
+// showCommand is the mod command that shows a job: every copy on screen gets it, so it names the project.
+export const showCommand = (project, id) => `show-${project}-${id}`;
+
+// onScreen reports whether a copy of the mod in space pin is on screen. One docked in the layout (no
+// pin) is.
+export function onScreen(spaces, panes, pin) {
+  if (!pin) return true;
+  const space = spaces.find((s) => s.id === pin);
+  const tab = space?.active ? space.tabs.find((t) => t.active) : undefined;
+  return Boolean(tab) && panes.some((p) => p.mod === MOD && p.tab === tab.id);
+}
+
+// detailOf is what a job's detail shows, beside its spec.
+export function detailOf(job) {
+  const pr = job.pr_status;
+  return {
+    id: job.id,
+    title: titleOf(job),
+    state: job.state ? { text: stale(job.state.text, job.state.stale), tone: job.state.tone } : null,
+    callout: job.callout ? { text: job.callout.text, where: job.callout.on ? `Raised on ticket ${job.callout.on}` : "Raised on the job" } : null,
+    held: job.held ? stale(job.held.text, job.held.stale) : "",
+    pr: pr ? { text: [pr.name, pr.text || "not read yet", ...(pr.auto_merge ? ["auto-merge"] : [])].join(" · ") + (pr.stale ? " (stale)" : ""), tone: pr.tone } : null,
+    tickets: (job.tickets ?? []).map((t) => ({ id: t.id, title: t.title, status: t.status, done: t.status === "done" })),
+    buttons: (job.actions ?? []).filter(actionOf).map((name) => ({ name, label: ACTIONS[name].label })),
+  };
+}
+
+// prURL is where open-pr goes.
+export const prURL = (job) => job.pr_status?.url || job.pr;
+
+// bodyOf is a spec without its frontmatter.
+export const bodyOf = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+
+// outcomeOf is what a command said: {ok, text}.
+export function outcomeOf(result) {
+  const ok = result.code === 0;
+  const said = [result.stdout, result.stderr].map((s) => String(s ?? "").trim());
+  if (ok) return { ok, text: said.filter(Boolean).join("\n") };
+  return { ok, text: said[1] || said[0] || `rotor exited with ${result.code}` };
+}
