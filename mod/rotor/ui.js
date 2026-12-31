@@ -60,9 +60,9 @@ export function button(t, id, label, { primary = false, disabled = false } = {},
     .child(label);
 }
 
+export const partTitle = (t, title) => div().text_size(12).font_semibold().text_color(t.muted).child(title);
+
 // part is a titled part of a job's detail.
 export function part(t, title, content) {
-  return v_flex().flex_none().w_full().gap(4)
-    .child(div().text_size(12).font_semibold().text_color(t.muted).child(title))
-    .child(content);
+  return v_flex().flex_none().w_full().gap(4).child(partTitle(t, title)).child(content);
 }

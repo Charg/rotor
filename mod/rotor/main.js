@@ -4,10 +4,10 @@ import { View, div } from "gpui-kit";
 import { h_flex, ScrollHandle, Textarea, TextareaState, TextView, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, settings, spaces, theme, watchFolder, window } from "herdr";
 import {
-  actionOf, bodyOf, commandOf, detailOf, DONE, jobsOf, loadBoard, MORE, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, picksOf, placeOf,
-  prURL, rowsOf, showCommand, toneColor,
+  actionOf, commandOf, detailOf, DONE, jobsOf, loadBoard, MORE, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, picksOf, placeOf,
+  prURL, rowsOf, showCommand, specOf, ticketTextOf, toneColor,
 } from "./model.js";
-import { button, header, heading, message, note, notice, part, pickable, scrolling } from "./ui.js";
+import { button, fold, header, heading, message, note, notice, part, partTitle, pickable, scrolling } from "./ui.js";
 
 // The folder watch reloads the list; the timer is for a watch the app refused or dropped.
 const RELOAD_MS = 30000;
@@ -36,7 +36,10 @@ export default class Rotor extends View {
     this.done = { open: false, rest: false }; // what is shown of Done, see rowsOf
     this.job = null; // the job shown in detail, as last loaded
     this.gone = false; // the last load didn't list it
-    this.spec = null; // its spec's text, null until read
+    this.spec = null; // its spec's text, or why there is none: { text } or { error }, null until read
+    this.tickets = new Map(); // its open tickets by id: { content, read }, content as spec is
+    this.ticket = null; // the id of the ticket the arrow keys are on
+    this.ticketAt = new Map(); // where each ticket was last drawn in the detail
     this.form = null; // the open text field: { id, action }
     this.confirm = null; // the open question: { id, action }
     this.drafts = new Map(); // what was typed and not sent, by draftKey
@@ -45,6 +48,8 @@ export default class Rotor extends View {
     this.wide = true;
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
+    this.detailHandle = cx.focus_handle(); // the detail's while it is beside the list
+    this.detailScroll = ScrollHandle.new();
     this.text = TextareaState.new({ rows: 4 });
     this.text.on("change", (_event, cx) => {
       if (this.form) this.drafts.set(this.draftKey(this.form), this.text.value());
@@ -157,6 +162,7 @@ export default class Rotor extends View {
       if (job) this.job = job;
       if (this.confirm && !job?.actions.includes(this.confirm.action)) this.confirm = null;
       this.readSpec(cx);
+      for (const id of this.tickets.keys()) this.readTicket(id, cx);
     }
     const needs = needsYou(doc);
     // A copy opened from a notification is one more beside the copy that sent it.
@@ -216,25 +222,48 @@ export default class Rotor extends View {
 
   // leave closes the detail.
   leave() {
-    this.job = this.spec = this.form = this.confirm = null;
+    this.job = this.spec = this.form = this.confirm = this.ticket = null;
+    this.tickets = new Map();
     this.gone = false;
+    if (this.detailHandle.is_focused()) this.handle.focus();
   }
 
   readSpec(cx) {
-    const { id, path } = this.job;
+    const job = this.job;
     const read = (this.reading = {}); // the last read asked for wins
     cx.spawn(async (cx) => {
-      let spec;
-      try {
-        const text = await readTextFile(path);
-        spec = text === null ? { error: "The spec isn't there any more." } : { text: bodyOf(text) };
-      } catch (error) {
-        spec = { error: `The spec can't be read: ${error?.message ?? error}` };
-      }
-      if (this.closed || this.reading !== read || this.job?.id !== id) return;
+      const spec = await contentOf(job.path, "spec", (text) => specOf(job, text));
+      if (this.closed || this.reading !== read || this.job?.id !== job.id) return;
       this.spec = spec;
       cx.notify();
     });
+  }
+
+  // readTicket reads an open ticket's text, and closes one the job no longer has.
+  readTicket(id, cx) {
+    const ticket = this.job.tickets.find((t) => t.id === id), open = this.tickets.get(id);
+    if (!ticket) {
+      this.tickets.delete(id);
+      return;
+    }
+    const read = (open.read = {}); // the last read asked for wins
+    cx.spawn(async (cx) => {
+      const content = await contentOf(ticket.path, "ticket", (text) => ticketTextOf(ticket, text));
+      // Closed since, perhaps with its job.
+      if (this.closed || this.tickets.get(id) !== open || open.read !== read) return;
+      open.content = content;
+      cx.notify();
+    });
+  }
+
+  // toggle opens or closes a ticket.
+  toggle(id, cx) {
+    this.ticket = id;
+    if (!this.tickets.delete(id)) {
+      this.tickets.set(id, { content: null, read: null });
+      this.readTicket(id, cx);
+    }
+    cx.notify();
   }
 
   draftKey({ id, action }) {
@@ -343,6 +372,9 @@ export default class Rotor extends View {
       this.scroll.scroll_to_item(rows.findIndex((row) => row.id === this.cursor));
     } else if (event.key === "enter" && at >= 0) {
       this.pick(this.cursor, cx);
+    } else if (event.key === "right" && this.job?.tickets?.length) {
+      this.detailHandle.focus();
+      this.toTicket(this.ticket ?? this.job.tickets[0].id);
     } else if (event.key === "escape" && this.job) {
       this.leave();
     } else {
@@ -352,9 +384,37 @@ export default class Rotor extends View {
     cx.notify();
   }
 
-  // detailKey is escape in the detail: out of the text field first, then out of the detail.
+  toTicket(id) {
+    this.ticket = id;
+    if (this.ticketAt.has(id)) this.detailScroll.scroll_to_item(this.ticketAt.get(id));
+  }
+
+  // ticketKey is the arrow keys and enter on the tickets, while the detail itself has the keyboard: the
+  // text field's and a button's keys come by here too. It reports whether it took the key.
+  ticketKey(key, cx) {
+    if (!(this.wide ? this.detailHandle : this.handle).is_focused()) return false;
+    const ids = (this.job.tickets ?? []).map((t) => t.id), at = ids.indexOf(this.ticket), step = { up: -1, down: 1 }[key];
+    if (step && ids.length) {
+      this.toTicket(ids[at < 0 ? 0 : Math.min(Math.max(at + step, 0), ids.length - 1)]);
+    } else if (key === "enter" && at >= 0) {
+      this.toggle(this.ticket, cx);
+    } else if (key === "left" && this.wide) {
+      this.ticket = null;
+      this.handle.focus();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  // detailKey is the tickets' keys, and escape: out of the text field first, then out of the detail.
   detailKey(event, cx) {
-    if (event.key !== "escape") return;
+    if (event.key !== "escape") {
+      if (!this.ticketKey(event.key, cx)) return;
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
     if (this.form) {
       this.form = null;
       this.text.blur();
@@ -369,6 +429,8 @@ export default class Rotor extends View {
     const wide = width / (settings().zoom || 1) >= WIDE;
     if (wide === this.wide) return;
     this.wide = wide;
+    // Its handle isn't drawn in place of the list.
+    if (!wide && this.detailHandle.is_focused()) this.handle.focus();
     cx.notify();
   }
 
@@ -417,33 +479,44 @@ export default class Rotor extends View {
 
   detail(t) {
     const job = detailOf(this.job), outcome = this.outcomes.get(job.id);
-    const body = v_flex().p(14).gap(14)
-      .child(v_flex().flex_none().gap(4)
-        .child(div().text_size(15).font_semibold().child(job.title))
-        .when(Boolean(job.state), (el) => el.child(div().text_color(toneColor(t, job.state.tone)).child(job.state.text)))
-        .when(this.gone, (el) => el.child(div().text_color(t.muted).child("This job is no longer on the list."))))
-      .when(Boolean(job.callout), (el) => el.child(part(t, "Needs you", v_flex().gap(4)
+    // The body's direct children, each with its space above: ticketKey scrolls to one by its index.
+    const blocks = [];
+    const add = (el, space = 14) => blocks.push(v_flex().flex_none().w_full().pt(blocks.length ? space : 0).child(el));
+    add(v_flex().gap(4)
+      .child(div().text_size(15).font_semibold().child(job.title))
+      .child(h_flex().gap(8).items_start()
+        .child(div().flex_initial().min_w(0).text_color(toneColor(t, job.stage.tone)).child(job.stage.text))
+        .when(Boolean(job.stage.time), (el) => el.child(div().flex_none().text_color(t.dim).child(`for ${job.stage.time}`))))
+      .when(this.gone, (el) => el.child(div().text_color(t.muted).child("This job is no longer on the list."))));
+    if (job.callout) {
+      add(part(t, "Needs you", v_flex().gap(4)
         .child(prose(`rotor-callout-${job.id}`, job.callout.text))
-        .child(div().text_size(12).text_color(t.dim).child(job.callout.where)))))
-      .when(Boolean(job.held), (el) => el.child(part(t, "On hold", div().child(job.held))))
-      .when(!this.gone && job.buttons.length > 0, (el) => el.child(h_flex().flex_none().flex_wrap().gap(8)
+        .child(div().text_size(12).text_color(t.dim).child(job.callout.where))));
+    }
+    if (job.held) add(part(t, "On hold", div().child(job.held)));
+    if (!this.gone && job.buttons.length) {
+      add(h_flex().flex_wrap().gap(8)
         .children(job.buttons.map(({ name, label }) => button(t, `rotor-act-${name}`, label, { disabled: this.busy.has(busyKey(job.id, name)) },
-          (_event, cx) => this.act(name, cx))))))
-      .when(Boolean(this.form), (el) => el.child(this.field(t)))
-      .when(Boolean(this.confirm), (el) => el.child(this.question(t)))
-      .when(Boolean(outcome?.text), (el) => el.child(div().flex_none().text_size(12).text_color(toneColor(t, outcome.ok ? "good" : "bad")).child(outcome.text)))
-      .when(Boolean(job.pr), (el) => el.child(part(t, "PR", div().text_color(toneColor(t, job.pr.tone)).child(job.pr.text))))
-      .when(job.tickets.length > 0, (el) => el.child(part(t, "Tickets", v_flex().gap(3).children(job.tickets.map((ticket) => h_flex().gap(8).items_start()
-        .child(div().flex_none().text_color(ticket.done ? toneColor(t, "good") : t.dim).child(ticket.done ? "☑" : "☐"))
-        .child(div().flex_none().text_color(t.dim).child(ticket.id))
-        .child(div().flex_1().min_w(0).child(ticket.title))
-        .child(div().flex_none().text_size(12).text_color(t.dim).child(ticket.status)))))))
-      .child(part(t, "Spec", this.spec?.text ? prose(`rotor-spec-${job.id}`, this.spec.text)
-        : div().text_color(t.dim).child(this.spec?.error ?? (this.spec ? "The spec is empty." : "Reading the spec…"))));
+          (_event, cx) => this.act(name, cx)))));
+    }
+    if (this.form) add(this.field(t));
+    if (this.confirm) add(this.question(t));
+    if (outcome?.text) add(div().text_size(12).text_color(toneColor(t, outcome.ok ? "good" : "bad")).child(outcome.text));
+    if (job.pr) add(part(t, "PR", div().text_color(toneColor(t, job.pr.tone)).child(job.pr.text)));
+    this.ticketAt = new Map();
+    if (job.tickets.length) add(partTitle(t, "Tickets"));
+    for (const ticket of job.tickets) {
+      const open = this.tickets.get(ticket.id);
+      this.ticketAt.set(ticket.id, blocks.length);
+      add(this.ticketRow(t, ticket, Boolean(open)), 2);
+      if (open) add(div().px(18).child(this.read(t, `rotor-ticket-text-${ticket.id}`, "ticket", open.content)), 4);
+    }
+    add(part(t, "Spec", this.read(t, `rotor-spec-${job.id}`, "spec", this.spec)));
+    const body = v_flex().p(14).track_scroll(this.detailScroll).children(blocks);
     return v_flex().id("rotor-detail").h_full().flex_1().min_w(0).on_key_down((event, cx) => this.detailKey(event, cx))
       .when(this.wide, (el) => el.border_l(1).border_color(t.border))
-      // The list has the keyboard while it is drawn.
-      .when(!this.wide, (el) => el.track_focus(this.handle))
+      // In place of the list, it has the list's keys.
+      .track_focus(this.wide ? this.detailHandle : this.handle)
       .child(h_flex().flex_none().px(14).py(6).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().text_color(t.dim).child(job.id))
         .child(div().flex_1())
@@ -453,6 +526,24 @@ export default class Rotor extends View {
           cx.notify();
         })))
       .child(scrolling("rotor-detail-body", body));
+  }
+
+  ticketRow(t, ticket, open) {
+    return pickable(t, h_flex().px(4).py(2).gap(8).items_start(), `rotor-ticket-${ticket.id}`, ticket.id === this.ticket, (_event, cx) => {
+      this.toggle(ticket.id, cx);
+      (this.wide ? this.detailHandle : this.handle).focus();
+    })
+      .child(fold(t, open))
+      .child(div().flex_none().text_color(ticket.done ? toneColor(t, "good") : t.dim).child(ticket.done ? "☑" : "☐"))
+      .child(div().flex_none().text_color(t.dim).child(ticket.id))
+      .child(div().flex_initial().min_w(0).child(ticket.title))
+      .when(Boolean(ticket.status), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(ticket.status)));
+  }
+
+  // read is the text of a file, or why it isn't there: content is as spec is.
+  read(t, id, what, content) {
+    if (content?.text) return prose(id, content.text);
+    return div().text_color(t.dim).child(content?.error ?? (content ? `The ${what} is empty.` : `Reading the ${what}…`));
   }
 
   // field is where an answer or a message is typed.
@@ -484,6 +575,16 @@ export default class Rotor extends View {
 }
 
 const busyKey = (id, action) => `${id} ${action}`;
+
+// contentOf reads a file: { text }, what shape makes of it, or { error }. It never throws.
+async function contentOf(path, what, shape) {
+  try {
+    const text = await readTextFile(path);
+    return text === null ? { error: `The ${what} isn't there any more.` } : { text: shape(text) };
+  } catch (error) {
+    return { error: `The ${what} can't be read: ${error?.message ?? error}` };
+  }
+}
 
 // prose is markdown the person can select.
 const prose = (id, text) => TextView.markdown(id, text).selectable(true).raw_html(false);

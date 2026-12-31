@@ -267,17 +267,26 @@ export function onScreen(spaces, panes, pin) {
   return Boolean(tab) && panes.some((p) => p.mod === MOD && p.tab === tab.id);
 }
 
-// detailOf is what a job's detail shows, beside its spec.
-export function detailOf(job) {
+// stageOf is a job's status with its state: "in-progress · working". A state that starts with the status,
+// as "failed" and "superseded by 00002" do, says it already.
+function stageOf(job) {
+  const state = job.state ? stale(job.state.text, job.state.stale) : "";
+  const said = `${state} `.startsWith(`${job.status.replaceAll("-", " ")} `);
+  return (said ? [state] : [job.status, state]).filter(Boolean).join(" · ");
+}
+
+// detailOf is what a job's detail shows at now (ms), beside its spec and its tickets' texts.
+export function detailOf(job, now = Date.now()) {
   const pr = job.pr_status;
   return {
     id: job.id,
     title: titleOf(job),
-    state: job.state ? { text: stale(job.state.text, job.state.stale), tone: job.state.tone } : null,
+    stage: { text: stageOf(job), tone: job.state?.tone, time: lasting(job.since, now) },
     callout: job.callout ? { text: job.callout.text, where: job.callout.on ? `Raised on ticket ${job.callout.on}` : "Raised on the job" } : null,
     held: job.held ? stale(job.held.text, job.held.stale) : "",
     pr: pr ? { text: [pr.name, pr.text || "not read yet", ...(pr.auto_merge ? ["auto-merge"] : [])].join(" · ") + (pr.stale ? " (stale)" : ""), tone: pr.tone } : null,
-    tickets: (job.tickets ?? []).map((t) => ({ id: t.id, title: t.title, status: t.status, done: t.status === "done" })),
+    // The checkbox says ready and done.
+    tickets: (job.tickets ?? []).map((t) => ({ id: t.id, title: t.title, done: t.status === "done", status: ["ready", "done"].includes(t.status) ? "" : t.status })),
     buttons: (job.actions ?? []).filter(actionOf).map((name) => ({ name, label: ACTIONS[name].label })),
   };
 }
@@ -285,8 +294,28 @@ export function detailOf(job) {
 // prURL is where open-pr goes.
 export const prURL = (job) => job.pr_status?.url || job.pr;
 
-// bodyOf is a spec without its frontmatter.
-export const bodyOf = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+// bodyOf is a spec's or a ticket's text without its frontmatter.
+const bodyOf = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
+
+const words = (text) => text.trim().split(/\s+/).join(" ");
+
+// untitled is a text without its first heading, when that is one repeats says is on screen already.
+function untitled(text, repeats) {
+  const heading = /^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/m.exec(text);
+  if (!heading || !repeats(words(heading[1]))) return text;
+  return (text.slice(0, heading.index) + text.slice(heading.index + heading[0].length)).trim();
+}
+
+// specOf is the text of job's spec to show under its title, from the file's.
+export const specOf = (job, text) => untitled(bodyOf(text), (heading) => [words(job.title), words(titleOf(job))].includes(heading));
+
+// ticketTextOf is the text of a ticket to show under its title, from the file's. Its heading can start
+// with the ticket's number: "02 - ".
+export function ticketTextOf(ticket, text) {
+  const number = ticket.id.split("/").at(-1), title = words(ticket.title);
+  return untitled(bodyOf(text), (heading) => heading === title
+    || (heading.startsWith(number) && heading.slice(number.length).replace(/^\s*[-–—:.]\s*/, "") === title));
+}
 
 // outcomeOf is what a command said: {ok, text}.
 export function outcomeOf(result) {
