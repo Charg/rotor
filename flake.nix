@@ -77,6 +77,7 @@
             pkgs.git
             pkgs.gh # hack/release.sh uploads the release binaries
             pkgs.jq # hack/vendor-hash-*.sh read and write the vendorHash artifact
+            pkgs.nodejs # hack/mod-test.sh runs the herdr-app mod's tests
           ];
           # go flavour: the shell has no C compiler (mkShellNoCC), so Go builds without cgo, as static
           # binaries for containers usually are. A project that needs cgo adds pkgs.gcc and drops this.

@@ -1,0 +1,156 @@
+// Everything about the board that needs no window: which folder to read, running and reading
+// "rotor board --json", and turning its document into what main.js draws. It imports nothing, so
+// tests run it as it is.
+//
+// It knows no rule about jobs. Which section a job is in, what it waits on, how its state reads and
+// what can be done with it are the document's (rotor's internal/board): a field or value this file
+// doesn't know is left out, never an error.
+
+// SCHEMA is the newest document this mod reads (rotor's boardSchema).
+export const SCHEMA = 1;
+
+// MOD is this mod's folder name, as panes() reports it.
+const MOD = "rotor";
+
+const LOAD_TIMEOUT_MS = 20000;
+
+// spaceOf is the space this copy of the mod is in. The app doesn't tell a mod, so: the space that
+// holds a pane of this mod, the one found before (pinned) first and then the shown one. A copy docked
+// in the layout is in no space and follows the shown one.
+function spaceOf(spaces, panes, pinned) {
+  const holding = spaces.filter((s) => s.tabs.some((tab) => panes.some((p) => p.mod === MOD && p.tab === tab.id)));
+  if (!holding.length) return { space: spaces.find((s) => s.active), pin: null };
+  const space = holding.find((s) => s.id === pinned) ?? holding.find((s) => s.active) ?? holding[0];
+  return { space, pin: space.id };
+}
+
+// placeOf says where to look for the project: folders to try in order, or the machine a space is on
+// when that isn't this one. A space is where its first terminal is now, as the app itself names it,
+// and else the folder it was made in. The folder prop fixes the folder.
+export function placeOf(props, spaces, panes, pinned) {
+  const { space, pin } = spaceOf(spaces, panes, pinned);
+  if (props?.folder) return { folders: [props.folder], machine: null, pin };
+  if (!space) return { folders: [], machine: null, pin };
+  if (space.machine) return { folders: [], machine: space.machine, pin };
+  const terminals = space.tabs.flatMap((tab) => panes.filter((p) => p.tab === tab.id && p.terminal));
+  const folders = [terminals[0]?.cwd, space.folder].filter(Boolean);
+  return { folders: [...new Set(folders)], machine: null, pin };
+}
+
+const firstLine = (text) => String(text ?? "").trim().split("\n", 1)[0];
+const errorText = (error) => String(error?.message ?? error);
+
+// loadBoard reads the project of place with exec (herdr's). It returns {folder, doc}, or {failure}:
+// a title, how to fix it, and rotor's own words when there are any. It never throws.
+export async function loadBoard(exec, place) {
+  if (place.machine) {
+    return { failure: {
+      kind: "remote", title: `This space is on ${place.machine}`,
+      fix: "The rotor board only shows projects on this computer. Open it in a space here.",
+    } };
+  }
+  let failure = { kind: "no-project", title: "This space has no folder", fix: "Open the rotor board in a space that is in a project." };
+  for (const folder of place.folders) {
+    const result = await loadFolder(exec, folder);
+    if (result.doc) return result;
+    // A repository rotor was never used in says more than a folder in no repository.
+    if (failure.kind !== "unused") failure = result.failure;
+    // Only a folder that isn't a project is worth trying another for.
+    if (failure.kind !== "no-project" && failure.kind !== "unused") break;
+  }
+  return { failure };
+}
+
+async function loadFolder(exec, folder) {
+  let out;
+  try {
+    out = await exec("rotor", ["-C", folder, "board", "--json"], { timeout: LOAD_TIMEOUT_MS });
+  } catch (error) {
+    const detail = errorText(error);
+    if (/timed out|took longer/.test(detail)) {
+      return { failure: { kind: "failed", title: "rotor took too long to answer", fix: "Run rotor doctor in the project.", detail } };
+    }
+    return { failure: {
+      kind: "missing", title: "rotor can't be run", detail,
+      fix: "Install rotor (github.com/Charg/rotor) and check that it is on the PATH the app starts with.",
+    } };
+  }
+  if (out.code !== 0) return { failure: failureOf(folder, firstLine(out.stderr || out.stdout) || `rotor exited with ${out.code}`) };
+  let doc;
+  try {
+    doc = JSON.parse(out.stdout);
+  } catch (error) {
+    return { failure: { kind: "failed", title: "rotor's answer can't be read", fix: "Update rotor, then run rotor mod install.", detail: errorText(error) } };
+  }
+  if (!(doc?.schema <= SCHEMA) || !Array.isArray(doc.sections)) {
+    return { failure: {
+      kind: "newer", title: "This rotor is newer than its board here",
+      fix: "Run rotor mod install to update the mod.", detail: `the board's schema is ${doc?.schema}, and this mod reads up to ${SCHEMA}`,
+    } };
+  }
+  // rotor answers in any repository. No job and no reconciler, ever: it isn't used there.
+  if (!doc.reconciler && doc.sections.every((s) => !s.count)) {
+    return { failure: { kind: "unused", title: `No rotor project in ${folder}`, fix: "Run rotor init there to start one." } };
+  }
+  return { folder, doc };
+}
+
+function failureOf(folder, detail) {
+  if (/not inside a git repository/.test(detail)) {
+    return { kind: "no-project", title: `${folder} isn't a rotor project`, fix: "Open the rotor board in a space of the project, or run rotor init in its repository.", detail };
+  }
+  if (/unknown flag: --json|unknown command "board"/.test(detail)) {
+    return { kind: "old", title: "This rotor is too old for the mod", fix: "Update rotor to a version that has rotor board --json.", detail };
+  }
+  return { kind: "failed", title: "rotor couldn't read the project", fix: "Run rotor doctor in the project.", detail };
+}
+
+const TONES = { good: "ansi2", working: "working", waiting: "ansi3", warn: "blocked", bad: "ansi1", muted: "muted" };
+
+// toneColor is the colour of a document tone in the app's theme.
+export const toneColor = (theme, tone) => theme[TONES[tone]] ?? theme.foreground;
+
+const stale = (text, isStale) => (isStale ? `${text} (stale)` : text);
+
+// titleOf is a job's title without the "<slug>-<serial> - " its spec's heading starts with.
+export function titleOf(job) {
+  const prefix = `${job.slug}-${job.id} - `;
+  return job.title.startsWith(prefix) ? job.title.slice(prefix.length) : job.title;
+}
+
+// rowsOf is the list: a heading per section with its count, and under it a row per job the document
+// gives it.
+export function rowsOf(doc) {
+  return doc.sections.flatMap((section) => [
+    { type: "section", id: section.id, title: section.title, count: section.count },
+    ...section.jobs.map((job) => ({
+      type: "job",
+      id: job.id,
+      title: titleOf(job),
+      state: job.state ? stale(job.state.text, job.state.stale) : "",
+      tone: job.state?.tone,
+      note: job.callout ? job.callout.text : job.held ? stale(job.held.text, job.held.stale) : "",
+      noteTone: job.callout ? "warn" : "muted",
+    })),
+  ]);
+}
+
+const clock = (ms) => {
+  const at = new Date(ms), two = (n) => String(n).padStart(2, "0");
+  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+};
+
+// noticesOf is what the person should know about the list as a whole, each a tone and a text. failure
+// is why the last reload failed, when the list shown is the one loaded before it, at at.
+export function noticesOf(doc, failure, at) {
+  const out = [];
+  if (failure) out.push({ tone: "bad", text: `${failure.title}. This list is old, from ${clock(at)}. ${failure.fix}` });
+  if (!doc.reconciler || doc.reconciler.stale) {
+    out.push({ tone: "warn", text: "Nothing is reconciling, so no job moves. The board's tab runs it: open that tab, or run rotor in the project." });
+  }
+  if (doc.core === "down") out.push({ tone: "warn", text: "herdr-core doesn't answer, so workers aren't shown." });
+  if (doc.paused) out.push({ tone: "warn", text: `Paused by ${doc.paused.by}: no new job starts until rotor resume.` });
+  if (doc.limited) out.push({ tone: "warn", text: doc.limited.text });
+  for (const problem of doc.problems ?? []) out.push({ tone: "bad", text: problem });
+  return out;
+}
