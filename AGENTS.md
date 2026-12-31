@@ -218,7 +218,9 @@ No code path dispatches, grades or reviews a single ticket.
   it. Its tests (`mod/test/`, `node --test` through `hack/mod-test.sh`, part of `just test`) run it on
   `mod/test/host.js`, a stand-in as strict as the app: teach that a new app call only from the app's
   own `herdr.d.ts` and `gpui-kit.d.ts`. The app isn't in CI: also run `herdr-app check` on a copy of
-  the folder (it writes type files into the folder it checks). Package `mod` embeds it, and only
+  the folder (it writes type files into the folder it checks). The check draws only the "Loading"
+  state: to check the real view, set `this.board` (and `this.job`, ...) in the copy before `init`'s
+  `if (checking()) return`. Package `mod` embeds it, and only
   `rotor mod install` writes it to the app's folder and only `rotor mod uninstall` removes it, never
   init or a session start; a test that reaches the app's folder sets `HERDR_APP_HOME`. See `mod`'s
   package doc.
