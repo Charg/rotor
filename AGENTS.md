@@ -218,7 +218,9 @@ No code path dispatches, grades or reviews a single ticket.
   it. Its tests (`mod/test/`, `node --test` through `hack/mod-test.sh`, part of `just test`) run it on
   `mod/test/host.js`, a stand-in as strict as the app: teach that a new app call only from the app's
   own `herdr.d.ts` and `gpui-kit.d.ts`. The app isn't in CI: also run `herdr-app check` on a copy of
-  the folder (it writes type files into the folder it checks). Package `mod` embeds it, and only
+  the folder (it writes type files into the folder it checks). The check draws only the "Loading"
+  state: to check the real view, set `this.board` (and `this.job`, ...) in the copy before `init`'s
+  `if (checking()) return`. Package `mod` embeds it, and only
   `rotor mod install` writes it to the app's folder and only `rotor mod uninstall` removes it, never
   init or a session start; a test that reaches the app's folder sets `HERDR_APP_HOME`. See `mod`'s
   package doc.
@@ -289,8 +291,11 @@ No code path dispatches, grades or reviews a single ticket.
 - A job's branch is cut from `origin/<default>`, and the main checkout's local `main` can lag it.
   To list the job's own changes, diff against `git merge-base origin/main HEAD`, not `main`.
 - Writing Go source through a JavaScript template literal (a REPL or script tool) turns `"\n"`
-  into a real newline and splits the string literal. Use `String.raw` for such text, and check
-  generated Go for broken string literals before committing.
+  into a real newline and splits the string literal, including on the replacement side of an
+  edit. Use `String.raw` on every literal piece: in `` String.raw`a` + `b` `` the
+  second literal isn't raw. A backtick ends a `String.raw` template too, so for a Go raw string
+  write a placeholder character and `replaceAll` it with a backtick. Check generated Go for broken
+  string literals before committing.
 - `rotor` run in a job's worktree reads the main checkout's `rotor.toml`, not the branch's, so
   `rotor doctor` there doesn't show a `rotor.toml` change the job makes. Check it with
   `config.Load` on the worktree's file (or a test) instead.
