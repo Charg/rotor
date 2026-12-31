@@ -1,4 +1,4 @@
-// Package mod holds rotor's herdr-app mod and installs it.
+// Package mod holds rotor's herdr-app mod, installs it and uninstalls it.
 //
 // The mod is the JavaScript in mod/rotor, its tests are in mod/test (see hack/mod-test.sh). Files are
 // its files, embedded by the patterns of their go:embed line, never a whole directory: the app and
@@ -14,4 +14,10 @@
 // left alone and never a difference. A symlinked mods/rotor is always left alone.
 //
 // Files are written before the record, so an interrupted Install is finished by the next one.
+//
+// Uninstall, which only `rotor mod uninstall` calls, never deletes a file of the person's. In an installed
+// folder that is any file but the recorded and embedded ones, the record, and the app's two type files
+// (typeFiles). It makes the folder refused as an edited one is, and Force moves either to BackupDir. A
+// Foreign or symlinked mods/rotor is refused also with Force. The folder leaves mods/ in one rename and
+// is deleted outside it, so the app never loads half a mod.
 package mod
