@@ -11,9 +11,9 @@ import (
 func newModCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mod",
-		Short: "Install the rotor board as a herdr-app mod",
+		Short: "Install or uninstall the rotor board as a herdr-app mod",
 	}
-	cmd.AddCommand(newModInstallCmd(a))
+	cmd.AddCommand(newModInstallCmd(a), newModUninstallCmd(a))
 	return cmd
 }
 
@@ -59,5 +59,42 @@ func newModInstallCmd(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "replace a mods/rotor that was edited or that rotor didn't install, keeping a backup")
+	return cmd
+}
+
+func newModUninstallCmd(a *app) *cobra.Command {
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Remove the rotor mod from the herdr app's folder",
+		Long: "Remove what rotor mod install wrote: mods/rotor in the herdr app's folder (~/.config/herdr-app, or\n" +
+			"$HERDR_APP_HOME), of this rotor's version or another. Does nothing when it isn't installed.\n" +
+			"Refuses a mods/rotor that was edited or holds files rotor doesn't know: --force moves the folder\n" +
+			"to " + mod.BackupDir + "/ beside mods/. One that rotor didn't install, or that is a symlink, is always\n" +
+			"refused.",
+		Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			appDir, err := mod.AppDir()
+			if err != nil {
+				return err
+			}
+			c, err := mod.Uninstall(appDir, mod.Options{Force: force})
+			if err != nil {
+				return err
+			}
+			switch {
+			case c.State == mod.Missing:
+				fmt.Fprintf(a.stdout, "the rotor mod isn't installed: there is no %s\n", c.Dir)
+				return nil
+			case c.Backup != "":
+				fmt.Fprintf(a.stdout, "moved the rotor mod from %s to %s\n", c.Dir, c.Backup)
+			default:
+				fmt.Fprintf(a.stdout, "removed the rotor mod from %s\n", c.Dir)
+			}
+			fmt.Fprintln(a.stdout, "A Rotor board tab still open in herdr-app can be closed.")
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "move a mods/rotor that was edited or holds other files to "+mod.BackupDir+"/")
 	return cmd
 }

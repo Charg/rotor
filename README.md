@@ -218,13 +218,15 @@ buttons run `rotor` commands: show the worker, answer, tell, ready, retry and op
 notifies you when a job starts to need you.
 
 ```sh
-rotor mod install   # write it to ~/.config/herdr-app/mods/rotor, or update it
+rotor mod install     # write it to ~/.config/herdr-app/mods/rotor, or update it
+rotor mod uninstall   # remove it
 ```
 
 Then open **Rotor board** from the app's command palette, in a space of the project. Run
 `rotor mod install` again after updating rotor; `rotor doctor` warns when the installed mod is
-another version. It doesn't replace a copy you edited unless you pass `--force`, which keeps a
-backup.
+another version. Neither command touches a copy you edited unless you pass `--force`, which keeps a
+backup in `~/.config/herdr-app/mod-backups`. `uninstall` treats a copy you added files to the same
+way.
 
 The mod only shows the board. The board's tab (`rotor board`) still has to run: it runs the
 reconciler, and the mod says so when nothing does. Projects on another machine aren't shown.

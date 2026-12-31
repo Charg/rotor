@@ -57,3 +57,41 @@ func TestModInstall(t *testing.T) {
 		t.Errorf("without the app's folder: %v", err)
 	}
 }
+
+// rotor mod uninstall says what it did with the folder and that an open board can be closed, and
+// works outside a repository. What it does to the folder is tested in package mod.
+func TestModUninstall(t *testing.T) {
+	app := t.TempDir()
+	t.Setenv(mod.HomeEnv, app)
+	cmd := func(args ...string) (string, error) {
+		out, _, err := run(t, append([]string{"-C", t.TempDir(), "mod"}, args...)...)
+		return out, err
+	}
+	wants := func(phrases []string, args ...string) {
+		t.Helper()
+		out, err := cmd(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range phrases {
+			if !strings.Contains(out, p) {
+				t.Errorf("output lacks %q:\n%s", p, out)
+			}
+		}
+	}
+
+	wants([]string{"isn't installed"}, "uninstall")
+	wants(nil, "install")
+	wants([]string{"removed the rotor mod from " + mod.Dir(app), "can be closed"}, "uninstall")
+	wants([]string{"isn't installed"}, "uninstall")
+
+	wants(nil, "install")
+	testutil.WriteFile(t, mod.Dir(app), "notes.md", "mine")
+	if out, err := cmd("uninstall"); err == nil || !strings.Contains(err.Error(), "notes.md") || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("a mod with the person's file was uninstalled: %q, %v", out, err)
+	}
+	wants([]string{"moved the rotor mod from " + mod.Dir(app) + " to " + filepath.Join(app, mod.BackupDir), "can be closed"}, "uninstall", "--force")
+
+	t.Setenv(mod.HomeEnv, filepath.Join(app, "none"))
+	wants([]string{"isn't installed"}, "uninstall")
+}

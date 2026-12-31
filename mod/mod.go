@@ -23,11 +23,14 @@ const (
 	Name = "rotor"
 	// ManifestName is the file in the installed folder that records what Install wrote there.
 	ManifestName = ".rotor-install.json"
-	// BackupDir is the folder in the app's folder that Force moves a replaced mod to.
+	// BackupDir is the folder in the app's folder that Force moves a mod it takes away to.
 	BackupDir = "mod-backups"
 	// HomeEnv overrides where the app's folder is, as it does for the app.
 	HomeEnv = "HERDR_APP_HOME"
 )
+
+// typeFiles are what the app and `herdr-app check` write into a mod's folder.
+var typeFiles = []string{"gpui-kit.d.ts", "jsconfig.json"}
 
 // Files are the mod's files by name.
 func Files() map[string][]byte {
@@ -61,7 +64,7 @@ func AppDir() (string, error) {
 // Dir is where the mod is installed in the app's folder.
 func Dir(appDir string) string { return filepath.Join(appDir, "mods", Name) }
 
-// State is what Install did with the mod, or what Check found.
+// State is what Install or Uninstall did with the mod, or what Check found.
 type State string
 
 // States.
@@ -70,33 +73,37 @@ const (
 	Written State = "written"
 	// Updated: Install brought rotor's own copy up to date.
 	Updated State = "updated"
+	// Removed: Uninstall took it out of mods/, deleted or, with a Change.Backup, moved there.
+	Removed State = "removed"
 	// Current: the installed copy is the embedded one.
 	Current State = "current"
 	// Linked: mods/rotor is a symlink, left alone.
 	Linked State = "linked"
-	// Missing: Check found none.
+	// Missing: there is none.
 	Missing State = "missing"
 	// Outdated: Check found an unedited copy of another version.
 	Outdated State = "outdated"
-	// Edited: a file rotor wrote, or is to write, holds something else.
+	// Edited: a file rotor wrote, or is to write, holds something else. For Uninstall, also a folder with
+	// a file of the person's.
 	Edited State = "edited"
 	// Foreign: rotor didn't install mods/rotor.
 	Foreign State = "foreign"
 )
 
-// Change is what Install did.
+// Change is what Install or Uninstall did.
 type Change struct {
 	State State
-	// Dir is where the mod is.
+	// Dir is where the mod is, or was.
 	Dir string
 	// Backup is where Force moved the folder that was there, "" when it moved none. It is set on an
 	// error too, when the folder was moved before it.
 	Backup string
 }
 
-// Options are Install's choices.
+// Options are the choices of Install and Uninstall.
 type Options struct {
-	// Force replaces a mods/rotor that is Edited or Foreign, moving it to BackupDir first.
+	// Force makes Install replace a mods/rotor that is Edited or Foreign, moving it to BackupDir first,
+	// and Uninstall move an Edited one there.
 	Force bool
 }
 
@@ -159,6 +166,96 @@ func Install(appDir string, opts Options) (Change, error) {
 		c.State = Updated
 	}
 	return c, nil
+}
+
+// Uninstall takes the mod out of appDir. It deletes a folder that holds only rotor's files and the
+// app's type files, of any version. It refuses an Edited one, or one with a file of the person's,
+// which Force moves to BackupDir, and always one that is Foreign or Linked. None is no error.
+func Uninstall(appDir string, opts Options) (Change, error) {
+	c := Change{Dir: Dir(appDir)}
+	st, m, err := inspect(c.Dir, Files())
+	if err != nil {
+		return c, err
+	}
+	c.State = st
+	var names []string
+	why := "it was edited since rotor installed it"
+	switch st {
+	case Missing:
+		return c, nil
+	case Linked:
+		return c, fmt.Errorf("%s is a symlink, left as it is: remove the link by hand", c.Dir)
+	case Foreign:
+		return c, fmt.Errorf("%s is left as it is: rotor didn't install it", c.Dir)
+	case Current, Outdated:
+		var mine string
+		if names, mine, err = contents(c.Dir, m); err != nil {
+			return c, err
+		}
+		if mine != "" {
+			c.State, why = Edited, fmt.Sprintf("rotor didn't write %s in it", mine)
+		}
+	}
+	if c.State == Edited {
+		if !opts.Force {
+			return c, fmt.Errorf("%s is left as it is: %s; --force moves the folder to %s", c.Dir, why, filepath.Join(appDir, BackupDir))
+		}
+		if c.Backup, err = backup(appDir, c.Dir); err != nil {
+			return c, err
+		}
+		c.State = Removed
+		return c, nil
+	}
+
+	// Out of mods/ in one rename first: the app never loads half a mod.
+	at, err := os.MkdirTemp(appDir, ".rotor-uninstall-*")
+	if err != nil {
+		return c, err
+	}
+	out := filepath.Join(at, Name)
+	if err := os.Rename(c.Dir, out); err != nil {
+		_ = os.Remove(at)
+		return c, fmt.Errorf("remove %s: %w", c.Dir, err)
+	}
+	c.State = Removed
+	return c, discard(out, names)
+}
+
+// contents lists what is in dir, an installed mod with the record m, and names a file there that is
+// the person's: not a regular file, or neither recorded, embedded, the record nor a type file.
+func contents(dir string, m manifest) (names []string, mine string, err error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	embedded := Files()
+	for _, e := range ents {
+		name := e.Name()
+		_, recorded := m.Files[name]
+		_, shipped := embedded[name]
+		ours := recorded || shipped || name == ManifestName || slices.Contains(typeFiles, name)
+		if !ours || !e.Type().IsRegular() {
+			return nil, name, nil
+		}
+		names = append(names, name)
+	}
+	return names, "", nil
+}
+
+// discard deletes the named files of dir, then dir and the folder made to hold it. It never deletes
+// a file it isn't given: one that came since they were listed makes it fail.
+func discard(dir string, names []string) error {
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the mod is uninstalled, but the rest of its folder is in %s: %w", dir, err)
+		}
+	}
+	for _, d := range []string{dir, filepath.Dir(dir)} {
+		if err := os.Remove(d); err != nil {
+			return fmt.Errorf("the mod is uninstalled, but the rest of its folder is in %s: %w", d, err)
+		}
+	}
+	return nil
 }
 
 // inspect returns the State of dir, and its record when it has one.
