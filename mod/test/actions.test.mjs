@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyOf, commandOf, detailOf, needsYou, noticeOf, onScreen, outcomeOf } from "../rotor/model.js";
+import { commandOf, detailOf, needsYou, noticeOf, onScreen, outcomeOf, specOf, ticketTextOf } from "../rotor/model.js";
 import { board, deferred, FOLDER, here, job, printed, refused } from "./board.js";
 import { mount } from "./host.js";
 
@@ -40,19 +40,44 @@ test("what a command said", () => {
   assert.deepEqual(outcomeOf({ code: 2, stdout: "", stderr: "" }), { ok: false, text: "rotor exited with 2" });
 });
 
-test("a spec is shown without its frontmatter", () => {
-  assert.equal(bodyOf("---\ntitle: x\n---\n\n# A\n\n---\n\nb\n"), "# A\n\n---\n\nb");
-  assert.equal(bodyOf("# A\n"), "# A");
+test("a spec is shown without its frontmatter, and without a first heading that repeats the title", () => {
+  const given = job("00001"), shown = (text) => specOf(given, text);
+  assert.equal(shown("---\ntitle: x\n---\n\n# A\n\n---\n\nb\n"), "# A\n\n---\n\nb");
+  assert.equal(shown("---\ntitle: x\n---\n# job-00001 - Title of 00001\n\n## Problem\n\nb\n"), "## Problem\n\nb");
+  assert.equal(shown("---\r\ntitle: x\r\n---\r\n# Title of 00001 #\r\n\r\nb"), "b");
+  assert.equal(shown("# Title of 00001 and more\nb"), "# Title of 00001 and more\nb");
+  assert.equal(shown("# Other\n\n# Title of 00001\nb"), "# Other\n\n# Title of 00001\nb", "a later heading was dropped");
+  assert.equal(shown("Title of 00001"), "Title of 00001");
+});
+
+test("a ticket's heading can have its number before the title", () => {
+  const shown = (text) => ticketTextOf({ id: "00001/02", title: "Second: it" }, text);
+  for (const heading of ["# 02 - Second: it", "# Second: it", "## 02: Second:  it"]) assert.equal(shown(`${heading}\n\nDo it.`), "Do it.");
+  for (const heading of ["# 03 - Second: it", "# 02 - Third", "# 02"]) assert.equal(shown(`${heading}\n\nDo it.`), `${heading}\n\nDo it.`);
+});
+
+test("the status line: the status, the state and the time in it", () => {
+  const now = Date.parse("2026-01-02T12:00:00Z");
+  const stage = (status, state, since) => detailOf(job("00001", { status, state: state && { tone: "working", ...state }, since }), now).stage;
+  assert.deepEqual(stage("in-progress", { text: "working" }, "2026-01-02T09:00:00Z"), { text: "in-progress · working", tone: "working", time: "3h" });
+  assert.deepEqual(stage("draft", null), { text: "draft", tone: undefined, time: "" });
+  assert.equal(stage("in-progress", { text: "working", stale: true }).text, "in-progress · working (stale)");
+  // Not twice.
+  assert.equal(stage("failed", { text: "failed" }).text, "failed");
+  assert.equal(stage("needs-input", { text: "needs input" }).text, "needs input");
+  assert.equal(stage("superseded", { text: "superseded by 00002" }).text, "superseded by 00002");
+  assert.equal(stage("review", { text: "reviewing" }).text, "review · reviewing");
 });
 
 test("the detail of a job with a question", async () => {
   const mod = await opened({
     callout: { text: "Which one?", on: "00001/02", actions: ["answer"] }, actions: ["answer", "merge"],
     state: { text: "asks", tone: "warn", stale: false },
-    tickets: [{ id: "00001/01", title: "First", status: "done" }, { id: "00001/02", title: "Second", status: "ready" }],
+    status: "needs-input", since: new Date(Date.now() - 5 * 60000).toISOString(),
+    tickets: [{ id: "00001/01", title: "First", status: "done" }, { id: "00001/02", title: "Second", status: "ready" }, { id: "00001/03", title: "Third", status: "draft" }],
   });
   const tree = mod.draw(), detail = tree.find("rotor-detail");
-  assert.match(detail.text, /Title of 00001 asks Needs you Which one\? Raised on ticket 00001\/02 Answer Tickets ☑ 00001\/01 First done ☐ 00001\/02 Second ready Spec # The spec/);
+  assert.match(detail.text, /Title of 00001 needs-input · asks for 5m Needs you Which one\? Raised on ticket 00001\/02 Answer Tickets ▸ ☑ 00001\/01 First ▸ ☐ 00001\/02 Second ▸ ☐ 00001\/03 Third draft Spec # The spec/);
   assert.equal(detail.find("rotor-act-merge"), undefined);
   assert.equal(detail.find("rotor-spec-00001").styles.selectable, true);
   assert.ok(tree.find("rotor-jobs"), "the list goes away beside a detail");
@@ -73,6 +98,121 @@ test("the detail of a job with no tickets, and a spec that is gone", async () =>
   assert.match(text, /The spec isn't there/);
 });
 
+// ticketed is the detail of a job with two tickets and their files.
+async function ticketed(options = {}) {
+  const tickets = ["01", "02"].map((n) => ({ id: `00001/${n}`, title: `Ticket ${n}`, status: "ready", path: `/data/${n}.md` }));
+  return opened({ tickets }, { files: {
+    "/data/jobs/job-00001/spec.md": "# job-00001 - Title of 00001\n\nWhy.",
+    "/data/01.md": "---\nstatus: ready\n---\n# 01 - Ticket 01\n\nBuild *it*.", "/data/02.md": "# Another heading\n\nTest it.",
+  }, ...options });
+}
+const textOf = (mod, ticket) => mod.draw().find(`rotor-ticket-text-${ticket}`)?.text;
+
+test("a click opens a ticket's text under it and another closes it", async () => {
+  const mod = await ticketed();
+  const title = mod.draw().find("rotor-detail").text;
+  assert.equal(title.split("Title of 00001").length, 2, "the title is there twice");
+  assert.equal(textOf(mod, "00001/01"), undefined);
+  await mod.click("rotor-ticket-00001/01");
+  assert.equal(textOf(mod, "00001/01"), "Build *it*.");
+  assert.equal(mod.draw().find("rotor-ticket-text-00001/01").styles.selectable, true);
+  assert.match(mod.draw().find("rotor-detail").text, /▾ ☐ 00001\/01 Ticket 01 Build \*it\*\. ▸ ☐ 00001\/02 Ticket 02 Spec Why\./);
+  await mod.click("rotor-ticket-00001/02");
+  assert.equal(textOf(mod, "00001/02"), "# Another heading\n\nTest it.");
+  await mod.click("rotor-ticket-00001/01");
+  assert.equal(textOf(mod, "00001/01"), undefined);
+  assert.ok(textOf(mod, "00001/02"));
+});
+
+test("an open ticket is read again when the board reloads", async () => {
+  const mod = await ticketed();
+  await mod.click("rotor-ticket-00001/01");
+  mod.app.files["/data/01.md"] = "# 01 - Ticket 01\n\nBuild that.";
+  assert.equal(textOf(mod, "00001/01"), "Build *it*.");
+  await mod.changed();
+  await mod.idle();
+  assert.equal(textOf(mod, "00001/01"), "Build that.");
+  // One the job no longer has is closed.
+  mod.given.jobs = { running: [job("00001")] };
+  await mod.changed();
+  await mod.idle();
+  assert.equal(mod.view.tickets.size, 0);
+});
+
+test("a ticket that can't be read says so under it, and only there", async () => {
+  const mod = await ticketed();
+  mod.app.files["/data/01.md"] = new Error("permission denied");
+  await mod.click("rotor-ticket-00001/01");
+  await mod.click("rotor-ticket-00001/02");
+  const { text } = mod.draw().find("rotor-detail");
+  assert.match(text, /Ticket 01 The ticket can't be read: permission denied ▾ ☐ 00001\/02 Ticket 02 # Another heading\s+Test it\. Spec Why\./);
+  assert.equal(text.split("can't be read").length, 2);
+  delete mod.app.files["/data/02.md"];
+  await mod.changed();
+  await mod.idle();
+  assert.match(mod.draw().find("rotor-detail").text, /Ticket 02 The ticket isn't there any more\./);
+});
+
+test("another job doesn't show the texts of the job before it, also when they are read late", async () => {
+  const mod = await ticketed();
+  mod.given.jobs = { running: [mod.view.job, job("00002")] };
+  await mod.changed();
+  await mod.idle();
+  const slow = deferred(), read = mod.app.files["/data/01.md"];
+  mod.app.files["/data/01.md"] = slow.promise;
+  await mod.click("rotor-ticket-00001/01");
+  assert.match(mod.draw().find("rotor-detail").text, /Reading the ticket…/);
+  await mod.click("rotor-job-00002");
+  slow.resolve(read);
+  await mod.idle();
+  assert.doesNotMatch(mod.draw().find("rotor-detail").text, /Build/);
+  // Nor when the first job is shown again: its tickets are closed.
+  await mod.click("rotor-job-00001");
+  assert.equal(textOf(mod, "00001/01"), undefined);
+  // An older read doesn't replace a newer one.
+  const older = deferred();
+  mod.app.files["/data/01.md"] = older.promise;
+  await mod.click("rotor-ticket-00001/01");
+  mod.app.files["/data/01.md"] = "Newer.";
+  await mod.changed();
+  await mod.idle();
+  older.resolve("Older.");
+  await mod.idle();
+  assert.equal(textOf(mod, "00001/01"), "Newer.");
+});
+
+test("tickets open from the keyboard, beside the list and in its place", async () => {
+  const mod = await ticketed();
+  const press = async (name, ...keys) => { for (const key of keys) await mod.key(name, key); };
+  // Beside the list, right goes to them and left comes back.
+  await press("rotor-jobs", "right");
+  assert.equal(mod.view.detailHandle.is_focused(), true);
+  await press("rotor-detail", "down", "down", "enter");
+  assert.match(textOf(mod, "00001/02"), /Test it/);
+  const drawn = mod.draw().find("rotor-detail-body").nodes;
+  assert.ok(drawn[mod.view.detailScroll.scrolled].find("rotor-ticket-00001/02"), "it scrolls to another row");
+  await press("rotor-detail", "enter");
+  assert.equal(textOf(mod, "00001/02"), undefined);
+  await press("rotor-detail", "left");
+  assert.equal(mod.view.handle.is_focused(), true);
+  // In its place, the detail has the keyboard.
+  await press("rotor-jobs", "right");
+  mod.draw().handlers.on_size_change({ width: 300, height: 500 }, { notify() {} });
+  assert.equal(mod.view.handle.is_focused(), true);
+  await press("rotor-detail", "up", "enter");
+  assert.equal(textOf(mod, "00001/01"), "Build *it*.");
+  await press("rotor-detail", "escape");
+  assert.ok(mod.draw().find("rotor-jobs"));
+});
+
+test("keys typed in the text field don't move or open tickets", async () => {
+  const mod = await opened({ actions: ["tell"], tickets: [{ id: "00001/01", title: "T", status: "ready", path: "/data/01.md" }] });
+  await mod.key("rotor-jobs", "right");
+  await mod.click("rotor-act-tell");
+  for (const key of ["down", "enter"]) await mod.key("rotor-detail", key);
+  assert.equal(mod.view.tickets.size, 0);
+});
+
 test("narrow, the detail is in place of the list", async () => {
   const mod = await opened({}, { settings: { zoom: 2 } });
   const width = (px) => mod.draw().handlers.on_size_change({ width: px, height: 500 }, { notify() {} });
@@ -91,7 +231,7 @@ test("arrow keys and enter open a job", async () => {
   await mod.idle();
   for (const key of ["down", "down", "down", "enter"]) await mod.key("rotor-jobs", key);
   assert.match(mod.draw().find("rotor-detail").text, /Title of 00002/);
-  assert.equal(mod.view.scroll.scrolled, 5);
+  assert.equal(mod.view.scroll.scrolled, 3);
   await mod.key("rotor-jobs", "up");
   await mod.key("rotor-jobs", "enter");
   assert.match(mod.draw().find("rotor-detail").text, /Title of 00001/);

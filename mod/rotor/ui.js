@@ -11,17 +11,29 @@ export function scrolling(id, content) {
     .child(Scrollbar.vertical(id).absolute().inset_0());
 }
 
-export function header(t, doc) {
-  return h_flex().flex_none().h(42).px(14).gap(8).items_center().border_b(1).border_color(t.border)
-    .child(div().font_semibold().child(doc.project))
+// header draws the parts headerOf gives.
+export function header(t, { state, concerns, project, version }) {
+  return h_flex().flex_none().h(42).px(14).gap(10).items_center().border_b(1).border_color(t.border)
+    .child(div().flex_none().font_semibold().text_color(toneColor(t, state.tone)).child(state.text))
+    .when(Boolean(concerns), (el) => el.child(div().flex_none().text_color(t.muted).child(concerns)))
+    .when(Boolean(project), (el) => el.child(div().flex_initial().min_w(0).truncate().text_color(t.dim).child(project)))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(t.dim).child(`rotor ${doc.version}`));
+    .child(div().flex_none().text_size(11).text_color(t.dim).child(version));
 }
 
 export function heading(t, row) {
   return h_flex().flex_none().px(8).pt(10).pb(4).gap(6).items_center().text_size(12)
+    .when(row.open !== undefined, (el) => el.child(fold(t, row.open)))
     .child(div().font_semibold().text_color(t.muted).child(row.title))
     .child(div().text_color(t.dim).child(String(row.count)));
+}
+
+// fold says that a click opens what is under it, or closes it.
+export const fold = (t, open) => div().flex_none().w(10).text_color(t.dim).child(open ? "▾" : "▸");
+
+// pickable makes an element one the person can click, marked while the arrow keys are on it.
+export function pickable(t, el, id, picked, onClick) {
+  return el.id(id).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).when(picked, (el) => el.bg(t.raised)).on_click(onClick);
 }
 
 export function notice(t, { tone, text }) {
@@ -51,9 +63,9 @@ export function button(t, id, label, { primary = false, disabled = false } = {},
     .child(label);
 }
 
+export const partTitle = (t, title) => div().text_size(12).font_semibold().text_color(t.muted).child(title);
+
 // part is a titled part of a job's detail.
 export function part(t, title, content) {
-  return v_flex().flex_none().w_full().gap(4)
-    .child(div().text_size(12).font_semibold().text_color(t.muted).child(title))
-    .child(content);
+  return v_flex().flex_none().w_full().gap(4).child(partTitle(t, title)).child(content);
 }

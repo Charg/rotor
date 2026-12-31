@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Charg/rotor/internal/events"
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/hc/hctest"
 	"github.com/Charg/rotor/internal/lock"
@@ -65,6 +66,7 @@ type boardRead struct {
 		Count int
 		Jobs  []struct {
 			ID, Goal string
+			Since    *time.Time
 			Callout  *struct {
 				Text    string
 				On      *string
@@ -156,6 +158,34 @@ func TestBoardJSON(t *testing.T) {
 	}
 	if s := held.State; s == nil || s.Text != "held: touches overlap 00002" || s.Tone != "waiting" {
 		t.Errorf("state = %+v", s)
+	}
+}
+
+// since is the job's last move into its status, and the spec's own time when the log has none.
+func TestBoardJSONSince(t *testing.T) {
+	repo, data, _ := boardProject(t)
+	moved := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, e := range []events.Event{
+		{TS: moved, Ticket: "00002", From: "ready", To: "in-progress"},
+		{TS: moved.Add(time.Hour), Ticket: "00002", Detail: "a note"},
+		{TS: moved.Add(time.Minute), Ticket: "00005", From: "merging", To: "done"},
+	} {
+		if err := events.Append(data, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written := time.Date(2025, 5, 6, 7, 8, 9, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(data, "jobs/draft-00004/spec.md"), written, written); err != nil {
+		t.Fatal(err)
+	}
+	doc := boardDoc(t, repo, "--all")
+	for _, c := range []struct {
+		section int
+		want    time.Time
+	}{{1, moved}, {3, written}, {4, moved.Add(time.Minute)}} {
+		if f := doc.Sections[c.section].Jobs[0]; f.Since == nil || !f.Since.Equal(c.want) {
+			t.Errorf("%s: since = %v, want %v", f.ID, f.Since, c.want)
+		}
 	}
 }
 
@@ -259,7 +289,7 @@ func TestBoardJSONFields(t *testing.T) {
 	}
 	section := func(i int) map[string]any { return doc["sections"].([]any)[i].(map[string]any) }
 	jobAt := func(sec, i int) map[string]any { return section(sec)["jobs"].([]any)[i].(map[string]any) }
-	const jobFields = "actions attempts blocked_by branch callout closes derived%s held id kind merges_after path pr pr_status refs repo slug state status tickets title worker worker_terminal worktree"
+	const jobFields = "actions attempts blocked_by branch callout closes derived%s held id kind merges_after path pr pr_status refs repo since slug state status tickets title worker worker_terminal worktree"
 	keys("document", doc, "at core data limited open_concerns paused problems project reconciler schema sections version")
 	keys("reconciler", doc["reconciler"], "checked_at stale")
 	keys("paused", doc["paused"], "at by")

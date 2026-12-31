@@ -213,9 +213,10 @@ fields.
 ### The herdr-app mod
 
 rotor comes with a mod for the [herdr](https://herdr.dev) app that shows the board as a pane: the jobs
-that need you, the running, queued and draft ones, and one job's callout, PR, tickets and spec. Its
-buttons run `rotor` commands: show the worker, answer, tell, ready, retry and open the PR. It
-notifies you when a job starts to need you.
+that need you, the running, queued and draft ones, the done ones once you open **Done**, and one
+job's callout, PR, tickets and spec. A click on a ticket shows its text. The arrow keys and enter work in
+the list, and right and left go to the tickets and back. Its buttons run `rotor` commands: show the
+worker, answer, tell, ready, retry and open the PR. It notifies you when a job starts to need you.
 
 ```sh
 rotor mod install     # write it to ~/.config/herdr-app/mods/rotor, or update it
