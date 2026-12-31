@@ -212,6 +212,15 @@ No code path dispatches, grades or reviews a single ticket.
   contract with them. `schema` (`boardSchema`, `cmd/rotor/board.go`) goes up only when a field or value
   is removed, renamed or changes meaning, never when one is added; the command writes nothing under
   the data directory. See `internal/board`.
+- The herdr-app mod (`mod/rotor/`, JavaScript) is a front end on that document and holds no job rules:
+  sections, callouts, states and actions come from it, never from a status the mod compares. What needs
+  no window goes in `model.js`, the view in `main.js`; raising `boardSchema` raises `SCHEMA` there with
+  it. Its tests (`mod/test/`, `node --test` through `hack/mod-test.sh`, part of `just test`) run it on
+  `mod/test/host.js`, a stand-in as strict as the app: teach that a new app call only from the app's
+  own `herdr.d.ts` and `gpui-kit.d.ts`. The app isn't in CI: also run `herdr-app check` on a copy of
+  the folder (it writes type files into the folder it checks). Package `mod` embeds it, and only
+  `rotor mod install` writes it to the app's folder, never init or a session start; a test that reaches
+  the app's folder sets `HERDR_APP_HOME`. See `mod`'s package doc.
 - Board colours come from `Theme` slots: no `lipgloss.Color` or glamour colour string outside
   `internal/tui/theme.go`. Personal choices go in the user config (`config.User`), never the
   checked-in `rotor.toml`.

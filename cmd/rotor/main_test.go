@@ -10,6 +10,7 @@ import (
 	"github.com/Charg/rotor/internal/home"
 	"github.com/Charg/rotor/internal/role"
 	"github.com/Charg/rotor/internal/testutil"
+	"github.com/Charg/rotor/mod"
 )
 
 // TestMain clears the worker, grader and role environment, so the tests see a human caller unless
@@ -28,6 +29,8 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("XDG_DATA_HOME", dir)
 	// and $XDG_CONFIG_HOME, so no project.toml of the user's is found.
 	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	// and the herdr app's folder, which doctor reads.
+	_ = os.Setenv(mod.HomeEnv, filepath.Join(dir, "herdr-app"))
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
