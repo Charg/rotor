@@ -4,10 +4,10 @@ import { View, div } from "gpui-kit";
 import { h_flex, ScrollHandle, Textarea, TextareaState, TextView, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, notify, panes, props, readTextFile, settings, spaces, theme, watchFolder, window } from "herdr";
 import {
-  actionOf, bodyOf, commandOf, detailOf, jobsOf, loadBoard, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, placeOf, prURL, rowsOf,
-  showCommand, toneColor,
+  actionOf, bodyOf, commandOf, detailOf, DONE, jobsOf, loadBoard, MORE, needsYou, noticeOf, noticesOf, onScreen, outcomeOf, picksOf, placeOf,
+  prURL, rowsOf, showCommand, toneColor,
 } from "./model.js";
-import { button, header, heading, message, note, notice, part, scrolling } from "./ui.js";
+import { button, header, heading, message, note, notice, part, pickable, scrolling } from "./ui.js";
 
 // The folder watch reloads the list; the timer is for a watch the app refused or dropped.
 const RELOAD_MS = 30000;
@@ -32,7 +32,8 @@ export default class Rotor extends View {
     this.watch = null; // { dir, pending, failed }
     this.pinned = null;
     this.needs = null; // the ids of the jobs that needed a person at the last load, null before the first
-    this.cursor = null; // the row the arrow keys are on
+    this.cursor = null; // the id of the row the arrow keys are on
+    this.done = { open: false, rest: false }; // what is shown of Done, see rowsOf
     this.job = null; // the job shown in detail, as last loaded
     this.gone = false; // the last load didn't list it
     this.spec = null; // its spec's text, null until read
@@ -70,6 +71,7 @@ export default class Rotor extends View {
 
   tick(cx) {
     if (this.watch?.failed) this.watch = null;
+    cx.notify(); // the times on screen, also when a load takes long
     this.reload(cx);
   }
 
@@ -120,7 +122,7 @@ export default class Rotor extends View {
 
   async load(cx) {
     const key = this.key;
-    const { folder, doc, failure } = await loadBoard(exec, this.place);
+    const { folder, doc, failure } = await loadBoard(exec, this.place, this.done.open);
     if (this.closed) return;
     if (key !== this.key) {
       this.again = true;
@@ -145,6 +147,7 @@ export default class Rotor extends View {
     if (before?.doc.data !== doc.data) {
       this.needs = null;
       this.cursor = null;
+      this.done = { open: false, rest: false };
       this.leave();
       const wanted = jobsOf(doc).find((job) => job.id === props()?.job);
       if (wanted) this.show(wanted, cx);
@@ -305,14 +308,41 @@ export default class Rotor extends View {
     });
   }
 
+  rows() {
+    return rowsOf(this.board.doc, Date.now(), this.done);
+  }
+
+  // pick is a click on a row of the list, or enter on it.
+  pick(id, cx) {
+    this.cursor = id;
+    if (id === DONE) {
+      this.done = { open: !this.done.open, rest: false };
+      // The list was loaded without the done jobs.
+      if (this.done.open) this.reload(cx);
+    } else if (id === MORE) {
+      const at = this.rows().findIndex((row) => row.id === MORE);
+      this.done = { open: true, rest: true };
+      this.cursor = this.rows()[at]?.id ?? null; // the first of the rest
+    } else {
+      const job = jobsOf(this.board.doc).find((job) => job.id === id);
+      if (job) this.show(job, cx);
+    }
+    cx.notify();
+  }
+
+  clicked(id, cx) {
+    this.pick(id, cx);
+    this.handle.focus();
+  }
+
   listKey(event, cx) {
-    const rows = rowsOf(this.board.doc), ids = rows.filter((row) => row.type === "job").map((row) => row.id);
+    const rows = this.rows(), ids = picksOf(rows);
     const at = ids.indexOf(this.cursor), step = { up: -1, down: 1 }[event.key];
     if (step && ids.length) {
       this.cursor = ids[at < 0 ? 0 : Math.min(Math.max(at + step, 0), ids.length - 1)];
-      this.scroll.scroll_to_item(rows.findIndex((row) => row.id === this.cursor && row.type === "job"));
+      this.scroll.scroll_to_item(rows.findIndex((row) => row.id === this.cursor));
     } else if (event.key === "enter" && at >= 0) {
-      this.show(jobsOf(this.board.doc).find((job) => job.id === this.cursor), cx);
+      this.pick(this.cursor, cx);
     } else if (event.key === "escape" && this.job) {
       this.leave();
     } else {
@@ -356,12 +386,13 @@ export default class Rotor extends View {
       .child(header(t, doc))
       .children(noticesOf(doc, this.failure, at).map((n) => notice(t, n)))
       .child(h_flex().flex_1().min_h(0).w_full()
-        .when(this.wide || !this.job, (el) => el.child(this.list(t, doc)))
+        .when(this.wide || !this.job, (el) => el.child(this.list(t)))
         .when(Boolean(this.job), (el) => el.child(this.detail(t))));
   }
 
-  list(t, doc) {
-    const rows = rowsOf(doc).map((row) => (row.type === "section" ? heading(t, row) : this.row(t, row)));
+  list(t) {
+    // One element a row: listKey scrolls to a row by its index.
+    const rows = this.rows().map((row) => this.row(t, row));
     return v_flex().id("rotor-jobs").h_full().min_w(0).track_focus(this.handle).on_key_down((event, cx) => this.listKey(event, cx))
       .when(Boolean(this.job), (el) => el.w(340).flex_none())
       .when(!this.job, (el) => el.flex_1())
@@ -369,18 +400,18 @@ export default class Rotor extends View {
   }
 
   row(t, row) {
-    return v_flex().id(`rotor-job-${row.id}`).flex_none().px(8).py(5).gap(2).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover))
-      .when(row.id === this.cursor, (el) => el.bg(t.raised))
+    const pickableRow = (el, id) => pickable(t, el, id, row.id === this.cursor, (_event, cx) => this.clicked(row.id, cx));
+    if (row.type === "note") return div().flex_none().px(8).py(5).text_color(t.dim).child(row.text);
+    if (row.type === "section") return row.open === undefined ? heading(t, row) : pickableRow(heading(t, row), `rotor-section-${row.id}`);
+    if (row.type === "more") return pickableRow(div().flex_none().px(8).py(5).text_size(12).text_color(t.muted).child(row.text), "rotor-done-more");
+    return pickableRow(v_flex().flex_none().px(8).py(5).gap(2), `rotor-job-${row.id}`)
       .when(row.id === this.job?.id, (el) => el.bg(t.selected))
-      .on_click((_event, cx) => {
-        this.show(jobsOf(this.board.doc).find((job) => job.id === row.id) ?? this.job, cx);
-        this.handle.focus();
-        cx.notify();
-      })
       .child(h_flex().gap(8).items_center()
         .child(div().flex_none().text_color(t.dim).child(row.id))
-        .child(div().flex_1().min_w(0).truncate().child(row.title))
+        // It shrinks but doesn't grow, so the state is right after it.
+        .child(div().flex_initial().min_w(0).truncate().child(row.title))
         .when(Boolean(row.state), (el) => el.child(div().flex_none().text_size(12).text_color(toneColor(t, row.tone)).child(row.state))))
+      .when(Boolean(row.facts), (el) => el.child(div().truncate().text_size(12).text_color(t.dim).child(row.facts)))
       .when(Boolean(row.note), (el) => el.child(div().truncate().text_size(12).text_color(toneColor(t, row.noteTone)).child(row.note.split("\n", 1)[0])));
   }
 

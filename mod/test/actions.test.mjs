@@ -91,7 +91,7 @@ test("arrow keys and enter open a job", async () => {
   await mod.idle();
   for (const key of ["down", "down", "down", "enter"]) await mod.key("rotor-jobs", key);
   assert.match(mod.draw().find("rotor-detail").text, /Title of 00002/);
-  assert.equal(mod.view.scroll.scrolled, 5);
+  assert.equal(mod.view.scroll.scrolled, 3);
   await mod.key("rotor-jobs", "up");
   await mod.key("rotor-jobs", "enter");
   assert.match(mod.draw().find("rotor-detail").text, /Title of 00001/);

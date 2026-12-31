@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadBoard, noticesOf, placeOf, rowsOf, titleOf, toneColor } from "../rotor/model.js";
+import { lasting, loadBoard, noticesOf, placeOf, rowsOf, titleOf, toneColor } from "../rotor/model.js";
 import { board, FOLDER, here, job, printed, refused } from "./board.js";
 
 const place = (folders = [FOLDER], machine = null) => ({ folders, machine });
+
+const NOW = Date.parse("2026-01-02T12:00:00Z");
+const ago = (minutes) => new Date(NOW - minutes * 60000).toISOString();
+const ticket = (id, status) => ({ id, title: `Ticket ${id}`, status, path: `/data/${id}.md` });
 
 test("a row for each job, under its section's heading and count", () => {
   const rows = rowsOf(board({
@@ -12,19 +16,65 @@ test("a row for each job, under its section's heading and count", () => {
     queued: [job("00003", { held: { text: "waits for a slot", stale: false } }), job("00004", { held: { text: "paused", stale: true } })],
     drafts: [job("00005")],
     done: 7,
-  }));
+  }), NOW);
   assert.deepEqual(rows, [
     { type: "section", id: "needs-you", title: "Needs you", count: 1 },
-    { type: "job", id: "00001", title: "Title of 00001", state: "needs input", tone: "waiting", note: "which one?", noteTone: "warn" },
+    { type: "job", id: "00001", title: "Title of 00001", facts: "x", state: "needs input", tone: "waiting", note: "which one?", noteTone: "warn" },
     { type: "section", id: "running", title: "Running", count: 1 },
-    { type: "job", id: "00002", title: "Title of 00002", state: "working (stale)", tone: "working", note: "", noteTone: "muted" },
+    { type: "job", id: "00002", title: "Title of 00002", facts: "x", state: "working (stale)", tone: "working", note: "", noteTone: "muted" },
     { type: "section", id: "queued", title: "Queued", count: 2 },
-    { type: "job", id: "00003", title: "Title of 00003", state: "", tone: undefined, note: "waits for a slot", noteTone: "muted" },
-    { type: "job", id: "00004", title: "Title of 00004", state: "", tone: undefined, note: "paused (stale)", noteTone: "muted" },
+    { type: "job", id: "00003", title: "Title of 00003", facts: "x", state: "", tone: undefined, note: "waits for a slot", noteTone: "muted" },
+    { type: "job", id: "00004", title: "Title of 00004", facts: "x", state: "", tone: undefined, note: "paused (stale)", noteTone: "muted" },
     { type: "section", id: "drafts", title: "Drafts", count: 1 },
-    { type: "job", id: "00005", title: "Title of 00005", state: "", tone: undefined, note: "", noteTone: "muted" },
-    { type: "section", id: "done", title: "Done", count: 7 },
+    { type: "job", id: "00005", title: "Title of 00005", facts: "x", state: "", tone: undefined, note: "", noteTone: "muted" },
+    { type: "section", id: "done", title: "Done", count: 7, open: false },
   ]);
+});
+
+test("a row's second line: the status, tickets done, time in it and PR, each when there is one", () => {
+  const facts = (more) => rowsOf(board({ running: [job("00001", { status: "merging", ...more })] }), NOW)[1].facts;
+  const tickets = [ticket("00001/01", "done"), ticket("00001/02", "ready"), ticket("00001/03", "done")];
+  assert.equal(facts({ tickets, since: ago(125), pr_status: { name: "#7", text: "checks running" } }), "merging · 2/3 tickets · 2h · #7");
+  assert.equal(facts({ tickets }), "merging · 2/3 tickets");
+  assert.equal(facts({ since: ago(5), pr_status: { name: "#7" } }), "merging · 5m · #7");
+  assert.equal(facts({ since: null }), "merging");
+});
+
+test("how long ago a time was", () => {
+  const got = [-3, 0, 1, 59, 60, 47 * 60 + 59, 48 * 60].map((m) => lasting(ago(m), NOW));
+  assert.deepEqual(got, ["<1m", "<1m", "1m", "59m", "1h", "47h", "2d"]);
+  assert.deepEqual([undefined, null, "", "soon"].map((since) => lasting(since, NOW)), ["", "", "", ""]);
+});
+
+test("a section without jobs is left out, and a board with nothing active says so", () => {
+  const list = (jobs) => rowsOf(board(jobs), NOW).map((r) => r.id ?? r.text);
+  assert.deepEqual(list({ queued: [job("00001")] }), ["queued", "00001"]);
+  assert.deepEqual(list({ queued: [job("00001")], done: 3 }), ["queued", "00001", "done"]);
+  for (const jobs of [{}, { done: 3 }]) {
+    const rows = list(jobs);
+    assert.match(rows[0], /^No active jobs/);
+    assert.deepEqual(rows.slice(1), jobs.done ? ["done"] : []);
+  }
+});
+
+test("Done open: the 20 done last, newest first, then all", () => {
+  // The later the serial, the longer ago it was done; the last two have no time.
+  const jobs = Array.from({ length: 25 }, (_, i) => job(String(i + 1).padStart(5, "0"), i < 23 ? { since: ago(i * 60) } : {}));
+  const doc = board({ done: [...jobs].reverse() });
+  const open = rowsOf(doc, NOW, { open: true });
+  assert.deepEqual(open.slice(1, 4).map((r) => r.id), ["done", "00001", "00002"]);
+  assert.equal(open.filter((r) => r.type === "job").length, 20);
+  assert.deepEqual(open.at(-1), { type: "more", id: "done-more", text: "Show 5 more" });
+  const rest = rowsOf(doc, NOW, { open: true, rest: true });
+  assert.equal(rest.filter((r) => r.type === "job").length, 25);
+  assert.deepEqual(rest.slice(-3).map((r) => r.id), ["00023", "00025", "00024"]);
+  assert.deepEqual(rowsOf(doc, NOW).filter((r) => r.type === "job"), [], "closed, it lists them");
+  assert.match(rowsOf(board({ done: 3 }), NOW, { open: true }).at(-1).text, /Loading/);
+});
+
+test("a spike's conclusion has a line of its own", () => {
+  const [, , row] = rowsOf(board({ done: [job("00001", { state: { kind: "conclusion", text: "A long one.", tone: "muted" } })] }), NOW, { open: true });
+  assert.deepEqual([row.state, row.note, row.noteTone], ["", "A long one.", "muted"]);
 });
 
 test("sections come from the document, known or not", () => {
@@ -47,7 +97,8 @@ test("it runs rotor board --json in the folder", async () => {
   const doc = board({ done: 1 });
   const got = await loadBoard(async (...args) => { ran.push(args.slice(0, 2)); return printed(doc); }, place());
   assert.deepEqual(got, { folder: FOLDER, doc });
-  assert.deepEqual(ran, [["rotor", ["-C", FOLDER, "board", "--json"]]]);
+  await loadBoard(async (...args) => { ran.push(args.slice(0, 2)); return printed(doc); }, place(), true);
+  assert.deepEqual(ran, [["rotor", ["-C", FOLDER, "board", "--json"]], ["rotor", ["-C", FOLDER, "board", "--json", "--all"]]]);
 });
 
 for (const [name, answer, kind, words] of [

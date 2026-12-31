@@ -20,8 +20,17 @@ export function header(t, doc) {
 
 export function heading(t, row) {
   return h_flex().flex_none().px(8).pt(10).pb(4).gap(6).items_center().text_size(12)
+    .when(row.open !== undefined, (el) => el.child(fold(t, row.open)))
     .child(div().font_semibold().text_color(t.muted).child(row.title))
     .child(div().text_color(t.dim).child(String(row.count)));
+}
+
+// fold says that a click opens what is under it, or closes it.
+export const fold = (t, open) => div().flex_none().w(10).text_color(t.dim).child(open ? "▾" : "▸");
+
+// pickable makes an element one the person can click, marked while the arrow keys are on it.
+export function pickable(t, el, id, picked, onClick) {
+  return el.id(id).rounded(7).cursor_pointer().hover((s) => s.bg(t.hover)).when(picked, (el) => el.bg(t.raised)).on_click(onClick);
 }
 
 export function notice(t, { tone, text }) {

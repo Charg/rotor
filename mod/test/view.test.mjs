@@ -23,15 +23,101 @@ test("a loaded board draws its sections and jobs", async () => {
   })) });
   assert.match(mod.draw().text, /Loading/);
   const tree = await mod.idle();
-  assert.match(tree.text, /demo .*Needs you 1 00001 Title of 00001 which one\? Running 1 00002 Title of 00002 working Queued 0 Drafts 0 Done 12/);
+  assert.match(tree.text, /demo .*Needs you 1 00001 Title of 00001 x which one\? Running 1 00002 Title of 00002 working x ▸ Done 12\s*$/);
   const state = [...tree.find("rotor-job-00002").all()].find((el) => el.nodes[0] === "working");
   assert.equal(state.styles.text_color, "#working");
   assert.deepEqual(mod.app.commands[0], ["rotor", "-C", FOLDER, "board", "--json"]);
 });
 
-test("an empty board draws its headings", async () => {
+test("an empty board draws one line and no headings", async () => {
   const mod = await mount({ ...here(), exec: () => printed(board()) });
-  assert.match((await mod.idle()).text, /Needs you 0 Running 0 Queued 0 Drafts 0 Done 0/);
+  const { text } = await mod.idle();
+  assert.match(text, /No active jobs/);
+  assert.doesNotMatch(text, /Needs you \d|Running|Queued|Drafts|Done/);
+});
+
+test("a row's state is right after its title, with nothing stretching between them", async () => {
+  const mod = await mount({ ...here(), exec: () => printed(running("00001")) });
+  const row = (await mod.idle()).find("rotor-job-00001"), line = row.nodes[0].nodes;
+  const at = line.findIndex((el) => el.text === "Title of 00001");
+  assert.equal(line[at + 1].text, "working");
+  assert.equal(at + 2, line.length);
+  assert.ok(line.every((el) => !el.styles.flex_1), "something in the row grows");
+  // The title is what gives way.
+  assert.deepEqual([line[at].styles.flex_initial, line[at].styles.min_w, line[at].styles.truncate], [true, 0, true]);
+  assert.equal(line[at + 1].styles.flex_none, true);
+});
+
+const LIST = ["rotor", "-C", FOLDER, "board", "--json"];
+
+// finished is a mod whose board has 25 done jobs, listed only with --all as rotor does.
+async function finished() {
+  const jobs = Array.from({ length: 25 }, (_, i) => job(String(i + 1).padStart(5, "0"), { since: new Date(i * 60000).toISOString() }));
+  const mod = await mount({ ...here(), exec: (_c, args) => printed(board({ running: [job("00099")], done: args.includes("--all") ? jobs : 25 })) });
+  await mod.idle();
+  return mod;
+}
+const listed = (tree) => [...tree.all()].filter((el) => /^rotor-job-/.test(el.name)).map((el) => el.name.slice(10));
+
+test("Done opens, shows the rest and closes by click, and loads with --all only while open", async () => {
+  const mod = await finished();
+  assert.deepEqual(listed(mod.draw()), ["00099"]);
+  assert.ok(mod.app.commands.every((c) => c.length === LIST.length));
+
+  mod.app.commands.length = 0;
+  await mod.click("rotor-section-done");
+  assert.deepEqual(mod.app.commands, [[...LIST, "--all"]]);
+  let tree = await mod.idle();
+  assert.deepEqual(listed(tree).slice(0, 3), ["00099", "00025", "00024"]);
+  assert.equal(listed(tree).length, 21);
+  assert.match(tree.text, /▾ Done 25 .*Show 5 more\s*$/);
+
+  await mod.click("rotor-done-more");
+  assert.equal(listed(mod.draw()).length, 26);
+  assert.equal(mod.draw().find("rotor-done-more"), undefined);
+
+  mod.app.commands.length = 0;
+  await mod.changed();
+  tree = await mod.idle();
+  assert.deepEqual(mod.app.commands, [[...LIST, "--all"]]);
+  assert.equal(listed(tree).length, 26, "a reload closed it");
+
+  mod.app.commands.length = 0;
+  await mod.click("rotor-section-done");
+  assert.deepEqual(listed(mod.draw()), ["00099"]);
+  assert.deepEqual(mod.app.commands, [], "closing it ran rotor");
+  await mod.changed();
+  await mod.idle();
+  assert.deepEqual(mod.app.commands, [LIST]);
+});
+
+test("Done opens, shows the rest and closes from the keyboard", async () => {
+  const mod = await finished();
+  const press = async (...keys) => { for (const key of keys) await mod.key("rotor-jobs", key); };
+  await press("down", "down", "enter");
+  assert.equal(listed(await mod.idle()).length, 21);
+  await press(...Array(21).fill("down"), "enter");
+  assert.equal(listed(mod.draw()).length, 26);
+  // It goes on at the first of the rest.
+  assert.equal(mod.view.cursor, "00005");
+  await press(...Array(21).fill("up"), "enter");
+  assert.deepEqual(listed(mod.draw()), ["00099"]);
+});
+
+test("times go on while rotor is slow, without running it more", async (t) => {
+  let now = Date.parse("2026-01-02T12:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const mod = await mount({ ...here(), exec: () => printed(board({ running: [job("00001", { since: "2026-01-02T11:55:00Z" })] })) });
+  assert.match((await mod.idle()).text, /x · 5m/);
+  mod.app.exec = () => deferred().promise;
+  const before = mod.app.commands.length;
+  for (const minutes of [6, 7]) {
+    now += 60000;
+    await mod.tick();
+    assert.equal(mod.app.redraw, true);
+    assert.match(mod.draw().text, new RegExp(`x · ${minutes}m`));
+  }
+  assert.equal(mod.app.commands.length, before + 1);
 });
 
 test("a failed first load draws the message and the fix", async () => {

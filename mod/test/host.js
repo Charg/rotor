@@ -15,7 +15,7 @@ registerHooks({
 
 // The element methods the mod uses; each is in the app's gpui-kit.d.ts. Add one here only from there.
 const STYLES = [
-  "absolute", "bg", "border_1", "border_b", "border_color", "border_l", "cursor_pointer", "cursor_text", "disabled", "flex_1", "flex_none", "flex_wrap",
+  "absolute", "bg", "border_1", "border_b", "border_color", "border_l", "cursor_pointer", "cursor_text", "disabled", "flex_1", "flex_initial", "flex_none", "flex_wrap",
   "font_semibold", "gap", "h", "h_full", "inset_0", "items_center", "items_start", "min_h", "min_w", "opacity", "overflow_hidden",
   "overflow_y_scroll", "p", "pb", "pt", "px", "py", "raw_html", "relative", "rounded", "selectable", "size_full", "text_color",
   "text_size", "track_focus", "track_scroll", "truncate", "w", "w_full",

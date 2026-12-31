@@ -68,6 +68,8 @@ type sectionJSON struct {
 
 type boardJobJSON struct {
 	jobJSON
+	// Since is when the job entered its status, null when nothing says.
+	Since          *time.Time     `json:"since"`
 	Callout        *calloutJSON   `json:"callout"`
 	State          *stateJSON     `json:"state"`
 	Held           *heldJSON      `json:"held"`
@@ -148,6 +150,7 @@ works beside a running board.
 
 A job has every field of rotor job ls --json, and:
 
+  since            when it entered its status
   callout          what it waits on a person for: text, on (the ticket a question is on) and actions;
                    set exactly on the jobs under needs-you
   state            the state its card shows: kind, text, tone, stale
@@ -256,6 +259,9 @@ func boardToJSON(s *board.State, all bool) boardJSON {
 
 func boardJobToJSON(p *config.Project, s *board.State, f *job.Job) boardJobJSON {
 	out := boardJobJSON{jobJSON: jobToJSON(p, f), Actions: nonNil(s.Actions(f))}
+	if since, ok := s.Files.Since[ticket.JobID(f.Serial)]; ok {
+		out.Since = &since
+	}
 	if c, ok := s.Callout(f); ok {
 		out.Callout = &calloutJSON{Text: c.Text, Actions: nonNil(c.Actions)}
 		if c.On != (ticket.ID{}) {
