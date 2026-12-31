@@ -87,6 +87,9 @@ type Doctor struct {
 	// Stale finds the project's stale worktrees for the stale worktrees check (CheckStale); nil
 	// skips the check.
 	Stale StaleFinder
+	// ModApp is the herdr app's folder, for the check of the mod installed there (mod.AppDir); nil
+	// skips the check.
+	ModApp func() (string, error)
 
 	// Releases looks up each tool's latest release for the version checks (a Cache over a
 	// Fetcher); nil checks no versions.
@@ -118,6 +121,12 @@ func (d *Doctor) Run(ctx context.Context) []Result {
 	add(d.appVersion(ctx, look, appRes, coreVer))
 	add(d.rotorVersion(look)...)
 	add(d.ghVersion(ctx, look)...)
+	if d.ModApp != nil {
+		// Without a home directory there is no app folder to look in.
+		if dir, err := d.ModApp(); err == nil {
+			add(CheckMod(dir))
+		}
+	}
 
 	root, err := d.Git.MainRoot(ctx, d.Dir)
 	if err != nil {

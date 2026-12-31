@@ -16,6 +16,7 @@ import (
 	"github.com/Charg/rotor/internal/hc"
 	"github.com/Charg/rotor/internal/reconcile"
 	"github.com/Charg/rotor/internal/ticket"
+	"github.com/Charg/rotor/mod"
 )
 
 // doctorReleases is doctor's release lookup in mode: the host-wide cache over the network.
@@ -70,6 +71,7 @@ func newDoctorCmd(a *app) *cobra.Command {
 				LookPath: exec.LookPath,
 				Recipes:  doctor.JustRecipes,
 				Stale:    a.doctorStale,
+				ModApp:   mod.AppDir,
 
 				Releases:   doctorReleases(doctor.ResolveMode(refresh, offline)),
 				Version:    Version(),

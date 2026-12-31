@@ -210,4 +210,23 @@ and writes nothing, so it works beside a running board, and without herdr-core. 
 number goes up only when a field is removed or changes meaning. `rotor board --help` describes the
 fields.
 
+### The herdr-app mod
+
+rotor comes with a mod for the [herdr](https://herdr.dev) app that shows the board as a pane: the jobs
+that need you, the running, queued and draft ones, and one job's callout, PR, tickets and spec. Its
+buttons run `rotor` commands: show the worker, answer, tell, ready, retry and open the PR. It
+notifies you when a job starts to need you.
+
+```sh
+rotor mod install   # write it to ~/.config/herdr-app/mods/rotor, or update it
+```
+
+Then open **Rotor board** from the app's command palette, in a space of the project. Run
+`rotor mod install` again after updating rotor; `rotor doctor` warns when the installed mod is
+another version. It doesn't replace a copy you edited unless you pass `--force`, which keeps a
+backup.
+
+The mod only shows the board. The board's tab (`rotor board`) still has to run: it runs the
+reconciler, and the mod says so when nothing does. Projects on another machine aren't shown.
+
 For everything else, see `rotor --help` and `rotor doctor`.
