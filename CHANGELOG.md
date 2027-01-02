@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0](https://github.com/Charg/rotor/compare/v0.6.0...v0.7.0) (2027-01-02)
+
+
+### Features
+
+* **board-json:** Shared board logic package and rotor board --json ([#160](https://github.com/Charg/rotor/issues/160)) ([ac3d04c](https://github.com/Charg/rotor/commit/ac3d04cfc3895dd0cc5882f72c6af2bc27db975b))
+* **director-authority:** Goal director 2/6: what a director may do to jobs ([#144](https://github.com/Charg/rotor/issues/144)) ([e468a72](https://github.com/Charg/rotor/commit/e468a72967617f25cf13c3e7a9a89b6cff1ad5ca))
+* **director-ticks:** Goal director 5/6: director ticks ([#147](https://github.com/Charg/rotor/issues/147)) ([c4454c1](https://github.com/Charg/rotor/commit/c4454c11351008d40f31df5649f496676c7dde47))
+* **failed-pr-merged:** A failed job whose PR was merged moves to done by itself ([#158](https://github.com/Charg/rotor/issues/158)) ([8f7bf91](https://github.com/Charg/rotor/commit/8f7bf91b63861c4d228f9eafe97aff0ecd716202))
+* **goal-shares:** Goal director 3/6: weighted worker shares and goal holds ([#145](https://github.com/Charg/rotor/issues/145)) ([1fdc2ed](https://github.com/Charg/rotor/commit/1fdc2ed228b8af04c97d4c3b351a93c147a1fc26))
+* **goal-spend-measure:** Goal director 4/6: live goal spend and the measure runner ([#146](https://github.com/Charg/rotor/issues/146)) ([bed1c6e](https://github.com/Charg/rotor/commit/bed1c6ea0bd8eaf9d4941b8becdeaddf4f61aa6d))
+* **goals-board:** Goal director 6/6: the Goals view on the board ([#148](https://github.com/Charg/rotor/issues/148)) ([7d407fd](https://github.com/Charg/rotor/commit/7d407fd341bbe687341fe8884e5a075ae37a5619))
+* **goals-model:** Goal director 1/6: goals, their state machine and rotor goal commands ([#142](https://github.com/Charg/rotor/issues/142)) ([17a30af](https://github.com/Charg/rotor/commit/17a30aff66bde4ab20b508d1c7c94c3341801bc4))
+* **herdr-mod-polish:** Polish the herdr-app mod: list, detail and header ([#163](https://github.com/Charg/rotor/issues/163)) ([8013c91](https://github.com/Charg/rotor/commit/8013c919e658cac92ae03493ef5e4548aadab305))
+* **herdr-mod:** A herdr-app mod for the rotor board ([#161](https://github.com/Charg/rotor/issues/161)) ([c007ae5](https://github.com/Charg/rotor/commit/c007ae546fc31f46b74b7ff642c4ecbb73505bae))
+* **mod-uninstall:** Add rotor mod uninstall ([#164](https://github.com/Charg/rotor/issues/164)) ([3396280](https://github.com/Charg/rotor/commit/3396280d1c63e6f412a630cb3b5733cf6df31412))
+* **park-failed:** Park a failed job that was never dispatched back to draft ([#159](https://github.com/Charg/rotor/issues/159)) ([913b0eb](https://github.com/Charg/rotor/commit/913b0eb0581e0b41c3dcf3508ebc5812a8ac03df))
+* **preview:** Build and deliver a per-job preview before it lands ([preview]) ([#156](https://github.com/Charg/rotor/issues/156)) ([48310ff](https://github.com/Charg/rotor/commit/48310ffef5938e9c817c04e13e9215d0f0015c8e))
+* **reviewer-when:** Reviewers run only where the diff touches their paths; kept results go stale when their config changes ([#157](https://github.com/Charg/rotor/issues/157)) ([e8490fe](https://github.com/Charg/rotor/commit/e8490fef4f12e9b6791d96887166c49b14b3a744))
+* **ship:** Build and deliver the latest default branch after it moves ([ship]) ([#155](https://github.com/Charg/rotor/issues/155)) ([625c13a](https://github.com/Charg/rotor/commit/625c13ad598776f13a3e31f80890cbc283a19eb5))
+* **spike-proposals:** Spikes return proposals, triaged with the planner ([#149](https://github.com/Charg/rotor/issues/149)) ([7e39bdc](https://github.com/Charg/rotor/commit/7e39bdce9eed281e073346b5a076fcf4ed48107d))
+* **tui-copy:** Select and copy text in the board's right-hand pane ([#139](https://github.com/Charg/rotor/issues/139)) ([74b41fc](https://github.com/Charg/rotor/commit/74b41fc49adeb995e897a9734e384803457ac425))
+
+
+### Performance Improvements
+
+* **cost-find-fast:** Find a session's transcript without globbing every Claude project dir ([#141](https://github.com/Charg/rotor/issues/141)) ([3fa62e8](https://github.com/Charg/rotor/commit/3fa62e8d3a2ccf642688202ceae2e54f9a067a76))
+
 ## [0.6.0](https://github.com/Charg/rotor/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
