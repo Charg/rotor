@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/Charg/rotor/compare/v0.7.0...v0.7.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/charmbracelet/x/ansi to v0.12.1 ([#152](https://github.com/Charg/rotor/issues/152)) ([3da49fc](https://github.com/Charg/rotor/commit/3da49fce8ebecb070eb1b00a6674518d51169791))
+
 ## [0.7.0](https://github.com/Charg/rotor/compare/v0.6.0...v0.7.0) (2027-01-02)
 
 
