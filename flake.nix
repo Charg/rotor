@@ -32,7 +32,7 @@
           pname = "rotor";
           inherit version;
           src = self;
-          vendorHash = "sha256-lmqD4N3T7iTlHffDmssQR+nNbEeviJUJ2/5HieikBmM=";
+          vendorHash = "sha256-+p/mGPNvWgRtJ7epx5vcUMVfsuY2KaT+ijxeM03141o=";
           subPackages = [ "cmd/rotor" ];
           env.CGO_ENABLED = "0";
           ldflags = [
